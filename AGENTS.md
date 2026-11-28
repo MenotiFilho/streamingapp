@@ -120,9 +120,8 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
 
 ### Testing
 
-What a window test may assert, what happens to a suite while the repertory redo
-lands, and the gate a screen must clear before its old surface is deleted. See
-`docs/agents/testing.md`.
+What a window test may assert, where each suite lives, and the gate a screen
+must clear before its old surface is deleted. See `docs/agents/testing.md`.
 
 ## Project snapshot
 
@@ -135,7 +134,7 @@ what keeps HDR passthrough possible, and it is why the app is GPL-3.0.
 Read before writing code: `CONTEXT.md` (the glossary — use its vocabulary
 exactly), `docs/adr/` (decisions and their reasons), `docs/research/` (the
 evidence behind them), and `docs/design-system.md` (the client's visual
-reference: palette, type, focus, motion, component anatomy; ADR-0030 and
+reference: palette, type, focus, motion, component anatomy; ADR-0043 and
 ADR-0031). Where an ADR contradicts what you are about to do, say so
 explicitly instead of silently overriding it.
 

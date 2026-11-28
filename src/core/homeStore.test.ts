@@ -440,4 +440,33 @@ describe("the Home store", () => {
     }
     expect(paged.extra).toEqual([{ name: "skip", value: "1" }]);
   });
+
+  test("a Row counts as paged only once a later page has added Titles to it", async () => {
+    const host = fakeAsk();
+    const store = new HomeStore(host.ask);
+    const key = "one/movie/top";
+    store.sync([catalog("one", "top")], null);
+    await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), [meta("tt1")])));
+    expect(store.getSnapshot().paged.has(key), "a first page is not a later one").toBe(false);
+
+    store.page(key);
+    await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), [meta("tt2")])));
+    expect(store.getSnapshot().paged.has(key)).toBe(true);
+
+    // A Catalog that left and came back is a new Row, read from its first page.
+    store.sync([], null);
+    expect(store.getSnapshot().paged.has(key)).toBe(false);
+  });
+
+  test("a later page with nothing new leaves the Row unpaged", async () => {
+    const host = fakeAsk();
+    const store = new HomeStore(host.ask);
+    store.sync([catalog("one", "top")], null);
+    await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), [meta("tt1")])));
+
+    store.page("one/movie/top");
+    await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), [meta("tt1")])));
+
+    expect(store.getSnapshot().paged.size).toBe(0);
+  });
 });

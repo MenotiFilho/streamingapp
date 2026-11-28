@@ -5,8 +5,8 @@
  * The geometry and the "is a page due" decision are `core/gridPaging`'s; this
  * hook only feeds them the last card's rectangle, the focused card's place and
  * whether a page is already in flight. It listens in the capture phase because
- * a scroll event does not bubble: the window sees the `.shell-level` scroll and
- * the Remote's page scroll alike.
+ * a scroll event does not bubble: the window sees a Level's or a screen's own
+ * scroll and the Remote's page scroll alike.
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -32,7 +32,7 @@ export type GridEndOptions = {
   /** How far past the viewport's bottom still counts as reached. */
   margin?: number;
   /** How many cards from the end a focused card counts as near. */
-  ahead?: number;
+  ahead?: number | (() => number);
 };
 
 /** A ref for the grid's root; every card carries `data-grid-card`. */
@@ -54,11 +54,13 @@ export function useGridEnd({
       reading: inFlight,
       onReach: reach,
       margin: gap,
-      ahead: focusAhead,
+      ahead: focusAheadOption,
     } = latest.current;
     if (!next) {
       return;
     }
+    const focusAhead =
+      typeof focusAheadOption === "function" ? focusAheadOption() : focusAheadOption;
     const node = root.current;
     // A level under the top one is painted but inert; its grid must not read
     // on while a person is reading the Title above it.

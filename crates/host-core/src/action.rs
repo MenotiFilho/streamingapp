@@ -7,7 +7,7 @@ use crate::pairing::{InvalidPairingCode, PairingCode};
 use crate::playback::{
     checked_aspect, checked_crop, checked_speed, checked_subtitle_delay, checked_volume, Aspect,
     ChosenStream, Control, Crop, InvalidAspect, InvalidCrop, InvalidSeekTarget, InvalidSpeed,
-    InvalidSubtitleDelay, InvalidVolume, SeekTarget, TrackId, Unplayable,
+    InvalidSubtitleDelay, InvalidVolume, SeekTarget, SwitchedStream, TrackId, Unplayable,
 };
 use crate::preferences::{
     DuplicateLanguage, InvalidLanguage, InvalidLanguageList, InvalidStreamBuffer,
@@ -120,6 +120,10 @@ pub enum Action {
     ReorderAddon { id: String, position: i64 },
     /// Take the Addon with this manifest id out of the Host's configuration.
     RemoveAddon { id: String },
+    /// Switch a configured Addon on or off without removing it, keeping its
+    /// manifest URL, configured order, and Featured catalog preference intact
+    /// for later re-enabling (ADR-0044 §2).
+    SetAddonEnabled { addon: String, enabled: bool },
     /// Store the key TMDB answers metadata with, in the secret store.
     ///
     /// A change, though one that touches no store this Snapshot could carry the
@@ -294,6 +298,18 @@ pub enum Action {
         /// a Stream, which is boxed beside it for the same reason.
         title: Box<TitleCard>,
     },
+    /// Switch to another Stream for the Video currently playing (ADR-0044 §3).
+    ///
+    /// The client supplies only the chosen Addon and replacement candidate; the
+    /// Host reads the active Video, TitleStub, and Playback position from its
+    /// playback session, preserves the Title's Hand pick, and starts playing
+    /// even if Playback was paused.
+    SwitchStream {
+        /// The Addon whose answer the candidate came from.
+        addon: String,
+        /// The replacement candidate itself, as it was answered.
+        stream: Box<Stream>,
+    },
     /// Play a Video again from where it was left.
     ///
     /// A change, like `PlayStream`: the Host reads its own Watch progress for the
@@ -432,6 +448,7 @@ action_spellings! {
     Action::AddAddon { .. } => "add_addon",
     Action::ReorderAddon { .. } => "reorder_addon",
     Action::RemoveAddon { .. } => "remove_addon",
+    Action::SetAddonEnabled { .. } => "set_addon_enabled",
     Action::SetTmdbKey { .. } => "set_tmdb_key",
     Action::ClearTmdbKey => "clear_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
@@ -448,6 +465,7 @@ action_spellings! {
     Action::Preview { .. } => "preview",
     Action::Library => "library",
     Action::PlayStream { .. } => "play_stream",
+    Action::SwitchStream { .. } => "switch_stream",
     Action::Resume { .. } => "resume",
     Action::PlayUpNext { .. } => "play_up_next",
     Action::SetPaused { .. } => "set_paused",
@@ -506,6 +524,68 @@ impl Action {
         Ok(envelope.action)
     }
 
+    /// Whether this Action asks the Host something rather than changing it.
+    ///
+    /// Mirrors [`ValidatedAction::is_question`] so the wire transport can route
+    /// questions off the connection thread without classifying on its own
+    /// (ADR-0022).
+    pub fn is_question(&self) -> bool {
+        match self {
+            Self::BrowseCatalog { .. }
+            | Self::SearchCatalogs { .. }
+            | Self::Discover { .. }
+            | Self::Search { .. }
+            | Self::OpenTitle { .. }
+            | Self::OpenDiscoveredTitle { .. }
+            | Self::FindStreams { .. }
+            | Self::Preview { .. }
+            | Self::Library => true,
+            Self::SetSubtitleLanguages { .. }
+            | Self::SetAudioLanguages { .. }
+            | Self::SetSubtitleColor { .. }
+            | Self::SetSubtitleScale { .. }
+            | Self::SetStreamBuffer { .. }
+            | Self::SetTorrentCache { .. }
+            | Self::SetUpNextPlayback { .. }
+            | Self::SetAutoplay { .. }
+            | Self::CancelAutoplay
+            | Self::SetFeaturedCatalog { .. }
+            | Self::ClearFeaturedCatalog
+            | Self::AddAddon { .. }
+            | Self::ReorderAddon { .. }
+            | Self::RemoveAddon { .. }
+            | Self::SetAddonEnabled { .. }
+            | Self::SetTmdbKey { .. }
+            | Self::ClearTmdbKey
+            | Self::SignInStremio { .. }
+            | Self::SignOutStremio
+            | Self::PairDevice { .. }
+            | Self::RevokeDevice { .. }
+            | Self::PlayStream { .. }
+            | Self::SwitchStream { .. }
+            | Self::Resume { .. }
+            | Self::PlayUpNext { .. }
+            | Self::SetPaused { .. }
+            | Self::Seek { .. }
+            | Self::SetAudioTrack { .. }
+            | Self::SetSubtitleTrack { .. }
+            | Self::SetSubtitleDelay { .. }
+            | Self::SetSpeed { .. }
+            | Self::SetVolume { .. }
+            | Self::SetMuted { .. }
+            | Self::NextChapter
+            | Self::PreviousChapter
+            | Self::SetChapter { .. }
+            | Self::SetCrop { .. }
+            | Self::Autocrop
+            | Self::SetAspect { .. }
+            | Self::NextEpisode
+            | Self::PreviousEpisode
+            | Self::StopPlayback
+            | Self::LookHint { .. } => false,
+        }
+    }
+
     /// The pure step ahead of mutation.
     ///
     /// Everything the Host can judge from the Action alone is judged here, and the
@@ -557,6 +637,10 @@ impl Action {
             Action::RemoveAddon { id } => {
                 let id = AddonId::parse(&id)?;
                 Ok(ValidatedAction::RemoveAddon(id))
+            }
+            Action::SetAddonEnabled { addon, enabled } => {
+                let addon = AddonId::parse(&addon)?;
+                Ok(ValidatedAction::SetAddonEnabled { addon, enabled })
             }
             Action::SetTmdbKey { key } => {
                 let key = TmdbKey::parse(&key)?;
@@ -662,6 +746,13 @@ impl Action {
                 Ok(ValidatedAction::PlayStream {
                     chosen: Box::new(chosen),
                     title,
+                })
+            }
+            Action::SwitchStream { addon, stream } => {
+                let addon = AddonId::parse(&addon)?;
+                let replacement = SwitchedStream::parse(addon, &stream)?;
+                Ok(ValidatedAction::SwitchStream {
+                    replacement: Box::new(replacement),
                 })
             }
             Action::Resume { video } => {
@@ -811,6 +902,11 @@ pub enum ValidatedAction {
         position: i64,
     },
     RemoveAddon(AddonId),
+    /// A configured Addon to switch on or off (ADR-0044 §2).
+    SetAddonEnabled {
+        addon: AddonId,
+        enabled: bool,
+    },
     SetTmdbKey(TmdbKey),
     ClearTmdbKey,
     SignInStremio(StremioLogin),
@@ -870,6 +966,11 @@ pub enum ValidatedAction {
     PlayStream {
         chosen: Box<ChosenStream>,
         title: TitleStub,
+    },
+    /// A replacement Stream for the active Video, judged ahead of reading the
+    /// Host's playback session (ADR-0044 §3).
+    SwitchStream {
+        replacement: Box<SwitchedStream>,
     },
     /// A Video to play again from where the Host's own Watch progress left it.
     Resume {
@@ -943,18 +1044,60 @@ impl ValidatedAction {
     /// Host's vocabulary, so that the door, the window and the wire cannot each
     /// have their own list: a capability added to the surface is classified once.
     pub fn is_question(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::BrowseCatalog { .. }
-                | Self::SearchCatalogs { .. }
-                | Self::Discover { .. }
-                | Self::Search { .. }
-                | Self::OpenTitle { .. }
-                | Self::OpenDiscoveredTitle { .. }
-                | Self::FindStreams { .. }
-                | Self::Preview { .. }
-                | Self::Library
-        )
+            | Self::SearchCatalogs { .. }
+            | Self::Discover { .. }
+            | Self::Search { .. }
+            | Self::OpenTitle { .. }
+            | Self::OpenDiscoveredTitle { .. }
+            | Self::FindStreams { .. }
+            | Self::Preview { .. }
+            | Self::Library => true,
+            Self::SetSubtitleLanguages(_)
+            | Self::SetAudioLanguages(_)
+            | Self::SetSubtitleColor(_)
+            | Self::SetSubtitleScale(_)
+            | Self::SetStreamBuffer(_)
+            | Self::SetTorrentCache(_)
+            | Self::SetUpNextPlayback(_)
+            | Self::SetAutoplay(_)
+            | Self::CancelAutoplay
+            | Self::SetFeaturedCatalog { .. }
+            | Self::ClearFeaturedCatalog
+            | Self::AddAddon(_)
+            | Self::ReorderAddon { .. }
+            | Self::RemoveAddon(_)
+            | Self::SetAddonEnabled { .. }
+            | Self::SetTmdbKey(_)
+            | Self::ClearTmdbKey
+            | Self::SignInStremio(_)
+            | Self::SignOutStremio
+            | Self::PairDevice { .. }
+            | Self::RevokeDevice(_)
+            | Self::PlayStream { .. }
+            | Self::SwitchStream { .. }
+            | Self::Resume { .. }
+            | Self::PlayUpNext { .. }
+            | Self::SetPaused { .. }
+            | Self::Seek { .. }
+            | Self::SetAudioTrack { .. }
+            | Self::SetSubtitleTrack { .. }
+            | Self::SetSubtitleDelay { .. }
+            | Self::SetSpeed { .. }
+            | Self::SetVolume { .. }
+            | Self::SetMuted { .. }
+            | Self::NextChapter
+            | Self::PreviousChapter
+            | Self::SetChapter { .. }
+            | Self::SetCrop { .. }
+            | Self::Autocrop
+            | Self::SetAspect { .. }
+            | Self::NextEpisode
+            | Self::PreviousEpisode
+            | Self::StopPlayback
+            | Self::LookHint { .. } => false,
+        }
     }
 
     /// The Addon this question names, where it names one.
@@ -990,6 +1133,7 @@ impl ValidatedAction {
             | Self::AddAddon(_)
             | Self::ReorderAddon { .. }
             | Self::RemoveAddon(_)
+            | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey(_)
             | Self::ClearTmdbKey
             | Self::SignInStremio(_)
@@ -997,6 +1141,7 @@ impl ValidatedAction {
             | Self::PairDevice { .. }
             | Self::RevokeDevice(_)
             | Self::PlayStream { .. }
+            | Self::SwitchStream { .. }
             | Self::Resume { .. }
             | Self::PlayUpNext { .. }
             | Self::SetPaused { .. }
@@ -1086,6 +1231,11 @@ pub enum ActionError {
     Fetch { detail: String },
     #[error("no Addon with the id {id:?} is configured")]
     UnknownAddon { id: String },
+    /// The Addon named by the Action is configured, but switched off by the
+    /// owner (ADR-0044 §2). Re-enabling it restores the Action without
+    /// re-adding the Addon.
+    #[error("the Addon {id:?} is disabled")]
+    AddonDisabled { id: String },
     #[error("the Addon {addon} offers no catalog {catalog}")]
     UnknownCatalog { addon: AddonId, catalog: CatalogRef },
     #[error("the Addon {addon} offers no meta for {title}")]
@@ -1238,6 +1388,12 @@ pub enum ActionError {
     /// yet, and a device that is in already has everything pairing would buy it.
     #[error("this connection has already paired; a device pairs by being unpaired")]
     AlreadyPaired,
+    /// A connection asked a question while as many as may wait on it were
+    /// waiting already: refused rather than queued without end (ADR-0045).
+    #[error(
+        "this connection already has {limit} questions waiting, so the Host will not queue another"
+    )]
+    TooManyQuestions { limit: usize },
 }
 
 impl From<InvalidLanguageList> for ActionError {
@@ -1283,6 +1439,7 @@ impl ActionError {
             Self::Manifest { .. } => "manifest",
             Self::Fetch { .. } => "fetch",
             Self::UnknownAddon { .. } => "unknown_addon",
+            Self::AddonDisabled { .. } => "addon_disabled",
             Self::UnknownCatalog { .. } => "unknown_catalog",
             Self::UnknownTitle { .. } => "unknown_title",
             Self::NotDiscoveredTitle { .. } => "not_discovered_title",
@@ -1320,6 +1477,7 @@ impl ActionError {
             Self::UnknownDevice { .. } => "unknown_device",
             Self::Unpaired => "unpaired",
             Self::AlreadyPaired => "already_paired",
+            Self::TooManyQuestions { .. } => "too_many_questions",
         }
     }
 }
@@ -1407,15 +1565,20 @@ mod tests {
             ValidatedAction::SetSubtitleColor(SubtitleColor::parse("#FFCC00").expect("a colour"))
         );
 
-        let scale =
-            Action::parse(r#"{"version":1,"action":{"type":"set_subtitle_scale","scale":1.25}}"#)
-                .expect("a size Action parses")
-                .validate()
-                .expect("1.25 is a size");
-        assert_eq!(
-            scale,
-            ValidatedAction::SetSubtitleScale(SubtitleScale::parse(1.25).expect("a size"))
-        );
+        for valid_scale in [0.25, 1.25, 3.0] {
+            let scale = Action::parse(&format!(
+                r#"{{"version":1,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
+            ))
+            .expect("a size Action parses")
+            .validate()
+            .expect("a scale in 0.25..=3.0 is a size");
+            assert_eq!(
+                scale,
+                ValidatedAction::SetSubtitleScale(
+                    SubtitleScale::parse(valid_scale).expect("a size")
+                )
+            );
+        }
     }
 
     #[test]
@@ -1433,7 +1596,7 @@ mod tests {
             })
         );
 
-        for not_a_scale in [0.49, 2.01, f64::NAN, f64::INFINITY] {
+        for not_a_scale in [0.24, 3.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let refused = Action::SetSubtitleScale { scale: not_a_scale }
                 .validate()
                 .expect_err("that is not a size");
@@ -1524,7 +1687,8 @@ mod tests {
                 "addon":"community.aiostreams",
                 "title":{{"addon":"com.linvo.cinemeta","id":"tt0133093","type":"movie",
                     "name":"The Matrix","poster":"https://images.example.org/matrix.jpg",
-                    "background":"https://images.example.org/matrix-backdrop.jpg"}},
+                    "background":"https://images.example.org/matrix-backdrop.jpg",
+                    "logo":"https://images.example.org/matrix-logo.png"}},
                 "stream":{{"name":"AIOStreams\n1080p","playback":{{"kind":"direct","url":"https://stream.example.org/v/x.mkv"}}}}}}}}"#
         ))
         .expect("a client's own envelope parses");
@@ -1583,6 +1747,7 @@ mod tests {
                     name: "The Matrix".to_owned(),
                     poster: Some("https://images.example.org/matrix.jpg".to_owned()),
                     background: Some("https://images.example.org/matrix-backdrop.jpg".to_owned()),
+                    logo: Some("https://images.example.org/matrix-logo.png".to_owned()),
                 })
                 .expect("a Title a request could name"),
             }
@@ -2360,6 +2525,61 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_switch_stream_action_carries_only_addon_and_stream_and_judges_both() {
+        let envelope = format!(
+            r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
+                "addon":"community.torrentio",
+                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
+        );
+        let validated = Action::parse(&envelope)
+            .expect("switch_stream parses")
+            .validate()
+            .expect("a direct URL with a valid Addon id validates");
+
+        assert!(
+            !validated.is_question(),
+            "switch_stream is a Change Action, never a Question"
+        );
+        let ValidatedAction::SwitchStream { replacement } = validated else {
+            panic!("expected SwitchStream");
+        };
+        assert_eq!(replacement.addon.as_str(), "community.torrentio");
+        assert_eq!(replacement.name.as_deref(), Some("Torrentio\n4K"));
+        assert_eq!(replacement.binge_group.as_deref(), Some("torrentio|4k"));
+
+        // Invalid addon id is refused before the Host touches playback.
+        let bad_addon = Action::parse(&format!(
+            r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
+                "addon":"not an addon id",
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+        ))
+        .expect("parses")
+        .validate();
+        assert!(matches!(bad_addon, Err(ActionError::InvalidAddonId(_))));
+
+        // Invalid Stream URL is refused as Unplayable before the Host touches playback.
+        let bad_url = Action::parse(&format!(
+            r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
+                "addon":"community.torrentio",
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+        ))
+        .expect("parses")
+        .validate();
+        assert!(matches!(bad_url, Err(ActionError::Unplayable(_))));
+
+        // Torrent replacement candidates validate the same way play_stream does.
+        let torrent = Action::parse(&format!(
+            r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
+                "addon":"community.torrentio",
+                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+        ))
+        .expect("parses")
+        .validate()
+        .expect("a torrent candidate validates");
+        assert!(matches!(torrent, ValidatedAction::SwitchStream { .. }));
+    }
+
     /// One hand-written envelope per Action, so that "every Action" is a list a
     /// person can read. Completeness is the macro's job (the generated match is
     /// exhaustive); what this list proves is that every spelling [`Action::SPELLINGS`]
@@ -2380,6 +2600,7 @@ mod tests {
         r#"{"type":"add_addon","url":"https://example.com/manifest.json"}"#,
         r#"{"type":"reorder_addon","id":"community.example","position":1}"#,
         r#"{"type":"remove_addon","id":"community.example"}"#,
+        r#"{"type":"set_addon_enabled","addon":"community.example","enabled":false}"#,
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
         r#"{"type":"clear_tmdb_key"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
@@ -2396,6 +2617,7 @@ mod tests {
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
         r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"set_paused","paused":true}"#,
@@ -2451,11 +2673,17 @@ mod tests {
             .iter()
             .filter(|body| {
                 let envelope = format!(r#"{{"version":{ACTION_VERSION},"action":{body}}}"#);
-                Action::parse(&envelope)
-                    .expect("a listed Action parses")
+                let action = Action::parse(&envelope).expect("a listed Action parses");
+                let raw = action.is_question();
+                let validated = action
                     .validate()
                     .expect("a listed Action validates")
-                    .is_question()
+                    .is_question();
+                assert_eq!(
+                    raw, validated,
+                    "Action::is_question and ValidatedAction::is_question agree on {body}"
+                );
+                validated
             })
             .map(|body| action_spelling(body))
             .collect();
@@ -2675,6 +2903,7 @@ mod tests {
             },
             ActionError::Unpaired,
             ActionError::AlreadyPaired,
+            ActionError::TooManyQuestions { limit: 64 },
         ];
 
         let mut kinds: Vec<&str> = cases.iter().map(ActionError::kind).collect();

@@ -76,6 +76,11 @@ pub struct TitleCard {
     /// The Title's backdrop, where the Addon gave one. Continue watching draws
     /// 16:9 cards, and the poster beside it is portrait.
     pub background: Option<String>,
+    /// The Title's wordmark, where the Addon or TMDB gave one. Continue
+    /// watching Wide cards and the Opening surface draw it offline
+    /// (ADR-0044 §7).
+    #[serde(default)]
+    pub logo: Option<String>,
 }
 
 /// The least of a Title a Continue watching card is drawn from — judged.
@@ -83,8 +88,8 @@ pub struct TitleCard {
 /// Valid by construction: [`TitleStub::parse`] is the only way to make one, and
 /// it refuses a Title whose type and id are not ones a request could name. The
 /// words are bounded the way every word that travels to a client is: a name too
-/// long to hold falls back to the id, and a poster or a backdrop that is not one
-/// is dropped.
+/// long to hold falls back to the id, and a poster, backdrop or logo that is
+/// not one is dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TitleStub {
@@ -95,6 +100,8 @@ pub struct TitleStub {
     name: String,
     poster: Option<String>,
     background: Option<String>,
+    #[serde(default)]
+    logo: Option<String>,
 }
 
 impl TitleStub {
@@ -110,6 +117,7 @@ impl TitleStub {
             name: held(&card.name).unwrap_or_else(|| card.id.clone()),
             poster: held(card.poster.as_deref().unwrap_or_default()),
             background: held(card.background.as_deref().unwrap_or_default()),
+            logo: held(card.logo.as_deref().unwrap_or_default()),
         })
     }
 
@@ -143,6 +151,13 @@ impl TitleStub {
     /// Continue watching draws, where the poster beside it is portrait.
     pub fn background(&self) -> Option<&str> {
         self.background.as_deref()
+    }
+
+    /// The Title's wordmark, where it had one the Host will hold: drawn on
+    /// Continue watching Wide cards and on the Opening surface offline
+    /// (ADR-0044 §7).
+    pub fn logo(&self) -> Option<&str> {
+        self.logo.as_deref()
     }
 }
 
@@ -246,28 +261,30 @@ impl WatchProgress {
         }
     }
 
-    /// The entry as every client is told it, given whether the Addon that
-    /// supplied its Title — where one did — is still configured.
+    /// The entry as every client is told it, given why the Addon that supplied
+    /// its Title — where one did — cannot be asked (`None` when it is configured
+    /// and enabled).
     ///
-    /// The stub is a mark and not a hiding: an entry whose Addon is gone is
-    /// published exactly as it was, with [`UnplayableEntry`] saying why it cannot
-    /// be played now. An entry with **no** Addon behind it — a Discovered Title —
-    /// has no removal to judge and is never marked (ADR-0020).
-    pub fn resume_entry(&self, addon_held: bool) -> ResumeEntry {
+    /// The stub is a mark and not a hiding: an entry whose Addon is gone or
+    /// disabled is published exactly as it was, with [`UnplayableEntry`] saying
+    /// why it cannot be played now (ADR-0015, ADR-0044 §2). An entry with **no**
+    /// Addon behind it — a Discovered Title — has no Addon to judge and is never
+    /// marked (ADR-0020).
+    pub fn resume_entry(&self, reason: Option<UnplayableReason>) -> ResumeEntry {
         ResumeEntry {
             video: Video::keyed(&self.video.id),
             title: self.title.clone(),
             position: self.position,
             duration: self.duration,
             watched: self.watched,
-            unplayable: self.unplayable(addon_held),
+            unplayable: self.unplayable(reason),
         }
     }
 
     /// The Title's Continue watching card, where this entry is the Video the
-    /// Title played last. The same judgement of a removed Addon as
+    /// Title played last. The same judgement of a removed or disabled Addon as
     /// [`WatchProgress::resume_entry`].
-    pub fn continue_entry(&self, addon_held: bool) -> ContinueEntry {
+    pub fn continue_entry(&self, reason: Option<UnplayableReason>) -> ContinueEntry {
         ContinueEntry {
             video: Video::keyed(&self.video.id),
             title: self.title.clone(),
@@ -275,19 +292,17 @@ impl WatchProgress {
             duration: self.duration,
             watched: self.watched,
             up_next: false,
-            unplayable: self.unplayable(addon_held),
+            unplayable: self.unplayable(reason),
         }
     }
 
     /// Why this entry cannot be played now, or `None` when it can.
-    fn unplayable(&self, addon_held: bool) -> Option<UnplayableEntry> {
-        self.title
-            .addon()
-            .filter(|_| !addon_held)
-            .map(|addon| UnplayableEntry {
-                reason: UnplayableReason::AddonRemoved,
-                addon: addon.clone(),
-            })
+    fn unplayable(&self, reason: Option<UnplayableReason>) -> Option<UnplayableEntry> {
+        let addon = self.title.addon()?;
+        reason.map(|reason| UnplayableEntry {
+            reason,
+            addon: addon.clone(),
+        })
     }
 }
 
@@ -389,8 +404,9 @@ pub struct ContinueEntry {
 /// (#274, ADR-0038). A finished Video whose Title is not cached stays on the row
 /// marked watched; once the Title is cached the next Snapshot moves it on.
 ///
-/// `addon_held` judges a card's Addon the way the Snapshot does: a card whose
-/// Addon is gone stays listed, marked unplayable.
+/// `addon_unplayable` judges a card's Addon the way the Snapshot does: a card
+/// whose Addon is gone or disabled stays listed, marked unplayable with
+/// [`UnplayableReason::AddonRemoved`] or [`UnplayableReason::AddonDisabled`].
 ///
 /// A card leaves the row when there is nothing left to continue: a finished
 /// film; a series whose finished Video is the last of its numbered episodes or
@@ -399,7 +415,7 @@ pub struct ContinueEntry {
 pub fn continue_watching(
     progress: &[WatchProgress],
     cached: &[CachedTitle],
-    addon_held: impl Fn(&AddonId) -> bool,
+    addon_unplayable: impl Fn(&AddonId) -> Option<UnplayableReason>,
 ) -> Vec<ContinueEntry> {
     let mut cards: Vec<&WatchProgress> = Vec::new();
     for entry in progress {
@@ -419,11 +435,11 @@ pub fn continue_watching(
         if is_finished_film(card) {
             continue;
         }
-        let addon_held = card.title.addon().is_none_or(&addon_held);
+        let reason = card.title.addon().and_then(&addon_unplayable);
 
         // A Video still being watched is the card, whatever comes after it.
         if !card.watched {
-            entries.push(card.continue_entry(addon_held));
+            entries.push(card.continue_entry(reason));
             continue;
         }
 
@@ -432,13 +448,13 @@ pub fn continue_watching(
         // finished Video stays; a cached list with nothing after it is a series
         // with nothing left to continue, and the card leaves the row.
         let Some(videos) = cached_videos(cached, card) else {
-            entries.push(card.continue_entry(addon_held));
+            entries.push(card.continue_entry(reason));
             continue;
         };
         let Some(next) = next_video(videos, &card.video.id) else {
             continue;
         };
-        entries.push(up_next_entry(card, next, progress, addon_held));
+        entries.push(up_next_entry(card, next, progress, reason));
     }
     entries
 }
@@ -471,7 +487,7 @@ fn up_next_entry(
     card: &WatchProgress,
     video: &Video,
     progress: &[WatchProgress],
-    addon_held: bool,
+    reason: Option<UnplayableReason>,
 ) -> ContinueEntry {
     let watched = progress
         .iter()
@@ -484,7 +500,7 @@ fn up_next_entry(
         duration: watched.and_then(|entry| entry.duration),
         watched: watched.is_some_and(|entry| entry.watched),
         up_next: true,
-        unplayable: card.unplayable(addon_held),
+        unplayable: card.unplayable(reason),
     }
 }
 
@@ -512,7 +528,7 @@ fn is_finished_film(entry: &WatchProgress) -> bool {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UnplayableEntry {
     pub reason: UnplayableReason,
-    /// The Addon that is no longer configured.
+    /// The Addon that is no longer configured or is switched off.
     pub addon: AddonId,
 }
 
@@ -523,6 +539,10 @@ pub enum UnplayableReason {
     /// The Addon that supplied the Title is no longer configured, so the Host
     /// cannot ask it again — and the entry stays listed rather than vanishing.
     AddonRemoved,
+    /// The Addon that supplied the Title is still configured, but switched off
+    /// by the owner (ADR-0044 §2). Re-enabling it restores the entry without
+    /// re-adding the Addon.
+    AddonDisabled,
 }
 
 /// A word a client sent, kept only where it is one the Host will hold and
@@ -556,6 +576,7 @@ mod tests {
             name: name.to_owned(),
             poster: Some("https://images.example.org/bb.jpg".to_owned()),
             background: Some("https://images.example.org/bb-backdrop.jpg".to_owned()),
+            logo: Some("https://images.example.org/bb-logo.png".to_owned()),
         }
     }
 
@@ -599,6 +620,7 @@ mod tests {
                 name: "The Matrix".to_owned(),
                 poster: None,
                 background: None,
+                logo: None,
             })
             .expect("a film the Host will keep"),
             position: Some(8_000.0),
@@ -611,7 +633,7 @@ mod tests {
     }
 
     fn cards(entries: &[WatchProgress]) -> Vec<ContinueEntry> {
-        continue_watching(entries, &[], |_| true)
+        continue_watching(entries, &[], |_| None)
     }
 
     #[test]
@@ -631,6 +653,11 @@ mod tests {
             Some("https://images.example.org/bb-backdrop.jpg"),
             "16:9 Continue watching art rides the card the client handed back"
         );
+        assert_eq!(
+            stub.logo(),
+            Some("https://images.example.org/bb-logo.png"),
+            "the Title's wordmark rides the card for Wide cards and Opening (ADR-0044 §7)"
+        );
     }
 
     #[test]
@@ -644,6 +671,7 @@ mod tests {
             name: "Breaking Bad".to_owned(),
             poster: None,
             background: None,
+            logo: None,
         })
         .expect("a Discovered Title is one the Host will key by its own id");
 
@@ -660,9 +688,18 @@ mod tests {
             updated_at: 1_000,
         };
         assert_eq!(
-            entry.resume_entry(false).unplayable,
+            entry
+                .resume_entry(Some(UnplayableReason::AddonRemoved))
+                .unplayable,
             None,
             "there is no removed Addon where there was no Addon"
+        );
+        assert_eq!(
+            entry
+                .resume_entry(Some(UnplayableReason::AddonDisabled))
+                .unplayable,
+            None,
+            "there is no disabled Addon where there was no Addon"
         );
 
         let was_the_addons = WatchProgress {
@@ -671,7 +708,9 @@ mod tests {
         };
         assert!(
             matches!(
-                was_the_addons.resume_entry(false).unplayable,
+                was_the_addons
+                    .resume_entry(Some(UnplayableReason::AddonRemoved))
+                    .unplayable,
                 Some(UnplayableEntry {
                     reason: UnplayableReason::AddonRemoved,
                     ..
@@ -679,7 +718,19 @@ mod tests {
             ),
             "a Title that did have an Addon keeps the mark when it is gone"
         );
-        assert_eq!(was_the_addons.resume_entry(true).unplayable, None);
+        assert!(
+            matches!(
+                was_the_addons
+                    .resume_entry(Some(UnplayableReason::AddonDisabled))
+                    .unplayable,
+                Some(UnplayableEntry {
+                    reason: UnplayableReason::AddonDisabled,
+                    ..
+                })
+            ),
+            "a Title that did have an Addon wears the disabled mark when it is switched off"
+        );
+        assert_eq!(was_the_addons.resume_entry(None).unplayable, None);
     }
 
     #[test]
@@ -709,6 +760,7 @@ mod tests {
             name: String::new(),
             poster: Some("\u{0}".to_owned()),
             background: Some("\u{0}".to_owned()),
+            logo: Some("\u{0}".to_owned()),
             ..card("One")
         })
         .expect("the Title is still one the Host will key by");
@@ -720,6 +772,41 @@ mod tests {
             None,
             "a backdrop that is not one is not art Continue watching draws"
         );
+        assert_eq!(
+            stub.logo(),
+            None,
+            "a logo with control characters is dropped like poster and background"
+        );
+
+        let too_long = "https://images.example.org/".to_owned() + &"a".repeat(MAX_STRING_LEN);
+        for dropped in [String::new(), too_long] {
+            let stub = TitleStub::parse(&TitleCard {
+                logo: Some(dropped.clone()),
+                ..card("One")
+            })
+            .expect("the Title is still one the Host will key by");
+            assert_eq!(
+                stub.logo(),
+                None,
+                "an empty or overlong logo is dropped: len={}",
+                dropped.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_and_stub_without_logo_deserialize_cleanly_for_backward_compatibility() {
+        let card: TitleCard = serde_json::from_str(
+            r#"{"addon":"com.linvo.cinemeta","id":"tt0903747","type":"series","name":"Breaking Bad","poster":null,"background":null}"#,
+        )
+        .expect("a TitleCard without logo deserializes cleanly");
+        assert_eq!(card.logo, None);
+
+        let stub: TitleStub = serde_json::from_str(
+            r#"{"addon":"com.linvo.cinemeta","id":"tt0903747","type":"series","name":"Breaking Bad","poster":null,"background":null}"#,
+        )
+        .expect("a TitleStub without logo deserializes cleanly");
+        assert_eq!(stub.logo(), None);
     }
 
     #[test]
@@ -733,6 +820,7 @@ mod tests {
                 episode: Some(2),
                 thumbnail: None,
                 air_date: None,
+                description: None,
             }
         );
         assert_eq!(
@@ -744,6 +832,7 @@ mod tests {
                 episode: Some(1),
                 thumbnail: None,
                 air_date: None,
+                description: None,
             },
             "a title id is not always one part, so the numbers read from the right"
         );
@@ -756,6 +845,7 @@ mod tests {
                 episode: None,
                 thumbnail: None,
                 air_date: None,
+                description: None,
             },
             "a film is one Video and carries no episode numbers"
         );
@@ -768,6 +858,7 @@ mod tests {
                 episode: None,
                 thumbnail: None,
                 air_date: None,
+                description: None,
             },
             "two numbers are what an episode is; one is not one"
         );
@@ -876,12 +967,12 @@ mod tests {
     fn an_entry_whose_addon_is_gone_is_published_as_a_stub_rather_than_hidden() {
         let entry = progress();
 
-        let playable = entry.resume_entry(true);
+        let playable = entry.resume_entry(None);
         assert_eq!(playable.unplayable, None);
         assert_eq!(playable.video.season, Some(1));
         assert_eq!(playable.video.episode, Some(2));
 
-        let stub = entry.resume_entry(false);
+        let stub = entry.resume_entry(Some(UnplayableReason::AddonRemoved));
         assert_eq!(
             stub.unplayable,
             Some(UnplayableEntry {
@@ -902,9 +993,27 @@ mod tests {
             "the backdrop is published beside the poster it falls back from"
         );
         assert_eq!(
+            published["title"]["logo"], "https://images.example.org/bb-logo.png",
+            "the wordmark is published beside poster and background (ADR-0044 §7)"
+        );
+        assert_eq!(
             published["updatedAt"],
             serde_json::Value::Null,
             "when it was written is the Host's own bookkeeping and never travels"
+        );
+
+        let disabled = entry.resume_entry(Some(UnplayableReason::AddonDisabled));
+        assert_eq!(
+            disabled.unplayable,
+            Some(UnplayableEntry {
+                reason: UnplayableReason::AddonDisabled,
+                addon: addon(),
+            })
+        );
+        let published_disabled = serde_json::to_value(&disabled).expect("an entry serializes");
+        assert_eq!(
+            published_disabled["unplayable"],
+            serde_json::json!({ "reason": "addon_disabled", "addon": "com.linvo.cinemeta" })
         );
     }
 
@@ -1003,6 +1112,7 @@ mod tests {
                 name: "A film that shares an id".to_owned(),
                 poster: None,
                 background: None,
+                logo: None,
             })
             .expect("a film the Host will keep"),
             ..episode("tt0903747:1:1", 100.0, 1_000, false)
@@ -1025,13 +1135,27 @@ mod tests {
         let cards = continue_watching(
             &[episode("tt0903747:1:2", 100.0, 1_000, false)],
             &[],
-            |_| false,
+            |_| Some(UnplayableReason::AddonRemoved),
         );
 
         assert_eq!(
             cards[0].unplayable,
             Some(UnplayableEntry {
                 reason: UnplayableReason::AddonRemoved,
+                addon: addon(),
+            })
+        );
+
+        let disabled = continue_watching(
+            &[episode("tt0903747:1:2", 100.0, 1_000, false)],
+            &[],
+            |_| Some(UnplayableReason::AddonDisabled),
+        );
+
+        assert_eq!(
+            disabled[0].unplayable,
+            Some(UnplayableEntry {
+                reason: UnplayableReason::AddonDisabled,
                 addon: addon(),
             })
         );
@@ -1071,6 +1195,7 @@ mod tests {
                 name: "Breaking Bad".to_owned(),
                 poster: None,
                 background: None,
+                logo: None,
             })
             .expect("a Discovered Title is one the Host will key"),
             ..episode(video, 2_820.0, 1_000, true)
@@ -1105,16 +1230,22 @@ mod tests {
                 name: "Breaking Bad".to_owned(),
                 poster: None,
                 background: None,
+                logo: Some("https://images.example.org/bb-logo.png".to_owned()),
             })
             .expect("a Discovered Title is one the Host will key"),
             ..episode("tmdb:1396:1:1", 2_820.0, 1_000, true)
         };
 
-        let cards = continue_watching(&[card], &[cached], |_| true);
+        let cards = continue_watching(&[card], &[cached], |_| None);
 
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].video.id, "tmdb:1396:1:2");
         assert!(cards[0].up_next);
+        assert_eq!(
+            cards[0].title.logo(),
+            Some("https://images.example.org/bb-logo.png"),
+            "an Up next ContinueEntry preserves the Title's wordmark logo"
+        );
     }
 
     #[test]
@@ -1125,7 +1256,7 @@ mod tests {
         let cards = continue_watching(
             &[episode("tt0903747:1:9", 2_820.0, 1_000, true)],
             &[cached],
-            |_| true,
+            |_| None,
         );
 
         assert_eq!(cards.len(), 1);

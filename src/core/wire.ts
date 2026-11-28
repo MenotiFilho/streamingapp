@@ -51,7 +51,7 @@ export type Snapshot = {
     audioLanguages: string[];
     /** `#RRGGBB`, uppercase, as the Host normalized it. */
     subtitleColor: string;
-    /** A finite multiplier from 0.5 to 2.0. */
+    /** A finite multiplier from 0.25 to 3.0. */
     subtitleScale: number;
     /**
      * How much of a Stream the Player keeps read ahead: the look-ahead it aims
@@ -433,9 +433,10 @@ export type Protection = {
 };
 
 /**
- * An Addon as the Host publishes it: what it says it offers, and never where its
- * manifest lives — a manifest URL can carry the Addon's credentials.
- * Mirrors `Manifest` in `host-core`.
+ * An Addon as the Host publishes it: what it says it offers and whether it is
+ * enabled, and never where its manifest lives — a manifest URL can carry the
+ * Addon's credentials. Mirrors `AddonSnapshot` in `host-core` (ADR-0009,
+ * ADR-0044 §1–§2).
  */
 export type AddonManifest = {
   id: string;
@@ -446,6 +447,7 @@ export type AddonManifest = {
   catalogs: AddonCatalog[];
   idPrefixes: string[];
   behaviorHints: { configurable: boolean; configurationRequired: boolean };
+  enabled: boolean;
 };
 
 /** One resource an Addon provides. Mirrors `Resource` in `host-core`. */
@@ -554,6 +556,8 @@ export type Video = {
    * it "Airs 12 Nov" without making it unplayable (#269).
    */
   airDate: string | null;
+  /** The episode's synopsis, where the Addon or TMDB gave one (ADR-0044 §6). */
+  description?: string | null;
 };
 
 /**
@@ -606,15 +610,20 @@ export type TitleStub = {
    * from the Host's record rather than from a portrait poster (#73).
    */
   background?: string | null;
+  /**
+   * The Title's wordmark, carried so Continue watching Wide cards and the
+   * Opening surface can draw it offline (ADR-0044 §7).
+   */
+  logo?: string | null;
 };
 
 /** Why a library entry is not one the Host will play. Mirrors `UnplayableReason`. */
-export type UnplayableReason = "addon_removed";
+export type UnplayableReason = "addon_removed" | "addon_disabled";
 
 /** Why a library entry cannot be played now. Mirrors `UnplayableEntry` in `host-core`. */
 export type UnplayableEntry = {
   reason: UnplayableReason;
-  /** The Addon that is no longer configured. */
+  /** The Addon that is no longer configured or is switched off. */
   addon: string;
 };
 
@@ -778,6 +787,8 @@ export type Action =
   // the move is a position in that list, 0-based, judged by the Host (#74).
   | { type: "reorder_addon"; id: string; position: number }
   | { type: "remove_addon"; id: string }
+  // Switch a configured Addon on or off without removing it (ADR-0044 §2).
+  | { type: "set_addon_enabled"; addon: string; enabled: boolean }
   | { type: "set_tmdb_key"; key: string }
   | { type: "clear_tmdb_key" }
   // The Stremio account link (#30): optional, and off until an account is signed
@@ -834,6 +845,15 @@ export type Action =
       // The Title the Video belongs to, as the client was reading it: enough for
       // the Host to record Watch progress against a card (#29).
       title: TitleStub;
+    }
+  // Switch to another Stream for the Video currently playing (ADR-0044 §3):
+  // the Host reads the active Video, TitleStub, and Playback position from its
+  // session, preserves the Title's Hand pick, and starts playing even if
+  // Playback was paused.
+  | {
+      type: "switch_stream";
+      addon: string;
+      stream: Stream;
     }
   | { type: "resume"; video: { type: string; id: string } }
   // Play a Title's Up next (#276): the Host reads which Video that is from its

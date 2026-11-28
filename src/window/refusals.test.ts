@@ -16,6 +16,17 @@ describe("the refusals the Host can send", () => {
     expect(HOST_ERROR_KINDS).toContain("subtitles");
     expect(HOST_ERROR_KINDS).toContain("invalid_position");
     expect(HOST_ERROR_KINDS).toContain("library");
+    expect(HOST_ERROR_KINDS).toContain("addon_disabled");
+  });
+
+  test("a disabled Addon refusal names the Addon", () => {
+    const error = asActionError({
+      kind: "addon_disabled",
+      id: "com.linvo.cinemeta",
+    });
+
+    expect(error.kind).toBe("addon_disabled");
+    expect(explain(error)).toBe('The Addon "com.linvo.cinemeta" is disabled.');
   });
 
   test("a subtitles failure is read as an Addon failure", () => {
@@ -51,10 +62,13 @@ describe("the refusals the Host can send", () => {
       '"#FFFFF" is not a subtitle colour — a colour is "#RRGGBB", like "#FFFF00".',
     );
 
-    const scale = asActionError({ kind: "invalid_subtitle_scale", scale: "2.5" });
+    const scale = asActionError({ kind: "invalid_subtitle_scale", scale: "3.5" });
     expect(explain(scale)).toBe(
-      '"2.5" is not a subtitle size — a size is between 0.5 and 2.0.',
+      '"3.5" is not a subtitle size — a size is between 0.25 and 3.0.',
     );
+
+    const switched = asActionError({ kind: "nothing_playing", control: "switch_stream" });
+    expect(explain(switched)).toBe("Nothing is playing, so the Host cannot switch streams.");
   });
 
   test("a refused language list is read by what is wrong with it", () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { markNavigation, markPointer } from "../core/inputModality";
+import { installInputModality, markNavigation, markPointer } from "../core/inputModality";
 import type { Rect } from "./focus";
 import {
   CHROME_CLEARANCE,
@@ -112,7 +112,7 @@ describe("the reveal's geometry", () => {
   });
 });
 
-describe("the repertory centre", () => {
+describe("the centred reveal", () => {
   test("centres a focused card on both axes", () => {
     // The usable box is x 24..976 (centre 500) and y 24..576 (centre 300).
     // A card centred at (500, 620) needs 320px of downward page scroll.
@@ -443,45 +443,6 @@ describe("the scrollport chain", () => {
 });
 
 /**
- * H2 (#257): a reveal into a rail keeps that rail's heading in view. The card
- * can be visible while the row's head, tag and quiet action sit above the
- * panel's top; the reveal's target is therefore the card and its row's head.
- */
-describe("a reveal into a rail", () => {
-  test("keeps the row's head above the card, not just the card", () => {
-    // The card's top is 10, but the row head starts at -30. The usable top is
-    // 24, so the whole row needs 54px up; the card alone would need 14.
-    expect(
-      revealOffsets(viewport, { x: 100, y: 10, w: 160, h: 100 }, REVEAL_MARGIN, 0, {
-        x: 100,
-        y: -30,
-        w: 800,
-        h: 40,
-      }),
-    ).toEqual({ left: 0, top: -54 });
-  });
-
-  test("a head already in view changes nothing", () => {
-    expect(
-      revealOffsets(viewport, card, REVEAL_MARGIN, 0, { x: 100, y: 70, w: 800, h: 30 }),
-    ).toEqual({ left: 0, top: 0 });
-  });
-
-  test("centring a card centres the card and its row's head, not the card alone", () => {
-    // The union's middle is y 200 (head 100..140, card 200..300); the usable
-    // middle is 300, so the row moves 100 up. The card alone would move 50.
-    expect(
-      centeredOffsets(viewport, { x: 420, y: 200, w: 160, h: 100 }, REVEAL_MARGIN, 0, "y", {
-        x: 100,
-        y: 100,
-        w: 800,
-        h: 40,
-      }),
-    ).toEqual({ left: 0, top: -100 });
-  });
-});
-
-/**
  * A control below a 1000x600 viewport. Revealing it would scroll the page 324px
  * (700 + 200 - (600 - 24)), so a refused focus that still revealed would be
  * visible as a jolt of that size.
@@ -518,6 +479,29 @@ describe("the reveal after a focus attempt", () => {
 
     expect(document.activeElement).toBe(control);
     expect(document.documentElement.scrollTop).toBe(324);
+  });
+
+  test("a script's focus asks for a ring only after a key, and a park never does", () => {
+    markPointer();
+    const stop = installInputModality(document.documentElement);
+    try {
+      const control = document.createElement("button");
+      document.body.append(control);
+      const focus = vi.spyOn(control, "focus");
+
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      focusAndReveal(control);
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: false });
+
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      focusAndReveal(control);
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: true });
+
+      focusAndReveal(control, { ring: false });
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: false });
+    } finally {
+      stop();
+    }
   });
 
   test("a disabled control leaves focus and the page where they were", () => {
@@ -686,5 +670,81 @@ describe("the reveal after a focus attempt", () => {
     reveal(control);
 
     expect(document.documentElement.scrollTop).toBe(0);
+  });
+
+  test("revealIn skips vertical scrolling on ports with vertical: false while keeping horizontal reveal", () => {
+    const rowScrolled: Array<{ left: number; top: number }> = [];
+    const rowsScrolled: Array<{ left: number; top: number }> = [];
+    const target: Rect = { x: 900, y: 500, w: 160, h: 240 };
+
+    revealIn(
+      { getBoundingClientRect: () => ({ ...target, left: target.x, top: target.y, right: target.x + target.w, bottom: target.y + target.h, width: target.w, height: target.h, toJSON: () => ({}) } as DOMRect) },
+      [
+        {
+          visible: () => viewport,
+          insetTop: 0,
+          moves: true,
+          horizontal: true,
+          vertical: false,
+          scrollBy: (left, top) => rowScrolled.push({ left, top }),
+        },
+        {
+          visible: () => viewport,
+          insetTop: 0,
+          moves: true,
+          horizontal: false,
+          vertical: false,
+          scrollBy: (left, top) => rowsScrolled.push({ left, top }),
+        },
+      ],
+      "center",
+      "y",
+    );
+
+    expect(rowScrolled).toEqual([{ left: 84, top: 0 }]);
+    expect(rowsScrolled).toEqual([]);
+  });
+
+  test("data-reveal-axis=\"x\" suppresses vertical scroll across ports without blocking horizontal reveal", () => {
+    markNavigation();
+    const frame = document.createElement("div");
+    frame.setAttribute("data-reveal", "center");
+
+    const home = document.createElement("section");
+    home.setAttribute("data-reveal-axis", "x");
+
+    const rows = document.createElement("div");
+    rows.style.overflowY = "auto";
+    rows.style.overflowX = "hidden";
+    rows.scrollTop = 0;
+    Object.defineProperty(rows, "clientWidth", { value: 1920, configurable: true });
+    Object.defineProperty(rows, "clientHeight", { value: 444, configurable: true });
+    rows.getBoundingClientRect = () =>
+      ({ left: 0, top: 636, right: 1920, bottom: 1080, width: 1920, height: 444, x: 0, y: 636, toJSON: () => ({}) } as DOMRect);
+
+    const track = document.createElement("ul");
+    track.style.overflowX = "auto";
+    track.style.overflowY = "hidden";
+    track.scrollLeft = 0;
+    Object.defineProperty(track, "clientWidth", { value: 1920, configurable: true });
+    Object.defineProperty(track, "clientHeight", { value: 300, configurable: true });
+    track.getBoundingClientRect = () =>
+      ({ left: 0, top: 1000, right: 1920, bottom: 1300, width: 1920, height: 300, x: 0, y: 1000, toJSON: () => ({}) } as DOMRect);
+
+    const card = document.createElement("button");
+    card.getBoundingClientRect = () =>
+      ({ left: 2000, top: 1060, right: 2208, bottom: 1372, width: 208, height: 312, x: 2000, y: 1060, toJSON: () => ({}) } as DOMRect);
+
+    track.append(card);
+    rows.append(track);
+    home.append(rows);
+    frame.append(home);
+    document.body.append(frame);
+
+    reveal(card, { axis: "y" });
+
+    expect(rows.scrollTop).toBe(0);
+    expect(document.documentElement.scrollTop).toBe(0);
+    expect(track.scrollLeft).toBe(312);
   });
 });

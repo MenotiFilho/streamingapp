@@ -31,6 +31,7 @@ export const HOST_ERROR_KINDS = [
   "manifest",
   "fetch",
   "unknown_addon",
+  "addon_disabled",
   "unknown_catalog",
   "unknown_title",
   "not_discovered_title",
@@ -65,6 +66,7 @@ export const HOST_ERROR_KINDS = [
   "unknown_device",
   "unpaired",
   "already_paired",
+  "too_many_questions",
   "invalid_discover",
   "invalid_search",
   "no_tmdb_credential",
@@ -89,7 +91,8 @@ export type Control =
   | "crop"
   | "aspect"
   | "next_episode"
-  | "previous_episode";
+  | "previous_episode"
+  | "switch_stream";
 
 /**
  * Why an Action was not taken, in the Host's own vocabulary, plus the client's
@@ -133,6 +136,8 @@ export type ActionError = {
   count?: number;
   /** The most languages a list may hold, on a refused list. */
   max?: number;
+  /** How many questions may wait on one connection, on a refused question. */
+  limit?: number;
   /** The control a refusal is about, where the refusal is about one. */
   control?: Control;
   /** The pairing code a refusal names, where the refusal is about one. */
@@ -195,7 +200,7 @@ export function explain(error: ActionError): string {
     case "invalid_subtitle_color":
       return `${JSON.stringify(error.color)} is not a subtitle colour — a colour is "#RRGGBB", like "#FFFF00".`;
     case "invalid_subtitle_scale":
-      return `${JSON.stringify(error.scale)} is not a subtitle size — a size is between 0.5 and 2.0.`;
+      return `${JSON.stringify(error.scale)} is not a subtitle size — a size is between 0.25 and 3.0.`;
     case "invalid_stream_buffer":
       return `The Host will not keep that Stream buffer${error.detail ? `: ${error.detail}` : ""}.`;
     case "invalid_torrent_cache":
@@ -235,6 +240,8 @@ export function explain(error: ActionError): string {
       return `The Host could not fetch that Addon${error.detail ? `: ${error.detail}` : ""}.`;
     case "unknown_addon":
       return `No Addon with the id ${JSON.stringify(error.id)} is configured.`;
+    case "addon_disabled":
+      return `The Addon ${JSON.stringify(error.id)} is disabled.`;
     case "unknown_catalog":
       return `The Addon ${JSON.stringify(error.addon)} offers no catalog ${error.catalog?.type ?? "?"}/${error.catalog?.id ?? "?"}.`;
     case "unknown_title":
@@ -317,6 +324,8 @@ export function explain(error: ActionError): string {
       return "This connection has not paired, so the Host will only take a pairing.";
     case "already_paired":
       return "This connection has already paired; a device pairs by being unpaired.";
+    case "too_many_questions":
+      return `The Host already has ${error.limit} questions waiting from this device — wait for some answers, then try again.`;
     case "unreachable":
       return `The window could not reach the Host${error.detail ? `: ${error.detail}` : ""}.`;
     case "answer":
@@ -359,6 +368,8 @@ function controlWords(control: Control | undefined): string {
       return "play the next episode";
     case "previous_episode":
       return "play the previous episode";
+    case "switch_stream":
+      return "switch streams";
     default:
       return "do that";
   }
