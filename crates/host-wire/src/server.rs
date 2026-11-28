@@ -717,6 +717,46 @@ impl RevisionSink for ConnectionRevisions {
     }
 }
 
+/// One question's way to be told a revised Answer: held until the question's
+/// Reply is queued, and passed straight on after that.
+///
+/// `dispatch` can start a refresh that comes back before the worker has the
+/// Response, and a client drops a revision of a Title it has not been answered
+/// with yet (ADR-0045 §2).
+struct AfterReply {
+    /// What is waiting for the Reply; nothing, once it is queued.
+    held: Mutex<Option<Vec<Answer>>>,
+    onward: Arc<dyn RevisionSink>,
+}
+
+impl AfterReply {
+    fn new(onward: Arc<dyn RevisionSink>) -> Arc<Self> {
+        Arc::new(Self {
+            held: Mutex::new(Some(Vec::new())),
+            onward,
+        })
+    }
+
+    /// The Reply is queued: hand on what was held, and hold nothing more.
+    fn release(&self) {
+        let mut held = self.held.lock().expect("nothing panics while revising");
+        // Still under the lock, so a revision arriving now cannot pass these.
+        for answer in held.take().into_iter().flatten() {
+            self.onward.revise(answer);
+        }
+    }
+}
+
+impl RevisionSink for AfterReply {
+    fn revise(&self, answer: Answer) {
+        let mut held = self.held.lock().expect("nothing panics while revising");
+        match held.as_mut() {
+            Some(waiting) => waiting.push(answer),
+            None => self.onward.revise(answer),
+        }
+    }
+}
+
 /// What a connection is owed for what it has asked as the device it is now: its
 /// questions' Replies, and the Answers revised after them.
 ///
@@ -762,8 +802,9 @@ impl Drop for Owed {
     }
 }
 
-/// Write every revised Answer, and every question's Reply or Refusal, that has
-/// arrived for this connection — to a device the Host knows now and to no other.
+/// Write every question's Reply or Refusal, and then every revised Answer, that
+/// has arrived for this connection — to a device the Host knows now and to no
+/// other.
 ///
 /// Answers whether the connection is still wanted, as [`push`] does: a question
 /// asked before a revoke may well be answered after it.
@@ -773,11 +814,15 @@ fn send_owed(
     paired: &Option<Arc<Paired>>,
     socket: &mut WebSocket<TcpStream>,
 ) -> io::Result<bool> {
-    let revised = owed
+    // Taken before the Replies are read: a question's revisions are queued
+    // after its Reply, so the Reply of each one taken here has been written
+    // already or is read below, and goes first.
+    let revised: Vec<_> = owed
         .revisions
         .try_iter()
-        .map(|answer| ServerFrame::Revision(Box::new(answer)));
-    for frame in revised.chain(owed.replies.try_iter()) {
+        .map(|answer| ServerFrame::Revision(Box::new(answer)))
+        .collect();
+    for frame in owed.replies.try_iter().chain(revised) {
         let known = paired
             .as_ref()
             .is_some_and(|paired| paired.still_known(&**surface));
@@ -900,17 +945,19 @@ fn answer_question(surface: &Arc<dyn Surface>, job: QuestionJob) {
     if job.asking.abandoned.load(Ordering::SeqCst) || !job.asker.still_known(&**surface) {
         return;
     }
-    let frame = dispatch_question(surface, &job.asking.revisions, job.id, job.action);
+    let revisions = AfterReply::new(job.asking.revisions.clone());
+    let frame = dispatch_question(surface, revisions.clone(), job.id, job.action);
     let _ = job.asking.replies.send(frame);
+    revisions.release();
 }
 
 fn dispatch_question(
     surface: &Arc<dyn Surface>,
-    revisions: &Arc<dyn RevisionSink>,
+    revisions: Arc<dyn RevisionSink>,
     id: u64,
     action: Action,
 ) -> ServerFrame {
-    match surface.dispatch(action, revisions.clone()) {
+    match surface.dispatch(action, revisions) {
         Ok(mut response) => {
             // The Snapshots were already published by the `Surface` that took
             // the Action; the connection receives them through `push`.
@@ -1021,7 +1068,7 @@ mod tests {
 
     use host_core::{
         AddonProvider, DeviceName, FixtureClock, FixtureFetcher, FixturePlayer, Host,
-        InMemorySecretStore, InMemoryStore, WIRE_VERSION,
+        InMemorySecretStore, InMemoryStore, Title, TitleKey, WIRE_VERSION,
     };
     use serde_json::{json, Value};
 
@@ -1416,5 +1463,168 @@ mod tests {
                 .expect("every queued question answers");
             assert!(matches!(frame, ServerFrame::Reply { .. }));
         }
+    }
+
+    /// A revised Answer a test can tell apart by its Title's name.
+    fn revised(name: &str) -> Answer {
+        Answer::Revision(Box::new(Title {
+            addon: None,
+            id: "tmdb:1".to_owned(),
+            key: TitleKey::Tmdb { id: 1 },
+            r#type: "movie".to_owned(),
+            name: name.to_owned(),
+            poster: None,
+            background: None,
+            logo: None,
+            description: None,
+            release_info: None,
+            runtime: None,
+            imdb_rating: None,
+            genres: Vec::new(),
+            videos: Vec::new(),
+        }))
+    }
+
+    /// The next frame the Host wrote, past any pings.
+    fn next_frame(socket: &mut WebSocket<TcpStream>) -> Value {
+        loop {
+            if let Message::Text(text) = socket.read().expect("the Host is still answering") {
+                return serde_json::from_str(&text).expect("the Host writes JSON");
+            }
+        }
+    }
+
+    /// A Host whose refresh comes back before the open that queued it has
+    /// answered: it revises the asker from inside `dispatch`, hands the test
+    /// that sink, and holds the Response until it is let through.
+    struct Hasty {
+        asked_tx: Sender<Arc<dyn RevisionSink>>,
+        gate_rx: Mutex<Receiver<()>>,
+    }
+
+    impl Surface for Hasty {
+        fn dispatch(
+            &self,
+            _action: Action,
+            revisions: Arc<dyn RevisionSink>,
+        ) -> Result<Response, ActionError> {
+            revisions.revise(revised("Early"));
+            let _ = self.asked_tx.send(revisions);
+            let _ = self.gate_rx.lock().expect("gate mutex").recv();
+            Ok(Response {
+                snapshots: Vec::new(),
+                answer: None,
+            })
+        }
+
+        fn device(&self, _token: &DeviceToken) -> Option<DeviceSummary> {
+            Some(phone())
+        }
+
+        fn snapshot(&self) -> Snapshot {
+            snapshot()
+        }
+    }
+
+    #[test]
+    fn a_questions_revision_follows_its_reply() {
+        let (asked_tx, asked) = mpsc::channel();
+        let (release, gate_rx) = mpsc::channel();
+        let (mut client, serving) = serve_one(
+            Arc::new(Hasty {
+                asked_tx,
+                gate_rx: Mutex::new(gate_rx),
+            }),
+            PING_EVERY,
+        );
+        client.write_all(UPGRADE).expect("the request is sent");
+        let head = response_head(&mut client);
+        assert!(head.starts_with("HTTP/1.1 101"), "{head:?}");
+
+        let mut socket = WebSocket::from_raw_socket(client, Role::Client, None);
+        let hello = json!({ "version": WIRE_VERSION, "hello": { "token": "a".repeat(43) } });
+        let question =
+            json!({ "version": WIRE_VERSION, "id": 10, "command": { "type": "library" } });
+        for frame in [&hello, &question] {
+            socket
+                .send(Message::Text(frame.to_string().into()))
+                .expect("the Host is listening");
+        }
+        let sink = asked
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the question reaches the Host");
+
+        // Two more greetings: the connection thread writes what it owes after
+        // answering the first and before reading the second, so a revision it
+        // was willing to send ahead of the Reply is here by the last Welcome.
+        for _ in 0..2 {
+            socket
+                .send(Message::Text(hello.to_string().into()))
+                .expect("the Host is listening");
+        }
+        let mut welcomes = 0;
+        while welcomes < 3 {
+            let frame = next_frame(&mut socket);
+            assert!(
+                frame.get("revision").is_none(),
+                "a revision went ahead of its Reply: {frame}"
+            );
+            welcomes += usize::from(frame.get("welcome").is_some());
+        }
+
+        release.send(()).expect("release the question");
+        let mut owed = std::iter::from_fn(|| Some(next_frame(&mut socket)))
+            .filter(|frame| frame.get("id").is_some() || frame.get("revision").is_some());
+        let reply = owed.next().expect("the Reply");
+        assert_eq!(reply["id"], 10, "the Reply comes first: {reply}");
+        let early = owed.next().expect("the held revision");
+        assert_eq!(early["revision"]["revision"]["name"], "Early", "{early}");
+
+        // After the Reply, a revision goes straight through.
+        sink.revise(revised("Late"));
+        let late = owed.next().expect("the later revision");
+        assert_eq!(late["revision"]["revision"]["name"], "Late", "{late}");
+
+        drop(socket);
+        serving.join().expect("the connection's thread ends");
+    }
+
+    #[test]
+    fn a_reply_and_a_revision_owed_together_are_written_reply_first() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let client =
+            TcpStream::connect(listener.local_addr().expect("an address")).expect("connects");
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("the client can be given a read timeout");
+        let (accepted, _) = listener.accept().expect("accepts");
+        let mut host = WebSocket::from_raw_socket(accepted, Role::Server, None);
+        let mut client = WebSocket::from_raw_socket(client, Role::Client, None);
+        let surface: Arc<dyn Surface> = Arc::new(Roomy {
+            device: phone(),
+            state: snapshot(),
+        });
+        let paired = Some(Arc::new(Paired {
+            id: phone().id,
+            token: DeviceToken::parse(&"a".repeat(43)).expect("a device token"),
+            name: "Phone".to_owned(),
+        }));
+
+        let owed = Owed::new();
+        owed.asking
+            .replies
+            .send(ServerFrame::Reply {
+                id: 10,
+                response: Response {
+                    snapshots: Vec::new(),
+                    answer: None,
+                },
+            })
+            .expect("the connection is owed a Reply");
+        owed.asking.revisions.revise(revised("Early"));
+
+        assert!(send_owed(&surface, &owed, &paired, &mut host).expect("both are written"));
+        assert_eq!(next_frame(&mut client)["id"], 10);
+        assert!(next_frame(&mut client).get("revision").is_some());
     }
 }

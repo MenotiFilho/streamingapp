@@ -43,6 +43,15 @@ Because questions resolve concurrently with the connection loop, a `Reply` or
 subsequent `Welcome`, `Snapshot`, or `Revision`. Clients already correlate every
 command answer by `id` (`ClientFrame::Command.id`).
 
+A question's revisions follow its Reply
+([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md) §2).
+`dispatch` can start a refresh that comes back before the worker has the
+Response, and a client drops a revision of a Title it has not been answered with
+yet. The sink a worker hands to `dispatch` therefore holds revisions until the
+Reply is queued and passes later ones straight on, and the connection thread
+writes the Replies it owes before the revisions. A Change needs neither: its
+Reply is written before the connection thread looks for revisions.
+
 ## 3. A revoke or an unpairing drops what was asked
 
 [ADR-0017](0017-pairing-and-the-wire-protocol.md) §6 cuts a revoked device off
