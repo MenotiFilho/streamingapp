@@ -316,7 +316,9 @@ to three genres separated by dots.
 - **See all card**: the last item of a Home or Search row's track, in the shape
   of its cards (208×312, or 400×225 in Continue watching): surface-2, radius 16, a
   caret and **See all**. It is a control, so focus fills it white and it doesn't
-  scale. It is the arrows' and the D-pad's way to the row's grid.
+  scale. It is the arrows' and the D-pad's way to the row's grid. When no
+  Continue watching entry is playable it is that row's one stop, and Down from
+  the hero and Up from the first Catalog row go to it.
 
 ### Controls
 

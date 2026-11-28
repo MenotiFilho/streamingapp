@@ -460,6 +460,66 @@ describe("Marquee Home hero rotation and actions", () => {
   });
 });
 
+/** A shell for a Home the test frames itself. */
+function renderlessShell(home: HomeStore): Omit<ShellContextValue, "snapshot" | "setBaseIntentHandler"> {
+  return {
+    session: quietSession(),
+    error: null,
+    destination: "home",
+    chosenDestination: true,
+    popover: null,
+    unplayable: new Set<string>(),
+    pending: new Set<string>(),
+    markUnplayable: vi.fn(),
+    choose: vi.fn(),
+    push: vi.fn(() => "l1"),
+    remove: vi.fn(),
+    levelExists: vi.fn(() => true),
+    pop: vi.fn(),
+    back: vi.fn(),
+    ask: firstPage,
+    take: vi.fn(async () => null),
+    hint: vi.fn(),
+    home,
+    setIntentHandler: vi.fn(),
+  };
+}
+
+/**
+ * jsdom has no layout. Home's three bands are stacked, and a band's controls sit
+ * side by side in the order they are drawn: a card that takes no focus still
+ * takes its column.
+ */
+function layOutHomeBands() {
+  const bands: Record<string, [number, number]> = {
+    "home-hero": [0, 400],
+    "home-continue": [420, 250],
+    "home-row:cinemeta/movie/top": [700, 330],
+  };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ): DOMRect {
+    const region = this.closest<HTMLElement>("[data-region]");
+    const band = bands[region?.dataset.region ?? ""];
+    let [left, top, width, height] = [0, 0, 1920, 1080];
+    if (region?.dataset.region === "rail") {
+      width = 100;
+    } else if (band) {
+      [left, top, width, height] = [168, band[0], 1700, band[1]];
+      if (this !== region) {
+        const track = region!.querySelector(".mq-row-track") ?? region!;
+        const controls = Array.from(track.querySelectorAll("button"));
+        const column = region!.dataset.region === "home-continue" ? 420 : 220;
+        left += Math.max(0, controls.indexOf(this as HTMLButtonElement)) * column;
+        width = column - 20;
+      }
+    }
+    const right = left + width;
+    const bottom = top + height;
+    return { x: left, y: top, left, top, right, bottom, width, height, toJSON: () => ({}) };
+  });
+}
+
 describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
   it("keeps Home in rotating page layout under pointer modality even on card hover or focus", async () => {
     markPointer();
@@ -517,6 +577,76 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Watch now" })),
     );
+  });
+
+  it("keeps an all-unplayable Continue watching row's See all on the arrows' way down and up", async () => {
+    markNavigation();
+    layOutHomeBands();
+    const home = new HomeStore(firstPage);
+    let baseIntent: ((intent: Intent) => boolean) | null = null;
+    const value: ShellContextValue = {
+      ...renderlessShell(home),
+      snapshot: {
+        ...BASE_SNAPSHOT,
+        continueWatching: ["tt10:2:3", "tt10:2:4"].map((id) =>
+          resumeEntry({
+            video: { ...resumeEntry().video, id },
+            unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+          }),
+        ),
+      },
+      setBaseIntentHandler: vi.fn((handler) => {
+        baseIntent = handler as typeof baseIntent;
+        return () => {
+          if (baseIntent === handler) {
+            baseIntent = null;
+          }
+        };
+      }),
+    };
+    render(
+      <MotionConfig reducedMotion="always">
+        <ShellContext.Provider value={value}>
+          <MarqueeFrame
+            destination="home"
+            onChooseDestination={() => {}}
+            levels={[]}
+            onBack={() => {}}
+            onBaseIntent={(intent) => baseIntent?.(intent) ?? false}
+            screen={<MarqueeHome />}
+          />
+        </ShellContext.Provider>
+      </MotionConfig>,
+    );
+    await flush();
+
+    const press = (key: "ArrowDown" | "ArrowUp") =>
+      act(() => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key });
+      });
+    const watchNow = screen.getByRole("button", { name: "Watch now" });
+    const seeAll = screen.getByTestId("see-all-card-continue");
+    act(() => watchNow.focus());
+
+    press("ArrowDown");
+    expect(document.activeElement).toBe(seeAll);
+    expect(heroMode()).toBe("following");
+    expect(screen.getByRole("heading", { name: "The Last of Us" })).toBeInTheDocument();
+
+    press("ArrowDown");
+    expect(screen.getByTestId("home-row-cinemeta/movie/top")).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+
+    press("ArrowUp");
+    expect(document.activeElement).toBe(seeAll);
+    expect(heroMode()).toBe("following");
+
+    press("ArrowUp");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Watch now" })),
+    );
+    expect(heroMode()).toBe("rotating");
   });
 
   it("clears pendingHeroFocus when Featured disappears so re-enabling Featured does not steal focus", async () => {
@@ -579,26 +709,8 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
     let registeredIntent: ((intent: Intent) => boolean) | null =
       null;
     const value: ShellContextValue = {
-      session: quietSession(),
+      ...renderlessShell(home),
       snapshot: { ...BASE_SNAPSHOT, continueWatching: [resumeEntry()] },
-      error: null,
-      destination: "home",
-      chosenDestination: true,
-      popover: null,
-      unplayable: new Set<string>(),
-      pending: new Set<string>(),
-      markUnplayable: vi.fn(),
-      choose: vi.fn(),
-      push: vi.fn(() => "l1"),
-      remove: vi.fn(),
-      levelExists: vi.fn(() => true),
-      pop: vi.fn(),
-      back: vi.fn(),
-      ask: firstPage,
-      take: vi.fn(async () => null),
-      hint: vi.fn(),
-      home,
-      setIntentHandler: vi.fn(),
       setBaseIntentHandler: vi.fn((handler) => {
         registeredIntent = handler as typeof registeredIntent;
         return () => {

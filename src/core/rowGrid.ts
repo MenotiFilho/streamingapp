@@ -1,6 +1,6 @@
 /**
  * A row opened as a whole grid, *See all* (#391; ADR-0036 §5, restored by
- * ADR-0043 §3).
+ * ADR-0043 §5).
  *
  * The grid holds no cards of its own. It names the row it was opened from and
  * reads that row from the Session store the row itself reads, so a page the grid

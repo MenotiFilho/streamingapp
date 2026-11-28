@@ -16,14 +16,18 @@ import { explain } from "../../core/errors";
 import { addonLabel, featuredRow } from "../../core/home";
 import {
   MARQUEE_HERO_SLIDES,
+  continueRowHeroTarget,
+  entersUnplayableContinueRow,
   heroDisplayFor,
   heroMode,
   heroRotatesInMode,
   heroTransitionOnFocus,
   heroWatchIntent,
+  homeRowRegionId,
   homeUsesPageLayout,
   marqueeHomeEmptyState,
   shouldReturnToRotatingHero,
+  topHomeRowId,
   wideCardNote,
   type HeroFocusTarget,
   type MarqueeHeroMode,
@@ -187,29 +191,27 @@ export function MarqueeHome() {
     return () => window.clearInterval(timer);
   }, [rotating, featuredMetas.length]);
 
-  // Identify the first row that actually owns a focusable card, so pressing Up
-  // from it returns focus to the rotating hero's Watch now button.
-  const firstFocusableRowId = useMemo(() => {
-    if (continueWatching.some((entry) => resumable(entry))) {
-      return "home-continue";
-    }
-    for (const row of visibleRows) {
-      if (row.metas.length > 0) {
-        return `home-row:${keyOf(row)}`;
-      }
-    }
-    return null;
-  }, [continueWatching, visibleRows]);
+  // Pressing Up from this row returns focus to the rotating hero's Watch now.
+  const firstFocusableRowId = topHomeRowId({ continueWatching, rows: visibleRows });
 
   useEffect(() => {
     const clear = setBaseIntentHandler((intent) => {
-      if (intent !== "up" || currentHeroMode !== "following") {
-        return false;
-      }
       const active = document.activeElement;
       const activeRegion =
         active instanceof HTMLElement ? active.closest("[data-region]") : null;
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
+      if (
+        entersUnplayableContinueRow({ intent, activeRowId, continueWatching, rows: visibleRows })
+      ) {
+        markNavigation();
+        focusAndReveal(
+          rowNodes.current.get("home-continue")?.querySelector<HTMLElement>(".mq-see-all-card"),
+        );
+        return true;
+      }
+      if (intent !== "up" || currentHeroMode !== "following") {
+        return false;
+      }
       if (
         !shouldReturnToRotatingHero({
           mode: currentHeroMode,
@@ -227,7 +229,7 @@ export function MarqueeHome() {
       return true;
     });
     return clear;
-  }, [currentHeroMode, firstFocusableRowId, setBaseIntentHandler]);
+  }, [continueWatching, currentHeroMode, firstFocusableRowId, setBaseIntentHandler, visibleRows]);
 
   const attachRow = useCallback((id: string) => (node: HTMLElement | null) => {
     if (node) {
@@ -518,10 +520,7 @@ export function MarqueeHome() {
       focusInRow(event.currentTarget, rowId, heroTarget),
   });
 
-  const lastPlayable = continueWatching.filter((entry) => resumable(entry)).at(-1);
-  const continueHeroTarget: HeroFocusTarget | null = lastPlayable
-    ? { kind: "continue", entry: lastPlayable }
-    : null;
+  const continueHeroTarget = continueRowHeroTarget(continueWatching);
   const openContinueGrid = () => openGrid({ kind: "continue" }, "Continue watching");
 
   const rowsShift = currentHeroMode === "rotating" ? 1 : 0;
@@ -747,7 +746,7 @@ export function MarqueeHome() {
           const isAnswered = answered.has(key);
           const source = addonLabel(snapshot, row.addon);
           const items = homeRailItems(row, paged.has(key));
-          const rowRegionId = `home-row:${key}`;
+          const rowRegionId = homeRowRegionId(key);
           const rowTitle = `${row.name} (${source})`;
           const lastItem = items.at(-1);
           const seeAllProps = seeAllFocusProps(
