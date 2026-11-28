@@ -42,11 +42,14 @@ modality (WCAG 2.4.7, amended #392) so keyboard traversal stays visible without
 entering navigation or following mode; text inputs stay clean on both clicks
 and `Tab`, and `:hover` stays under the pointer. The browser also counts a
 script's focus as `:focus-visible` at launch and after a click on empty space,
-so a programmatic focus in pointer modality asks for no ring
-(`focusVisible: false`) unless a key was pressed since the last pointer input. The selected-state branches —
-`aria-pressed`, `aria-current`, a chosen chip — are never gated. A selected
-control is a state, not a focus decoration, and it must keep saying what it is
-when the mouse chose it.
+and drops it when a `Tab` closes a popover and focus is put back, so a
+programmatic focus in pointer modality says which it wants (`focusVisible`): a
+ring only when a key was pressed since the last pointer input, and never when
+the hidden OSD parks focus on the picture. The picture rings only when keyboard
+focus is on it and the OSD is up. Text inputs show their caret alone. The
+selected-state branches — `aria-pressed`, `aria-current`, a chosen chip — are
+never gated. A selected control is a state, not a focus decoration, and it must
+keep saying what it is when the mouse chose it.
 
 The focus still moves. The browser's native focus is what a click on a button
 does, and the focus engine still remembers the control for the D-pad, Back and a

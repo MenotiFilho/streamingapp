@@ -186,10 +186,12 @@ intents enter navigation modality, while `Tab`, `Shift+Tab`, `Enter`, and
 keyboard Back (`Escape`/`Backspace`) stay in pointer modality without forcing
 navigation decoration or Home's following mode. Under pointer modality, `Tab`
 and `Shift+Tab` paint `:focus-visible` using the kit's focus treatment (and
-expand the nav rail when tabbed into), while text inputs stay clean and a mouse
-click paints no focus ring. A click, wheel scroll, or mouse move returns to
-pointer modality. Hovering never moves focus, scrolls, swaps the hero, or expands
-the rail over content. When focus is shown, it follows three rules, by kind:
+expand the nav rail when tabbed into), while text inputs show their caret alone
+and a mouse click paints no focus ring. The player's picture rings just inside
+its edges, and only while the OSD is up. A click, wheel scroll, or mouse move
+returns to pointer modality. Hovering never moves focus, scrolls, swaps the
+hero, or expands the rail over content. When focus is shown, it follows three
+rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
   dropdown, a category item): the fill turns **white** and the content turns ink.

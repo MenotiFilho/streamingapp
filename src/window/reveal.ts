@@ -388,6 +388,18 @@ export function onRevealed(listener: RevealedListener): () => void {
 }
 
 /**
+ * The options of a script's focus. In pointer modality the browser guesses at
+ * `:focus-visible` — it rings at launch and after a click on empty space, and
+ * drops the ring when a `Tab` closes a popover and focus is put back — so the
+ * last input decides instead: only a keyboard user is owed that ring (ADR-0037).
+ */
+export function scriptFocusOptions({ ring = true }: { ring?: boolean } = {}): FocusOptions {
+  return inputModality() === "pointer"
+    ? { preventScroll: true, focusVisible: ring && lastInputWasKeyboard() }
+    : { preventScroll: true };
+}
+
+/**
  * Paint focus the one way the shell does: put focus there without the
  * browser's own scroll, then reveal it with the margin (#127). The focus moves
  * outside the focus engine go through here. A no-op when there is no control,
@@ -399,18 +411,12 @@ export function onRevealed(listener: RevealedListener): () => void {
  */
 export function focusAndReveal(
   control: HTMLElement | null | undefined,
-  options: RevealOptions = {},
+  options: RevealOptions & { ring?: boolean } = {},
 ): void {
   if (!control) {
     return;
   }
-  // The browser counts a script's focus as `:focus-visible` at launch and after
-  // a click on empty space; only a keyboard user is owed that ring (ADR-0037).
-  control.focus(
-    inputModality() === "pointer" && !lastInputWasKeyboard()
-      ? { preventScroll: true, focusVisible: false }
-      : { preventScroll: true },
-  );
+  control.focus(scriptFocusOptions(options));
   // Focus can be refused — a hidden, disabled, inert or detached control — and
   // its 0x0 rectangle would read as above/left of the margin, jolting the page
   // for a focus that never landed. A wrapper may delegate its focus to a child,

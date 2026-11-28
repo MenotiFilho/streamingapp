@@ -17,7 +17,7 @@ import {
 } from "../core/input";
 import { inputModality, markNavigation } from "../core/inputModality";
 import { firstFocusable, focusOf, readLevel } from "./layout";
-import { focusLanded, onRevealed, reveal, type RevealAxis } from "./reveal";
+import { focusLanded, onRevealed, reveal, scriptFocusOptions, type RevealAxis } from "./reveal";
 import { useGamepad } from "./useGamepad";
 
 type Remembered = Focus & { element: HTMLElement | null };
@@ -156,7 +156,7 @@ export function useSpatialFocus({
    */
   const focusElement = (element: HTMLElement, axis: RevealAxis = "both") => {
     pendingAxis.current = axis;
-    element.focus({ preventScroll: true });
+    element.focus(scriptFocusOptions());
     const landed = focusLanded(element);
     if (!landed) {
       pendingAxis.current = "both";

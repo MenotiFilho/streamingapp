@@ -481,7 +481,7 @@ describe("the reveal after a focus attempt", () => {
     expect(document.documentElement.scrollTop).toBe(324);
   });
 
-  test("a script's focus asks for no ring until a key has been pressed", () => {
+  test("a script's focus asks for a ring only after a key, and a park never does", () => {
     markPointer();
     const stop = installInputModality(document.documentElement);
     try {
@@ -495,7 +495,10 @@ describe("the reveal after a focus attempt", () => {
 
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
       focusAndReveal(control);
-      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: true });
+
+      focusAndReveal(control, { ring: false });
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: false });
     } finally {
       stop();
     }
