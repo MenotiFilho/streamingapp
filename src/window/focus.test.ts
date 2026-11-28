@@ -1248,6 +1248,27 @@ describe("leaving an open rail to the right", () => {
     expect(decision).toMatchObject({ kind: "crossed", regionId: "rail" });
   });
 
+  test("cuts only a rail: a row's item reaching past the row's box keeps its width", () => {
+    // An item drawn past its row's box, beside a second item that begins inside
+    // the first one's span. Measured as drawn there is nothing to its right; were
+    // the row cut at its box like a rail, the second item would be reached.
+    const row = region("row", {
+      kind: "row",
+      rect: rect(0, 300, 500, 72),
+      items: [rect(400, 300, 400, 72), rect(600, 300, 100, 72)],
+    });
+    const frame = region("frame", {
+      kind: "branch",
+      rect: rect(0, 0, 1920, 1080),
+      children: [row.id],
+    });
+    const held = layout([frame, { ...row, parent: frame.id }]);
+
+    const decision = decideMove(held, { regionId: "row", index: 0 }, "right");
+
+    expect(decision).not.toMatchObject({ regionId: "row", index: 1 });
+  });
+
   test("leaves the measured layout as it was", () => {
     const held = openRail([region("cards", { items: [rect(168, 300, 220, 330)] })]);
     decideMove(held, { regionId: "rail", index: 0 }, "right");

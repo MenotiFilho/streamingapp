@@ -824,7 +824,8 @@ function firstControlRight(
 }
 
 /**
- * The level with every rail shut: no item reaching past its rail's own box.
+ * The level with every rail cut at its box — the room it keeps when shut: no
+ * item reaching past its rail's own box.
  *
  * A rail's box is the room it keeps in the page; open, it is drawn over the
  * content beside it — Marquee's items run to x=312 of the 1920 frame while the
