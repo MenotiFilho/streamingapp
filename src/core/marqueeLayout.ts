@@ -71,6 +71,19 @@ export function posterGridColumnsForViewport(
 }
 
 /**
+ * Poster columns for a grid on a full-screen Level, which has no rail beside it:
+ * the full margin (`72u`) on both sides (`docs/design-system.md` §4).
+ */
+export function levelPosterGridColumnsForViewport(
+  viewportWidth: number,
+  viewportHeight: number,
+): number {
+  const unitPx = marqueeUnitPx(viewportWidth, viewportHeight);
+  const availableWidth = Math.max(0, viewportWidth - 2 * MARGIN_FULL_U * unitPx);
+  return posterGridColumns({ availableWidth, unitPx });
+}
+
+/**
  * How many cards from the end of a grid count as near the end for paging:
  * at least one full row (`columns`) and never less than `GRID_FOCUS_AHEAD`.
  */

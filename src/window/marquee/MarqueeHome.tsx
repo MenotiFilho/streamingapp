@@ -15,7 +15,6 @@ import { catalogKey, declaredCatalogs, keyOf, type DeclaredCatalog } from "../..
 import { explain } from "../../core/errors";
 import { addonLabel, featuredRow } from "../../core/home";
 import {
-  HOME_RAIL_ITEMS,
   MARQUEE_HERO_SLIDES,
   heroDisplayFor,
   heroMode,
@@ -50,8 +49,8 @@ import {
 import { inputModality, markNavigation } from "../../core/inputModality";
 import { progressOf, resumable } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
+import { homeRailItems, offersSeeAll } from "../../core/rowGrid";
 import { useInputModality } from "../../core/react/useInputModality";
-import type { ContinueEntry } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
 import { useCalmMotion } from "../../kit/controlsFocus";
@@ -62,10 +61,12 @@ import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
 import { WideCard } from "../../kit/WideCard";
 import { useShell } from "../context";
-import { FOCUSABLE } from "../layout";
+import { firstFocusable } from "../layout";
 import { useLookHints } from "../useLookHints";
 import { focusAndReveal } from "../reveal";
+import { useContinueOpener, useRowGridOpener } from "./MarqueeRowGrid";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeScreens";
+import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
 import {
   clampRowsScrollTop,
   followingRowsViewportHeight,
@@ -85,10 +86,12 @@ import {
  */
 export function MarqueeHome() {
   const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler } = useShell();
-  const { openTitle, openDiscoveredTitle } = useTitleOpener();
+  const { openTitle } = useTitleOpener();
+  const openEntry = useContinueOpener();
+  const openGrid = useRowGridOpener();
   const look = useLookHints();
   const calm = useCalmMotion();
-  const { rows, answered } = useSyncExternalStore(home.subscribe, home.getSnapshot);
+  const { rows, answered, paged } = useSyncExternalStore(home.subscribe, home.getSnapshot);
 
   const root = useRef<HTMLElement | null>(null);
   const rowsScroll = useRef<HTMLDivElement | null>(null);
@@ -183,24 +186,6 @@ export function MarqueeHome() {
     }, FEATURE_CLOCK_MS);
     return () => window.clearInterval(timer);
   }, [rotating, featuredMetas.length]);
-
-  const openEntry = useCallback(
-    (entry: ContinueEntry) => {
-      const preview = {
-        id: entry.title.id,
-        type: entry.title.type,
-        name: entry.title.name,
-        poster: entry.title.poster,
-        background: entry.title.background,
-      };
-      if (entry.title.addon) {
-        openTitle(entry.title.addon, preview);
-        return;
-      }
-      void openDiscoveredTitle(preview);
-    },
-    [openDiscoveredTitle, openTitle],
-  );
 
   // Identify the first row that actually owns a focusable card, so pressing Up
   // from it returns focus to the rotating hero's Watch now button.
@@ -409,8 +394,7 @@ export function MarqueeHome() {
       return;
     }
     const first =
-      watchNowButton.current ??
-      root.current?.querySelector<HTMLElement>(FOCUSABLE);
+      watchNowButton.current ?? (root.current ? firstFocusable(root.current) : null);
     if (!first) {
       return;
     }
@@ -492,6 +476,28 @@ export function MarqueeHome() {
     return set;
   }, [snapshot?.watchProgress]);
 
+  /**
+   * Focus arrived on a row's control: under navigation the row comes up and the
+   * hero follows `heroTarget`. A card that cannot say what to show moves neither.
+   */
+  const focusInRow = (
+    element: HTMLElement,
+    rowId: string,
+    heroTarget: HeroFocusTarget | null,
+  ) => {
+    if (!heroTarget) {
+      lastFocusedCardRef.current = null;
+      return;
+    }
+    lastFocusedCardRef.current = { element, rowId, heroTarget };
+    if (inputModality() === "navigation") {
+      setFocusedRowId(rowId);
+      setFocusTarget((current) =>
+        heroTransitionOnFocus(current, { kind: "row-card", target: heroTarget }),
+      );
+    }
+  };
+
   const cardFocusProps = (
     rowId: string,
     target: LookHintTarget,
@@ -499,26 +505,24 @@ export function MarqueeHome() {
   ) => ({
     onFocus: (event: React.FocusEvent<HTMLElement>) => {
       look.rest("focus", target);
-      if (heroTarget) {
-        lastFocusedCardRef.current = {
-          element: event.currentTarget,
-          rowId,
-          heroTarget,
-        };
-        if (inputModality() === "navigation") {
-          setFocusedRowId(rowId);
-          setFocusTarget((current) =>
-            heroTransitionOnFocus(current, { kind: "row-card", target: heroTarget }),
-          );
-        }
-      } else {
-        lastFocusedCardRef.current = null;
-      }
+      focusInRow(event.currentTarget, rowId, heroTarget);
     },
     onBlur: () => look.left("focus"),
     onPointerEnter: () => look.rest("pointer", target),
     onPointerLeave: () => look.left("pointer"),
   });
+
+  // *See all* is the row's own control: the hero keeps to the row's last card.
+  const seeAllFocusProps = (rowId: string, heroTarget: HeroFocusTarget | null) => ({
+    onFocus: (event: React.FocusEvent<HTMLElement>) =>
+      focusInRow(event.currentTarget, rowId, heroTarget),
+  });
+
+  const lastPlayable = continueWatching.filter((entry) => resumable(entry)).at(-1);
+  const continueHeroTarget: HeroFocusTarget | null = lastPlayable
+    ? { kind: "continue", entry: lastPlayable }
+    : null;
+  const openContinueGrid = () => openGrid({ kind: "continue" }, "Continue watching");
 
   const rowsShift = currentHeroMode === "rotating" ? 1 : 0;
 
@@ -672,7 +676,15 @@ export function MarqueeHome() {
             data-kind="row"
             data-label="Continue watching"
           >
-            <RowHeader title="Continue watching" className="mq-home-row-head" />
+            <div className="mq-home-row-head">
+              <RowHeader title="Continue watching" />
+              <MarqueeSeeAllLink
+                {...seeAllFocusProps("home-continue", continueHeroTarget)}
+                row="Continue watching"
+                data-testid="see-all-link-continue"
+                onOpen={openContinueGrid}
+              />
+            </div>
             <ul className="mq-row-track mq-row-track--wide">
               {continueWatching.map((entry) => {
                 const playable = resumable(entry);
@@ -703,6 +715,16 @@ export function MarqueeHome() {
                   </li>
                 );
               })}
+              <li key="see-all" className="mq-home-wide-item">
+                <MarqueeSeeAllCard
+                  {...seeAllFocusProps("home-continue", continueHeroTarget)}
+                  shape="wide"
+                  after={continueWatching.length}
+                  row="Continue watching"
+                  data-testid="see-all-card-continue"
+                  onOpen={openContinueGrid}
+                />
+              </li>
             </ul>
           </section>
         ) : null}
@@ -724,8 +746,15 @@ export function MarqueeHome() {
           const key = keyOf(row);
           const isAnswered = answered.has(key);
           const source = addonLabel(snapshot, row.addon);
-          const items = row.metas.slice(0, HOME_RAIL_ITEMS);
+          const items = homeRailItems(row, paged.has(key));
           const rowRegionId = `home-row:${key}`;
+          const rowTitle = `${row.name} (${source})`;
+          const lastItem = items.at(-1);
+          const seeAllProps = seeAllFocusProps(
+            rowRegionId,
+            lastItem ? { kind: "catalog", addon: row.addon, meta: lastItem } : null,
+          );
+          const openRow = () => openGrid({ kind: "home", rowKey: key, name: row.name }, row.name);
           return (
             <section
               key={key}
@@ -736,7 +765,17 @@ export function MarqueeHome() {
               data-kind="row"
               data-label={row.name}
             >
-              <RowHeader title={row.name} source={source} className="mq-home-row-head" />
+              <div className="mq-home-row-head">
+                <RowHeader title={row.name} source={source} />
+                {offersSeeAll(items.length) ? (
+                  <MarqueeSeeAllLink
+                    {...seeAllProps}
+                    row={rowTitle}
+                    data-testid={`see-all-link-${key}`}
+                    onOpen={openRow}
+                  />
+                ) : null}
+              </div>
               {items.length > 0 ? (
                 <ul className="mq-row-track mq-row-track--poster">
                   {items.map((meta) => (
@@ -755,6 +794,16 @@ export function MarqueeHome() {
                       />
                     </li>
                   ))}
+                  <li key="see-all" className="mq-home-poster-item">
+                    <MarqueeSeeAllCard
+                      {...seeAllProps}
+                      shape="poster"
+                      after={items.length}
+                      row={rowTitle}
+                      data-testid={`see-all-card-${key}`}
+                      onOpen={openRow}
+                    />
+                  </li>
                 </ul>
               ) : null}
               {row.failure ? (

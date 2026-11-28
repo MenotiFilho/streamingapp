@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
 } from "react";
 
 import {
@@ -15,10 +14,7 @@ import {
 } from "../../core/discover";
 import { explain } from "../../core/errors";
 import { gridPaging } from "../../core/gridPaging";
-import {
-  gridFocusAheadForColumns,
-  posterGridColumnsForViewport,
-} from "../../core/marqueeLayout";
+import { posterGridColumnsForViewport } from "../../core/marqueeLayout";
 import {
   DISCOVER_TYPES,
   INITIAL_DISCOVER_FILTERS,
@@ -33,7 +29,6 @@ import {
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../../core/marqueeDiscover";
-import { useGridEnd, type GridEndOptions } from "../../core/react/useGridEnd";
 import type { MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Dropdown } from "../../kit/Dropdown";
@@ -49,6 +44,7 @@ import {
   CINEMETA_SERIES_GENRES,
   PREVIEW_ADDON,
 } from "../rehearsal/preview";
+import { MarqueeGridPort } from "./MarqueeGridPort";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
 import "./browse.css";
 
@@ -322,7 +318,10 @@ export function MarqueeDiscover() {
             />
           ) : null}
 
-          <DiscoverGridPort
+          <MarqueeGridPort
+            className="mq-browse-grid-port"
+            testId="discover-grid-port"
+            columns={posterGridColumnsForViewport}
             count={feed.items.length}
             page={paging.page}
             reading={paging.reading}
@@ -409,39 +408,9 @@ export function MarqueeDiscover() {
                 Reading more…
               </p>
             ) : null}
-          </DiscoverGridPort>
+          </MarqueeGridPort>
         </>
       ) : null}
-    </section>
-  );
-}
-
-/**
- * The grid's scrollport, which asks the next page near its end. A component of
- * its own because `useGridEnd` listens from its mount, and the port arrives only
- * once Discover has a feed to read.
- */
-function DiscoverGridPort({
-  inert,
-  children,
-  ...paging
-}: GridEndOptions & { inert: boolean; children: ReactNode }) {
-  const port = useGridEnd({
-    ...paging,
-    ahead: () =>
-      gridFocusAheadForColumns(
-        posterGridColumnsForViewport(window.innerWidth, window.innerHeight),
-      ),
-  });
-
-  return (
-    <section
-      ref={port}
-      className="mq-browse-grid-port"
-      data-testid="discover-grid-port"
-      inert={inert ? true : undefined}
-    >
-      {children}
     </section>
   );
 }

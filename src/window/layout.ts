@@ -64,6 +64,15 @@ export function regionIdOf(node: Element, root: HTMLElement): string | null {
 export const FOCUSABLE = "[data-focusable]:not([disabled])";
 
 /**
+ * A pointer shortcut: a second control for something the arrows already reach
+ * another way, such as a row head's *See all* beside the row's own card (#391).
+ * It is never where a move or a first focus lands. It is measured only while it
+ * holds focus, so a click, `Tab`, Back's return to it and a move away from it
+ * work as for any control.
+ */
+export const FOCUS_SHORTCUT = "data-focus-shortcut";
+
+/**
  * Drop every region that cannot hold focus: one with no controls of its own and
  * no surviving child, recursively, rebuilding each parent's `children` from the
  * survivors. An Addon group that answered nothing is a note, not a target, and
@@ -152,6 +161,12 @@ export function readLevel(
       if (element.closest("[inert]")) {
         continue;
       }
+      if (
+        element.hasAttribute(FOCUS_SHORTCUT) &&
+        element !== element.ownerDocument.activeElement
+      ) {
+        continue;
+      }
       const regionId = regionIdOf(element, root);
       const region = regionId ? layout.regions[regionId] : undefined;
       if (!regionId || !region) {
@@ -185,10 +200,13 @@ export function focusOf(
   return null;
 }
 
-/** The first control a level offers, in DOM order, skipping inert subtrees. */
+/**
+ * The first control a level offers, in DOM order, skipping inert subtrees and
+ * pointer shortcuts.
+ */
 export function firstFocusable(root: HTMLElement): HTMLElement | null {
   for (const element of root.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    if (!element.closest("[inert]")) {
+    if (!element.closest("[inert]") && !element.hasAttribute(FOCUS_SHORTCUT)) {
       return element;
     }
   }

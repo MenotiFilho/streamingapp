@@ -120,3 +120,24 @@ decided here as behaviour. Each lands as its own ticket, reasoned against
 
 Rejected: **deciding these here** (each is behaviour, and a design record must not
 move an Action, a Snapshot or a Host rule by drawing it).
+
+## 5. Every row opens as a grid (amended #391)
+
+The drawing has no **More** card, and the client built from it lost the way past
+a row's cards: Home stops at twenty Titles. The owner's walkthrough of the Windows
+build reversed that. ADR-0036 §5's whole-row grid is restored in the window: every
+Home Catalog row, Continue watching and every Search row has **See all**, which
+pushes a Level drawing the row's whole source from the store the row itself reads,
+so Back keeps the pages the grid read. A Home row draws twenty Titles until then,
+and all it holds once a later page has landed. An Addon's search Catalog answers
+one page (`search_catalogs`), so its grid reads no further.
+
+A row offers it twice, one control for each kind of input: a link in the row
+header for the pointer (and `Tab`), and a card ending the track for the arrows and
+the D-pad. Anatomy is in `docs/design-system.md` §8.
+
+Rejected: **the card alone**, since a mouse without a horizontal wheel does not
+reach the end of a row; **the header link alone**, since as a D-pad stop it would
+sit between every two rows (and, on Home's first row, Up goes to the hero);
+**lifting the twenty-card cap**, which lengthens every row to reach what a grid
+shows better.

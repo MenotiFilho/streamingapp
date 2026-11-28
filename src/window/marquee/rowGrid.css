@@ -1,0 +1,93 @@
+/*
+ * *See all*: the row head's link, the card that ends a row, and the whole-row
+ * grid Level they open (#391).
+ *
+ * Uses `--mq-*` tokens only; the poster grid and its port are `browse.css`'s.
+ */
+
+.mq-see-all-link {
+  flex: none;
+  /* The head keeps its height: the pill is taller than the row's name. */
+  margin-block: calc(var(--mq-u) * -8);
+}
+
+/* The arrows never go there, so under them it steps out of sight (`Tab` still shows it). */
+html[data-input="navigation"] .mq-see-all-link:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mq-see-all-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mq-space-1);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--mq-u) * 16);
+  background: var(--mq-surface-2);
+  color: var(--mq-text-muted);
+  font-family: var(--mq-font);
+  font-size: var(--mq-text-label);
+  font-weight: var(--mq-weight-bold);
+  line-height: var(--mq-leading);
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--mq-motion-fade) var(--mq-ease),
+    box-shadow var(--mq-motion-fade) var(--mq-ease);
+}
+
+.mq-see-all-card[data-shape="poster"] {
+  width: calc(var(--mq-u) * 208);
+  height: calc(var(--mq-u) * 312);
+}
+
+.mq-see-all-card[data-shape="wide"] {
+  width: calc(var(--mq-u) * 400);
+  height: calc(var(--mq-u) * 225);
+}
+
+.mq-see-all-card-icon {
+  width: calc(var(--mq-u) * 32);
+  height: calc(var(--mq-u) * 32);
+}
+
+.mq-see-all-card:hover {
+  color: var(--mq-white);
+}
+
+/* A control, not artwork: focus fills it white (`docs/design-system.md` §5). */
+html[data-input="navigation"] .mq-see-all-card:focus,
+.mq-see-all-card:focus-visible {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  box-shadow: var(--mq-shadow-focus);
+}
+
+/* A full-screen Level has no rail: the full margin on both sides. */
+.mq-row-grid-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mq-space-3);
+  padding: calc(var(--mq-u) * 56) var(--mq-margin-full) 0;
+}
+
+.mq-row-grid .mq-row-grid-port {
+  padding-left: var(--mq-margin-full);
+}
+
+.mq-wide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, calc(var(--mq-u) * 400));
+  column-gap: calc(var(--mq-u) * 40);
+  row-gap: calc(var(--mq-u) * 32);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

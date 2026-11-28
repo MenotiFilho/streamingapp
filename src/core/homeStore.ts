@@ -55,6 +55,11 @@ export type HomeSnapshot = {
    * for these, and paging that is waiting for a slot is already one of them.
    */
   paging: ReadonlySet<string>;
+  /**
+   * The keys a later page has landed new Titles in. Home draws only a row's
+   * first Titles until then, and all it holds after (#391).
+   */
+  paged: ReadonlySet<string>;
 };
 
 /** The Shell's one door, as the store needs it. */
@@ -103,12 +108,14 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
    * `row.offset` cannot say which request failed on its own; the ask is kept.
    */
   private failedAsks = new Map<string, Extra[]>();
+  /** Keys a later page has added Titles to. */
+  private pagedKeys = new Set<string>();
   private queue: string[] = [];
   private pending = new Map<string, PendingAsk>();
   private running = 0;
 
   constructor(private readonly ask: Ask) {
-    super({ rows: [], answered: new Set(), paging: new Set() });
+    super({ rows: [], answered: new Set(), paging: new Set(), paged: new Set() });
   }
 
   /**
@@ -133,6 +140,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       this.answeredKeys.delete(key);
       this.dropped.delete(key);
       this.failedAsks.delete(key);
+      this.pagedKeys.delete(key);
     }
     this.declared = declared;
 
@@ -333,7 +341,13 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       task.kind === "first"
         ? { ...row, metas: [], offset: 0, done: false }
         : row;
-    this.rows.set(task.key, rowWith(base, answer));
+    const next = rowWith(base, answer);
+    this.rows.set(task.key, next);
+    if (task.kind === "first") {
+      this.pagedKeys.delete(task.key);
+    } else if (next.metas.length > base.metas.length) {
+      this.pagedKeys.add(task.key);
+    }
     if (answer.failure) {
       // The Addon could not answer the page itself, so the row says why and a
       // return repeats that request; a good page clears the record.
@@ -348,6 +362,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     this.order = this.order.filter((held) => held !== key);
     this.dropped.add(key);
     this.failedAsks.delete(key);
+    this.pagedKeys.delete(key);
   }
 
   private publish(): void {
@@ -356,11 +371,13 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       .filter((row): row is Row => row !== undefined);
     const answered = new Set(this.answeredKeys);
     const paging = new Set(this.pending.keys());
-    this.publishSnapshot({ rows, answered, paging }, (previous) =>
+    const paged = new Set(this.pagedKeys);
+    this.publishSnapshot({ rows, answered, paging, paged }, (previous) =>
       rows.length === previous.rows.length &&
       rows.every((row, index) => row === previous.rows[index]) &&
       sameSet(previous.answered, answered) &&
-      sameSet(previous.paging, paging));
+      sameSet(previous.paging, paging) &&
+      sameSet(previous.paged, paged));
   }
 }
 

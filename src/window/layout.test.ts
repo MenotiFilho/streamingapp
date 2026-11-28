@@ -114,6 +114,38 @@ describe("reading a level's geometry from the DOM", () => {
   });
 });
 
+describe("a pointer shortcut", () => {
+  function withShortcut(): { root: HTMLElement; shortcut: HTMLButtonElement } {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <section data-region="row:one" data-kind="row" data-label="Row one">
+        <button data-focusable data-focus-shortcut data-rect="500,0,100,40">See all</button>
+        <button data-focusable data-rect="0,60,100,150">A</button>
+      </section>
+    `;
+    document.body.append(root);
+    return { root, shortcut: root.querySelector("button")! };
+  }
+
+  test("is not a place a move can land, nor a first focus", () => {
+    const { root } = withShortcut();
+    const { elements } = readLevel(root, {}, measure);
+
+    expect(elements["row:one"]?.map((element) => element.textContent)).toEqual(["A"]);
+    expect(firstFocusable(root)?.textContent).toBe("A");
+    root.remove();
+  });
+
+  test("is measured while it holds focus, so a move can start from it", () => {
+    const { root, shortcut } = withShortcut();
+    shortcut.focus();
+    const { elements } = readLevel(root, {}, measure);
+
+    expect(focusOf(shortcut, elements)).toEqual({ regionId: "row:one", index: 0 });
+    root.remove();
+  });
+});
+
 describe("pruning the regions that cannot hold focus", () => {
   function rootWith(markup: string): HTMLElement {
     const root = document.createElement("div");
