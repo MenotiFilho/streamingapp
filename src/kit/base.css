@@ -234,8 +234,10 @@ body.picture-behind .mq-root,
     transform var(--mq-motion-quick) var(--mq-ease);
 }
 
-/* Pointer presses are direct manipulation and paint no focus ring. */
-:where(html[data-input="pointer"]) .mq-root [data-focusable]:focus {
+/* Pointer presses are direct manipulation and paint no focus ring. A text input
+ * always counts as `:focus-visible`, so it is named on its own. The `:where`
+ * keeps this reset off the keyboard ring below, which it would outrank. */
+:where(html[data-input="pointer"]) .mq-root [data-focusable]:focus:where(:not(:focus-visible), input, textarea) {
   outline: none;
 }
 

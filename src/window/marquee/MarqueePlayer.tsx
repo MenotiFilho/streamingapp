@@ -529,6 +529,7 @@ export function MarqueePlayer() {
       data-state={state}
       data-picture={picture}
       data-cursor={cursorVisible ? "visible" : "hidden"}
+      data-osd={visible ? "visible" : "hidden"}
       data-region="player"
       data-kind="branch"
       data-label="Player"
