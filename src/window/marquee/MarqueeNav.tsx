@@ -29,17 +29,50 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
   const now = useNow();
   const modality = useInputModality();
   const region = useRef<HTMLDivElement | null>(null);
+  const pendingTab = useRef(false);
   const [hovered, setHovered] = useState(false);
   const [focusedInRail, setFocusedInRail] = useState(false);
+  const [keyboardFocusInRail, setKeyboardFocusInRail] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        pendingTab.current = true;
+      }
+    };
+    const onPointerDown = () => {
+      pendingTab.current = false;
+      setKeyboardFocusInRail(false);
+    };
+    const onFocusIn = () => {
+      pendingTab.current = false;
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
 
   // Catch modality switching to navigation while a rail item already holds focus.
   useEffect(() => {
     const activeElement = document.activeElement;
     const inside = activeElement instanceof Node && Boolean(region.current?.contains(activeElement));
     setFocusedInRail(inside);
+    if (!inside) {
+      setKeyboardFocusInRail(false);
+    }
   }, [modality]);
 
-  const expanded = railShouldExpand({ hovered, focusedInRail, modality });
+  const expanded = railShouldExpand({
+    hovered,
+    focusedInRail,
+    modality,
+    keyboardFocus: keyboardFocusInRail,
+  });
 
   return (
     <div
@@ -51,7 +84,9 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => {
+        const fromTab = pendingTab.current;
         setFocusedInRail(true);
+        setKeyboardFocusInRail((held) => fromTab || held);
       }}
       onKeyDown={(event) => {
         if (event.key.startsWith("Arrow")) {
@@ -62,6 +97,7 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
         const next = event.relatedTarget as Node | null;
         if (!next || !event.currentTarget.contains(next)) {
           setFocusedInRail(false);
+          setKeyboardFocusInRail(false);
         }
       }}
     >

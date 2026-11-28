@@ -102,11 +102,14 @@
 
 html[data-input="navigation"] .mq-c7-btn:focus:not(:disabled),
 html[data-input="navigation"] .mq-c7-icon-btn:focus:not(:disabled),
+.mq-c7-btn:focus-visible:not(:disabled),
+.mq-c7-icon-btn:focus-visible:not(:disabled),
 .mq-c7-btn[data-focused="true"],
 .mq-c7-icon-btn[data-focused="true"] {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);
+  outline: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -194,10 +197,12 @@ html[data-input="navigation"] .mq-c7-search-input:focus::placeholder,
   color: var(--mq-c7-ink-placeholder);
 }
 
-html[data-input="navigation"] .mq-c7-search .mq-c7-search-clear:focus {
+html[data-input="navigation"] .mq-c7-search .mq-c7-search-clear:focus,
+.mq-c7-search .mq-c7-search-clear:focus-visible {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);
+  outline: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -256,6 +261,7 @@ html[data-input="navigation"] .mq-c7-search .mq-c7-search-clear:focus {
 
 /* The sheet draws no focused switch: it takes a white ring, so lavender stays "on". */
 html[data-input="navigation"] .mq-c7-switch:focus:not(:disabled),
+.mq-c7-switch:focus-visible:not(:disabled),
 .mq-c7-switch[data-focused="true"] {
   outline: var(--mq-focus-outline-row) solid var(--mq-white);
   outline-offset: var(--mq-focus-outline-row);
@@ -286,11 +292,16 @@ html[data-input="navigation"] .mq-c7-switch:focus:not(:disabled),
 html[data-input="navigation"] .mq-c7-list-row:focus-within:not(:disabled),
 html[data-input="navigation"] .mq-c7-addon:focus-within,
 html[data-input="navigation"] .mq-c7-ranked:focus-within,
+.mq-c7-list-row:focus-visible:not(:disabled),
+.mq-c7-list-row:has(:focus-visible):not(:disabled),
+.mq-c7-addon:has(:focus-visible),
+.mq-c7-ranked:has(:focus-visible),
 .mq-c7-list-row[data-focused="true"],
 .mq-c7-addon[data-focused="true"],
 .mq-c7-ranked[data-focused="true"] {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
+  outline: none;
 }
 
 /* The part of a row that is itself pressed: a bare button laid out as its row. */
@@ -309,6 +320,11 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* The row itself draws the inset focus outline around `.mq-c7-row-main`. */
+.mq-c7-row-main[data-focusable]:focus-visible {
+  outline: none;
 }
 
 /*
@@ -481,7 +497,8 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
 
 /* Moving outranks focus: the row keeps lavender while it holds the focus. */
 .mq-c7-addon[data-moving="true"],
-html[data-input="navigation"] .mq-c7-addon[data-moving="true"]:focus-within {
+html[data-input="navigation"] .mq-c7-addon[data-moving="true"]:focus-within,
+.mq-c7-addon[data-moving="true"]:has(:focus-visible) {
   z-index: 1;
   padding-right: calc(var(--mq-u) * 16);
   background: var(--mq-accent-moving);
@@ -572,14 +589,18 @@ html[data-input="navigation"] .mq-c7-addon[data-moving="true"]:focus-within {
 }
 
 html[data-input="navigation"] .mq-c7-dropdown-trigger:focus,
+.mq-c7-dropdown-trigger:focus-visible,
 .mq-c7-dropdown-trigger[data-focused="true"] {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-sm);
+  outline: none;
 }
 
 html[data-input="navigation"] .mq-c7-dropdown-trigger:focus .mq-c7-dropdown-value,
 html[data-input="navigation"] .mq-c7-dropdown-trigger:focus .mq-c7-dropdown-caret,
+.mq-c7-dropdown-trigger:focus-visible .mq-c7-dropdown-value,
+.mq-c7-dropdown-trigger:focus-visible .mq-c7-dropdown-caret,
 .mq-c7-dropdown-trigger[data-focused="true"] .mq-c7-dropdown-value,
 .mq-c7-dropdown-trigger[data-focused="true"] .mq-c7-dropdown-caret {
   color: var(--mq-ink);
@@ -645,13 +666,16 @@ html[data-input="navigation"] .mq-c7-dropdown-trigger:focus .mq-c7-dropdown-care
 }
 
 html[data-input="navigation"] .mq-c7-menu-option:focus,
+.mq-c7-menu-option:focus-visible,
 .mq-c7-menu-option[data-focused="true"] {
   background: var(--mq-white);
   color: var(--mq-ink);
   font-weight: var(--mq-weight-bold);
+  outline: none;
 }
 
 html[data-input="navigation"] .mq-c7-menu-option:focus .mq-c7-menu-check,
+.mq-c7-menu-option:focus-visible .mq-c7-menu-check,
 .mq-c7-menu-option[data-focused="true"] .mq-c7-menu-check {
   color: var(--mq-ink);
 }
@@ -898,10 +922,12 @@ html[data-input="navigation"] .mq-c7-field-input:focus:not(:disabled)::placehold
 }
 
 html[data-input="navigation"] .mq-c7-category:focus,
+.mq-c7-category:focus-visible,
 .mq-c7-category[data-focused="true"] {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-sm);
+  outline: none;
 }
 
 /* --------------------------------------------------------------------------

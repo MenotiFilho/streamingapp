@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { markNavigation, markPointer } from "../core/inputModality";
+import { installInputModality, markNavigation, markPointer } from "../core/inputModality";
 import type { Rect } from "./focus";
 import {
   CHROME_CLEARANCE,
@@ -479,6 +479,26 @@ describe("the reveal after a focus attempt", () => {
 
     expect(document.activeElement).toBe(control);
     expect(document.documentElement.scrollTop).toBe(324);
+  });
+
+  test("a script's focus asks for no ring until a key has been pressed", () => {
+    markPointer();
+    const stop = installInputModality(document.documentElement);
+    try {
+      const control = document.createElement("button");
+      document.body.append(control);
+      const focus = vi.spyOn(control, "focus");
+
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      focusAndReveal(control);
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: false });
+
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      focusAndReveal(control);
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    } finally {
+      stop();
+    }
   });
 
   test("a disabled control leaves focus and the page where they were", () => {

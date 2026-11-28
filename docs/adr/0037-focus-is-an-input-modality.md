@@ -33,13 +33,20 @@ mouse that only moves must not switch the room); **a modality per screen**
 
 ## 2. Pointer is direct manipulation and shows nothing
 
-In pointer modality no focus treatment is painted: no keyline, no ivory ink, no
-wash, no focus background, no form field's focus rule. The stylesheets gate every
-focus rule with `html[data-input="navigation"] <selector>:focus`; a rule that
-combined `:hover` with `:focus` is split so hover stays under the pointer, and
-the selected-state branches — `aria-pressed`, `aria-current`, a chosen chip —
-are never gated. A selected control is a state, not a focus decoration, and it
-must keep saying what it is when the mouse chose it.
+In pointer modality pointer presses and programmatic focus paint no focus
+treatment: no keyline, no ivory ink, no wash, no focus background, no form
+field's focus rule. The stylesheets gate pointer-suppressed `:focus` rules on
+`html[data-input="navigation"] <selector>:focus` and mirror the kit's focus
+treatment with `:focus-visible` for keyboard `Tab` / `Shift+Tab` in pointer
+modality (WCAG 2.4.7, amended #392) so keyboard traversal stays visible without
+entering navigation or following mode; text inputs stay clean on both clicks
+and `Tab`, and `:hover` stays under the pointer. The browser also counts a
+script's focus as `:focus-visible` at launch and after a click on empty space,
+so a programmatic focus in pointer modality asks for no ring
+(`focusVisible: false`) unless a key was pressed since the last pointer input. The selected-state branches —
+`aria-pressed`, `aria-current`, a chosen chip — are never gated. A selected
+control is a state, not a focus decoration, and it must keep saying what it is
+when the mouse chose it.
 
 The focus still moves. The browser's native focus is what a click on a button
 does, and the focus engine still remembers the control for the D-pad, Back and a
@@ -136,13 +143,18 @@ would still activate the wrong one); **a second pointer plan in the template**
 
 ## Consequences
 
-- A pointer user gets no visual focus; the selected states still carry state,
-  and hover still answers. This is the trade: direct manipulation is not a
-  keyboard walk, and the room does not pretend it is.
-- Keyboard and assistive-technology focus depend on a keydown or a pad intent.
-  A programmatic focus with no input before it stays in pointer mode until the
-  next key, which is the intended default; Back is a key intent and marks
-  itself, while a destination change restores focus under whichever modality
+- A pointer press gets no visual focus; the selected states still carry state,
+  and hover still answers. Keyboard `Tab` / `Shift+Tab` in pointer modality
+  paints `:focus-visible` using the kit's focus treatment (and expands the nav
+  rail when tabbed into) without entering `"navigation"` modality or Home's
+  following mode; text inputs stay clean.
+- Spatial navigation and assistive-technology arrow/pad focus depend on an arrow
+  keydown or a pad intent. A programmatic focus with no input before it stays
+  in pointer mode until the next directional key or pad intent, which is the
+  intended default; gamepad `back` marks navigation, whereas keyboard
+  `Escape`/`Backspace` (`back`) keeps the current modality so backing out of a
+  screen in pointer mode does not force navigation decoration or Home's
+  following mode. A destination change restores focus under whichever modality
   chose it.
 - `reveal(control, { force: true })` is the only pointer scroll. The cut-off
   first press uses it; `focusAndReveal` without `force` focuses with
@@ -177,10 +189,13 @@ stuck in navigation modality until a click.
 1. **Navigation keys vs pointer keys.** Only directional arrow keys (`ArrowUp`,
    `ArrowDown`, `ArrowLeft`, `ArrowRight`, with `ArrowLeft`/`ArrowRight` inside
    a text input kept for the caret) and gamepad/D-pad intents enter
-   `"navigation"` modality. `Tab`, `Shift+Tab`, `Enter`, `Escape` (from a
-   keyboard), and typing keys leave the room in `"pointer"` modality so
-   keyboard focus traversal and activation work without forcing navigation
-   decoration or Home's following mode.
+   `"navigation"` modality. `Tab`, `Shift+Tab`, `Enter`, keyboard
+   `Escape`/`Backspace` (`back`), and typing keys leave the room in `"pointer"`
+   modality so keyboard focus traversal, activation, and Back work without
+   forcing navigation decoration or Home's following mode. `Tab` / `Shift+Tab`
+   still paints `:focus-visible` using the kit's focus treatment on controls,
+   cards, rows, switches, sliders, and options (while leaving text inputs clean)
+   and expands the nav rail when tabbed into.
 2. **Returning to pointer.** In addition to `pointerdown`, a `wheel` scroll or
    real mouse movement (`pointermove` with changed pointer coordinates,
    ignoring stationary synthetic events emitted during scroll/layout shifts)

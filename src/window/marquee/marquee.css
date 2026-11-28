@@ -117,10 +117,12 @@ body.picture-behind .mq-nav-slot {
 }
 
 :where(html[data-input="navigation"]) .mq-frame .shell-window-chrome-button:focus,
-:where(html[data-input="navigation"]) .mq-frame .shell-window-chrome-button[data-focusable]:focus {
+:where(html[data-input="navigation"]) .mq-frame .shell-window-chrome-button[data-focusable]:focus,
+.mq-frame .shell-window-chrome-button:focus-visible {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);
+  outline: none;
 }
 
 /* --------------------------------------------------------------------------

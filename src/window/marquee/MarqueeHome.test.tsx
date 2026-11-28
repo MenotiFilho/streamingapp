@@ -663,11 +663,16 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
       expect(rowsPort.scrollTop).toBe(0);
 
       // Pressing an arrow key (entering navigation modality) while on a row card returns cleanly
-      // to following mode and seeds rowsPort.scrollTop from the page scroll.
+      // to following mode and seeds rowsPort.scrollTop minus the 156u hero shift (963 -> 807).
+      Object.defineProperty(rowsPort, "scrollHeight", { value: 1600, configurable: true });
+      Object.defineProperty(catalogRow, "offsetTop", { value: 807, configurable: true });
+      homeScreen.scrollTop = 963;
+      fireEvent.scroll(homeScreen);
       act(() => markNavigation());
       expect(homeScreen).toHaveAttribute("data-home-layout", "navigation");
       expect(heroMode()).toBe("following");
       expect(homeScreen.scrollTop).toBe(0);
+      expect(rowsPort.scrollTop).toBe(807);
     } finally {
       Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, configurable: true });
       Object.defineProperty(window, "innerHeight", { value: originalInnerHeight, configurable: true });

@@ -17,7 +17,7 @@
 
 import type { Rect } from "./focus";
 import { measureRect, type Measurable } from "./layout";
-import { inputModality } from "../core/inputModality";
+import { inputModality, lastInputWasKeyboard } from "../core/inputModality";
 
 /** Pixels every reveal keeps between a control and its scrollport's edge. */
 export const REVEAL_MARGIN = 24;
@@ -404,7 +404,13 @@ export function focusAndReveal(
   if (!control) {
     return;
   }
-  control.focus({ preventScroll: true });
+  // The browser counts a script's focus as `:focus-visible` at launch and after
+  // a click on empty space; only a keyboard user is owed that ring (ADR-0037).
+  control.focus(
+    inputModality() === "pointer" && !lastInputWasKeyboard()
+      ? { preventScroll: true, focusVisible: false }
+      : { preventScroll: true },
+  );
   // Focus can be refused — a hidden, disabled, inert or detached control — and
   // its 0x0 rectangle would read as above/left of the margin, jolting the page
   // for a focus that never landed. A wrapper may delegate its focus to a child,

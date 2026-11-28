@@ -145,6 +145,8 @@ button.mq-pp-iconbtn[data-size="M"] {
 /* Controls: white is focus, and the open menu's button stays white. */
 html[data-input="navigation"] button.mq-pp-btn:focus,
 html[data-input="navigation"] button.mq-pp-iconbtn:focus,
+button.mq-pp-btn:focus-visible,
+button.mq-pp-iconbtn:focus-visible,
 button.mq-pp-btn[data-focused="true"],
 button.mq-pp-iconbtn[data-focused="true"],
 button.mq-pp-iconbtn[data-open="true"] {
@@ -446,6 +448,7 @@ button.mq-pp-stream {
 }
 
 html[data-input="navigation"] button.mq-pp-stream:focus,
+button.mq-pp-stream:focus-visible,
 button.mq-pp-stream[data-focused="true"] {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
@@ -568,6 +571,7 @@ button.mq-pp-stream:disabled {
 }
 
 html[data-input="navigation"] .mq-pp-stream:focus .mq-pp-stream-disc,
+.mq-pp-stream:focus-visible .mq-pp-stream-disc,
 .mq-pp-stream[data-focused="true"] .mq-pp-stream-disc {
   background: var(--mq-white);
   color: var(--mq-ink);
@@ -649,6 +653,7 @@ button.mq-pp-track {
 }
 
 html[data-input="navigation"] button.mq-pp-track:focus,
+button.mq-pp-track:focus-visible,
 button.mq-pp-track[data-focused="true"] {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
@@ -858,12 +863,14 @@ button.mq-pp-track:disabled {
 }
 
 html[data-input="navigation"] .mq-pp-seek:focus .mq-pp-seek-track,
+.mq-pp-seek:focus-visible .mq-pp-seek-track,
 .mq-pp-seek[data-focused="true"] .mq-pp-seek-track {
   top: calc(50% - var(--mq-u) * 6);
   height: calc(var(--mq-u) * 12);
 }
 
 html[data-input="navigation"] .mq-pp-seek:focus .mq-pp-seek-playhead,
+.mq-pp-seek:focus-visible .mq-pp-seek-playhead,
 .mq-pp-seek[data-focused="true"] .mq-pp-seek-playhead {
   width: calc(var(--mq-u) * 32);
   height: calc(var(--mq-u) * 32);
@@ -1026,6 +1033,7 @@ html[data-input="navigation"] .mq-pp-seek:focus .mq-pp-seek-playhead,
 }
 
 html[data-input="navigation"] .mq-pp-volume:focus .mq-pp-volume-knob,
+.mq-pp-volume:focus-visible .mq-pp-volume-knob,
 .mq-pp-volume[data-focused="true"] .mq-pp-volume-knob {
   opacity: 1;
 }
@@ -1308,11 +1316,13 @@ html[data-input="navigation"] .mq-pp-volume:focus .mq-pp-volume-knob,
 }
 
 html[data-input="navigation"] .mq-pp-stepper-track:focus .mq-pp-stepper-rail,
+.mq-pp-stepper-track:focus-visible .mq-pp-stepper-rail,
 .mq-pp-stepper-track[data-focused="true"] .mq-pp-stepper-rail {
   height: calc(var(--mq-u) * 8);
 }
 
 html[data-input="navigation"] .mq-pp-stepper-track:focus .mq-pp-stepper-knob,
+.mq-pp-stepper-track:focus-visible .mq-pp-stepper-knob,
 .mq-pp-stepper-track[data-focused="true"] .mq-pp-stepper-knob {
   width: calc(var(--mq-u) * 24);
   height: calc(var(--mq-u) * 24);

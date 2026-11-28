@@ -382,6 +382,7 @@
 }
 
 html[data-input="navigation"] .mq-btn-danger-text:focus,
+.mq-btn-danger-text:focus-visible,
 .mq-btn-danger-text[data-focused="true"] {
   color: var(--mq-ink);
 }

@@ -441,6 +441,7 @@ button.mq-panel-episode {
 }
 
 html[data-input="navigation"] button.mq-panel-episode:focus,
+button.mq-panel-episode:focus-visible,
 button.mq-panel-episode[data-focused="true"] {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);

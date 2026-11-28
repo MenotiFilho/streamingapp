@@ -4,7 +4,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { markNavigation, markPointer } from "../../core/inputModality";
-import { FADE_FALLBACK, panel } from "../../kit/motion";
+import { FADE_FALLBACK } from "../../kit/motion";
 import type { Destination, ShellLevel } from "../navigation";
 import { CHROME_CLEARANCE } from "../reveal";
 import {
@@ -22,8 +22,9 @@ import {
   levelPushed,
   levelRises,
   marqueeUnitPx,
+  navigationRowsShiftFromPage,
+  navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
-  rowsShiftTransition,
 } from "./frame";
 import { MarqueeFrame } from "./MarqueeFrame";
 import marqueeCss from "./marquee.css?raw";
@@ -97,8 +98,6 @@ describe("Marquee frame decisions (ADR-0032)", () => {
   test("cross-fades destinations in 240ms and snaps movement under reduced motion", () => {
     expect(DESTINATION_FADE_SECONDS).toBe(0.24);
     expect(destinationTransition()).toMatchObject({ duration: 0.24 });
-    expect(rowsShiftTransition(false)).toEqual({ "--mq-rows-shift": panel() });
-    expect(rowsShiftTransition(true)).toEqual({ "--mq-rows-shift": { duration: 0 } });
     expect(FADE_FALLBACK).toBe(0.14);
   });
 
@@ -192,6 +191,84 @@ describe("Marquee frame decisions (ADR-0032)", () => {
         unitPx: 1,
       }),
     ).toBe(320);
+
+    // Entering navigation following mode from page layout subtracts the 156u hero shift.
+    expect(
+      navigationScrollTopFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 963,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBe(807);
+    expect(
+      navigationScrollTopFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 100,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBe(0);
+    expect(
+      navigationScrollTopFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 963,
+        following: false,
+        unitPx: 1,
+      }),
+    ).toBe(963);
+    expect(
+      navigationScrollTopFromPage({
+        hasHeroStage: false,
+        homeScrollTop: 320,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBe(320);
+
+    // Round-trip between settled following and page layout across viewport scales.
+    for (const unitPx of [1, 0.75]) {
+      const pageTop = pageScrollTopFromNavigation({
+        hasHeroStage: true,
+        rowsScrollTop: 807,
+        rowsShift: 0,
+        unitPx,
+      });
+      expect(
+        navigationScrollTopFromPage({
+          hasHeroStage: true,
+          homeScrollTop: pageTop,
+          following: true,
+          unitPx,
+        }),
+      ).toBeCloseTo(807, 5);
+    }
+
+    // Initial rows shift matches the page scroll so frame 0 aligns without jumping.
+    expect(
+      navigationRowsShiftFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 963,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBe(0);
+    expect(
+      navigationRowsShiftFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 0,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBe(1);
+    expect(
+      navigationRowsShiftFromPage({
+        hasHeroStage: true,
+        homeScrollTop: 78,
+        following: true,
+        unitPx: 1,
+      }),
+    ).toBeCloseTo(0.5, 5);
   });
 });
 
@@ -263,6 +340,25 @@ describe("Marquee frame and collapsible rail", () => {
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
 
     act(() => screen.getByRole("button", { name: "Content" }).focus());
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+  });
+
+  test("keyboard Tab into the rail expands it in pointer modality without switching to navigation", async () => {
+    markPointer();
+    render(<FrameHarness />);
+    const nav = rail();
+    const home = within(nav).getByRole("button", { name: "Home" });
+    const content = screen.getByRole("button", { name: "Content" });
+
+    act(() => content.focus());
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    act(() => home.focus());
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+
+    // A pointer press inside the rail clears keyboard-focus expansion.
+    fireEvent.pointerDown(home);
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
   });
 });

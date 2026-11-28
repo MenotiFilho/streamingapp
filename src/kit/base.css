@@ -239,8 +239,16 @@ body.picture-behind .mq-root,
   outline: none;
 }
 
+/* Keyboard Tab in pointer modality paints a visible focus ring (WCAG 2.4.7);
+ * kit controls override this with their own white-fill, card-ring, or row-inset treatment. */
+:where(html[data-input="pointer"]) .mq-root :where([data-focusable]:not(input, textarea)):focus-visible {
+  outline: var(--mq-focus-outline-row) solid var(--mq-white);
+  outline-offset: calc(var(--mq-u) * 2);
+}
+
 /* Controls: fill turns white, content turns ink, soft shadow. */
-:where(html[data-input="navigation"]) .mq-root .mq-focus-control:focus {
+:where(html[data-input="navigation"]) .mq-root .mq-focus-control:focus,
+.mq-root .mq-focus-control:focus-visible {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);
@@ -248,12 +256,15 @@ body.picture-behind .mq-root,
 }
 
 /* Artwork cards: scale up around centre with a 4px white outside outline and shadow. */
-:where(html[data-input="navigation"]) .mq-root .mq-focus-art:focus {
+:where(html[data-input="navigation"]) .mq-root .mq-focus-art:focus,
+.mq-root .mq-focus-art:focus-visible {
   outline: none;
 }
 
 :where(html[data-input="navigation"]) .mq-root .mq-focus-art:focus .mq-art-frame,
-:where(html[data-input="navigation"]) .mq-root .mq-focus-art.mq-art-frame:focus {
+:where(html[data-input="navigation"]) .mq-root .mq-focus-art.mq-art-frame:focus,
+.mq-root .mq-focus-art:focus-visible .mq-art-frame,
+.mq-root .mq-focus-art.mq-art-frame:focus-visible {
   transform: scale(var(--mq-focus-scale, var(--mq-scale-poster)));
   outline: var(--mq-focus-outline-card) solid var(--mq-white);
   outline-offset: 0;
@@ -261,7 +272,8 @@ body.picture-behind .mq-root,
 }
 
 /* List / panel rows: lighten to 14% white with a 3px white inside outline. */
-:where(html[data-input="navigation"]) .mq-root .mq-focus-row:focus {
+:where(html[data-input="navigation"]) .mq-root .mq-focus-row:focus,
+.mq-root .mq-focus-row:focus-visible {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
   outline: none;
@@ -270,7 +282,9 @@ body.picture-behind .mq-root,
 /* Reduced motion: cards keep white outline and shadow without scaling (§6). */
 @media (prefers-reduced-motion: reduce) {
   :where(html[data-input="navigation"]) .mq-root .mq-focus-art:focus .mq-art-frame,
-  :where(html[data-input="navigation"]) .mq-root .mq-focus-art.mq-art-frame:focus {
+  :where(html[data-input="navigation"]) .mq-root .mq-focus-art.mq-art-frame:focus,
+  .mq-root .mq-focus-art:focus-visible .mq-art-frame,
+  .mq-root .mq-focus-art.mq-art-frame:focus-visible {
     transform: none;
   }
 }

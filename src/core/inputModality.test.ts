@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   inputModality,
   installInputModality,
+  lastInputWasKeyboard,
   markNavigation,
   markPointer,
   subscribeInputModality,
@@ -117,6 +118,67 @@ describe("the input modality", () => {
 
       page.fire("wheel");
       expect(inputModality()).toBe("pointer");
+    } finally {
+      stop();
+    }
+  });
+
+  test("a first stationary synthetic pointermove away from (0,0) seeds position without flipping modality", () => {
+    const page = fakeRoot();
+    const stop = installInputModality(page.root);
+    try {
+      page.fire("keydown", { key: "ArrowDown" });
+      expect(inputModality()).toBe("navigation");
+
+      page.fire("pointermove", {
+        pointerType: "mouse",
+        clientX: 420,
+        clientY: 280,
+        movementX: 0,
+        movementY: 0,
+      });
+      expect(inputModality()).toBe("navigation");
+
+      page.fire("pointermove", {
+        pointerType: "mouse",
+        clientX: 420,
+        clientY: 280,
+        movementX: 0,
+        movementY: 0,
+      });
+      expect(inputModality()).toBe("navigation");
+
+      page.fire("pointermove", {
+        pointerType: "mouse",
+        clientX: 432,
+        clientY: 280,
+        movementX: 12,
+        movementY: 0,
+      });
+      expect(inputModality()).toBe("pointer");
+    } finally {
+      stop();
+    }
+  });
+
+  test("a key is remembered until the next pointer input", () => {
+    const page = fakeRoot();
+    const stop = installInputModality(page.root);
+    try {
+      for (const pointer of [
+        () => page.fire("pointerdown", { clientX: 10, clientY: 10 }),
+        () => page.fire("wheel"),
+        () => page.fire("pointermove", { pointerType: "mouse", clientX: 40, clientY: 10 }),
+      ]) {
+        page.fire("keydown", { key: "Tab" });
+        expect(lastInputWasKeyboard()).toBe(true);
+        pointer();
+        expect(lastInputWasKeyboard()).toBe(false);
+      }
+
+      page.fire("keydown", { key: "Tab" });
+      page.fire("pointermove", { pointerType: "mouse", clientX: 40, clientY: 10 });
+      expect(lastInputWasKeyboard(), "a stationary event is no pointer input").toBe(true);
     } finally {
       stop();
     }

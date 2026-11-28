@@ -113,12 +113,13 @@ const SNAPSHOT: Snapshot = {
 };
 
 describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
-  it("opens on navigation focus and stays collapsed on pointer focus", () => {
+  it("opens on navigation focus or keyboard Tab focus, and stays collapsed on pointer clicks", () => {
     expect(railOpensOn("navigation")).toBe(true);
     expect(railOpensOn("pointer")).toBe(false);
+    expect(railOpensOn("pointer", true)).toBe(true);
   });
 
-  it("expands on hover regardless of modality, and on focus only in navigation", () => {
+  it("expands on hover regardless of modality, and on focus in navigation or keyboard Tab", () => {
     expect(railShouldExpand({ hovered: true, focusedInRail: false, modality: "pointer" })).toBe(
       true,
     );
@@ -128,6 +129,22 @@ describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
     expect(railShouldExpand({ hovered: false, focusedInRail: true, modality: "pointer" })).toBe(
       false,
     );
+    expect(
+      railShouldExpand({
+        hovered: false,
+        focusedInRail: true,
+        modality: "pointer",
+        keyboardFocus: true,
+      }),
+    ).toBe(true);
+    expect(
+      railShouldExpand({
+        hovered: false,
+        focusedInRail: false,
+        modality: "pointer",
+        keyboardFocus: true,
+      }),
+    ).toBe(false);
     expect(
       railShouldExpand({ hovered: false, focusedInRail: false, modality: "navigation" }),
     ).toBe(false);

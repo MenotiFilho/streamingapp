@@ -6,8 +6,9 @@
  * no focus decoration and keeps Home as a whole-window scrollable page. An
  * arrow key or a pad intent is navigation: the control is decorated, the
  * movement's axis is brought into view, and Home's hero follows focus. `Tab`,
- * `Shift+Tab`, and `Enter` work in pointer modality without forcing navigation
- * or following mode.
+ * `Shift+Tab`, `Enter`, and keyboard `Escape`/`Backspace` work in pointer
+ * modality without forcing navigation or following mode; `Tab` still paints
+ * `:focus-visible` focus rings and opens the nav rail when tabbed into.
  *
  * The state is here, framework-free, because both clients read it (ADR-0035
  * §1). The installer takes the page root rather than reaching for a global
@@ -48,6 +49,9 @@ let current: InputModality = "pointer";
 
 const listeners = new Set<(modality: InputModality) => void>();
 
+/** Whether a key was pressed since the last pointer input. */
+let keyboardLast = false;
+
 /** The roots the attribute is written on; more than one page in tests. */
 const roots = new Set<ModalityRoot>();
 
@@ -70,6 +74,15 @@ function announce(): void {
 /** Which device last asked. */
 export function inputModality(): InputModality {
   return current;
+}
+
+/**
+ * Whether a key was pressed since the last pointer input. A programmatic focus
+ * in pointer modality asks for `:focus-visible` only then: the browser would
+ * otherwise ring it at launch, or after a click on empty space.
+ */
+export function lastInputWasKeyboard(): boolean {
+  return keyboardLast;
 }
 
 /** A key or a pad intent chose navigation: decoration and centring are back. */
@@ -125,6 +138,7 @@ export function installInputModality(root: ModalityRoot): () => void {
     if (typeof keyEvent.key !== "string") {
       return;
     }
+    keyboardLast = true;
     if (isNavigationKey(keyEvent.key, isTypingTarget(event.target))) {
       markNavigation();
     }
@@ -135,6 +149,7 @@ export function installInputModality(root: ModalityRoot): () => void {
     if (typeof pointer.clientX === "number" && typeof pointer.clientY === "number") {
       lastPointerPos = { x: pointer.clientX, y: pointer.clientY };
     }
+    keyboardLast = false;
     markPointer();
   };
 
@@ -150,15 +165,24 @@ export function installInputModality(root: ModalityRoot): () => void {
         if (x === lastPointerPos.x && y === lastPointerPos.y) {
           return;
         }
-      } else if (x === 0 && y === 0 && (pointer.movementX ?? 0) === 0 && (pointer.movementY ?? 0) === 0) {
+      } else if (
+        (typeof pointer.movementX === "number" &&
+          typeof pointer.movementY === "number" &&
+          pointer.movementX === 0 &&
+          pointer.movementY === 0) ||
+        (x === 0 && y === 0 && (pointer.movementX ?? 0) === 0 && (pointer.movementY ?? 0) === 0)
+      ) {
+        lastPointerPos = { x, y };
         return;
       }
       lastPointerPos = { x, y };
     }
+    keyboardLast = false;
     markPointer();
   };
 
   const onWheel = () => {
+    keyboardLast = false;
     markPointer();
   };
 

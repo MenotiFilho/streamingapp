@@ -54,11 +54,11 @@ export type HeroDisplay = {
 
 /**
  * Whether the nav rail expands when one of its items takes focus (ADR-0037):
- * navigation focus reveals labels and dims the stage; pointer focus stays
- * collapsed so a click does not flare open.
+ * navigation focus and keyboard Tab focus reveal labels and dim the stage;
+ * pointer clicks stay collapsed so a click does not flare open.
  */
-export function railOpensOn(modality: InputModality): boolean {
-  return modality === "navigation";
+export function railOpensOn(modality: InputModality, keyboardFocus = false): boolean {
+  return modality === "navigation" || keyboardFocus;
 }
 
 /** Whether the nav rail is expanded right now. */
@@ -66,11 +66,12 @@ export function railShouldExpand(state: {
   hovered: boolean;
   focusedInRail: boolean;
   modality: InputModality;
+  keyboardFocus?: boolean;
 }): boolean {
   if (state.hovered) {
     return true;
   }
-  return state.focusedInRail && railOpensOn(state.modality);
+  return state.focusedInRail && railOpensOn(state.modality, state.keyboardFocus);
 }
 
 /** Format the nav rail's foot clock in 24-hour `HH:MM` (`01.jpg`: `21:42`). */
