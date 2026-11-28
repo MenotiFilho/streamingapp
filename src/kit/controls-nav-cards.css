@@ -169,20 +169,25 @@ button.mq-chip[aria-pressed="true"] {
 
 /* Focus: every kind turns white with ink content (after the kinds, to win). */
 html[data-input="navigation"] .mq-button:focus,
+.mq-button:focus-visible,
 .mq-button[data-focused="true"],
 html[data-input="navigation"] .mq-icon-button:focus,
+.mq-icon-button:focus-visible,
 .mq-icon-button[data-focused="true"] {
   --mq-control-bg: var(--mq-white);
   --mq-control-fg: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);
+  outline: none;
 }
 
 html[data-input="navigation"] button.mq-chip:focus,
+button.mq-chip:focus-visible,
 button.mq-chip[data-focused="true"] {
   background: var(--mq-white);
   color: var(--mq-ink);
   font-weight: var(--mq-weight-bold);
   box-shadow: var(--mq-shadow-sm);
+  outline: none;
 }
 
 button.mq-button:disabled,
@@ -325,11 +330,13 @@ button.mq-nav-item {
 }
 
 html[data-input="navigation"] .mq-nav-item:focus,
+.mq-nav-item:focus-visible,
 .mq-nav-item[data-focused="true"] {
   --mq-nav-bg: var(--mq-white);
   --mq-nav-icon: var(--mq-ink);
   --mq-nav-label: var(--mq-ink);
   box-shadow: var(--mq-shadow-sm);
+  outline: none;
 }
 
 /*
@@ -388,6 +395,7 @@ html[data-input="navigation"] .mq-nav-item:focus,
   left: 100%;
   width: calc(var(--mq-u) * 260);
   background: linear-gradient(to right, var(--mq-canvas), transparent);
+  pointer-events: none;
 }
 
 .mq-nav-rail .mq-nav-rail-mark {
@@ -528,11 +536,14 @@ button.mq-episode-card {
 }
 
 html[data-input="navigation"] .mq-card:focus,
+.mq-card:focus-visible,
 .mq-card[data-focused="true"] {
   z-index: 1;
+  outline: none;
 }
 
 html[data-input="navigation"] .mq-card:focus .mq-card-frame,
+.mq-card:focus-visible .mq-card-frame,
 .mq-card[data-focused="true"] .mq-card-frame {
   box-shadow:
     0 0 0 calc(var(--mq-u) * 4 / var(--mq-card-zoom, 1)) var(--mq-white),
@@ -710,6 +721,7 @@ html[data-input="navigation"] .mq-card:focus .mq-card-frame,
 }
 
 html[data-input="navigation"] .mq-episode-card:focus .mq-episode-card-play,
+.mq-episode-card:focus-visible .mq-episode-card-play,
 .mq-episode-card[data-focused="true"] .mq-episode-card-play {
   opacity: 1;
 }
@@ -807,13 +819,16 @@ html[data-input="navigation"] .mq-episode-card:focus .mq-episode-card-play,
 
 /* A focused card's caption moves down by half the growth: 8px wide, 7px episode. */
 html[data-input="navigation"] .mq-wide-card:focus + .mq-card-caption,
+.mq-wide-card:focus-visible + .mq-card-caption,
 .mq-wide-card[data-focused="true"] + .mq-card-caption {
   transform: translateY(calc(var(--mq-u) * 8));
 }
 
 html[data-input="navigation"] .mq-episode-card:focus + .mq-card-caption,
+.mq-episode-card:focus-visible + .mq-card-caption,
 .mq-episode-card[data-focused="true"] + .mq-card-caption,
 html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
+.mq-episode-card:focus-visible + .mq-episode-caption,
 .mq-episode-card[data-focused="true"] + .mq-episode-caption {
   transform: translateY(calc(var(--mq-u) * 7));
 }

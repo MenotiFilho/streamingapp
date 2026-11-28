@@ -6,10 +6,12 @@ import {
   MARQUEE_HERO_SLIDES,
   formatNavClock,
   heroDisplayFor,
+  heroMode,
   heroModeForFocus,
   heroRotatesInMode,
   heroTransitionOnFocus,
   heroWatchIntent,
+  homeUsesPageLayout,
   marqueeHeroSlides,
   marqueeHomeEmptyState,
   railOpensOn,
@@ -111,12 +113,13 @@ const SNAPSHOT: Snapshot = {
 };
 
 describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
-  it("opens on navigation focus and stays collapsed on pointer focus", () => {
+  it("opens on navigation focus or keyboard Tab focus, and stays collapsed on pointer clicks", () => {
     expect(railOpensOn("navigation")).toBe(true);
     expect(railOpensOn("pointer")).toBe(false);
+    expect(railOpensOn("pointer", true)).toBe(true);
   });
 
-  it("expands on hover regardless of modality, and on focus only in navigation", () => {
+  it("expands on hover regardless of modality, and on focus in navigation or keyboard Tab", () => {
     expect(railShouldExpand({ hovered: true, focusedInRail: false, modality: "pointer" })).toBe(
       true,
     );
@@ -126,6 +129,22 @@ describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
     expect(railShouldExpand({ hovered: false, focusedInRail: true, modality: "pointer" })).toBe(
       false,
     );
+    expect(
+      railShouldExpand({
+        hovered: false,
+        focusedInRail: true,
+        modality: "pointer",
+        keyboardFocus: true,
+      }),
+    ).toBe(true);
+    expect(
+      railShouldExpand({
+        hovered: false,
+        focusedInRail: false,
+        modality: "pointer",
+        keyboardFocus: true,
+      }),
+    ).toBe(false);
     expect(
       railShouldExpand({ hovered: false, focusedInRail: false, modality: "navigation" }),
     ).toBe(false);
@@ -149,8 +168,17 @@ describe("Marquee hero mode, rotation and following focus", () => {
     expect(slides.map((slide) => slide.id)).toEqual(["tt0", "tt1", "tt2", "tt3", "tt4"]);
   });
 
-  it("switches to following focus when a row card is focused and back on hero actions", () => {
+  it("keeps Home rotating in pointer modality and follows focus only in navigation modality", () => {
     const target = { kind: "continue", entry: continueEntry() } as const;
+
+    expect(homeUsesPageLayout("pointer")).toBe(true);
+    expect(homeUsesPageLayout("navigation")).toBe(false);
+
+    expect(heroMode("pointer", true, null)).toBe("rotating");
+    expect(heroMode("pointer", true, target)).toBe("rotating");
+    expect(heroMode("navigation", true, null)).toBe("rotating");
+    expect(heroMode("navigation", true, target)).toBe("following");
+    expect(heroMode("navigation", false, target)).toBe("rotating");
 
     expect(heroModeForFocus(true, null)).toBe("rotating");
     expect(heroModeForFocus(true, target)).toBe("following");

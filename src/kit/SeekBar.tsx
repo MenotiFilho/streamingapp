@@ -35,6 +35,7 @@ import { inputModality } from "../core/inputModality";
 import { bufferedSpan, chapterMarks, remainingTime, timelineFraction } from "../core/osd";
 import { formatTime } from "../core/playback";
 import type { Buffered, Chapter } from "../core/wire";
+import { isFocusVisible } from "./controlsFocus";
 import { forcedFocus } from "./ppParts";
 import { clampSeconds, secondsAt, seekable, seekKeyTarget, SEEK_STEP_SECONDS } from "./seekMath";
 
@@ -211,7 +212,12 @@ export function SeekBar({
       aria-disabled={live ? undefined : true}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
-      onFocus={() => setNavigated(inputModality() === "navigation")}
+      onFocus={(event) =>
+        setNavigated(
+          inputModality() === "navigation" ||
+            (!dragging.current && isFocusVisible(event.currentTarget)),
+        )
+      }
       onBlur={() => {
         setNavigated(false);
         commit();

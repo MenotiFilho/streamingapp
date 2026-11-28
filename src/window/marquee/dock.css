@@ -174,12 +174,14 @@
   outline: none;
 }
 
-:where(html[data-input="navigation"]) .mq-dock-track:focus-within .mq-dock-rail {
+:where(html[data-input="navigation"]) .mq-dock-track:focus-within .mq-dock-rail,
+.mq-dock-track:has(.mq-dock-range:focus-visible) .mq-dock-rail {
   height: calc(var(--mq-u) * 12);
   box-shadow: var(--mq-shadow-focus);
 }
 
-:where(html[data-input="navigation"]) .mq-dock-track:focus-within .mq-dock-playhead {
+:where(html[data-input="navigation"]) .mq-dock-track:focus-within .mq-dock-playhead,
+.mq-dock-track:has(.mq-dock-range:focus-visible) .mq-dock-playhead {
   width: calc(var(--mq-u) * 28);
   height: calc(var(--mq-u) * 28);
 }

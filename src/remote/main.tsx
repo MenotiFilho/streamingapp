@@ -21,7 +21,8 @@ if (!root) {
 installInputModality(document.documentElement);
 installPointerPress(document.documentElement, {
   focusAndReveal: (control) => {
-    control.focus({ preventScroll: true });
+    // A press draws no ring, whatever the browser makes of a script's focus.
+    control.focus({ preventScroll: true, focusVisible: false });
     control.scrollIntoView({ block: "nearest", inline: "nearest" });
   },
 });

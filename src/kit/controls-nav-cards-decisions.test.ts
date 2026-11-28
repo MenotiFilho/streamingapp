@@ -21,10 +21,12 @@ afterEach(() => {
 });
 
 describe("the focus treatment follows the input modality (ADR-0037)", () => {
-  it("draws DOM focus only when navigation chose it", () => {
+  it("draws DOM focus when navigation or :focus-visible chose it", () => {
     expect(showsFocus({ domFocused: true, modality: "navigation" })).toBe(true);
     expect(showsFocus({ domFocused: true, modality: "pointer" })).toBe(false);
+    expect(showsFocus({ domFocused: true, modality: "pointer", focusVisible: true })).toBe(true);
     expect(showsFocus({ domFocused: false, modality: "navigation" })).toBe(false);
+    expect(showsFocus({ domFocused: false, modality: "pointer", focusVisible: true })).toBe(false);
   });
 
   it("always draws the explicit focused prop", () => {

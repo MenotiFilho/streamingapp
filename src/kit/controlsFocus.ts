@@ -7,8 +7,9 @@ import { useReducedMotion } from "../core/react/useReducedMotion";
 
 /**
  * Whether a control draws its focus treatment (ADR-0037): the explicit
- * `focused` prop always draws it, and DOM focus draws it only when navigation
- * chose it. A pointer press focuses natively and paints nothing.
+ * `focused` prop always draws it, and DOM focus draws it when navigation or
+ * keyboard `:focus-visible` chose it. A pointer press focuses natively and
+ * paints nothing.
  *
  * Controls get the same rule from CSS. This is for the parts CSS cannot do:
  * Motion's focus scale and the filled icon of a focused destination.
@@ -17,11 +18,23 @@ export function showsFocus(state: {
   focused?: boolean;
   domFocused: boolean;
   modality: InputModality;
+  focusVisible?: boolean;
 }): boolean {
   if (state.focused) {
     return true;
   }
-  return state.domFocused && state.modality === "navigation";
+  return state.domFocused && (state.modality === "navigation" || Boolean(state.focusVisible));
+}
+
+export function isFocusVisible(element: Element | null | undefined): boolean {
+  if (!element || typeof element.matches !== "function") {
+    return false;
+  }
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return false;
+  }
 }
 
 /** The `data-focused` of a pill, circle or chip: a disabled one draws no focus. */
@@ -44,17 +57,23 @@ export function useShownFocus<E extends Element>({
 }) {
   const modality = useInputModality();
   const [domFocused, setDomFocused] = useState(false);
+  const [focusVisible, setFocusVisible] = useState(false);
 
   return {
-    shown: showsFocus({ focused, domFocused, modality }),
+    shown: showsFocus({ focused, domFocused, modality, focusVisible }),
     focusProps: {
       "data-focused": focused ? ("true" as const) : undefined,
+      onPointerDown: () => {
+        setFocusVisible(false);
+      },
       onFocus: (event: FocusEvent<E>) => {
         setDomFocused(true);
+        setFocusVisible(isFocusVisible(event.currentTarget));
         onFocus?.(event);
       },
       onBlur: (event: FocusEvent<E>) => {
         setDomFocused(false);
+        setFocusVisible(false);
         onBlur?.(event);
       },
     },
