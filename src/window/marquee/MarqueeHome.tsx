@@ -1,4 +1,4 @@
-import { animate, motion } from "motion/react";
+import { animate, motion, useMotionValue, type MotionStyle } from "motion/react";
 import {
   useCallback,
   useEffect,
@@ -18,14 +18,16 @@ import {
   HOME_RAIL_ITEMS,
   MARQUEE_HERO_SLIDES,
   heroDisplayFor,
-  heroModeForFocus,
+  heroMode,
   heroRotatesInMode,
   heroTransitionOnFocus,
   heroWatchIntent,
+  homeUsesPageLayout,
   marqueeHomeEmptyState,
   shouldReturnToRotatingHero,
   wideCardNote,
   type HeroFocusTarget,
+  type MarqueeHeroMode,
 } from "../../core/homeHero";
 import {
   FEATURE_CLOCK_MS,
@@ -45,9 +47,10 @@ import {
   type FeatureDrag,
   type FeatureProgramme,
 } from "../../core/homeProgramme";
-import { markNavigation } from "../../core/inputModality";
+import { inputModality, markNavigation } from "../../core/inputModality";
 import { progressOf, resumable } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
+import { useInputModality } from "../../core/react/useInputModality";
 import type { ContinueEntry } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -67,7 +70,9 @@ import {
   clampRowsScrollTop,
   followingRowsViewportHeight,
   marqueeUnitPx,
-  rowsShiftTransition,
+  navigationRowsShiftFromPage,
+  navigationScrollTopFromPage,
+  pageScrollTopFromNavigation,
 } from "./frame";
 
 /**
@@ -89,12 +94,23 @@ export function MarqueeHome() {
   const rowsScroll = useRef<HTMLDivElement | null>(null);
   const rowNodes = useRef(new Map<string, HTMLElement>());
   const scrollAnim = useRef<{ stop: () => void } | null>(null);
+  const shiftAnim = useRef<{ stop: () => void } | null>(null);
+  const rowsShiftMv = useMotionValue(1);
   const watchNowButton = useRef<HTMLButtonElement | null>(null);
   const focusedAtLaunch = useRef(false);
   const pendingHeroFocus = useRef(false);
   const drag = useRef<FeatureDrag>(FEATURE_DRAG_IDLE);
   const heroWidth = useRef(0);
+  const homeScrollTopRef = useRef(0);
+  const rowsScrollTopRef = useRef(0);
+  const lastFocusedCardRef = useRef<{
+    element: HTMLElement;
+    rowId: string;
+    heroTarget: HeroFocusTarget;
+  } | null>(null);
 
+  const modality = useInputModality();
+  const isPageLayout = homeUsesPageLayout(modality);
   const [programme, setProgramme] = useState<FeatureProgramme>(FEATURE_START);
   const [focusTarget, setFocusTarget] = useState<HeroFocusTarget | null>(null);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
@@ -140,9 +156,14 @@ export function MarqueeHome() {
 
   const activeIndex = clampItem(programme.index, featuredMetas.length);
   const rotatingItem = featuredMetas[activeIndex] ?? null;
-  const heroMode = heroModeForFocus(hasFeatured, focusTarget);
-  const rotating = heroRotatesInMode(featuredMetas.length, heroMode, programme.held);
+  const currentHeroMode = heroMode(modality, hasFeatured, focusTarget);
+  const rotating = heroRotatesInMode(featuredMetas.length, currentHeroMode, programme.held);
   const progress = featureProgress(programme);
+
+  const prevLayoutRef = useRef<{ page: boolean; heroMode: MarqueeHeroMode }>({
+    page: isPageLayout,
+    heroMode: currentHeroMode,
+  });
 
   const continueWatching = snapshot?.continueWatching ?? [];
   const hasContinue = continueWatching.length > 0;
@@ -197,7 +218,7 @@ export function MarqueeHome() {
 
   useEffect(() => {
     const clear = setBaseIntentHandler((intent) => {
-      if (intent !== "up" || heroMode !== "following") {
+      if (intent !== "up" || currentHeroMode !== "following") {
         return false;
       }
       const active = document.activeElement;
@@ -206,7 +227,7 @@ export function MarqueeHome() {
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
       if (
         !shouldReturnToRotatingHero({
-          mode: heroMode,
+          mode: currentHeroMode,
           activeRowId,
           firstFocusableRowId,
         })
@@ -215,12 +236,13 @@ export function MarqueeHome() {
       }
       markNavigation();
       pendingHeroFocus.current = true;
+      lastFocusedCardRef.current = null;
       setFocusedRowId(null);
       setFocusTarget((current) => heroTransitionOnFocus(current, { kind: "hero-action" }));
       return true;
     });
     return clear;
-  }, [firstFocusableRowId, heroMode, setBaseIntentHandler]);
+  }, [currentHeroMode, firstFocusableRowId, setBaseIntentHandler]);
 
   const attachRow = useCallback((id: string) => (node: HTMLElement | null) => {
     if (node) {
@@ -230,11 +252,99 @@ export function MarqueeHome() {
     }
   }, []);
 
+  // Keep scroll position seamless when switching between pointer page layout and
+  // navigation following mode (#392).
+  useLayoutEffect(() => {
+    const prev = prevLayoutRef.current;
+    prevLayoutRef.current = { page: isPageLayout, heroMode: currentHeroMode };
+    if (prev.page === isPageLayout) {
+      return;
+    }
+
+    const homeEl = root.current;
+    const port = rowsScroll.current;
+    const unitPx = marqueeUnitPx(window.innerWidth, window.innerHeight);
+
+    if (isPageLayout) {
+      scrollAnim.current?.stop();
+      scrollAnim.current = null;
+      shiftAnim.current?.stop();
+      shiftAnim.current = null;
+      const rowsShiftNow = calm
+        ? prev.heroMode === "following"
+          ? 0
+          : 1
+        : rowsShiftMv.get();
+      const targetHomeTop = pageScrollTopFromNavigation({
+        hasHeroStage,
+        rowsScrollTop: rowsScrollTopRef.current,
+        rowsShift: rowsShiftNow,
+        unitPx,
+      });
+      rowsShiftMv.jump(1);
+      if (port) {
+        port.scrollTop = 0;
+      }
+      rowsScrollTopRef.current = 0;
+      if (homeEl) {
+        homeEl.scrollTop = targetHomeTop;
+        homeScrollTopRef.current = homeEl.scrollTop;
+      } else {
+        homeScrollTopRef.current = targetHomeTop;
+      }
+      setFocusedRowId(null);
+      setFocusTarget(null);
+      return;
+    }
+
+    const active = document.activeElement;
+    const card = lastFocusedCardRef.current;
+    const hasCardFocus = Boolean(
+      card &&
+        active instanceof HTMLElement &&
+        (active === card.element || card.element.contains(active)),
+    );
+    const following = currentHeroMode === "following" || (hasFeatured && hasCardFocus);
+    const prevHomeScrollTop = homeScrollTopRef.current;
+    const seeded = navigationScrollTopFromPage({
+      hasHeroStage,
+      homeScrollTop: prevHomeScrollTop,
+      following,
+      unitPx,
+    });
+    const initialShift = navigationRowsShiftFromPage({
+      hasHeroStage,
+      homeScrollTop: prevHomeScrollTop,
+      following,
+      unitPx,
+    });
+    shiftAnim.current?.stop();
+    shiftAnim.current = null;
+    rowsShiftMv.jump(initialShift);
+    if (homeEl) {
+      homeEl.scrollTop = 0;
+    }
+    homeScrollTopRef.current = 0;
+    if (port) {
+      port.scrollTop = seeded;
+      rowsScrollTopRef.current = port.scrollTop;
+    } else {
+      rowsScrollTopRef.current = seeded;
+    }
+
+    if (hasCardFocus && card) {
+      setFocusedRowId(card.rowId);
+      setFocusTarget(card.heroTarget);
+    }
+  }, [calm, currentHeroMode, hasFeatured, hasHeroStage, isPageLayout, rowsShiftMv]);
+
   // Align the focused row's RowHeader to the top of the rows viewport (`y=480`)
-  // so no previous row's captions peek in above it (`02.jpg`, `03.jpg`).
+  // in navigation modality so no previous row's captions peek in above it (`02.jpg`, `03.jpg`).
   useEffect(() => {
     const port = rowsScroll.current;
-    if (!port) {
+    if (!port || isPageLayout) {
+      scrollAnim.current?.stop();
+      scrollAnim.current = null;
       return;
     }
     const unitPx = marqueeUnitPx(window.innerWidth, window.innerHeight);
@@ -253,28 +363,31 @@ export function MarqueeHome() {
     scrollAnim.current?.stop();
     if (calm) {
       port.scrollTop = targetTop;
+      rowsScrollTopRef.current = port.scrollTop;
       return;
     }
     scrollAnim.current = animate(port.scrollTop, targetTop, {
       ...panel(),
       onUpdate: (value) => {
         port.scrollTop = value;
+        rowsScrollTopRef.current = port.scrollTop;
       },
       onComplete: () => {
         scrollAnim.current = null;
+        rowsScrollTopRef.current = port.scrollTop;
       },
     });
     return () => {
       scrollAnim.current?.stop();
       scrollAnim.current = null;
     };
-  }, [calm, focusedRowId, hasHeroStage]);
+  }, [calm, focusedRowId, hasHeroStage, isPageLayout]);
 
   useLayoutEffect(() => {
     if (!pendingHeroFocus.current) {
       return;
     }
-    if (heroMode !== "rotating" || !hasFeatured) {
+    if (currentHeroMode !== "rotating" || !hasFeatured) {
       pendingHeroFocus.current = false;
       return;
     }
@@ -283,7 +396,7 @@ export function MarqueeHome() {
     }
     pendingHeroFocus.current = false;
     focusAndReveal(watchNowButton.current);
-  }, [heroMode, hasFeatured]);
+  }, [currentHeroMode, hasFeatured]);
 
   const hasContent =
     empty !== null ||
@@ -306,7 +419,7 @@ export function MarqueeHome() {
   });
 
   const display = heroDisplayFor({
-    mode: heroMode,
+    mode: currentHeroMode,
     rotatingItem,
     target: focusTarget,
     continueWatching,
@@ -321,7 +434,7 @@ export function MarqueeHome() {
   );
 
   const onHeroPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (heroMode !== "rotating" || (event.pointerType === "mouse" && event.button !== 0)) {
+    if (currentHeroMode !== "rotating" || (event.pointerType === "mouse" && event.button !== 0)) {
       return;
     }
     heroWidth.current = event.currentTarget.getBoundingClientRect().width;
@@ -384,13 +497,22 @@ export function MarqueeHome() {
     target: LookHintTarget,
     heroTarget: HeroFocusTarget | null,
   ) => ({
-    onFocus: () => {
+    onFocus: (event: React.FocusEvent<HTMLElement>) => {
       look.rest("focus", target);
       if (heroTarget) {
-        setFocusedRowId(rowId);
-        setFocusTarget((current) =>
-          heroTransitionOnFocus(current, { kind: "row-card", target: heroTarget }),
-        );
+        lastFocusedCardRef.current = {
+          element: event.currentTarget,
+          rowId,
+          heroTarget,
+        };
+        if (inputModality() === "navigation") {
+          setFocusedRowId(rowId);
+          setFocusTarget((current) =>
+            heroTransitionOnFocus(current, { kind: "row-card", target: heroTarget }),
+          );
+        }
+      } else {
+        lastFocusedCardRef.current = null;
       }
     },
     onBlur: () => look.left("focus"),
@@ -398,16 +520,39 @@ export function MarqueeHome() {
     onPointerLeave: () => look.left("pointer"),
   });
 
-  const rowsShift = heroMode === "rotating" ? 1 : 0;
+  const rowsShift = currentHeroMode === "rotating" ? 1 : 0;
+
+  useEffect(() => {
+    shiftAnim.current?.stop();
+    shiftAnim.current = null;
+    if (!hasHeroStage || isPageLayout) {
+      return;
+    }
+    if (calm) {
+      rowsShiftMv.jump(rowsShift);
+      return;
+    }
+    shiftAnim.current = animate(rowsShiftMv, rowsShift, panel());
+    return () => {
+      shiftAnim.current?.stop();
+      shiftAnim.current = null;
+    };
+  }, [calm, hasHeroStage, isPageLayout, rowsShift, rowsShiftMv]);
 
   return (
     <section
       ref={root}
       className="mq-home"
       data-testid="home-screen"
-      data-reveal-axis="x"
+      data-home-layout={isPageLayout ? "page" : "navigation"}
+      data-reveal-axis={isPageLayout ? undefined : "x"}
       data-has-hero={hasHeroStage ? "true" : "false"}
-      data-hero-mode={hasHeroStage ? heroMode : undefined}
+      data-hero-mode={hasHeroStage ? currentHeroMode : undefined}
+      onScroll={(event) => {
+        if (isPageLayout) {
+          homeScrollTopRef.current = event.currentTarget.scrollTop;
+        }
+      }}
     >
       <h1 className="mq-visually-hidden">Home</h1>
 
@@ -443,6 +588,7 @@ export function MarqueeHome() {
                     size="lg"
                     icon="play"
                     onFocus={() => {
+                      lastFocusedCardRef.current = null;
                       setFocusedRowId(null);
                       setFocusTarget((current) =>
                         heroTransitionOnFocus(current, { kind: "hero-action" }),
@@ -468,6 +614,7 @@ export function MarqueeHome() {
                     size="lg"
                     icon="info"
                     onFocus={() => {
+                      lastFocusedCardRef.current = null;
                       setFocusedRowId(null);
                       setFocusTarget((current) =>
                         heroTransitionOnFocus(current, { kind: "hero-action" }),
@@ -505,9 +652,16 @@ export function MarqueeHome() {
       <motion.div
         ref={rowsScroll}
         className="mq-home-rows"
-        initial={false}
-        animate={hasHeroStage ? { "--mq-rows-shift": rowsShift } : undefined}
-        transition={rowsShiftTransition(calm)}
+        style={
+          hasHeroStage && !isPageLayout
+            ? ({ "--mq-rows-shift": rowsShiftMv } as MotionStyle)
+            : undefined
+        }
+        onScroll={(event) => {
+          if (!isPageLayout) {
+            rowsScrollTopRef.current = event.currentTarget.scrollTop;
+          }
+        }}
       >
         {hasContinue ? (
           <section

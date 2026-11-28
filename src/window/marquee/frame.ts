@@ -1,6 +1,6 @@
 import type { Transition } from "motion/react";
 
-import { fade, panel } from "../../kit/motion";
+import { fade } from "../../kit/motion";
 import { marqueeUnitPx } from "../../core/marqueeLayout";
 import { SETTINGS_LEVEL_PREFIX } from "../../core/settingsRegister";
 import { DEFAULT_RULES, type Rules } from "../focus";
@@ -45,6 +45,70 @@ export function isSettingsLeaf(level: Pick<ShellLevel, "id"> | null | undefined)
 /** Top offset of the Home rows viewport in following mode, in reference units (`marquee.css`). */
 export const FOLLOWING_ROWS_TOP_U = 480;
 
+/** Top offset of the Home rows in rotating/page mode, in reference units (`marquee.css`). */
+export const ROTATING_ROWS_TOP_U = 636;
+
+/** Distance in reference units between rotating (636u) and following (480u) row tops. */
+export const HERO_ROWS_SHIFT_U = ROTATING_ROWS_TOP_U - FOLLOWING_ROWS_TOP_U;
+
+/**
+ * Compute `.mq-home.scrollTop` when returning from navigation mode to the
+ * pointer page layout so visible rows keep their viewport Y without jumping.
+ */
+export function pageScrollTopFromNavigation(params: {
+  hasHeroStage: boolean;
+  rowsScrollTop: number;
+  rowsShift: number;
+  unitPx: number;
+}): number {
+  const rowsScrollTop = Math.max(0, params.rowsScrollTop);
+  if (!params.hasHeroStage) {
+    return rowsScrollTop;
+  }
+  const shift = Math.max(0, Math.min(1, params.rowsShift));
+  return Math.max(0, rowsScrollTop + HERO_ROWS_SHIFT_U * params.unitPx * (1 - shift));
+}
+
+/**
+ * Compute `.mq-home-rows.scrollTop` when switching from pointer page layout
+ * into navigation modality, inverting `pageScrollTopFromNavigation` when
+ * following mode shifts the rows viewport up by `HERO_ROWS_SHIFT_U`.
+ */
+export function navigationScrollTopFromPage(params: {
+  hasHeroStage: boolean;
+  homeScrollTop: number;
+  following: boolean;
+  unitPx: number;
+}): number {
+  const homeScrollTop = Math.max(0, params.homeScrollTop);
+  if (!params.hasHeroStage || !params.following) {
+    return homeScrollTop;
+  }
+  return Math.max(0, homeScrollTop - HERO_ROWS_SHIFT_U * params.unitPx);
+}
+
+/**
+ * Compute the initial `--mq-rows-shift` (`1` = rotating y=636u, `0` = following y=480u)
+ * when switching from pointer page layout to navigation so the visible rows stay
+ * aligned at frame 0 without jumping.
+ */
+export function navigationRowsShiftFromPage(params: {
+  hasHeroStage: boolean;
+  homeScrollTop: number;
+  following: boolean;
+  unitPx: number;
+}): number {
+  if (!params.hasHeroStage || !params.following) {
+    return 1;
+  }
+  const shiftPx = HERO_ROWS_SHIFT_U * params.unitPx;
+  if (shiftPx <= 0) {
+    return 0;
+  }
+  const homeScrollTop = Math.max(0, params.homeScrollTop);
+  return Math.max(0, Math.min(1, 1 - homeScrollTop / shiftPx));
+}
+
 /** Reference-frame unit `--mq-u` in CSS pixels (`tokens.css`). */
 export { marqueeUnitPx };
 
@@ -77,13 +141,6 @@ export function clampRowsScrollTop(params: {
   }
   const maxScroll = Math.max(0, params.scrollHeight - params.viewportHeight);
   return Math.max(0, Math.min(params.rowOffsetTop, maxScroll));
-}
-
-/** How the Home rows shift up/down between rotating and following hero modes. */
-export function rowsShiftTransition(calm: boolean): Transition {
-  return {
-    "--mq-rows-shift": calm ? { duration: 0 } : panel(),
-  } as Transition;
 }
 
 /**

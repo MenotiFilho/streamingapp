@@ -215,7 +215,8 @@ export function MarqueePlayer() {
   const { visible, cursorVisible, wake } = useOsdVisibility({
     pinned: osdPinned({ popoverOpen: popover !== null, autoplay: pendingAutoplay }),
     chrome,
-    onHide: () => focusAndReveal(pictureButton.current),
+    // Parking the focus is nobody's keyboard move: it rings nothing.
+    onHide: () => focusAndReveal(pictureButton.current, { ring: false }),
   });
 
   const view = usePlaybackView(session, visible || counting);
@@ -529,6 +530,7 @@ export function MarqueePlayer() {
       data-state={state}
       data-picture={picture}
       data-cursor={cursorVisible ? "visible" : "hidden"}
+      data-osd={visible ? "visible" : "hidden"}
       data-region="player"
       data-kind="branch"
       data-label="Player"
