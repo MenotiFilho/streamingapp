@@ -161,7 +161,10 @@ would still activate the wrong one); **a second pointer plan in the template**
   chose it.
 - `reveal(control, { force: true })` is the only pointer scroll. The cut-off
   first press uses it; `focusAndReveal` without `force` focuses with
-  `preventScroll` and tells no reveal listener.
+  `preventScroll` and tells no reveal listener. The *See all* card that ends a
+  row also uses it in pointer modality when a key was the last input (`Tab`,
+  `Enter`, `Escape`), so a keyboard user's focused card stays in view; never
+  after a mouse move, click or wheel (#391).
 - The modality is one attribute on `html`, written before the browser moves
   focus, so a stylesheet never has to guess and no component carries a
   `pointer`/`keyboard` prop.

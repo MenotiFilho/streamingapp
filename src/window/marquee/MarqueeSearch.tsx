@@ -20,6 +20,7 @@ import {
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../../core/marqueeSearch";
+import { offersSeeAll } from "../../core/rowGrid";
 import { queryOf, searchFeedKey, type SearchKind } from "../../core/search";
 import type { MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
@@ -31,6 +32,8 @@ import { SearchField } from "../../kit/SearchField";
 import { useShell } from "../context";
 import { usePreviewData } from "../rehearsal/previewData";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
+import { useRowGridOpener } from "./MarqueeRowGrid";
+import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
 import "./browse.css";
 
@@ -46,6 +49,7 @@ export function MarqueeSearch() {
   const { snapshot, session, unplayable } = useShell();
   const { openTitle, openDiscoveredTitle } = useTitleOpener();
   const look = useLookHints();
+  const openGrid = useRowGridOpener();
 
   const view = useSyncExternalStore(
     session.searchView.subscribe,
@@ -182,6 +186,12 @@ export function MarqueeSearch() {
                     const source = addonLabel(snapshot, row.addon);
                     const note = searchCatalogRowNote(row, committed);
                     const title = catalogTitles[index] ?? row.name;
+                    const rowTitle = `${title} (${source})`;
+                    const openRow = () =>
+                      openGrid(
+                        { kind: "search-catalog", query: committed, rowKey, title },
+                        title,
+                      );
                     return (
                       <section
                         key={rowKey}
@@ -189,10 +199,17 @@ export function MarqueeSearch() {
                         data-testid={`search-row-${rowKey}`}
                         data-region={`search-row:${rowKey}`}
                         data-kind="row"
-                        data-label={`${title} (${source})`}
+                        data-label={rowTitle}
                       >
                         <div className="mq-search-row-head">
                           <RowHeader title={title} source={source} />
+                          {offersSeeAll(row.metas.length) ? (
+                            <MarqueeSeeAllLink
+                              row={rowTitle}
+                              data-testid={`see-all-link-${rowKey}`}
+                              onOpen={openRow}
+                            />
+                          ) : null}
                         </div>
 
                         {row.metas.length > 0 ? (
@@ -217,6 +234,15 @@ export function MarqueeSearch() {
                                 />
                               </li>
                             ))}
+                            <li key="see-all" className="mq-browse-track-item">
+                              <MarqueeSeeAllCard
+                                shape="poster"
+                                after={row.metas.length}
+                                row={rowTitle}
+                                data-testid={`see-all-card-${rowKey}`}
+                                onOpen={openRow}
+                              />
+                            </li>
                           </ul>
                         ) : null}
 
@@ -267,6 +293,12 @@ export function MarqueeSearch() {
                         }
                         onMore={() => session.feeds.more(searchFeedKey(committed, kind))}
                         onOpen={(meta) => void openDiscoveredTitle(meta)}
+                        onSeeAll={(title) =>
+                          openGrid(
+                            { kind: "search-tmdb", query: committed, feedKind: kind },
+                            title,
+                          )
+                        }
                         look={look}
                       />
                     ))}
@@ -290,6 +322,7 @@ function TmdbSearchRow({
   isUnplayable,
   onMore,
   onOpen,
+  onSeeAll,
   look,
 }: {
   kind: SearchKind;
@@ -300,6 +333,8 @@ function TmdbSearchRow({
   isUnplayable: (id: string) => boolean;
   onMore: () => void;
   onOpen: (meta: MetaPreview) => void;
+  /** Open the row's whole grid, headed by the row's name. */
+  onSeeAll: (title: string) => void;
   look: ReturnType<typeof useLookHints>;
 }) {
   const feed = feeds.rows.get(feedKey) ?? blankFeed();
@@ -308,6 +343,8 @@ function TmdbSearchRow({
   const note = searchTmdbRowNote(feed, state, kind, query);
   const title = kind === "movie" ? "Movies" : "Series";
   const readOn = searchCanReadOn(feed);
+  const seeAll = offersSeeAll(feed.items.length);
+  const rowTitle = `${title} (TMDB)`;
 
   return (
     <section
@@ -315,10 +352,17 @@ function TmdbSearchRow({
       data-testid={`search-row-${kind}`}
       data-region={`search-row:${kind}`}
       data-kind="row"
-      data-label={`${title} (TMDB)`}
+      data-label={rowTitle}
     >
       <div className="mq-search-row-head">
         <RowHeader title={title} source="TMDB" />
+        {seeAll ? (
+          <MarqueeSeeAllLink
+            row={rowTitle}
+            data-testid={`see-all-link-${kind}`}
+            onOpen={() => onSeeAll(title)}
+          />
+        ) : null}
       </div>
 
       {feed.items.length > 0 || readOn ? (
@@ -342,8 +386,8 @@ function TmdbSearchRow({
             </li>
           ))}
           {readOn ? (
-            // Last in the track, so the D-pad meets the posters first; it stays
-            // while reading, so the focus on it has somewhere to be.
+            // After the posters, so the D-pad meets them first; it stays while
+            // reading, so the focus on it has somewhere to be.
             <li key="read-on" className="mq-browse-track-item mq-search-read-on">
               <Button
                 kind="ghost"
@@ -353,6 +397,17 @@ function TmdbSearchRow({
               >
                 Read on
               </Button>
+            </li>
+          ) : null}
+          {seeAll ? (
+            <li key="see-all" className="mq-browse-track-item">
+              <MarqueeSeeAllCard
+                shape="poster"
+                after={feed.items.length}
+                row={rowTitle}
+                data-testid={`see-all-card-${kind}`}
+                onOpen={() => onSeeAll(title)}
+              />
             </li>
           ) : null}
         </ul>

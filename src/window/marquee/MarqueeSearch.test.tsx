@@ -533,7 +533,11 @@ describe("Marquee Search boundary contracts", () => {
       readLevel(container, {}).elements[`search-row:${row}`]?.map(
         (element) => element.getAttribute("data-testid") ?? element.textContent,
       );
-    expect(order("movie")).toEqual(["search-card-movie-tmdb:70160", "Read on"]);
+    expect(order("movie")).toEqual([
+      "search-card-movie-tmdb:70160",
+      "Read on",
+      "see-all-card-movie",
+    ]);
     // A page with nothing readable still pages on.
     expect(order("series")).toEqual(["Read on"]);
 
@@ -555,6 +559,7 @@ describe("Marquee Search boundary contracts", () => {
       "search-card-movie-tmdb:70160",
       "search-card-movie-tmdb:101299",
       "Read on",
+      "see-all-card-movie",
     ]);
   });
 });

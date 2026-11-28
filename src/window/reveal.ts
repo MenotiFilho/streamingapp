@@ -313,16 +313,17 @@ export type RevealOptions = {
   /** Which axis the centre owns; both when omitted. */
   axis?: RevealAxis;
   /**
-   * Reveal even in pointer modality. The one pointer scroll is the cut-off
-   * first press, which focuses and brings the control in minimally.
+   * Reveal even in pointer modality. Two callers ask, both for a minimal move:
+   * the cut-off first press, and the focused *See all* card while a key was the
+   * last input (#391).
    */
   force?: boolean;
 };
 
 /**
  * Reveal a control in every scrollport it lives in, instantly. A pointer press
- * reveals nothing: the room is direct manipulation, and only the cut-off first
- * press asks for the one exception with `force` (ADR-0037).
+ * reveals nothing: the room is direct manipulation, and the exceptions ask with
+ * `force` (ADR-0037).
  */
 export function reveal(control: Element, options: RevealOptions = {}): void {
   if (!options.force && inputModality() === "pointer") {

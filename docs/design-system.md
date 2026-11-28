@@ -280,7 +280,11 @@ measurements below are its own.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
-  in faint text.
+  in faint text. A row on Home or Search with at least one card ends its header,
+  at the trailing margin, with **See all** (a ghost Button, M, that keeps the
+  header's height). It is a **pointer shortcut**: a click and `Tab` reach it, the
+  arrows and the D-pad never move to it, and in navigation modality it is hidden
+  unless it holds focus.
 
 ### Hero
 
@@ -309,6 +313,12 @@ to three genres separated by dots.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
+- **See all card**: the last item of a Home or Search row's track, in the shape
+  of its cards (208×312, or 400×225 in Continue watching): surface-2, radius 16, a
+  caret and **See all**. It is a control, so focus fills it white and it doesn't
+  scale. It is the arrows' and the D-pad's way to the row's grid. When no
+  Continue watching entry is playable it is that row's one stop, and Down from
+  the hero and Up from the first Catalog row go to it.
 
 ### Controls
 
@@ -346,6 +356,15 @@ to three genres separated by dots.
 - **Panels**: the side panel (936×1032, radius 28) for Streams; the floating panel
   (840×540, radius 24) for the player's menus, in two columns split by a rule;
   the confirm card (640×300), whose focus starts on Cancel.
+- **Row grid** (*See all*): a full-screen Level over the row's screen. Its head is
+  Back, the row's name (as a Screen title) and where the row comes from (with the
+  query, on Search). Under it, everything the row holds in the poster grid (wide
+  cards with captions for Continue watching), between the full margins, so columns
+  are added as the window widens. It opens on its first card, reads the next page
+  as the scroll or the focus nears the end, and shares those pages with the row: a
+  Home row draws its first 20 Titles until its grid has read a later page, and all
+  it holds after. A failed page keeps the cards and offers the Addon notice. Back
+  returns to the control that opened it.
 - **Addon notice**: a red-tinted row with the warning icon, *X did not answer*,
   the Host's reason verbatim, and Try again.
 - **Empty state**: a glyph disc, a title, one line and one action, centred.

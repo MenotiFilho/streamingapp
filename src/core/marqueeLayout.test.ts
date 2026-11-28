@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { GRID_FOCUS_AHEAD } from "./gridPaging";
 import {
   gridFocusAheadForColumns,
+  levelPosterGridColumnsForViewport,
   marqueeUnitPx,
   posterGridAvailableWidth,
   posterGridColumns,
@@ -30,6 +31,11 @@ describe("poster grid column count from window width", () => {
   test("gains columns on ultrawide viewports (2560x1080 and 3440x1440)", () => {
     expect(posterGridColumnsForViewport(2560, 1080)).toBe(9);
     expect(posterGridColumnsForViewport(3440, 1440)).toBe(10);
+  });
+
+  test("uses the rail's margin on a full-screen Level, and widens with the window", () => {
+    expect(levelPosterGridColumnsForViewport(1920, 1080)).toBe(7);
+    expect(levelPosterGridColumnsForViewport(2560, 1080)).toBe(10);
   });
 
   test("never returns fewer than 1 column even in narrow containers", () => {

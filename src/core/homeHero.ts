@@ -7,8 +7,9 @@
  * them into the Marquee kit primitives.
  */
 
-import type { Row } from "./browse";
+import { keyOf, type Row } from "./browse";
 import { heroArt, type HeroSlide } from "./home";
+import type { Intent } from "./input";
 import type { InputModality } from "./inputModality";
 import { resumable } from "./library";
 import type { Action, ContinueEntry, MetaPreview, Snapshot } from "./wire";
@@ -170,6 +171,61 @@ export function heroRotatesInMode(
   held: boolean,
 ): boolean {
   return slideCount > 1 && mode === "rotating" && !held;
+}
+
+/** The focus region of a Home Catalog row. */
+export function homeRowRegionId(rowKey: string): string {
+  return `home-row:${rowKey}`;
+}
+
+/**
+ * The topmost row of Home that holds a focusable card. Continue watching is one
+ * whenever it lists an entry: its *See all* card ends the track, though none of
+ * its entries may be playable (#391). A Catalog row is one once it has cards.
+ */
+export function topHomeRowId(state: {
+  continueWatching: readonly ContinueEntry[];
+  rows: readonly Row[];
+}): string | null {
+  if (state.continueWatching.length > 0) {
+    return "home-continue";
+  }
+  const row = state.rows.find((candidate) => candidate.metas.length > 0);
+  return row ? homeRowRegionId(keyOf(row)) : null;
+}
+
+/**
+ * What the hero follows from the Continue watching row's *See all*: the row's
+ * last playable entry, or its last entry when none is playable.
+ */
+export function continueRowHeroTarget(
+  continueWatching: readonly ContinueEntry[],
+): HeroFocusTarget | null {
+  const entry = continueWatching.filter(resumable).at(-1) ?? continueWatching.at(-1);
+  return entry ? { kind: "continue", entry } : null;
+}
+
+/**
+ * Whether a move enters a Continue watching row with no playable entry, which
+ * Home has to carry out itself. The row's one stop is then its *See all* card at
+ * the far end of the track, lined up with nothing above or below, so the focus
+ * engine passes the row by (#391): Down from the hero, and Up from the first
+ * Catalog row, go to that card.
+ */
+export function entersUnplayableContinueRow(state: {
+  intent: Intent;
+  activeRowId: string | null;
+  continueWatching: readonly ContinueEntry[];
+  rows: readonly Row[];
+}): boolean {
+  const { intent, activeRowId, continueWatching, rows } = state;
+  if (activeRowId === null || continueWatching.length === 0 || continueWatching.some(resumable)) {
+    return false;
+  }
+  if (intent === "down") {
+    return activeRowId === "home-hero";
+  }
+  return intent === "up" && activeRowId === topHomeRowId({ continueWatching: [], rows });
 }
 
 /**

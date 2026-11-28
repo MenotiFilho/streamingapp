@@ -117,6 +117,9 @@ the player screen itself is open; it points at the screen a person is already on
 
 ## 5. Whole-row grids read past their first page
 
+> **Restored in the Marquee window by ADR-0043 §5** (#391), with **See all** in
+> place of the More card alone.
+
 (Amended 2026-11-06, sprint 248.) The design system's *Rail* said a whole-row
 grid opens the cards read so far and asks no page of its own. The owner's
 by-hand test reversed that: a row reads 20 per page, so the grid stopped at 20

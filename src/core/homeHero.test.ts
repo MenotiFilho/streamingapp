@@ -9,6 +9,10 @@ import {
   heroMode,
   heroModeForFocus,
   heroRotatesInMode,
+  continueRowHeroTarget,
+  entersUnplayableContinueRow,
+  homeRowRegionId,
+  topHomeRowId,
   heroTransitionOnFocus,
   heroWatchIntent,
   homeUsesPageLayout,
@@ -300,6 +304,78 @@ describe("Marquee hero mode, rotation and following focus", () => {
       addon: "cinemeta",
       preview: featuredMovie,
     });
+  });
+});
+
+describe("Home's top row and the Continue watching row's hero (#391)", () => {
+  const unplayable = (id: string) =>
+    continueEntry({
+      video: { ...continueEntry().video, id },
+      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+    });
+  const row = (id: string, metas: MetaPreview[]): Row => ({
+    addon: "cinemeta",
+    type: "movie",
+    id,
+    name: id,
+    offset: 1,
+    done: true,
+    metas,
+    failure: null,
+  });
+  const rows = [row("silent", []), row("top", [meta()])];
+
+  it("is Continue watching whenever it lists an entry, playable or not", () => {
+    for (const continueWatching of [[continueEntry()], [unplayable("a"), unplayable("b")]]) {
+      expect(topHomeRowId({ continueWatching, rows })).toBe("home-continue");
+    }
+  });
+
+  it("is otherwise the first Catalog row with cards, or none", () => {
+    expect(topHomeRowId({ continueWatching: [], rows })).toBe(homeRowRegionId("cinemeta/movie/top"));
+    expect(topHomeRowId({ continueWatching: [], rows: [row("silent", [])] })).toBeNull();
+  });
+
+  it("shows the last playable entry behind the row's See all", () => {
+    const playable = continueEntry();
+    expect(continueRowHeroTarget([playable, unplayable("b")])).toEqual({
+      kind: "continue",
+      entry: playable,
+    });
+  });
+
+  it("takes Down from the hero and Up from the first Catalog row when none is playable", () => {
+    const continueWatching = [unplayable("a")];
+    const from = (intent: "up" | "down" | "left", activeRowId: string | null) =>
+      entersUnplayableContinueRow({ intent, activeRowId, continueWatching, rows });
+    expect(from("down", "home-hero")).toBe(true);
+    expect(from("up", homeRowRegionId("cinemeta/movie/top"))).toBe(true);
+    expect(from("down", homeRowRegionId("cinemeta/movie/top"))).toBe(false);
+    expect(from("up", "home-continue")).toBe(false);
+    expect(from("left", "home-hero")).toBe(false);
+    expect(from("down", null)).toBe(false);
+  });
+
+  it("leaves the arrows to the focus engine with a playable entry or no row", () => {
+    for (const continueWatching of [[continueEntry(), unplayable("b")], []]) {
+      expect(
+        entersUnplayableContinueRow({
+          intent: "down",
+          activeRowId: "home-hero",
+          continueWatching,
+          rows,
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("shows the last entry when none is playable, and nothing for an empty row", () => {
+    const last = unplayable("b");
+    expect(continueRowHeroTarget([unplayable("a"), last])).toEqual({
+      kind: "continue",
+      entry: last,
+    });
+    expect(continueRowHeroTarget([])).toBeNull();
   });
 });
 
