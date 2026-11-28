@@ -1120,6 +1120,142 @@ describe("the walls", () => {
   });
 });
 
+/*
+ * Marquee's 1920x1080 frame with the rail open (#384): the rail keeps the 120px
+ * strip it has when shut, its items are drawn to x=312 over the content, and the
+ * content's first column starts at 168. The window's button is at the far right.
+ */
+function openRail(content: Region[]): Layout {
+  const regions = [
+    region("rail", {
+      kind: "rail",
+      rect: rect(0, 0, 120, 1080),
+      items: Array.from({ length: 6 }, (_, index) => rect(32, 300 + index * 80, 280, 56)),
+    }),
+    ...content,
+    region("window", {
+      kind: "window",
+      rect: rect(0, 0, 1920, 96),
+      items: [rect(1808, 24, 48, 48)],
+    }),
+  ];
+  const frame = region("frame", {
+    kind: "branch",
+    rect: rect(0, 0, 1920, 1080),
+    children: regions.map((held) => held.id),
+  });
+  return layout([frame, ...regions.map((held) => ({ ...held, parent: frame.id }))]);
+}
+
+const column = (x: number, ...ys: number[]) => ys.map((y) => rect(x, y, 400, 72));
+
+const SCREENS: Array<{ screen: string; content: Region[]; first: string }> = [
+  {
+    screen: "Home: the hero's button over the first row",
+    first: "hero",
+    content: [
+      region("hero", { items: [rect(168, 520, 200, 64), rect(388, 520, 64, 64)] }),
+      region("cards", { items: [rect(168, 800, 220, 330), rect(412, 800, 220, 330)] }),
+    ],
+  },
+  {
+    screen: "Discover: the Type dropdown over the grid",
+    first: "filters",
+    content: [
+      region("filters", { items: [rect(168, 140, 200, 56), rect(388, 140, 200, 56)] }),
+      region("grid", { items: [rect(168, 240, 220, 330), rect(412, 240, 220, 330)] }),
+    ],
+  },
+  {
+    screen: "Search: the field over the results",
+    first: "field",
+    content: [
+      region("field", { items: [rect(168, 140, 1584, 72)] }),
+      region("results", { items: [rect(168, 300, 220, 330), rect(412, 300, 220, 330)] }),
+    ],
+  },
+  {
+    screen: "Library: the All chip over the posters",
+    first: "chips",
+    content: [
+      region("chips", { items: [rect(168, 140, 88, 48), rect(272, 140, 120, 48)] }),
+      region("posters", { items: [rect(168, 240, 220, 330), rect(412, 240, 220, 330)] }),
+    ],
+  },
+  {
+    screen: "Library, signed out: the sign-in fields",
+    first: "sign-in",
+    content: [region("sign-in", { kind: "branch", items: column(168, 240, 336, 432) })],
+  },
+  {
+    screen: "Addons: the URL field and its button over the list",
+    first: "form",
+    content: [
+      region("form", { items: [rect(168, 200, 880, 72), rect(1068, 200, 160, 72)] }),
+      region("list", { items: column(168, 340, 460) }),
+    ],
+  },
+  {
+    screen: "Settings: the categories beside their controls",
+    first: "categories",
+    content: [
+      region("categories", { kind: "branch", items: column(168, 180, 264, 348) }),
+      region("controls", { items: [rect(640, 700, 200, 56)] }),
+    ],
+  },
+];
+
+describe("leaving an open rail to the right", () => {
+  describe.each(SCREENS)("$screen", ({ content, first }) => {
+    // The top item and the bottom one: the answer does not depend on which
+    // destination the person left from.
+    test.each([0, 5])("enters the first column from rail item %i", (index) => {
+      const decision = decideMove(openRail(content), { regionId: "rail", index }, "right", {
+        ...DEFAULT_RULES,
+        railExit: "last",
+      });
+
+      expect(decision).toMatchObject({ kind: "crossed", regionId: first, index: 0 });
+    });
+
+    test("lands in the first column under the nearest rule too", () => {
+      const held = openRail(content);
+      const decision = decideMove(held, { regionId: "rail", index: 0 }, "right", DEFAULT_RULES);
+
+      if (decision.kind === "blocked") {
+        throw new Error(decision.why);
+      }
+      expect(held.regions[decision.regionId]?.itemRects[decision.index]?.x).toBe(168);
+    });
+  });
+
+  test("passes over the cards a row has scrolled under the shut rail", () => {
+    const row = region("cards", {
+      items: [-320, -76, 168, 412].map((x) => rect(x, 800, 220, 330)),
+    });
+    const decision = decideMove(openRail([row]), { regionId: "rail", index: 0 }, "right", {
+      ...DEFAULT_RULES,
+      railExit: "last",
+    });
+
+    expect(decision).toMatchObject({ regionId: "cards", index: 2 });
+  });
+
+  test("lets Left return from the first column while the rail is still open", () => {
+    const row = region("cards", { items: [rect(168, 300, 220, 330)] });
+    const decision = decideMove(openRail([row]), { regionId: "cards", index: 0 }, "left");
+
+    expect(decision).toMatchObject({ kind: "crossed", regionId: "rail" });
+  });
+
+  test("leaves the measured layout as it was", () => {
+    const held = openRail([region("cards", { items: [rect(168, 300, 220, 330)] })]);
+    decideMove(held, { regionId: "rail", index: 0 }, "right");
+
+    expect(held.regions["rail"]?.itemRects[0]).toEqual(rect(32, 300, 280, 56));
+  });
+});
+
 describe("rehome when the focused control disappears", () => {
   const choices = (count: number) => cards(0, count);
 

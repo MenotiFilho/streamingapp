@@ -42,6 +42,8 @@
  *   otherwise the nearest — except a dialog with nothing under the origin,
  *   which lands on its head (the safe answer) rather than whichever answer is
  *   nearest;
+ * - a rail is measured shut: an open one overlays the content, so its items are
+ *   cut at the rail's own box and the first column stays to their right (#384);
  * - a control that disappears steps focus back to the control before the gap,
  *   or falls back to the rail when the region emptied.
  *
@@ -822,13 +824,43 @@ function firstControlRight(
 }
 
 /**
+ * The level with every rail shut: no item reaching past its rail's own box.
+ *
+ * A rail's box is the room it keeps in the page; open, it is drawn over the
+ * content beside it — Marquee's items run to x=312 of the 1920 frame while the
+ * first column of controls begins at 168. Measured as drawn, that column is not
+ * to the right of the item, so Right skipped it for the second column or the
+ * window's button, and Left could not come back while the rail was still open
+ * (#384). Cutting the item at the box's edge judges both against the shut rail,
+ * whatever width the open or closing animation has reached. An item inside its
+ * box, and a rail measured as nothing, are left as they are.
+ */
+function withRailsShut(layout: Layout): Layout {
+  const regions = { ...layout.regions };
+  for (const region of Object.values(layout.regions)) {
+    if (region.kind !== "rail" || region.rect.w <= 0) {
+      continue;
+    }
+    const edge = region.rect.x + region.rect.w;
+    regions[region.id] = {
+      ...region,
+      itemRects: region.itemRects.map((item) =>
+        item.x < edge && item.x + item.w > edge ? { ...item, w: edge - item.x } : item,
+      ),
+    };
+  }
+  return { ...layout, regions };
+}
+
+/**
  * One intent, one answer.
  *
- * `layout` is what the page measured, `focus` is where its people are, and
- * `rules` are the locked answers. The decision never mutates either.
+ * `measured` is what the page measured, `focus` is where its people are, and
+ * `rules` are the locked answers. The decision never mutates either, and reads
+ * the geometry with the rails shut.
  */
 export function decideMove(
-  layout: Layout,
+  measured: Layout,
   focus: Focus,
   direction: Direction,
   rules: Rules = DEFAULT_RULES,
@@ -839,6 +871,7 @@ export function decideMove(
    */
   lastContent: Focus | null = null,
 ): MoveDecision {
+  const layout = withRailsShut(measured);
   const region = layout.regions[focus.regionId];
   if (!region || region.itemRects.length === 0) {
     return { kind: "blocked", direction, why: "the focused region is gone or has nothing in it" };

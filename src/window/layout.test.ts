@@ -112,6 +112,28 @@ describe("reading a level's geometry from the DOM", () => {
     expect(layout.regions["group"]?.children).toEqual([]);
     expect(elements["group"]?.map((element) => element.textContent)).toEqual(["Wait"]);
   });
+
+  test("does not recurse if a region id repeats around a nested region", () => {
+    // The second `outer` replaces the first, so `outer` and `inner` each name
+    // the other as parent: a cycle only `prune`'s guard stops (#303).
+    const root = document.createElement("div");
+    root.setAttribute("data-region", "level");
+    root.setAttribute("data-kind", "branch");
+    root.innerHTML = `
+      <section data-region="outer" data-kind="branch">
+        <div data-region="inner" data-kind="branch">
+          <div data-region="outer" data-kind="row">
+            <button data-focusable data-rect="0,0,100,40">Wait</button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const { layout, elements } = readLevel(root, {}, measure);
+    expect(layout.regions["outer"]?.children).toEqual([]);
+    expect(layout.regions["inner"]).toBeUndefined();
+    expect(elements["outer"]?.map((element) => element.textContent)).toEqual(["Wait"]);
+  });
 });
 
 describe("pruning the regions that cannot hold focus", () => {
