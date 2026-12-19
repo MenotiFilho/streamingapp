@@ -54,23 +54,23 @@ posts `verify` green. Any other change runs the full list.
 6. Run `scripts/ci.sh <pr>` from any checkout. It verifies the head, posts
    `verify`, and — only with the label — merges with a merge commit, pinned to
    the head it verified (`--match-head-commit`), then runs `scripts/cd.sh` to
-   build and publish the Windows installer release when the PR touched code.
+   build and publish the release when the PR touched code.
    `--no-merge` verifies only. Fix a failure on the branch, push, and run it
    again.
 7. Fetch, and confirm the merged tree is the one verified:
    `git diff origin/main <branch>` must be empty.
 
-## CD: the Windows installer release (`scripts/cd.sh`)
+## CD: the release (`scripts/cd.sh`)
 
 Every code-changing pull request that merges through `scripts/ci.sh` continues
-into `scripts/cd.sh` on this machine (docs-only merges skip it). `scripts/cd.sh`
-can also be run directly when a release needs to be published or retried on its
-own:
+into `scripts/cd.sh` on this machine (docs-only merges skip it). It publishes a
+Windows NSIS installer and a Linux Flatpak bundle, and can be run on its own when
+a release needs to be published or retried:
 
 ```sh
 scripts/cd.sh                    # build and publish origin/main
 scripts/cd.sh <ref>              # build and publish a specific commit/ref
-scripts/cd.sh [ref] --dry-run    # build the installer and checksum without publishing
+scripts/cd.sh [ref] --dry-run    # build into ./release-out without publishing
 ```
 
 What `scripts/cd.sh` does:
@@ -80,19 +80,28 @@ What `scripts/cd.sh` does:
    on the target commit, so releases advance automatically without version-bump
    commits. If the tag is already published at that commit, it exits cleanly.
 2. Checks the target commit out into a throwaway worktree (`cd-worktree`) and
-   builds `dist/` inside the `streamingapp-dev:ci` container.
-3. Stages the committed tree and built `dist/` into a clean temporary Windows
-   directory under `%LOCALAPPDATA%\Temp\streamingapp-cd-…`, wiped on exit.
-4. Calls `scripts/windows/build.ps1 -Bundle -Version <version> -CacheDir …` on
-   Windows to build the unsigned per-user (`currentUser`) NSIS setup `.exe`
-   (`streamingapp_<version>_x64-setup.exe`) with `libmpv-2.dll` and the Torrent
-   engine (`streamingapp-torrent.exe`, cross-compiled by
-   `crates/host-torrent/build.sh` in the container beforehand) bundled beside
-   `streamingapp.exe`, and the engine's licences (`THIRD-PARTY.md`) with them. `libmpv`, `cargo-tauri` and Cargo's `target/` live in
-   `%LOCALAPPDATA%\streamingapp-cd-cache` so builds stay incremental and never
-   touch `streamingapp-verify` or stop a running Host window.
-5. Writes a `.sha256` checksum file alongside the installer and publishes both
-   to GitHub Releases as the latest release with `--generate-notes`.
+   builds `dist/` and the Torrent engine, for both systems, inside the
+   `streamingapp-dev:ci` container.
+3. Builds the unsigned per-user (`currentUser`) NSIS setup
+   (`streamingapp_<version>_x64-setup.exe`) with `libmpv-2.dll`, the Torrent
+   engine and its licences (`THIRD-PARTY.md`) beside `streamingapp.exe`:
+   - **from WSL**, on Windows: the tree is staged under
+     `%LOCALAPPDATA%\Temp\streamingapp-cd-…`, wiped on exit, and
+     `scripts/windows/build.ps1 -Bundle` compiles it, keeping `libmpv`,
+     `cargo-tauri` and `target/` in `%LOCALAPPDATA%\streamingapp-cd-cache`. It
+     never touches `streamingapp-verify` or stops a running Host window;
+   - **from Linux**, in the container of `docker/windows.Dockerfile`:
+     `scripts/linux/windows.sh` cross-compiles for the same MSVC target with
+     `cargo-xwin`, which downloads Microsoft's CRT and SDK under their licence.
+     Nobody has opened the result on Windows, and the release notes say so.
+4. Builds the Host for Linux in the dev container and bundles it with its own
+   libmpv into `streamingapp_<version>_x86_64.flatpak`
+   (`scripts/linux/flatpak.sh`, `packaging/flatpak/`), in a privileged container,
+   because flatpak-builder makes sandboxes itself. The runtime and the compiled
+   libmpv stay in named volumes, so only the first run is long.
+5. Writes a `.sha256` beside each file and publishes them all to GitHub Releases
+   as the latest release with `--generate-notes`. Nothing is published unless
+   both were built.
 
 ## What this is not
 

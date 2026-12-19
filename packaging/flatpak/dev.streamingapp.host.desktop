@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=streamingapp
+Comment=Watch films and series from your Stremio addons
+Comment[pt_BR]=Assista a filmes e séries dos seus addons do Stremio
+Exec=dev.streamingapp.host
+Icon=dev.streamingapp.host
+Categories=AudioVideo;Video;Player;
+Keywords=stremio;stream;movies;series;filmes;
+StartupWMClass=dev.streamingapp.host
+Terminal=false

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.streamingapp.host</id>
+  <name>streamingapp</name>
+  <summary>Watch films and series from your Stremio addons</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.menotifilho">
+    <name>MenotiFilho</name>
+  </developer>
+  <description>
+    <p>
+      A living-room player for the Stremio addon ecosystem. Browse films and
+      series on a big screen, pick a source, and watch it in a player built for
+      picture quality. A phone works as a full remote control with nothing to
+      install.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.streamingapp.host.desktop</launchable>
+  <url type="homepage">https://github.com/MenotiFilho/streamingapp</url>
+  <url type="bugtracker">https://github.com/MenotiFilho/streamingapp/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/MenotiFilho/streamingapp/main/docs/media/desktop-home.jpg</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

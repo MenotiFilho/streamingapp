@@ -11,21 +11,30 @@
 
 use std::net::IpAddr;
 
-/// What to type, where a firewall this knows is running. Windows asks by itself
-/// the first time a program listens.
+/// What to type, where a firewall this knows is on. Windows asks by itself the
+/// first time a program listens.
 #[cfg(target_os = "linux")]
 pub fn command(ip: IpAddr, port: u16) -> Option<String> {
-    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    use std::path::Path;
 
-    if ufw_is_on(&read("/etc/ufw/ufw.conf")) {
-        let network = network_of(&read("/proc/net/route"), ip);
-        return Some(ufw(network.as_deref(), port));
+    // In a Flatpak the machine's own `/etc` is under `/run/host`.
+    let etc = if Path::new("/.flatpak-info").exists() {
+        Path::new("/run/host/etc")
+    } else {
+        Path::new("/etc")
+    };
+
+    let conf = std::fs::read_to_string(etc.join("ufw/ufw.conf")).unwrap_or_default();
+    if ufw_is_on(&conf) {
+        let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+        return Some(ufw(network_of(&routes, ip).as_deref(), port));
     }
-    let firewalld = std::process::Command::new("systemctl")
-        .args(["is-active", "--quiet", "firewalld"])
-        .status()
-        .is_ok_and(|status| status.success());
-    firewalld.then(|| firewall_cmd(port))
+    // A service that starts with the machine is a link here, whose target a
+    // Flatpak cannot see: the link alone is the answer.
+    etc.join("systemd/system/multi-user.target.wants/firewalld.service")
+        .symlink_metadata()
+        .is_ok()
+        .then(|| firewall_cmd(port))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -104,10 +113,7 @@ enp5s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
     fn the_network_is_the_one_the_address_is_on_and_never_the_default_route() {
         let network = |ip: &str| network_of(ROUTES, ip.parse().expect("an address"));
 
-        assert_eq!(
-            network("192.168.1.127").as_deref(),
-            Some("192.168.1.0/24")
-        );
+        assert_eq!(network("192.168.1.127").as_deref(), Some("192.168.1.0/24"));
         assert_eq!(network("172.17.0.1").as_deref(), Some("172.17.0.0/16"));
         assert_eq!(network("10.0.0.2"), None);
         assert_eq!(network("::1"), None);
