@@ -12,10 +12,12 @@
 //!   draws into a child window of ours. The prototype branch proved the shape
 //!   (#3): the child is pushed to the bottom of the z-order, the webview above
 //!   it draws the interface, and clicks land on the interface.
+//! - **Linux, on Wayland**: there is no `wid`, so mpv opens its own window and a
+//!   proxy inside the Host makes it a layer below the Host's (ADR-0046). The
+//!   same shape, and the same `Picture`.
 //! - **Everywhere else**: mpv opens a window of its own. X11 *could* be handed a
 //!   `wid` too, and whether the overlay works there is exactly what #19 is for;
-//!   until it is settled, assuming it would be a guess. Wayland and macOS have
-//!   no `wid` to give at all.
+//!   until it is settled, assuming it would be a guess.
 //!
 //! A Player that will not start is not a Host that will not run: playback is one
 //! of the things the Host does, so a machine without a usable libmpv browses,
@@ -27,13 +29,30 @@ use host_core::{Observation, Picture, PlaybackError, Player, StreamUrl, Telling}
 use host_mpv::{MpvError, MpvPlayer, Placement};
 use tauri::WebviewWindow;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
+/// What was made ready for the picture before the app was built.
+pub struct Prepared {
+    #[cfg(target_os = "linux")]
+    embedding: Option<host_wayland::Embedding>,
+}
+
+/// Make ready what has to be before Tauri opens its display. Called once, first
+/// thing in `main`.
+pub fn prepare() -> Prepared {
+    Prepared {
+        #[cfg(target_os = "linux")]
+        embedding: linux::prepare(),
+    }
+}
+
 /// Start the Player this platform gets, and start watching for the picture
 /// window where there is one to watch for.
-pub fn start(window: &WebviewWindow) -> Result<Arc<dyn Player>, MpvError> {
-    let placement = placement(window);
+pub fn start(window: &WebviewWindow, prepared: &Prepared) -> Result<Arc<dyn Player>, MpvError> {
+    let placement = placement(window, prepared)?;
     let player = Arc::new(MpvPlayer::start(placement)?);
 
     #[cfg(windows)]
@@ -49,27 +68,39 @@ pub fn start(window: &WebviewWindow) -> Result<Arc<dyn Player>, MpvError> {
 }
 
 /// Where the picture goes on this platform.
-fn placement(window: &WebviewWindow) -> Placement {
-    #[cfg(windows)]
-    {
-        // The handle Tauri made the window with: `wid` is set before mpv is
-        // initialized, and mpv reads it once.
-        return match window.hwnd() {
-            Ok(handle) => Placement::InWindow {
-                handle: handle.0 as i64,
-            },
-            Err(error) => {
-                tracing::warn!(%error, "the Host's window has no handle to give mpv");
-                Placement::OwnWindow
-            }
-        };
-    }
+#[cfg(windows)]
+fn placement(window: &WebviewWindow, _prepared: &Prepared) -> Result<Placement, MpvError> {
+    // The handle Tauri made the window with: `wid` is set before mpv is
+    // initialized, and mpv reads it once.
+    Ok(match window.hwnd() {
+        Ok(handle) => Placement::InWindow {
+            handle: handle.0 as i64,
+        },
+        Err(error) => {
+            tracing::warn!(%error, "the Host's window has no handle to give mpv");
+            Placement::OwnWindow
+        }
+    })
+}
 
-    #[cfg(not(windows))]
-    {
-        let _ = window;
-        Placement::OwnWindow
-    }
+/// Where the picture goes on this platform.
+#[cfg(target_os = "linux")]
+fn placement(window: &WebviewWindow, prepared: &Prepared) -> Result<Placement, MpvError> {
+    let Some(embedding) = &prepared.embedding else {
+        return Ok(Placement::OwnWindow);
+    };
+    // mpv's door is the proxy's by now, and a window nobody places is one that
+    // never opens: better no Player, with the reason, than one that waits.
+    linux::follow(window, embedding).map_err(|error| MpvError {
+        detail: format!("the Host's window cannot be followed: {error}"),
+    })?;
+    Ok(Placement::Beneath)
+}
+
+/// Where the picture goes on this platform.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn placement(_window: &WebviewWindow, _prepared: &Prepared) -> Result<Placement, MpvError> {
+    Ok(Placement::OwnWindow)
 }
 
 /// The Player a Host gets when there is none: every telling is refused, and it

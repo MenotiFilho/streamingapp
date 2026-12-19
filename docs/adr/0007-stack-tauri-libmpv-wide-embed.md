@@ -11,6 +11,8 @@ with HDR intact. On Linux X11 the same shape is intended but unproven — Ventic
 needed window-region cut-outs there — so `osd-overlay` into mpv's surface is the
 documented fallback. On Wayland there is no `wid` at all: mpv gets its own window
 and the player UI is pushed into mpv's surface with `osd-overlay`.
+(Revised by [ADR-0046](0046-on-wayland-the-picture-is-a-layer-beneath-the-host.md): on Wayland mpv's window is made a
+layer beneath the Host's, and the player UI is the same one as on Windows.)
 
 Rejected, with reasons: Flutter/`media_kit`, Compose Multiplatform, egui +
 `libmpv2`, Avalonia and Qt's `mpvqt` all composite mpv's frames through the

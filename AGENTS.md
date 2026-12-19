@@ -162,6 +162,9 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   picture put wherever the platform can put it. Outside `host-core` for the same
   reason as the transport above (ADR-0013), and the only crate that names a
   thing mpv calls something.
+- `crates/host-wayland/` — Linux only: the Wayland proxy that makes mpv's window a
+  layer beneath the Host's, so the picture is inside it and mpv keeps its
+  swapchain (ADR-0046). `STREAMINGAPP_OWN_WINDOW=1` runs the Host without it.
 - `crates/host-sqlite/` — the real `Store`. The only place SQL and the schema live.
 - `crates/host-wire/` — the remote clients' transport: a duplex WebSocket on the
   Host's LAN address carrying the one Action surface, the page a browser pairs

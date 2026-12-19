@@ -19,6 +19,10 @@ the original reason: its menus are built inside mpv from `input.conf` and
 in-process scripts, with no way for an external client to inject items, so a
 remote could never drive it. The player OSD stays ours.
 
+Revised by [ADR-0046](0046-on-wayland-the-picture-is-a-layer-beneath-the-host.md): on Wayland the picture is in
+the Host's window without `--wid`, as a layer beneath it. What follows holds for
+macOS, and for a Wayland Host that cannot have the layer.
+
 Consequences: on platforms with no `--wid` (native Wayland, macOS) mpv cannot be
 embedded in our window at all, so the Host falls back to a separate mpv window
 and/or draws its OSD into mpv's own surface (`osd-overlay` for text/ASS,

@@ -71,6 +71,8 @@ fn torrent_engine(local_data_dir: &Path) -> Arc<dyn host_core::TorrentEngine> {
 }
 
 fn main() {
+    let prepared = player::prepare();
+
     tauri::Builder::default()
         // First, so that a second launch is turned away before it touches the
         // database: two Hosts over one store must never happen.
@@ -124,7 +126,7 @@ fn main() {
             // still browses — the window says why nothing can play.
             let player: Arc<dyn host_core::Player> = match app
                 .get_webview_window("main")
-                .map(|window| player::start(&window))
+                .map(|window| player::start(&window, &prepared))
             {
                 Some(Ok(player)) => player,
                 Some(Err(error)) => {

@@ -1,0 +1,22 @@
+[package]
+name = "host-wayland"
+description = "The picture behind the interface on Wayland: a proxy that makes mpv's window a layer of the Host's"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["event", "net", "process"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+# Every protocol, because what this crate does not know it must still pass
+# through: a global hidden for want of a feature is one GTK or mpv loses.
+wl-proxy = { version = "0.1.5", features = ["all-protocols"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = { workspace = true }

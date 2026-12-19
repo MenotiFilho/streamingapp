@@ -7,12 +7,13 @@ license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
-# The app shell is where platform code lives, and one thing it does — pushing
-# mpv's child window behind the interface, and keeping it the size of the window
-# — has no safe wrapper in the `windows` crate. So this crate does not inherit
-# the workspace's `forbid(unsafe_code)`: it *denies* it, and `player/windows.rs`
-# is the one module that allows it. Everywhere else, an `unsafe` block is a
-# build failure like it is in the rest of the workspace.
+# The app shell is where platform code lives, and two things it does have no
+# safe wrapper: pushing mpv's child window behind the interface on Windows, and
+# setting the C library's number locale for libmpv on Linux. So this crate does
+# not inherit the workspace's `forbid(unsafe_code)`: it *denies* it, and
+# `player/windows.rs` and `player/linux.rs` are the modules that allow it.
+# Everywhere else, an `unsafe` block is a build failure like it is in the rest
+# of the workspace.
 [lints.rust]
 unsafe_code = "deny"
 
@@ -58,3 +59,12 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# The Host's own window, on Linux: on Wayland mpv's window is made a layer below
+# it by `host-wayland`'s proxy (ADR-0046), which needs GTK's connection made on
+# the proxy's socket and the webview's place in the window. `libc` is for
+# `setlocale`, which libmpv needs and nothing safe offers.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+host-wayland = { workspace = true }
+libc = "0.2"
