@@ -36,12 +36,14 @@ export type RemoteAppProps = {
    * one per render — and a test hands in its own.
    */
   link: HostLink;
+  /** The Pairing code the page's address carried, when it was scanned. */
+  scannedCode?: string;
 };
 
 /**
  * The served Remote (ADR-0035 §1, Marquee design-system §11).
  */
-export function RemoteApp({ link }: RemoteAppProps) {
+export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
   const subscribe = useCallback(
     (handler: () => void) => link.onState(handler),
     [link],
@@ -71,6 +73,8 @@ export function RemoteApp({ link }: RemoteAppProps) {
             session={session}
             sessionState={state}
             notice={linkState.notice}
+            // Spent once this page has paired with it.
+            scannedCode={everPaired ? "" : scannedCode}
           />
         );
       case "closed":
@@ -105,12 +109,14 @@ function PairingGate({
   session,
   sessionState,
   notice,
+  scannedCode,
 }: {
   session: Session;
   sessionState: SessionState;
   notice: string;
+  scannedCode: string;
 }) {
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(scannedCode);
   const host =
     typeof window !== "undefined" && window.location.host
       ? window.location.host
@@ -142,7 +148,8 @@ function PairingGate({
           label="Pairing code"
           value={code}
           onChange={setCode}
-          autoFocus
+          // Nothing left to type, so no keyboard over the Pair button.
+          autoFocus={scannedCode === ""}
           disabled={waiting}
         />
 

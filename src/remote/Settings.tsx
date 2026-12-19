@@ -435,7 +435,11 @@ function DevicesLeaf({
   return (
     <div className="mq-remote-body">
       <GroupLabel>Pair another device</GroupLabel>
-      <PairingCode code={snapshot.pairingCode} address={snapshot.address} />
+      <PairingCode
+        code={snapshot.pairingCode}
+        address={snapshot.address}
+        namedAddress={snapshot.namedAddress}
+      />
 
       <GroupLabel>Paired devices</GroupLabel>
       {devices.length === 0 ? (

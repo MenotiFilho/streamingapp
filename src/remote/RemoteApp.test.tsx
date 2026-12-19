@@ -67,6 +67,20 @@ function pressed(label: string): boolean {
 }
 
 describe("the Remote's app", () => {
+  test("a scanned code is filled in, and one press pairs with it", async () => {
+    const { tokens, link, release } = openLink(false);
+    const view = render(<RemoteApp link={link} scannedCode={PAIRING_CODE} />);
+    try {
+      expect(await screen.findByLabelText("Pairing code")).toHaveValue(PAIRING_CODE);
+      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
+
+      await waitFor(() => expect(tokens.held()).toBe(ISSUED_TOKEN));
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
   test("the pairing gate sends pair_device, and the token it answers with is stored", async () => {
     const { host, tokens, link, release } = openLink(false);
     const view = render(<RemoteApp link={link} />);

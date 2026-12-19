@@ -472,6 +472,8 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
   cells, the Host's address and Pair.
 - **Remote devices** is a Settings leaf, not a seventh destination.
+- **The Pairing card** carries a QR code of the page's address, dark on a white
+  tile in both clients: the one light surface, because cameras need it.
 
 ## 12. What is provisional, and where it is judged
 

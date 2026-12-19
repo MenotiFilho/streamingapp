@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { installInputModality } from "../core/inputModality";
+import { scannedCode } from "../core/pairingLink";
 import { installPointerPress } from "../core/react/pointerPress";
 import { RemoteApp } from "./RemoteApp";
 import { socketUrl } from "./socketUrl";
@@ -40,8 +41,15 @@ const link = new WebSocketLink({
   tokens: browserTokenStore(),
 });
 
+// Read once and taken out of the address: a code is spent when it is used, and a
+// page kept as a bookmark should not carry it.
+const code = scannedCode(window.location.hash);
+if (code) {
+  window.history.replaceState(window.history.state, "", window.location.pathname);
+}
+
 createRoot(root).render(
   <StrictMode>
-    <RemoteApp link={link} />
+    <RemoteApp link={link} scannedCode={code} />
   </StrictMode>,
 );

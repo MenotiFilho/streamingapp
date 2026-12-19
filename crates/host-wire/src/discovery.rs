@@ -13,7 +13,9 @@
 use std::collections::HashMap;
 
 use host_core::WIRE_VERSION;
-use mdns_sd::{ServiceDaemon, ServiceInfo};
+use std::time::Duration;
+
+use mdns_sd::{DaemonEvent, Receiver, ServiceDaemon, ServiceInfo};
 
 /// The service type a Host advertises itself as. A browser lists what answers
 /// under this, and the instance name distinguishes two Hosts on one LAN.
@@ -74,7 +76,7 @@ impl Discovery for NoDiscovery {
         _address: &str,
         _port: u16,
     ) -> Result<Advertisement, DiscoveryError> {
-        Ok(Advertisement { _daemon: None })
+        Ok(Advertisement { announced: None })
     }
 }
 
@@ -91,19 +93,64 @@ impl Discovery for Mdns {
     ) -> Result<Advertisement, DiscoveryError> {
         let daemon = ServiceDaemon::new().map_err(DiscoveryError::new)?;
         let service = service(name, address, port)?;
+        let events = daemon.monitor().map_err(DiscoveryError::new)?;
 
         daemon.register(service).map_err(DiscoveryError::new)?;
 
         Ok(Advertisement {
-            _daemon: Some(daemon),
+            announced: Some(Announced {
+                daemon,
+                events,
+                asked: host_name(name),
+            }),
         })
     }
 }
 
-/// The handle that keeps a Host announced. Dropping it stops the announcement —
-/// the daemon goes with it, and with it the record.
+/// The handle that keeps a Host announced. Dropping it withdraws the record and
+/// waits a moment for that, so a Host that announces itself again straight after
+/// does not find its own old name taken.
 pub struct Advertisement {
-    _daemon: Option<ServiceDaemon>,
+    announced: Option<Announced>,
+}
+
+struct Announced {
+    daemon: ServiceDaemon,
+    events: Receiver<DaemonEvent>,
+    asked: String,
+}
+
+impl Advertisement {
+    /// The name this Host took since the last time it was asked, where another
+    /// machine on the network already answers to the one it wanted.
+    pub fn renamed(&self) -> Option<String> {
+        let announced = self.announced.as_ref()?;
+        announced
+            .events
+            .try_iter()
+            .filter_map(|event| match event {
+                // The service's own name changes too, and nobody types that one.
+                DaemonEvent::NameChange(change)
+                    if change.original.eq_ignore_ascii_case(&announced.asked) =>
+                {
+                    Some(change.new_name)
+                }
+                _ => None,
+            })
+            .last()
+    }
+}
+
+impl Drop for Advertisement {
+    fn drop(&mut self) {
+        if let Some(stopped) = self
+            .announced
+            .take()
+            .and_then(|announced| announced.daemon.shutdown().ok())
+        {
+            let _ = stopped.recv_timeout(Duration::from_secs(1));
+        }
+    }
 }
 
 /// A Host that could not announce itself, in the platform's own words. Not fatal:

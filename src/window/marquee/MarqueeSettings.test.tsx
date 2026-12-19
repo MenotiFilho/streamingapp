@@ -760,6 +760,23 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     );
   });
 
+  test("Remote devices says how to open the firewall only where there is one", () => {
+    const command = "sudo ufw allow 8090/tcp";
+    const { value } = harness();
+    const view = render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: "Remote devices" }));
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+
+    view.rerender(
+      withShell(
+        { ...value, snapshot: { ...BASE_SNAPSHOT, firewallCommand: command } },
+        <MarqueeSettings />,
+      ),
+    );
+    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+  });
+
   test("Remote devices shows PairingCode and revokes a device via Confirm with Cancel focused", async () => {
     const { value, pushed, ask, pop } = harness();
     const view = render(withShell(value, <MarqueeSettings />));

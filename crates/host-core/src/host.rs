@@ -26,7 +26,7 @@ use crate::provider::Provider;
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META, STREAM, SUBTITLES};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Serving, Snapshot};
 use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
 use crate::stream::Stream;
@@ -145,7 +145,7 @@ pub struct Host {
     /// Where this Host answers remote clients on the network, told to it by the
     /// shell once the wire server has bound. A fact about this run rather than
     /// about a client, carried in every Snapshot so the window can read it out.
-    serving: Option<String>,
+    serving: Option<Serving>,
     state: State,
     revision: u64,
     /// Pages the Addons have already answered, so that a re-request inside the
@@ -426,8 +426,8 @@ impl Host {
     /// that could not bind — is the default. It is not an Action: nobody asked
     /// for it, no client can change it, and it is a fact about this run rather
     /// than state.
-    pub fn set_serving(&mut self, address: impl Into<String>) {
-        self.serving = Some(address.into());
+    pub fn set_serving(&mut self, serving: Serving) {
+        self.serving = Some(serving);
     }
 
     /// The state as it stands — what a client that has just connected, or just
@@ -439,7 +439,7 @@ impl Host {
             titles.cached(),
             self.revision,
             self.picture,
-            self.serving.as_deref(),
+            self.serving.as_ref(),
             self.autoplay
                 .as_ref()
                 .map(|pending| pending.snapshot(self.clock.now_millis())),

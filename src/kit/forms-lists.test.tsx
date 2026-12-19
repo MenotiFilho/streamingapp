@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { AddonRow, versionLabel, type AddonRowProps } from "./AddonRow";
 import { CategoryItem } from "./CategoryItem";
@@ -11,6 +11,7 @@ import { Dropdown } from "./Dropdown";
 import { EmptyState } from "./EmptyState";
 import { formsPanel } from "./formsMotion";
 import { ListRow } from "./ListRow";
+import { FirewallHint } from "./FirewallHint";
 import { PairingCode, pairingCells } from "./PairingCode";
 import { RankedRow } from "./RankedRow";
 import { SearchField } from "./SearchField";
@@ -731,6 +732,38 @@ describe("the Pairing code", () => {
 
     rerender(<PairingCode code="K7QX4M" address={null} />);
     expect(screen.queryByText(/http:/)).toBeNull();
+    expect(screen.queryByRole("img", { name: /^QR code/ })).toBeNull();
+  });
+
+  test("the QR code is the address's, which every device opens, and the name is beside it", () => {
+    render(
+      <PairingCode
+        code="K7QX4M"
+        address="192.168.0.12:8090"
+        namedAddress="streamingapp.local:8090"
+      />,
+    );
+
+    expect(
+      screen.getByRole("img", { name: "QR code for http://192.168.0.12:8090" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("http://streamingapp.local:8090")).toBeInTheDocument();
+  });
+});
+
+describe("the firewall hint", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("copies the command as it is, and says when it could not", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    render(<FirewallHint command="sudo ufw allow 8090/tcp" />);
+
+    fireEvent.click(button("Copy"));
+    expect(writeText).toHaveBeenCalledWith("sudo ufw allow 8090/tcp");
+    fireEvent.click(await screen.findByRole("button", { name: "Copied" }));
+
+    expect(await screen.findByText(/Could not copy/)).toBeInTheDocument();
   });
 });
 

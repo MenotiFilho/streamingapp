@@ -77,6 +77,23 @@ pub struct Snapshot {
     /// the window reads out so a person knows where to point a browser. Nothing
     /// when the Host has no wire server (a test, or a Host that could not bind).
     pub address: Option<String>,
+    /// The same place by the name the Host announces, as `name.local:port`: it
+    /// outlives a change of address, where the other device can resolve it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_address: Option<String>,
+    /// The command that lets other devices through this machine's firewall, where
+    /// one is running and the Host knows how it is spoken to. The Host never runs
+    /// it: opening a port is the owner's to decide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_command: Option<String>,
+}
+
+/// Where a Host answers remote clients, as the shell that bound it found out.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Serving {
+    pub address: String,
+    pub named_address: Option<String>,
+    pub firewall_command: Option<String>,
 }
 
 /// One configured Addon as a Snapshot carries it: what its manifest says it
@@ -192,7 +209,7 @@ impl Snapshot {
         cached: &[CachedTitle],
         revision: u64,
         picture: Picture,
-        address: Option<&str>,
+        serving: Option<&Serving>,
         autoplay: Option<AutoplaySnapshot>,
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
@@ -251,7 +268,9 @@ impl Snapshot {
                 .map(|device| device.summary())
                 .collect(),
             pairing_code: state.pairing().clone(),
-            address: address.map(str::to_owned),
+            address: serving.map(|serving| serving.address.clone()),
+            named_address: serving.and_then(|serving| serving.named_address.clone()),
+            firewall_command: serving.and_then(|serving| serving.firewall_command.clone()),
         }
     }
 }

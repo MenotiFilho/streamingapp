@@ -1,4 +1,6 @@
+import { pageUrl, pairingLink } from "../core/pairingLink";
 import { cx } from "./cx";
+import { QrCode } from "./QrCode";
 
 /** How many characters a Pairing code is (`host-core`'s `PAIRING_CODE_LEN`). */
 export const PAIRING_CELLS = 6;
@@ -18,11 +20,16 @@ export type PairingCodeProps = {
   code: string;
   /** The Host's address on the network, as it says it; null when it serves none. */
   address: string | null;
+  /**
+   * The same place by name, where the Host announces one. It outlives a change
+   * of address, but not every device resolves it, so it is never the QR code's.
+   */
+  namedAddress?: string;
   className?: string;
 };
 
 /** What a phone needs to pair: the Host's address and the single-use code. */
-export function PairingCode({ code, address, className }: PairingCodeProps) {
+export function PairingCode({ code, address, namedAddress, className }: PairingCodeProps) {
   const cells = pairingCells(code);
 
   return (
@@ -46,14 +53,21 @@ export function PairingCode({ code, address, className }: PairingCodeProps) {
           <span className="mq-c7-pairing-hint">This Host is not serving the network.</span>
         ) : (
           <>
-            <span className="mq-c7-pairing-hint">On the phone, open</span>
-            <span className="mq-c7-pairing-address">{address}</span>
+            <span className="mq-c7-pairing-hint">On the phone, scan or open</span>
+            <span className="mq-c7-pairing-address">{pageUrl(address)}</span>
+            {namedAddress ? (
+              <span className="mq-c7-pairing-note">
+                Some devices also open{" "}
+                <span className="mq-c7-pairing-fallback">{pageUrl(namedAddress)}</span>
+              </span>
+            ) : null}
             <span className="mq-c7-pairing-note">
-              and type this code. It works once, then changes.
+              Scanning fills this code in. It works once, then changes.
             </span>
           </>
         )}
       </div>
+      {address === null ? null : <QrCode text={pairingLink(address, code)} label={`QR code for ${pageUrl(address)}`} />}
     </div>
   );
 }

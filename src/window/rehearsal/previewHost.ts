@@ -53,6 +53,8 @@ import {
 import {
   manifestFrom,
   PREVIEW_ADDRESS,
+  PREVIEW_FIREWALL_COMMAND,
+  PREVIEW_NAMED_ADDRESS,
   PREVIEW_DEVICES,
   PREVIEW_PAIRING_CODE,
   addonDisabled,
@@ -488,6 +490,8 @@ async function buildSnapshot(): Promise<Snapshot> {
     devices: PREVIEW_DEVICES.map((device) => ({ ...device })),
     pairingCode: PREVIEW_PAIRING_CODE,
     address: PREVIEW_ADDRESS,
+    namedAddress: PREVIEW_NAMED_ADDRESS,
+    firewallCommand: PREVIEW_FIREWALL_COMMAND,
   };
 }
 

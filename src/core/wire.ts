@@ -122,6 +122,16 @@ export type Snapshot = {
    * person knows where to point a browser. Null when the Host has no wire server.
    */
   address: string | null;
+  /**
+   * The same place by the name the Host announces, as `name.local:port`; absent
+   * where it announces none.
+   */
+  namedAddress?: string;
+  /**
+   * The command that lets other devices through the Host machine's firewall;
+   * absent where none is on, or none the Host knows.
+   */
+  firewallCommand?: string;
 };
 
 /**

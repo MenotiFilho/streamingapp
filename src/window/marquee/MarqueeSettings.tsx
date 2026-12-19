@@ -27,6 +27,7 @@ import { CategoryItem } from "../../kit/CategoryItem";
 import { DeviceRow } from "../../kit/DeviceRow";
 import { IconButton } from "../../kit/IconButton";
 import { ListRow } from "../../kit/ListRow";
+import { FirewallHint } from "../../kit/FirewallHint";
 import { PairingCode } from "../../kit/PairingCode";
 import { ScreenTitle } from "../../kit/ScreenTitle";
 import { TextField } from "../../kit/TextField";
@@ -528,7 +529,12 @@ function RemoteDevicesPane() {
 
       {snapshot ? (
         <div className="mq-settings-pairing" data-testid="pairing">
-          <PairingCode code={snapshot.pairingCode} address={snapshot.address} />
+          <PairingCode
+            code={snapshot.pairingCode}
+            address={snapshot.address}
+            namedAddress={snapshot.namedAddress}
+          />
+          {snapshot.firewallCommand ? <FirewallHint command={snapshot.firewallCommand} /> : null}
         </div>
       ) : (
         <p className="mq-settings-note" role="status">
