@@ -131,6 +131,7 @@ export type PreviewStream = {
     proxyHeaders?: unknown;
     filename?: string;
     bingeGroup?: string;
+    videoSize?: number;
   };
 };
 
@@ -163,6 +164,8 @@ export function previewStream(raw: PreviewStream): Stream | null {
   const description = (raw.description ?? raw.title)?.trim() || null;
   const filename = raw.behaviorHints?.filename?.trim() || null;
   const bingeGroup = raw.behaviorHints?.bingeGroup?.trim() || null;
+  const bytes = raw.behaviorHints?.videoSize;
+  const videoSize = Number.isSafeInteger(bytes) && (bytes ?? 0) > 0 ? { videoSize: bytes } : {};
   const warnings = warningsOf(raw.behaviorHints, !raw.url?.trim() && Boolean(raw.infoHash?.trim()));
 
   if (raw.url?.trim()) {
@@ -173,6 +176,7 @@ export function previewStream(raw: PreviewStream): Stream | null {
       warnings,
       filename,
       bingeGroup,
+      ...videoSize,
     };
   }
   if (raw.infoHash?.trim()) {
@@ -190,6 +194,7 @@ export function previewStream(raw: PreviewStream): Stream | null {
       warnings,
       filename,
       bingeGroup,
+      ...videoSize,
     };
   }
   return null;

@@ -1736,6 +1736,7 @@ mod tests {
                             warnings: Vec::new(),
                             filename: None,
                             binge_group: None,
+                            video_size: None,
                         },
                     )
                     .expect("a direct URL is a candidate this Host plays")

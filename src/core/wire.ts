@@ -688,7 +688,8 @@ export type StreamWarning = "not_web_ready" | "p2p" | "proxy_headers";
  * `name` and `description` are the Addon's own words — its badge line and the
  * release line under it — carried through verbatim, and the Host re-ranks
  * nothing. `filename` and `bingeGroup` come from the candidate's own
- * behaviour hints.
+ * behaviour hints, and so does `videoSize`, in bytes, which is absent where the
+ * Addon does not say it.
  */
 export type Stream = {
   name: string | null;
@@ -697,6 +698,7 @@ export type Stream = {
   warnings: StreamWarning[];
   filename: string | null;
   bingeGroup: string | null;
+  videoSize?: number;
 };
 
 /**

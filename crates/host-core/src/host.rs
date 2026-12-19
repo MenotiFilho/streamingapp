@@ -3072,6 +3072,7 @@ mod tests {
             warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
+            video_size: None,
         }
     }
 
@@ -3087,6 +3088,7 @@ mod tests {
             warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
+            video_size: None,
         }
     }
 

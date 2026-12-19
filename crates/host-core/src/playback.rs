@@ -7,10 +7,10 @@
 //! the limb that opens, pauses, seeks and stops, and reports where it is.
 //!
 //! The seam is per platform in exactly one respect, and it is not a decision
-//! made here: where the picture is put. On Windows mpv draws into the Host's own
-//! window; where the platform has no way to hand mpv a place to draw, mpv opens
+//! made here: where the picture is put. On Windows and on Wayland it is in the
+//! Host's own window; where the platform has no way to put it there, mpv opens
 //! its own window. That choice belongs to the shell that builds a Player, not to
-//! the Host that asks one to play (#19 settles which Linux mechanism works).
+//! the Host that asks one to play (ADR-0046 for Wayland; #19 settles X11).
 //!
 //! ## The Player is reported on, not trusted
 //!
@@ -332,13 +332,14 @@ impl From<InvalidStreamUrl> for Unplayable {
 #[serde(rename_all = "snake_case")]
 pub enum Picture {
     /// Inside the same window the Host's own interface is drawn in — mpv was
-    /// given the window's handle as its `wid`. The interface leaves the
+    /// given the window's handle as its `wid`, or its window is a layer beneath
+    /// this one (Wayland, ADR-0046). The interface leaves the
     /// picture's rectangle unpainted and the video shows through the hole.
     InWindow,
     /// In a window of the Player's own, which the Host's interface can neither
     /// draw into nor over: the interface says where the picture is instead.
-    /// Where a platform has no `wid` at all — Wayland and macOS — and on X11
-    /// until #19 settles what works there.
+    /// macOS, which has no `wid` at all; X11 until #19 settles what works there;
+    /// and Wayland when the layer could not be made.
     OwnWindow,
     /// Nowhere: no video output is open at all.
     Nowhere,
@@ -1886,6 +1887,7 @@ mod tests {
             warnings: Vec::new(),
             filename: Some("The.Matrix.1999.1080p.mkv".to_owned()),
             binge_group: Some("aiostreams|1080p".to_owned()),
+            video_size: None,
         }
     }
 
@@ -2776,6 +2778,7 @@ mod tests {
                     warnings: Vec::new(),
                     filename: None,
                     binge_group: None,
+                    video_size: None,
                 },
             )
             .expect("a direct URL is a candidate this Host plays"),

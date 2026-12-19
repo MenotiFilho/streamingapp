@@ -311,6 +311,7 @@ mod tests {
             warnings: Vec::new(),
             filename: None,
             binge_group: None,
+            video_size: None,
         }
     }
 

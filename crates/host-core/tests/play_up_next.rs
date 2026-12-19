@@ -54,6 +54,7 @@ fn candidate(name: &str, url: &str, binge_group: Option<&str>) -> Stream {
         warnings: Vec::new(),
         filename: None,
         binge_group: binge_group.map(str::to_owned),
+        video_size: None,
     }
 }
 
