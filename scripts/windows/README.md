@@ -358,8 +358,8 @@ or started).
   `Chrome_WidgetWin…` must come before `mpv`. If the picture ever swallows a
   click, the click-over-the-video step fails and the reason is that the child
   window is not where it should be.
-- **The window is transparent on Windows only**, which is why
-  `src-tauri/tauri.windows.conf.json` restates the window config with
+- **The window is transparent by platform**, which is why
+  `src-tauri/tauri.windows.conf.json` (and `tauri.linux.conf.json`) restates the window config with
   `"transparent": true`: Tauri merges platform configs with JSON Merge Patch, so
   an array is *replaced* rather than merged and the whole window entry has to be
   there. Without it the page's opaque background would cover the picture.

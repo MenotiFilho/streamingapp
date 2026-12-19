@@ -1,0 +1,155 @@
+# The Host as a Flatpak. Built by `scripts/linux/flatpak.sh`, which puts the
+# compiled programs in `stage/`: what is built here is the player library they
+# need and no runtime carries.
+#
+# The player's modules follow Flathub's own mpv (io.mpv.Mpv), without what the
+# Host has no way to reach: discs, TV cards and terminal output. Lua stays: the
+# crop of black bars is a script. ffmpeg
+# and its codecs are the runtime's.
+id: dev.streamingapp.host
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: dev.streamingapp.host
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --socket=pulseaudio
+  # Addons, Streams, torrents and the phone remote.
+  - --share=network
+  # The TMDB key and the Stremio session, in the desktop's keyring.
+  - --talk-name=org.freedesktop.secrets
+  # Read only, to say which command lets the phone through the firewall.
+  - --filesystem=host-etc:ro
+  # mpv refuses to start under a locale that writes numbers with a comma.
+  - --env=LC_NUMERIC=C
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - /share/man
+  - /share/doc
+  - '*.la'
+  - '*.a'
+
+modules:
+  - name: libXpresent
+    buildsystem: autotools
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/xorg/lib/libxpresent.git
+        tag: libXpresent-1.0.2
+        commit: 4d92149372461bf575e8a09b1064a2884c38c3aa
+
+  - name: luajit
+    no-autogen: true
+    make-args:
+      - BUILDMODE=dynamic
+      - PREFIX=${FLATPAK_DEST}
+    make-install-args:
+      - PREFIX=${FLATPAK_DEST}
+    cleanup:
+      - /bin
+    sources:
+      - type: git
+        url: https://github.com/openresty/luajit2.git
+        tag: v2.1-20261117
+        commit: 2769af8852a4b32687dfdfc55040c4cb4e6a8417
+
+  - name: uchardet
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_STATIC=0
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    cleanup:
+      - /bin
+    sources:
+      - type: archive
+        url: https://www.freedesktop.org/software/uchardet/releases/uchardet-0.0.8.tar.xz
+        sha256: e97a60cfc00a1c147a674b097bb1422abd9fa78a2d9ce3f3fdcc2e78a34ac5f0
+
+  - name: libass
+    config-opts:
+      - --disable-static
+      - --enable-asm
+      - --enable-harfbuzz
+      - --enable-fontconfig
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+
+  - name: zimg
+    config-opts:
+      - --disable-static
+    sources:
+      - type: archive
+        archive-type: tar
+        url: https://api.github.com/repos/sekrit-twc/zimg/tarball/release-3.0.6
+        sha256: 15140e491c4ce9db5f02a038d8a1eb53e9151b55eeed06a2899425a6ebfef367
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=enabled
+      - -Dshaderc=enabled
+      - -Ddemos=false
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: libmpv
+    buildsystem: meson
+    config-opts:
+      - -Dwerror=false
+      - -Dcplayer=false
+      - -Dlibmpv=true
+      - -Dbuild-date=false
+      - -Dlua=luajit
+      - -Djavascript=disabled
+      - -Ddrm=disabled
+      - -Diconv=enabled
+      - -Dlcms2=enabled
+      - -Duchardet=enabled
+      - -Dzimg=enabled
+      - -Dzlib=enabled
+      - -Dpulse=enabled
+      - -Degl=enabled
+      - -Degl-wayland=enabled
+      - -Dgl=enabled
+      - -Dvaapi=enabled
+      - -Dvaapi-wayland=enabled
+      - -Dvulkan=enabled
+      - -Dwayland=enabled
+      - -Dx11=enabled
+      - -Dcuda-hwaccel=enabled
+      - -Dcuda-interop=enabled
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+
+  - name: streamingapp
+    buildsystem: simple
+    build-commands:
+      # Named after the application, which is how a desktop on Wayland matches a
+      # window to its icon. The Torrent engine is looked for beside it.
+      - install -Dm755 streamingapp /app/bin/dev.streamingapp.host
+      - install -Dm755 streamingapp-torrent /app/bin/streamingapp-torrent
+      - install -Dm644 THIRD-PARTY.md /app/share/licenses/dev.streamingapp.host/THIRD-PARTY.md
+      - install -Dm644 dev.streamingapp.host.desktop -t /app/share/applications
+      - install -Dm644 dev.streamingapp.host.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 128x128.png /app/share/icons/hicolor/128x128/apps/dev.streamingapp.host.png
+      - install -Dm644 128x128@2x.png /app/share/icons/hicolor/256x256/apps/dev.streamingapp.host.png
+    sources:
+      - type: dir
+        path: stage

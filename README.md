@@ -53,10 +53,23 @@ happens on the big screen right away:
 
 ### 1. Install
 
-streamingapp runs on **Windows** today. Download the latest
-`streamingapp_<version>_x64-setup.exe` from the
-[Releases page](../../releases) and run it. It installs for your user only, so
-it doesn't need administrator rights, and the player is included.
+streamingapp runs on **Windows** and **Linux**. Both downloads are on the
+[Releases page](../../releases), and both include the player.
+
+**Windows**: download the latest `streamingapp_<version>_x64-setup.exe` and run
+it. It installs for your user only, so it doesn't need administrator rights.
+
+**Linux**, any distribution: set up [Flatpak](https://flatpak.org/setup/) if you
+don't have it, download the latest `streamingapp_<version>_x86_64.flatpak`, and
+install it:
+
+```sh
+flatpak install --user ./streamingapp_<version>_x86_64.flatpak
+```
+
+If it is your first Flatpak app, sign out and in again so your desktop finds it
+and its icon. On Wayland the video plays inside the window; on X11 it opens in a
+window of its own. To update, download and install the newer file.
 
 ### 2. Add an addon
 
@@ -79,7 +92,8 @@ Open **Settings → Credentials**:
 - **Stremio account**: fills the **Library** with the titles saved in your
   Stremio account, and keeps your watch progress in sync with it.
 
-Both are stored in Windows' own credential store, not in a plain file.
+Both are stored in your system's own credential store (Windows Credential
+Manager, or the desktop's keyring on Linux), not in a plain file.
 
 ### 4. Pair your phone
 

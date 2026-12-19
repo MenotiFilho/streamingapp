@@ -48,6 +48,7 @@ fn candidate(url: &str) -> Stream {
         warnings: Vec::new(),
         filename: None,
         binge_group: None,
+        video_size: None,
     }
 }
 

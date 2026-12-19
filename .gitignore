@@ -10,3 +10,7 @@
 
 # The Torrent engine's Windows build, made by crates/host-torrent/build.sh.
 /crates/host-torrent/out
+
+# What `scripts/cd.sh` builds, and the bundler config of a Windows build.
+/release-out
+/src-tauri/tauri.bundle.conf.json

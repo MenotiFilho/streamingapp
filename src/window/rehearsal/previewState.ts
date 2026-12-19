@@ -23,6 +23,9 @@ import type { ActionError } from "../../core/errors";
 
 /** The sample address and code the preview draws. A real Host publishes its own. */
 export const PREVIEW_ADDRESS = "192.168.1.24:8090";
+export const PREVIEW_NAMED_ADDRESS = "streamingapp.local:8090";
+export const PREVIEW_FIREWALL_COMMAND =
+  "sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp";
 export const PREVIEW_PAIRING_CODE = "K7M2RQ";
 
 /**

@@ -29,9 +29,11 @@ decides it.
 - `Placement::InWindow { handle }` — mpv draws into a child window of the Host's
   own. Windows, by its HWND; X11 by its XID the day #19 says the overlay works
   there.
-- `Placement::OwnWindow` — mpv opens a window of its own. Wayland and macOS have
-  no `wid` at all, and this is what those platforms get; the Host's interface
-  says where the picture is instead of pretending it is in this window.
+- `Placement::Beneath` — mpv opens a window of its own and the shell makes it a
+  layer below the Host's. Wayland, since [ADR-0046](0046-on-wayland-the-picture-is-a-layer-beneath-the-host.md).
+- `Placement::OwnWindow` — mpv opens a window of its own. macOS has no `wid` at
+  all, and this is what it gets, with X11 and a Wayland Host that cannot have the
+  layer; the Host's interface says where the picture is instead of pretending it is in this window.
 - `Placement::Headless` — no video output and no audio output at all, which is
   what the integration test drives a *real* mpv with (`vo=null`, `ao=null`).
 

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use host_core::{
     Action, ActionError, Answer, DeviceSummary, DeviceToken, Host, HostDoor, Response,
-    RevisionSink, Snapshot,
+    RevisionSink, Serving, Snapshot,
 };
 use host_wire::{Broadcast, Surface};
 use serde_json::Value;
@@ -80,8 +80,8 @@ impl HostHandle {
     }
 
     /// Tell the Host where its wire server answers, once it has bound.
-    pub fn set_serving(&self, address: &str) {
-        self.0.set_serving(address);
+    pub fn set_serving(&self, serving: Serving) {
+        self.0.set_serving(serving);
     }
 
     /// The state as it stands — what a window that has just loaded is owed.

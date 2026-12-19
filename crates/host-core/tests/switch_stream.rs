@@ -51,6 +51,7 @@ fn torrent_stream(name: &str, info_hash: &str, file_idx: Option<u32>) -> serde_j
         warnings: Vec::new(),
         filename: Some(format!("{name}.mkv")),
         binge_group: Some(format!("bg|{name}")),
+        video_size: None,
     };
     serde_json::to_value(stream).expect("a Stream serializes")
 }

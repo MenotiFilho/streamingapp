@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run `verify` on this machine for a pull request, record it on GitHub, and —
 # when it carries the `automerge` label — land the pull request and, if its base
-# branch is `main`, publish the Windows installer release through `scripts/cd.sh`.
+# branch is `main`, publish the release (Windows and Linux) through `scripts/cd.sh`.
 #
 #   scripts/ci.sh <pr-number>        verify, report, merge + release if labelled
 #   scripts/ci.sh <pr-number> --no-merge

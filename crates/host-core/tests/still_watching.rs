@@ -56,6 +56,7 @@ fn candidate() -> Stream {
         warnings: Vec::new(),
         filename: None,
         binge_group: Some("the-release".to_owned()),
+        video_size: None,
     }
 }
 

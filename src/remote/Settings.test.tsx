@@ -552,7 +552,7 @@ describe("Remote devices leaf (P19, P19b)", () => {
     await openSettings();
     const leaf = await openCategory(DEVICES);
 
-    expect(within(leaf).getByText(ADDRESS)).toBeInTheDocument();
+    expect(within(leaf).getByText(`http://${ADDRESS}`)).toBeInTheDocument();
     expect(screen.getByTestId(`device-${PHONE.id}`)).toHaveTextContent(/This device/);
     expect(screen.getByTestId(`device-tile-${PHONE.id}`)).toBeInTheDocument();
     expect(screen.getByTestId(`device-tile-${TABLET.id}`)).toBeInTheDocument();

@@ -6,25 +6,20 @@
 //! client can see beyond the address it publishes.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::time::Duration;
 
+use host_core::Serving;
 use host_wire::{Advertisement, Broadcast, Discovery, Mdns, Server, DEFAULT_PORT};
+use tauri::Manager;
 
-use crate::ipc::WireSurface;
+use crate::firewall;
+use crate::ipc::{self, HostHandle, WireSurface};
 
-/// The wire server, running: the address it landed on, and the announcement
-/// keeping it discoverable.
-pub struct Serving {
-    pub server: Server,
-    /// `None` where mDNS could not be spoken — a machine with no multicast, or a
-    /// platform that refused. Manual `host:port` is what the owner uses then, and
-    /// it must work first (#31).
-    pub advertisement: Option<Advertisement>,
-    /// `host:port`, as the window reads it out.
-    pub address: String,
-}
+/// How often the machine is asked whether its address changed.
+const LOOK: Duration = Duration::from_secs(5);
 
-/// Start the wire server, and work out the address to tell the Host.
-pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Serving, std::io::Error> {
+/// Start the wire server, and tell the Host where it answers.
+pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std::io::Error> {
     let surface = WireSurface::new(app.clone());
 
     // The preferred port first, then whatever the operating system offers: a
@@ -43,38 +38,103 @@ pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Serving, st
         }
     };
 
-    let port = server.address().port();
-    let ip = lan_ip();
-    let address = match ip {
-        Some(ip) => format!("{ip}:{port}"),
-        // No interface to name: the Host still serves, and the address a person
-        // reads is the wildcard one to be replaced with whatever their machine is.
-        None => format!("0.0.0.0:{port}"),
-    };
+    let mut place = Place::find(lan_ip(), server.address().port());
+    app.state::<HostHandle>().set_serving(place.serving.clone());
 
-    let advertisement = ip.and_then(|ip| match Mdns.advertise(&label(), &ip.to_string(), port) {
-        Ok(advertisement) => {
-            tracing::info!(
-                service = host_wire::SERVICE_TYPE,
-                %ip,
-                port,
-                "the Host announces itself on the network",
-            );
-            Some(advertisement)
-        }
-        // Not fatal, and said in the log rather than shown: everything still
-        // works by address.
-        Err(error) => {
-            tracing::warn!(%error, "the Host could not announce itself; use host:port");
-            None
+    // A router hands out addresses for a while, not for good, and a laptop changes
+    // networks: what the window reads out follows, rather than going stale.
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(LOOK);
+        if place.look_again(lan_ip()) {
+            let host = app.state::<HostHandle>();
+            host.set_serving(place.serving.clone());
+            ipc::publish(&app, &[host.snapshot()]);
         }
     });
+    Ok(server)
+}
 
-    Ok(Serving {
-        server,
-        advertisement,
-        address,
-    })
+/// Where the Host is on the network now: its address, and the announcement
+/// keeping it discoverable there.
+struct Place {
+    ip: Option<IpAddr>,
+    port: u16,
+    /// `None` where mDNS could not be spoken — a machine with no multicast, or a
+    /// platform that refused. Manual `host:port` is what the owner uses then, and
+    /// it must work first (#31).
+    advertisement: Option<Advertisement>,
+    /// What the window reads out.
+    serving: Serving,
+}
+
+impl Place {
+    fn find(ip: Option<IpAddr>, port: u16) -> Self {
+        let label = label();
+        let advertisement = ip.and_then(|ip| {
+            Mdns.advertise(&label, &ip.to_string(), port)
+                // Not fatal, and said in the log rather than shown: everything
+                // still works by address.
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "the Host could not announce itself; use host:port");
+                })
+                .ok()
+        });
+        let serving = Serving {
+            address: match ip {
+                Some(ip) => format!("{ip}:{port}"),
+                // No interface to name: the Host still serves, and the address a
+                // person reads is the wildcard one to be replaced with whatever
+                // their machine is.
+                None => format!("0.0.0.0:{port}"),
+            },
+            // Only a name that is announced is one another device can find.
+            named_address: advertisement
+                .as_ref()
+                .map(|_| named_address(&host_wire::host_name(&label), port)),
+            firewall_command: ip.and_then(|ip| firewall::command(ip, port)),
+        };
+        tracing::info!(
+            address = %serving.address,
+            name = serving.named_address.as_deref(),
+            firewall = serving.firewall_command.is_some(),
+            "the Host answers remote clients",
+        );
+        Self {
+            ip,
+            port,
+            advertisement,
+            serving,
+        }
+    }
+
+    /// Whether what the window reads out has changed since.
+    fn look_again(&mut self, now: Option<IpAddr>) -> bool {
+        if let Some(ip) = moved(self.ip, now) {
+            // Withdrawn first, or the new announcement finds its name taken.
+            self.advertisement = None;
+            *self = Self::find(Some(ip), self.port);
+            return true;
+        }
+        let Some(name) = self.advertisement.as_ref().and_then(Advertisement::renamed) else {
+            return false;
+        };
+        tracing::info!(%name, "the Host is announced by another name");
+        self.serving.named_address = Some(named_address(&name, self.port));
+        true
+    }
+}
+
+/// The address to move to. A machine that is off the network for a moment has
+/// none, and keeps the one it had.
+fn moved(held: Option<IpAddr>, now: Option<IpAddr>) -> Option<IpAddr> {
+    now.filter(|_| now != held)
+}
+
+/// An announced name as a browser takes it: lower case, as it will show it, and
+/// without the final dot only DNS writes.
+fn named_address(host: &str, port: u16) -> String {
+    format!("{}:{port}", host.trim_end_matches('.').to_ascii_lowercase())
 }
 
 /// The address this machine is known by on its LAN, if it has one.
@@ -92,12 +152,12 @@ fn lan_ip() -> Option<IpAddr> {
     (!ip.is_unspecified()).then_some(ip)
 }
 
-/// What this machine calls itself on the network: its own name where the platform
-/// offers one, and something serviceable where it does not.
+/// What this Host calls itself on the network: the machine's own name on Windows,
+/// and the application's elsewhere. There the machine's `.local` name is already
+/// answered for by the system (Avahi, Bonjour), with every address the machine
+/// has, a container bridge's among them, and that is not one to send a phone to.
 fn label() -> String {
-    let raw = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "streamingapp".to_owned());
+    let raw = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "streamingapp".to_owned());
     label_of(&raw)
 }
 
@@ -127,6 +187,28 @@ fn label_of(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_address_is_followed_and_a_lost_one_is_kept() {
+        let ip = |last| Some(IpAddr::from([192, 168, 1, last]));
+
+        assert_eq!(moved(ip(7), ip(8)), ip(8));
+        assert_eq!(
+            moved(None, ip(8)),
+            ip(8),
+            "a Host opened before the network"
+        );
+        assert_eq!(moved(ip(7), ip(7)), None);
+        assert_eq!(moved(ip(7), None), None);
+    }
+
+    #[test]
+    fn an_announced_name_is_spelled_as_a_browser_takes_it() {
+        assert_eq!(
+            named_address("DESKTOP-4K7Q2M.local.", 8090),
+            "desktop-4k7q2m.local:8090"
+        );
+    }
 
     #[test]
     fn a_machine_name_becomes_a_usable_network_label() {

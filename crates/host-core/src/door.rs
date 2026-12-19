@@ -27,7 +27,7 @@ use crate::device::{DeviceSummary, DeviceToken};
 use crate::host::{Drained, Host};
 use crate::log::millis;
 use crate::response::Response;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Serving, Snapshot};
 
 /// A question slower than this is logged at `warn`: the owner is waiting on
 /// somebody else's server, and the line is worth finding.
@@ -181,11 +181,8 @@ impl HostDoor {
     }
 
     /// Tell the Host where its wire server answers, once it has bound.
-    pub fn set_serving(&self, address: &str) {
-        self.host
-            .lock()
-            .expect(POISONED)
-            .set_serving(address.to_owned());
+    pub fn set_serving(&self, serving: Serving) {
+        self.host.lock().expect(POISONED).set_serving(serving);
     }
 
     /// The device a presented token belongs to, or nothing (#31).

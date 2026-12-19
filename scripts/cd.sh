@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# Build the Windows NSIS installer on this machine for a commit and publish it
-# as a GitHub Release.
+# Build the Host's installers on this machine for a commit and publish them as a
+# GitHub Release: the Windows NSIS installer and the Linux Flatpak bundle.
 #
 #   scripts/cd.sh                    build and publish origin/main
 #   scripts/cd.sh <ref>              build and publish <ref>
-#   scripts/cd.sh [ref] --dry-run    build the installer and checksum only
+#   scripts/cd.sh [ref] --dry-run    build the installers and checksums only,
+#                                    into ./release-out
 #
 # Like `scripts/ci.sh`, this runs on the owner's machine rather than GitHub's
-# runners: the frontend is built inside the `streamingapp-dev:ci` container from
-# a throwaway git worktree, staged into a clean temporary directory on the
-# Windows filesystem (wiped on exit), compiled and bundled into an NSIS
-# per-user setup `.exe` with `libmpv-2.dll` and the Torrent engine
-# (`streamingapp-torrent.exe`, cross-compiled in the same container) beside
-# `streamingapp.exe`, and uploaded to GitHub Releases with a `.sha256` checksum file.
+# runners, from a throwaway git worktree, with the toolchains in containers. The
+# machine is either WSL or Linux:
 #
-# The Windows `libmpv` bundle, `cargo-tauri` binary, and Cargo `target/`
-# directory are kept in `%LOCALAPPDATA%\streamingapp-cd-cache` between runs so
-# release builds stay incremental without touching `streamingapp-verify` or any
-# running Host window.
+# - The Flatpak is built the same way on both (`scripts/linux/flatpak.sh`).
+# - On WSL the Windows installer is compiled by Windows itself: the tree is staged
+#   into a clean temporary directory on the Windows filesystem, wiped on exit, and
+#   `scripts/windows/build.ps1` bundles it. `libmpv`, `cargo-tauri` and Cargo's
+#   `target/` are kept in `%LOCALAPPDATA%\streamingapp-cd-cache`.
+# - On Linux it is cross-compiled in a container (`scripts/linux/windows.sh`), and
+#   the release says so: nobody has opened it on Windows yet.
+#
+# Either way the installer carries `libmpv-2.dll` and the Torrent engine
+# (`streamingapp-torrent.exe`) beside `streamingapp.exe`, and every file is
+# uploaded with a `.sha256` beside it.
 set -euo pipefail
 
 ref="origin/main"
@@ -42,9 +46,9 @@ repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 image="streamingapp-dev:ci"
 powershell="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 
-if [[ ! -x "$powershell" ]]; then
-  echo "cd: Windows PowerShell not found at $powershell." >&2
-  exit 1
+on_wsl=false
+if [[ -x "$powershell" ]]; then
+  on_wsl=true
 fi
 
 # Fetch main and all tags over HTTPS with gh's credential so the commit count
@@ -71,19 +75,21 @@ if [[ "$dry_run" == false ]]; then
   fi
 fi
 
-win_localappdata="$(
-  cd /mnt/c && "$powershell" -NoProfile -NonInteractive \
-    -Command '[Console]::Write($env:LOCALAPPDATA)' </dev/null | tr -d '\r'
-)"
-if [[ -z "$win_localappdata" ]]; then
-  echo "cd: could not resolve Windows %LOCALAPPDATA%." >&2
-  exit 1
-fi
+if [[ "$on_wsl" == true ]]; then
+  win_localappdata="$(
+    cd /mnt/c && "$powershell" -NoProfile -NonInteractive \
+      -Command '[Console]::Write($env:LOCALAPPDATA)' </dev/null | tr -d '\r'
+  )"
+  if [[ -z "$win_localappdata" ]]; then
+    echo "cd: could not resolve Windows %LOCALAPPDATA%." >&2
+    exit 1
+  fi
 
-win_cache_win="${win_localappdata}\\streamingapp-cd-cache"
-win_cache_wsl="$(wslpath -u "$win_cache_win")"
-win_stage_win="${win_localappdata}\\Temp\\streamingapp-cd-${target_sha:0:12}-$$"
-win_stage_wsl="$(wslpath -u "$win_stage_win")"
+  win_cache_win="${win_localappdata}\\streamingapp-cd-cache"
+  win_cache_wsl="$(wslpath -u "$win_cache_win")"
+  win_stage_win="${win_localappdata}\\Temp\\streamingapp-cd-${target_sha:0:12}-$$"
+  win_stage_wsl="$(wslpath -u "$win_stage_win")"
+fi
 
 work="$(git -C "$root" rev-parse --git-common-dir)/cd-worktree"
 work="$(cd "$(dirname "$work")" && pwd)/$(basename "$work")"
@@ -92,7 +98,7 @@ git -C "$root" worktree prune
 git -C "$root" worktree add --quiet --detach "$work" "$target_sha"
 
 run() {
-  GITHUB_WORKSPACE="$work" IMAGE="$image" CI_PNPM_STORE=streamingapp-pnpm-store \
+  GITHUB_WORKSPACE="$work" IMAGE="${run_image:-$image}" CI_PNPM_STORE=streamingapp-pnpm-store \
     "$root/.github/scripts/dev-run.sh" "$@"
 }
 
@@ -129,39 +135,79 @@ step "Build the window" \
 step "Build the Torrent engine" \
   run crates/host-torrent/build.sh
 
-rm -rf "$win_stage_wsl"
-step "Stage the tree to a clean Windows directory ($win_stage_win)" \
-  bash -c "cd \"$work\" && TORRENT_ENGINE_PREBUILT=1 ./scripts/windows/stage.sh \"$win_stage_wsl\""
+# What is published, gathered here: ignored by git, gone with the worktree, and
+# never under `dist/`, which is compiled into the program.
+release="$work/release-out"
+mkdir -p "$release/stage"
+installer="$release/streamingapp_${version}_x64-setup.exe"
+bundle="$release/streamingapp_${version}_x86_64.flatpak"
 
-step "Build the Windows NSIS installer ($version)" \
-  bash -c "cd /mnt/c && \"$powershell\" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-    -File '${win_stage_win}\\scripts\\windows\\build.ps1' \
-    -Tree '$win_stage_win' \
-    -CacheDir '$win_cache_win' \
-    -Bundle \
-    -Version '$version' </dev/null"
+windows_on_windows() {
+  rm -rf "$win_stage_wsl"
+  step "Stage the tree to a clean Windows directory ($win_stage_win)" \
+    bash -c "cd \"$work\" && TORRENT_ENGINE_PREBUILT=1 ./scripts/windows/stage.sh \"$win_stage_wsl\""
 
-nsis_dir="$win_cache_wsl/target/release/bundle/nsis"
-installer="$(find "$nsis_dir" -maxdepth 1 -type f -name "streamingapp_${version}_*-setup.exe" | head -n 1)"
-if [[ -z "$installer" || ! -f "$installer" ]]; then
-  echo "cd: no installer found matching streamingapp_${version}_*-setup.exe in $nsis_dir" >&2
-  exit 1
+  step "Build the Windows NSIS installer ($version)" \
+    bash -c "cd /mnt/c && \"$powershell\" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+      -File '${win_stage_win}\\scripts\\windows\\build.ps1' \
+      -Tree '$win_stage_win' \
+      -CacheDir '$win_cache_win' \
+      -Bundle \
+      -Version '$version' </dev/null"
+
+  cp "$win_cache_wsl/target/release/bundle/nsis/$(basename "$installer")" "$installer"
+}
+
+windows_on_linux() {
+  step "Build the Windows cross-compilation image" \
+    docker build --quiet --build-arg "BASE=$image" -t streamingapp-windows:ci \
+    -f "$work/docker/windows.Dockerfile" "$work/docker"
+  run_image=streamingapp-windows:ci step "Cross-compile the Windows NSIS installer ($version)" \
+    run scripts/linux/windows.sh "$version"
+  # `target/` is a named volume, so the file is handed over from inside.
+  run cp "target/x86_64-pc-windows-msvc/release/bundle/nsis/$(basename "$installer")" release-out/
+}
+
+if [[ "$on_wsl" == true ]]; then
+  windows_on_windows
+else
+  windows_on_linux
 fi
 
-installer_dir="$(dirname "$installer")"
-installer_name="$(basename "$installer")"
-checksum="${installer}.sha256"
-(
-  cd "$installer_dir"
-  sha256sum "$installer_name" > "${installer_name}.sha256"
-)
+step "Build the Host for Linux ($version)" \
+  run sh -c "TAURI_CONFIG='{\"version\":\"$version\"}' \
+    cargo build --release -p streamingapp --features custom-protocol \
+    && cp target/release/streamingapp target/torrent/streamingapp-torrent \
+      crates/host-torrent/engine/THIRD-PARTY.md release-out/stage/"
+step "Bundle the Flatpak ($version)" \
+  "$work/scripts/linux/flatpak.sh" "$release/stage" "$version" "$bundle"
 
-echo "cd: installer ready at $installer"
-echo "cd: sha256 $(cat "$checksum")"
+files=()
+for file in "$installer" "$bundle"; do
+  if [[ ! -s "$file" ]]; then
+    echo "cd: $(basename "$file") was not built." >&2
+    exit 1
+  fi
+  (cd "$release" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
+  echo "cd: $(cat "$file.sha256")"
+  files+=("$file" "$file.sha256")
+done
 
 if [[ "$dry_run" == true ]]; then
-  echo "cd: --dry-run set; skipping GitHub Release creation for $tag."
+  mkdir -p "$root/release-out"
+  cp "${files[@]}" "$root/release-out/"
+  echo "cd: --dry-run set; left in $root/release-out, no GitHub Release for $tag."
   exit 0
+fi
+
+notes="**Linux**, any distribution with [Flatpak](https://flatpak.org/setup/): download the \`.flatpak\` file and run \`flatpak install --user ./$(basename "$bundle")\`.
+
+**Windows**: download and run \`$(basename "$installer")\`."
+if [[ "$on_wsl" == false ]]; then
+  notes+="
+
+> [!NOTE]
+> This Windows installer was cross-compiled on Linux and has not been tried on Windows yet."
 fi
 
 step "Publish GitHub Release $tag" \
@@ -169,10 +215,10 @@ step "Publish GitHub Release $tag" \
     --repo "$repo" \
     --target "$target_sha" \
     --title "$tag" \
+    --notes "$notes" \
     --generate-notes \
     --latest \
-    "$installer" \
-    "$checksum"
+    "${files[@]}"
 
 git -C "$root" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
   fetch --quiet --tags "https://github.com/$repo.git"

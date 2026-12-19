@@ -19,10 +19,14 @@
 //!   prototype branch (#3); the child window is then pushed behind the Host's
 //!   webview and made click-through, which is the shell's business, not a
 //!   Player's.
-//! - [`Placement::OwnWindow`]: mpv opens a window of its own, for platforms that
-//!   have no `wid` at all (Wayland, macOS) and for X11 until #19 settles whether
-//!   the overlay works there. The picture is mpv's and the Host's interface is
-//!   in its own window above it.
+//! - [`Placement::Beneath`]: mpv opens a window of its own and the app shell
+//!   makes it a layer below the Host's window. This is Wayland, which has no
+//!   `wid` (ADR-0046): to the person it is the same as `InWindow`, and to mpv it
+//!   is a window it does not get to size.
+//! - [`Placement::OwnWindow`]: mpv opens a window of its own, for a platform with
+//!   neither (X11 until #19 settles it there, macOS), and for a Wayland Host
+//!   whose layer could not be made. The picture is mpv's and the Host's
+//!   interface is in its own window above it.
 //! - [`Placement::Headless`]: no video output and no audio output, which is what a
 //!   test drives a real mpv with.
 //!
@@ -95,6 +99,10 @@ pub enum Placement {
     /// Inside the Host's own window, by the platform's window handle: mpv draws
     /// into a child window of it (`wid`).
     InWindow { handle: i64 },
+    /// In a window of mpv's own that the shell makes a layer below the Host's,
+    /// so the picture is inside the Host's window all the same (Wayland,
+    /// ADR-0046).
+    Beneath,
     /// In a window of mpv's own, for a platform that cannot hand mpv a place to
     /// draw inside the Host's.
     OwnWindow,
@@ -120,7 +128,7 @@ impl From<libmpv2::Error> for MpvError {
 /// What a surface means for where the picture is, as every client is told it.
 pub(crate) fn picture(surface: Placement) -> Picture {
     match surface {
-        Placement::InWindow { .. } => Picture::InWindow,
+        Placement::InWindow { .. } | Placement::Beneath => Picture::InWindow,
         Placement::OwnWindow => Picture::OwnWindow,
         Placement::Headless => Picture::Nowhere,
     }
@@ -1011,7 +1019,9 @@ fn options(surface: Placement, script: Option<&str>) -> Vec<(&'static str, Strin
                 Placement::Headless => "null",
                 // HDR passthrough needs gpu-next, and the fallback keeps a
                 // machine without it playing (ADR-0003).
-                Placement::InWindow { .. } | Placement::OwnWindow => "gpu-next,gpu,",
+                Placement::InWindow { .. } | Placement::Beneath | Placement::OwnWindow => {
+                    "gpu-next,gpu,"
+                }
             }
             .to_owned(),
         ),
@@ -1065,6 +1075,14 @@ fn options(surface: Placement, script: Option<&str>) -> Vec<(&'static str, Strin
             options.push(("wid", handle.to_string()));
             options.push(("force-window", "yes".to_owned()));
             options.push(("background-color", "#000000".to_owned()));
+        }
+        // The same window kept up and black, for the same reason, and never the
+        // size of the video: the window it is a layer of says how big it is,
+        // and mpv takes a file's size for its window until told otherwise.
+        Placement::Beneath => {
+            options.push(("force-window", "yes".to_owned()));
+            options.push(("background-color", "#000000".to_owned()));
+            options.push(("auto-window-resize", "no".to_owned()));
         }
         Placement::OwnWindow => {}
         // Nobody to hear it: a Stream still plays, and every property a headless
@@ -1120,6 +1138,7 @@ mod tests {
         for surface in [
             Placement::Headless,
             Placement::InWindow { handle: 1 },
+            Placement::Beneath,
             Placement::OwnWindow,
         ] {
             assert_eq!(
@@ -1170,6 +1189,22 @@ mod tests {
             None,
             "a headless Player draws nowhere"
         );
+    }
+
+    #[test]
+    fn a_layer_beneath_the_host_is_kept_up_black_and_never_sized_by_the_video() {
+        let options = options(Placement::Beneath, None);
+
+        assert_eq!(option(&options, "wid"), None, "Wayland has no wid");
+        assert_eq!(option(&options, "force-window"), Some("yes"));
+        assert_eq!(option(&options, "background-color"), Some("#000000"));
+        assert_eq!(
+            option(&options, "auto-window-resize"),
+            Some("no"),
+            "the Host's window is the size; a file must not make the layer outgrow it"
+        );
+        assert_eq!(option(&options, "vo"), Some("gpu-next,gpu,"));
+        assert_eq!(option(&options, "target-colorspace-hint"), Some("yes"));
     }
 
     #[test]
@@ -1254,6 +1289,11 @@ mod tests {
             picture(Placement::InWindow { handle: 1 }),
             Picture::InWindow,
             "a picture in the Host's own window is one the interface leaves a hole for"
+        );
+        assert_eq!(
+            picture(Placement::Beneath),
+            Picture::InWindow,
+            "a layer beneath the Host's window is in it, as far as anyone looking can tell"
         );
         assert_eq!(picture(Placement::OwnWindow), Picture::OwnWindow);
         assert_eq!(picture(Placement::Headless), Picture::Nowhere);

@@ -31,6 +31,7 @@ flowchart LR
         CORE["host-core<br/>state · one Action surface · Snapshots"]
         ADDON["host-addon<br/>HTTP Fetcher + Stremio API"]
         MPV["host-mpv<br/>libmpv in-process"]
+        WAY["host-wayland<br/>Wayland proxy (Linux)"]
         TOR["host-torrent<br/>Go engine, a child process"]
         SQL["host-sqlite<br/>Store"]
         SEC["host-secret<br/>keyring / 0600 file"]
@@ -44,7 +45,8 @@ flowchart LR
     CORE -- "Snapshot (event)" --> IPC --> W
     CORE -- "Snapshot (frame)" --> WIRE --> R
     CORE --> ADDON -->|HTTPS| NET[("Addons · TMDB · Stremio API")]
-    CORE --> MPV -->|"wid child window"| SCREEN[["mpv's swapchain<br/>(HDR, gpu-next)"]]
+    CORE --> MPV -->|"wid child window (Windows)"| SCREEN[["mpv's swapchain<br/>(HDR, gpu-next)"]]
+    MPV --> WAY -->|"layer beneath the window"| SCREEN
     CORE --> TOR -->|"loopback URL"| MPV
     CORE --> SQL
     CORE --> SEC
@@ -64,10 +66,12 @@ them.
    one client, which is why the phone remote can do everything the window can.
    (ADR-0002, ADR-0008, ADR-0018)
 3. **mpv owns the picture.** The video is never composited by the UI. libmpv is
-   linked in-process and given a child window (`wid`). It draws into its own
+   linked in-process and given a child window (`wid`) on Windows, or made a layer
+   beneath the Host's window on Wayland. It draws into its own
    swapchain with `vo=gpu-next`, and that is what keeps HDR passthrough and 10-bit
-   possible. The UI is a transparent WebView layered *above* that child window.
-   This is also why the project is GPL-3.0. (ADR-0003, ADR-0004, ADR-0007)
+   possible. The UI is a transparent WebView layered *above* it.
+   This is also why the project is GPL-3.0. (ADR-0003, ADR-0004, ADR-0007,
+   ADR-0046)
 
 ---
 
@@ -79,6 +83,7 @@ crates/
   host-core/            the Host's domain: state, Actions, Snapshots, every seam
   host-addon/           the real Fetcher (blocking HTTPS) and Stremio API client
   host-mpv/             the real Player (+ the silent Previewer for seek stills)
+  host-wayland/         the proxy that puts mpv's picture in the Host's window (Linux)
   host-sqlite/          the real Store; the only SQL and schema in the repo
   host-secret/          the real SecretStore: OS keyring or owner-only file
   host-wire/            the remote's transport: WebSocket, HTTP page, mDNS
@@ -273,11 +278,20 @@ Previewer. Startup options: `vo=gpu-next` (HDR), `hwdec=auto-safe`,
 `keep-open` (so "ended" is a state the Host can see), and `wid` set *before*
 `mpv_initialize`. The picture goes through a `Placement`:
 - `InWindow(wid)` on Windows: a child of the Host's window;
-- `OwnWindow` elsewhere (Wayland and macOS have no `wid`; X11 is unproven, #19);
+- `Beneath` on Wayland: a window of mpv's that `host-wayland` makes a layer below
+  the Host's (ADR-0046);
+- `OwnWindow` elsewhere (macOS has no `wid`; X11 is unproven, #19), and on Wayland
+  when the layer cannot be made;
 - `Headless` for tests (`crates/host-mpv/tests/mpv.rs` drives a real mpv).
 
 Autocrop is mpv's own `autocrop.lua`, vendored verbatim and started with
 `autocrop-auto=no`, so a client turns it on when it wants it.
+
+**`host-wayland`.** A Wayland proxy on a thread of the Host's: GTK and mpv connect
+to it, and mpv's window reaches the compositor as a subsurface of the Host's.
+`arranging.rs` decides what is asked and when, and is pure; `proxy.rs` carries
+the messages; `choosing.rs` says whether there is to be a proxy at all. It starts
+before Tauri does, from `src-tauri/src/player/linux.rs`.
 
 **`host-sqlite`.** Implements `Store` over one SQLite file with numbered
 migrations (`migrations.rs`). It is the only place SQL or schema text appears.
@@ -428,8 +442,8 @@ README):
    takes the lock.
 5. `playback.rs` resolves the Stream (for a resume, the release it was last
    played from, found through the Provider). Then it calls
-   `Player::open`. `host-mpv` loads the URL into mpv, which draws in the child
-   window behind the WebView.
+   `Player::open`. `host-mpv` loads the URL into mpv, which draws behind
+   the WebView.
 6. The Store records Watch progress, and a Snapshot with **Now playing** is
    built.
 7. `ipc.rs` publishes it: a Tauri `snapshot` event to the window, which shows

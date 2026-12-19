@@ -490,12 +490,23 @@ fn the_doors_beside_the_surface_still_work() {
         "this Host has no Stremio account to pull from"
     );
 
-    door.set_serving("127.0.0.1:8090");
+    assert_eq!(door.snapshot().named_address, None, "a Host nobody serves");
+    door.set_serving(host_core::Serving {
+        address: "127.0.0.1:8090".to_owned(),
+        named_address: Some("streamingapp.local:8090".to_owned()),
+        firewall_command: Some("open the door".to_owned()),
+    });
+    let served = door.snapshot();
     assert_eq!(
-        door.snapshot().address.as_deref(),
+        served.address.as_deref(),
         Some("127.0.0.1:8090"),
         "the address the wire server bound travels in the Snapshot"
     );
+    assert_eq!(
+        served.named_address.as_deref(),
+        Some("streamingapp.local:8090")
+    );
+    assert_eq!(served.firewall_command.as_deref(), Some("open the door"));
 
     let token = DeviceToken::parse(&"a".repeat(43)).expect("43 base64url characters");
     assert!(

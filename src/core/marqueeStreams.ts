@@ -191,10 +191,26 @@ function warningTag(warning: StreamWarning): string {
 
 const UHD_TOKEN = /\b(4k|2160p|uhd)\b/i;
 const HD_TOKEN = /\b(1080p|720p|480p|360p)\b/i;
-const PEERS_TOKEN = /👤\s*(\d+)/;
-const SIZE_TOKEN = /💾\s*([\d.,]+\s*(?:[KMGT]i?B|B))/i;
-const SOURCE_TOKEN = /(?:⚙️|🌐)\s*([^\n👤💾⚙️🌐]+)/;
-const PURE_META_LINE = /^(?:👤|💾|⚙️|🌐)/;
+// Each Addon marks the same fact with its own sign: Torrentio's and Comet's
+// `💾 8.4 GB ⚙️ 1337x` is AIOStreams' `📦 8.4 GB 🔍 1337x`.
+const PEERS_TOKEN = /👤\s*(\d+)/u;
+const SIZE_TOKEN = /(?:💾|📦)\s*([\d.,]+\s*(?:[KMGT]i?B|B))/iu;
+// A source is words: AIOStreams writes the languages after 🌐, as flags.
+const SOURCE_TOKEN = /(?:⚙️?|🌐|🔍|🔎)\s*([\p{L}\p{N}][^\n👤💾📦⚙🌐🔍🔎⏱]*)/u;
+const PURE_META_LINE = /^(?:👤|💾|📦|⚙️?|🌐|🔍|🔎)/u;
+
+const SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/** A size in bytes the way Addons write one: `86.4 GB`, by 1024. */
+function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < SIZE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : Number(value.toFixed(value < 10 ? 2 : 1))} ${SIZE_UNITS[unit]}`;
+}
 
 function extractTier(candidates: ReadonlyArray<string | null | undefined>): string | null {
   for (const text of candidates) {
@@ -235,7 +251,8 @@ export function streamRowView(stream: Stream): StreamRowView {
   const desc = stream.description ?? "";
 
   const peers = PEERS_TOKEN.exec(desc)?.[1] ?? null;
-  const size = SIZE_TOKEN.exec(desc)?.[1]?.trim() ?? null;
+  const size =
+    SIZE_TOKEN.exec(desc)?.[1]?.trim() ?? (stream.videoSize ? formatBytes(stream.videoSize) : null);
   const rawSource = SOURCE_TOKEN.exec(desc)?.[1]?.trim() ?? null;
   const source = rawSource && rawSource.length > 0 ? rawSource : null;
 

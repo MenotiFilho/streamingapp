@@ -78,6 +78,7 @@ fn fixture(stremio: FixtureStremio, at: i64) -> Fixture {
                 warnings: Vec::new(),
                 filename: None,
                 binge_group: None,
+                video_size: None,
             }],
         )),
         player.clone(),

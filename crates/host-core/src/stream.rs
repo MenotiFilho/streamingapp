@@ -54,7 +54,13 @@
 //! ignored. Neither is a direct URL, and a hash that is not an
 //! [`InfoHash`] drops the candidate like any malformed one.
 //!
-//! The rest of a stream object — `subtitles`, `videoSize`, `videoHash`, and
+//! ## The size is read as a number too
+//!
+//! Every Addon writes the size into its description its own way, and some not at
+//! all. `behaviorHints.videoSize` says it in bytes, so a client has it to fall
+//! back on where it cannot read the Addon's words.
+//!
+//! The rest of a stream object — `subtitles`, `videoHash`, and
 //! Addon-specific fields like WatchHub's per-platform URLs — is not read: nothing
 //! here acts on it, and reading a field nothing acts on is a promise this Host
 //! would not be keeping (ADR-0009). The subtitles ticket is where a stream's own
@@ -134,6 +140,10 @@ pub struct Stream {
     /// later ticket can binge on one.
     #[serde(default)]
     pub binge_group: Option<String>,
+    /// The file's size in bytes, where the Addon knows it
+    /// (`behaviorHints.videoSize`). Absent from the wire where it does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_size: Option<u64>,
 }
 
 /// Where a Stream's bytes are, and whether this Host can play it now.
@@ -314,7 +324,18 @@ fn one(value: &Value) -> Option<Stream> {
         warnings: warnings(object, torrent),
         filename: hint(object, "filename"),
         binge_group: hint(object, "bingeGroup"),
+        video_size: video_size(object),
     })
+}
+
+/// A Stream's `videoSize`: a whole number of bytes, or nothing. Zero is an Addon
+/// that does not know.
+fn video_size(object: &Map<String, Value>) -> Option<u64> {
+    object
+        .get("behaviorHints")?
+        .get("videoSize")?
+        .as_u64()
+        .filter(|bytes| *bytes > 0)
 }
 
 /// A torrent's `fileIdx`: a non-negative whole number, or nothing.
@@ -859,6 +880,26 @@ mod tests {
             "https://proxy.example.net/v/tt0133093-720p",
             "a warned candidate is still a candidate"
         );
+    }
+
+    #[test]
+    fn a_size_is_a_whole_number_of_bytes_or_nothing() {
+        let size = |said: &str| {
+            parsed(&format!(
+                r#"{{"streams":[{{"url":"https://example.org/x.mkv","behaviorHints":{said}}}]}}"#
+            ))[0]
+                .video_size
+        };
+
+        assert_eq!(size(r#"{"videoSize":118763630949}"#), Some(118_763_630_949));
+        for unknown in [
+            "{}",
+            r#"{"videoSize":0}"#,
+            r#"{"videoSize":-1}"#,
+            r#"{"videoSize":"1.4 GB"}"#,
+        ] {
+            assert_eq!(size(unknown), None, "{unknown}");
+        }
     }
 
     #[test]

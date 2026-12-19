@@ -117,6 +117,20 @@ is a code entered once, not a credential typed every time); **a QR code only**
 work); **pairing by the window alone** (there is then no second device, which is
 the point of the ticket).
 
+(Amended 2026-12-19.) **The address is shown as a QR code too.** It holds
+the page's address with the Pairing code in the fragment, which no request
+carries, and the page fills the code in and takes it out of the address. The
+owner still presses Pair, and typing both still works. The address is
+`ip:port`, not the name the Host announces (`streamingapp.local` outside
+Windows): that name would outlive a change of address, but neither phone it was
+tried on opened it, and `systemd-resolved` does not resolve a name announced
+from its own machine. The name is written beside it for the devices that do. The
+Host looks at its address every few seconds and publishes the new one, so the QR
+code on screen is current; a browser keeps a Device token per address, so a
+device pairs again after a change. Where a Linux firewall is on (`ufw`,
+`firewalld`), the window shows the command that opens the port. The Host never
+runs it, and it cannot tell whether it was run already.
+
 ## 4. What the Host keeps of a token is a digest, never the token
 
 A device's token is 256 bits from the operating system, spelled in base64url. The

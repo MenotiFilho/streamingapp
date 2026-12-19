@@ -12,6 +12,7 @@
 //! (ADR-0013).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod firewall;
 mod ipc;
 mod paths;
 mod player;
@@ -71,6 +72,8 @@ fn torrent_engine(local_data_dir: &Path) -> Arc<dyn host_core::TorrentEngine> {
 }
 
 fn main() {
+    let prepared = player::prepare();
+
     tauri::Builder::default()
         // First, so that a second launch is turned away before it touches the
         // database: two Hosts over one store must never happen.
@@ -83,7 +86,7 @@ fn main() {
             }
         }))
         .invoke_handler(tauri::generate_handler![ipc::dispatch, ipc::snapshot])
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let data_dir = paths::data_dir(&handle)?;
             let config_dir = paths::config_dir(&handle)?;
@@ -124,7 +127,7 @@ fn main() {
             // still browses — the window says why nothing can play.
             let player: Arc<dyn host_core::Player> = match app
                 .get_webview_window("main")
-                .map(|window| player::start(&window))
+                .map(|window| player::start(&window, &prepared))
             {
                 Some(Ok(player)) => player,
                 Some(Err(error)) => {
@@ -178,21 +181,9 @@ fn main() {
             let broadcast = host_wire::Broadcast::new();
             app.manage(broadcast.clone());
             match wire::start(&handle, broadcast) {
-                Ok(serving) => {
-                    let wire::Serving {
-                        server,
-                        advertisement,
-                        address,
-                    } = serving;
-                    tracing::info!(%address, "the Host answers remote clients");
-                    handle.state::<ipc::HostHandle>().set_serving(&address);
-                    // Held for as long as the Host runs: dropping the server
-                    // stops answering, and dropping the announcement stops the
-                    // mDNS record.
+                // Held for as long as the Host runs: dropping it stops answering.
+                Ok(server) => {
                     app.manage(server);
-                    if let Some(advertisement) = advertisement {
-                        app.manage(advertisement);
-                    }
                 }
                 Err(error) => {
                     tracing::error!(

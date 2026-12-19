@@ -47,7 +47,7 @@ never push to `main` and never merge by hand (`gh pr merge`, the web button).
 5. Add the label: `gh pr edit <pr> --add-label automerge`.
 6. Run the CI, which verifies, posts the `verify` status, merges, and — for a
    code-changing PR — runs `scripts/cd.sh` to build the Windows NSIS installer
-   and publish it to GitHub Releases:
+   and the Linux Flatpak and publish them to GitHub Releases:
 
 ```sh
 scripts/ci.sh <pr>             # verify, post `verify`, merge + release if labelled
@@ -62,9 +62,10 @@ What the script does: checks the PR's head out into a throwaway worktree (your
 uncommitted files never reach the result), runs the same suites as
 `.github/workflows/ci.yml` in the dev image through `.github/scripts/dev-run.sh`,
 merges with a merge commit pinned to the head it verified, and invokes
-`scripts/cd.sh` to stage the merged commit to a temporary Windows directory,
-build the NSIS installer (`streamingapp_<version>_x64-setup.exe` with
-`libmpv-2.dll` bundled), and publish the GitHub Release (`v0.1.<N>`). A
+`scripts/cd.sh` to build the Flatpak (`streamingapp_<version>_x86_64.flatpak`)
+and the NSIS installer (`streamingapp_<version>_x64-setup.exe` with
+`libmpv-2.dll` bundled; by Windows itself from WSL, cross-compiled on Linux), and
+publish the GitHub Release (`v0.1.<N>`). A
 docs-only PR (every path `*.md` or under `docs/`) skips the suites and the
 release build. The image layers, the cargo/`node_modules`/pnpm-store volumes,
 and the Windows `%LOCALAPPDATA%\streamingapp-cd-cache` directory are kept
@@ -162,6 +163,9 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   picture put wherever the platform can put it. Outside `host-core` for the same
   reason as the transport above (ADR-0013), and the only crate that names a
   thing mpv calls something.
+- `crates/host-wayland/` — Linux only: the Wayland proxy that makes mpv's window a
+  layer beneath the Host's, so the picture is inside it and mpv keeps its
+  swapchain (ADR-0046). `STREAMINGAPP_OWN_WINDOW=1` runs the Host without it.
 - `crates/host-sqlite/` — the real `Store`. The only place SQL and the schema live.
 - `crates/host-wire/` — the remote clients' transport: a duplex WebSocket on the
   Host's LAN address carrying the one Action surface, the page a browser pairs
@@ -187,6 +191,8 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   co-owner of state: it takes Actions and renders the Snapshots it is sent.
 - `docker/`, `compose.yaml`, `compose.wslg.yaml` — the development toolchain;
   `compose.wslg.yaml` adds GUI passthrough and software rendering on WSLg.
+- `packaging/flatpak/`, `scripts/linux/` — the Flatpak, and the Windows installer
+  built without Windows (ADR-0047).
 - `scripts/windows/` — the route to the Windows build, where the window is
   verified by hand (see "Verifying the window" above).
 - `docs/agents/` — how the skills read this repo's domain documentation.

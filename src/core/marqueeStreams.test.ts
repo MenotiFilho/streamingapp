@@ -192,6 +192,42 @@ describe("streamRowView", () => {
     });
   });
 
+  it("reads AIOStreams' own signs for size and source, and never its languages as a source", () => {
+    const aio: Stream = {
+      ...STREAM_HD,
+      name: "[TB⚡] Comet 2160p",
+      filename: "Dune.Part.One.2021.BDRemux.2160p.mkv",
+      description:
+        "📁 Dune Part One (2021)\n🎥 BluRay REMUX 🎞️ HEVC\n📦 119 GB ⏱️ 2h:35m:26s 🔍 Torz|torbox\n🌐 🇬🇧 / 🇷🇺📝 🇬🇧",
+      videoSize: 118763630949,
+    };
+    expect(streamRowView(aio)).toMatchObject({
+      peers: null,
+      size: "119 GB",
+      source: "Torz|torbox",
+    });
+
+    const unsourced = { ...aio, description: "📦 119 GB ⏱️ 2h:35m:26s\n🌐 🇬🇧 / 🇷🇺" };
+    expect(streamRowView(unsourced).source).toBeNull();
+  });
+
+  it("reads Comet's source", () => {
+    const comet = { ...STREAM_HD, description: "👤 0 💾 86.4 GB 🔎 Torz|realdebrid\n🌎/🇬🇧" };
+    expect(streamRowView(comet)).toMatchObject({
+      peers: "0",
+      size: "86.4 GB",
+      source: "Torz|realdebrid",
+    });
+  });
+
+  it("falls back to the size in bytes where the Addon's words say none", () => {
+    const silent = { ...STREAM_HD, description: "Dune 2021" };
+    expect(streamRowView({ ...silent, videoSize: 92777665185 }).size).toBe("86.4 GB");
+    expect(streamRowView({ ...silent, videoSize: 1454085325 }).size).toBe("1.35 GB");
+    expect(streamRowView({ ...silent, videoSize: 734003200 }).size).toBe("700 MB");
+    expect(streamRowView(silent).size).toBeNull();
+  });
+
   it("marks unplayable direct URLs using playabilityNote", () => {
     const unplayable: Stream = {
       ...STREAM_HD,
