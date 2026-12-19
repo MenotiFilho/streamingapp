@@ -16,7 +16,10 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
-  - --device=dri
+  # The GPU, and game controllers. `dri` and `input` would be narrower, but
+  # Flatpak only knows `input` from 1.15.6, and Ubuntu 24.04 has 1.14: there the
+  # controller would do nothing, and nothing would say why.
+  - --device=all
   - --socket=pulseaudio
   # Addons, Streams, torrents and the phone remote.
   - --share=network
