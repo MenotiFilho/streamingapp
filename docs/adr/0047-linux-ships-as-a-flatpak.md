@@ -14,8 +14,9 @@ and people on any distribution should be able to install it.
    and no list of every crate and npm package has to be kept for an offline
    build. Flathub requires building from source, so going there would mean
    revisiting this.
-3. **The sandbox gets what the Host uses**: the network, audio, the GPU, the
-   desktop's keyring, and the machine's `/etc` read-only, only to see whether a
+3. **The sandbox gets what the Host uses**: the network, audio, the devices
+   (the GPU and game controllers; naming only those two needs a Flatpak newer
+   than some distributions have), the desktop's keyring, and the machine's `/etc` read-only, only to see whether a
    firewall is on (ADR-0017 §3). No home directory.
 4. **The executable is named `dev.streamingapp.host`**, because GTK gives a
    Wayland window its program's name, and that is how a desktop finds its icon.
