@@ -28,7 +28,11 @@ use crate::tmdb;
 ///
 /// The version sits in the envelope, not in the Action, so that a client that is
 /// too old or too new is told exactly that instead of being misparsed.
-pub const ACTION_VERSION: u16 = 1;
+///
+/// 2: the Snapshot no longer carries `unplayable` on a Continue watching or
+/// Watch progress entry, and its entries are strict about unknown fields, so a
+/// client from version 1 is told rather than failing to read the Snapshot.
+pub const ACTION_VERSION: u16 = 2;
 
 /// Everything a client can ask the Host to do.
 ///
@@ -489,7 +493,7 @@ action_spellings! {
 }
 
 impl Action {
-    /// Parse the wire form: `{"version":1,"action":{"type":"…", …}}`.
+    /// Parse the wire form: `{"version":2,"action":{"type":"…", …}}`.
     pub fn parse(json: &str) -> Result<Self, ActionError> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|error| ActionError::Malformed {
@@ -1489,7 +1493,7 @@ mod tests {
     #[test]
     fn an_envelope_parses_into_its_action() {
         let action = Action::parse(
-            r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
+            r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
         )
         .expect("a well-formed envelope parses");
         assert_eq!(
@@ -1511,14 +1515,14 @@ mod tests {
 
         assert_eq!(
             validated(
-                r#"{"version":1,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
+                r#"{"version":2,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
             ),
             ValidatedAction::SetAudioLanguages(
                 LanguageList::parse(&["pt-BR", "en"]).expect("a list")
             )
         );
         assert_eq!(
-            validated(r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
+            validated(r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
             ValidatedAction::SetSubtitleLanguages(LanguageList::empty()),
             "[] clears the list"
         );
@@ -1555,7 +1559,7 @@ mod tests {
     #[test]
     fn subtitle_appearance_actions_carry_their_value_judged_and_normalized() {
         let color = Action::parse(
-            r##"{"version":1,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
+            r##"{"version":2,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
         )
         .expect("a colour Action parses")
         .validate()
@@ -1567,7 +1571,7 @@ mod tests {
 
         for valid_scale in [0.25, 1.25, 3.0] {
             let scale = Action::parse(&format!(
-                r#"{{"version":1,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
+                r#"{{"version":2,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
             ))
             .expect("a size Action parses")
             .validate()

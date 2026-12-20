@@ -393,14 +393,14 @@ fn an_unknown_action_is_rejected_and_leaves_the_state_exactly_as_it_was() {
 #[test]
 fn an_action_from_a_version_the_host_does_not_speak_is_rejected_before_its_shape_is_judged() {
     let foreign =
-        action_in_a_foreign_version(2, r#"{"type":"something_this_host_has_never_heard_of"}"#);
+        action_in_a_foreign_version(1, r#"{"type":"something_this_host_has_never_heard_of"}"#);
 
     let rejected = Action::parse(&foreign);
 
     assert_eq!(
         rejected,
         Err(ActionError::UnsupportedVersion {
-            got: 2,
+            got: 1,
             supported: ACTION_VERSION,
         })
     );
@@ -448,10 +448,10 @@ fn an_envelope_without_a_version_is_rejected() {
 #[test]
 fn an_action_that_is_not_an_action_at_all_is_rejected() {
     for not_an_envelope in [
-        r#"{"version":1}"#,
-        r#"{"version":1,"action":"set_subtitle_languages"}"#,
-        r#"{"version":1,"action":{"type":"set_subtitle_languages"}}"#,
-        r#"{"version":1,"action":{"type":"set_audio_languages","languages":"en"}}"#,
+        r#"{"version":2}"#,
+        r#"{"version":2,"action":"set_subtitle_languages"}"#,
+        r#"{"version":2,"action":{"type":"set_subtitle_languages"}}"#,
+        r#"{"version":2,"action":{"type":"set_audio_languages","languages":"en"}}"#,
         r#""an action""#,
         r#"not json at all"#,
     ] {
@@ -467,8 +467,8 @@ fn the_single_language_actions_are_refused_as_unknown() {
     // Removed with no alias (ADR-0041): an old client gets the codec's ordinary
     // refusal for an Action it does not know.
     for old in [
-        r#"{"version":1,"action":{"type":"set_subtitle_language","language":"pt-BR"}}"#,
-        r#"{"version":1,"action":{"type":"clear_subtitle_language"}}"#,
+        r#"{"version":2,"action":{"type":"set_subtitle_language","language":"pt-BR"}}"#,
+        r#"{"version":2,"action":{"type":"clear_subtitle_language"}}"#,
     ] {
         assert!(
             matches!(Action::parse(old), Err(ActionError::Malformed { .. })),
@@ -560,7 +560,7 @@ fn a_rejected_action_never_reaches_the_store() {
             r#"{"type":"set_subtitle_languages","languages":["not a tag"]}"#
         ))
         .is_err());
-    assert!(Action::parse(r#"{"version":1,"action":{"type":"nope"}}"#).is_err());
+    assert!(Action::parse(r#"{"version":2,"action":{"type":"nope"}}"#).is_err());
 
     assert_eq!(store.writes(), 0, "nothing was written");
 }

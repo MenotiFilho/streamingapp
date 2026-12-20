@@ -167,7 +167,7 @@ and trimmed the same way.
   `sources` beside the fields the Host reads, and the Cyrillic release name one
   of its scraped providers gave a film — the shape of a real answer, not a tidy
   one. Every candidate locates its bytes with `infoHash` and nothing else: a
-  torrent, the candidate this version lists and marks unplayable.
+  torrent, a candidate the Host lists like any other.
 - `torrentio-streams-bb-s1e1.json` — the same for
   `.../stream/series/tt0903747:1:1.json`, the first 3 of its 61.
 - `watchhub-manifest.json` — `https://watchhub.strem.io/manifest.json`, the same

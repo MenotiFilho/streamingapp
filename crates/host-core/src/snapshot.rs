@@ -9,7 +9,7 @@ use crate::preferences::{
     FeaturedCatalog, Language, StreamBuffer, SubtitleColor, SubtitleScale, TorrentCache,
     UpNextPlayback,
 };
-use crate::progress::{ContinueEntry, ResumeEntry};
+use crate::progress::{ContinueEntry, ResumeEntry, WatchProgress};
 use crate::secret::SecretBackend;
 use crate::state::State;
 use crate::title_cache::CachedTitle;
@@ -246,21 +246,11 @@ impl Snapshot {
                 tmdb_held: state.protection().tmdb_held,
                 stremio_held: state.protection().stremio_held,
             },
-            continue_watching: crate::progress::continue_watching(state.watch(), cached, |addon| {
-                state.addon_unplayable(addon)
-            }),
+            continue_watching: crate::progress::continue_watching(state.watch(), cached),
             watch_progress: state
                 .watch()
                 .iter()
-                .map(|entry| {
-                    // A Title with no Addon behind it is never marked: there is
-                    // no removal or disable to judge (ADR-0020, ADR-0044 §2).
-                    let reason = entry
-                        .title
-                        .addon()
-                        .and_then(|addon| state.addon_unplayable(addon));
-                    entry.resume_entry(reason)
-                })
+                .map(WatchProgress::resume_entry)
                 .collect(),
             devices: state
                 .devices()

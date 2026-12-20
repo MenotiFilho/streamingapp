@@ -205,6 +205,13 @@ impl SwitchedStream {
                 file_idx: *file_idx,
                 sources: crate::stream::bounded(sources.iter().map(String::as_str)),
             }),
+            Playback::Unsupported { location } => {
+                return Err(Unplayable {
+                    detail: format!(
+                        "this Host cannot open a Stream its Addon locates by `{location}`"
+                    ),
+                });
+            }
         };
 
         Ok(Self {
@@ -2046,6 +2053,23 @@ mod tests {
             chosen.now_playing.name.as_deref(),
             Some("AIOStreams\n1080p"),
             "the Addon's words travel as they do for a direct Stream"
+        );
+    }
+
+    #[test]
+    fn a_stream_located_where_this_host_cannot_open_is_refused_with_why() {
+        let refused = ChosenStream::parse(
+            video(),
+            addon(),
+            &candidate(Playback::Unsupported {
+                location: "ytId".to_owned(),
+            }),
+        )
+        .expect_err("a YouTube id is not something this Host opens");
+
+        assert!(
+            refused.detail.contains("ytId"),
+            "the refusal names what the Addon located it by: {refused}"
         );
     }
 

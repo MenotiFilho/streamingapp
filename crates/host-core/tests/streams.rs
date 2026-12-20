@@ -694,8 +694,9 @@ fn the_answer_is_the_declared_wire_shape() {
     );
     assert_eq!(groups[1]["addon"], "org.stremio.watchhub");
     assert_eq!(
-        groups[1]["streams"],
-        serde_json::json!([]),
-        "WatchHub answers places to watch, and a web page is not a candidate this Host can play"
+        groups[1]["streams"][0]["playback"],
+        serde_json::json!({ "kind": "unsupported", "location": "externalUrl" }),
+        "WatchHub answers places to watch: each is listed, and refused when pressed"
     );
+    assert_eq!(groups[1]["streams"].as_array().map(Vec::len), Some(3));
 }

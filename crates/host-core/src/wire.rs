@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn a_command_is_flat_enough_to_write_by_hand() {
         let frame = ClientFrame::parse(
-            r#"{"version":1,"id":7,"command":{"type":"set_paused","paused":true}}"#,
+            r#"{"version":2,"id":7,"command":{"type":"set_paused","paused":true}}"#,
         )
         .expect("a well-formed command parses");
 
@@ -310,13 +310,13 @@ mod tests {
     #[test]
     fn a_greeting_may_carry_a_token_or_nothing() {
         assert_eq!(
-            ClientFrame::parse(r#"{"version":1,"hello":{}}"#).expect("a first connect"),
+            ClientFrame::parse(r#"{"version":2,"hello":{}}"#).expect("a first connect"),
             ClientFrame::Hello { token: None }
         );
 
         let token = "a".repeat(43);
         assert_eq!(
-            ClientFrame::parse(&format!(r#"{{"version":1,"hello":{{"token":"{token}"}}}}"#))
+            ClientFrame::parse(&format!(r#"{{"version":2,"hello":{{"token":"{token}"}}}}"#))
                 .expect("a reconnect"),
             ClientFrame::Hello {
                 token: Some(DeviceToken::parse(&token).expect("a token")),
@@ -326,19 +326,19 @@ mod tests {
 
     #[test]
     fn a_frame_in_another_version_is_refused_as_a_version_rather_than_misparsed() {
-        // A version 2 client's command carries an action this Host has never
-        // heard of. It must hear about the version, not the action.
+        // A Remote tab loaded before the Snapshot changed shape speaks version 1.
+        // It must hear about the version, not fail to read what it is sent.
         let refused = ClientFrame::parse(
-            r#"{"version":2,"id":9,"command":{"type":"something_from_the_future"}}"#,
+            r#"{"version":1,"id":9,"command":{"type":"set_paused","paused":true}}"#,
         )
-        .expect_err("version 2 is not version 1");
+        .expect_err("version 1 is not the version this Host speaks");
 
         assert_eq!(
             refused,
             Refusal {
                 id: Some(9),
                 error: ActionError::UnsupportedVersion {
-                    got: 2,
+                    got: 1,
                     supported: WIRE_VERSION,
                 },
             },
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn a_command_without_an_id_cannot_be_answered_and_is_refused() {
         let refused =
-            ClientFrame::parse(r#"{"version":1,"command":{"type":"stop_playback"}}"#).unwrap_err();
+            ClientFrame::parse(r#"{"version":2,"command":{"type":"stop_playback"}}"#).unwrap_err();
 
         assert!(matches!(refused.error, ActionError::Malformed { .. }));
         assert_eq!(refused.id, None);
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn a_frame_that_is_both_a_greeting_and_a_command_is_refused() {
         let refused = ClientFrame::parse(
-            r#"{"version":1,"id":1,"hello":{},"command":{"type":"stop_playback"}}"#,
+            r#"{"version":2,"id":1,"hello":{},"command":{"type":"stop_playback"}}"#,
         )
         .unwrap_err();
 
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn a_frame_carries_a_greeting_or_a_command_and_not_neither() {
-        let refused = ClientFrame::parse(r#"{"version":1,"id":1}"#).unwrap_err();
+        let refused = ClientFrame::parse(r#"{"version":2,"id":1}"#).unwrap_err();
         assert!(matches!(refused.error, ActionError::Malformed { .. }));
     }
 
@@ -384,7 +384,7 @@ mod tests {
         // The version lives at this level, so a misspelling here is a frame this
         // Host cannot place at all.
         let refused =
-            ClientFrame::parse(r#"{"version":1,"id":1,"commnad":{"type":"stop_playback"}}"#)
+            ClientFrame::parse(r#"{"version":2,"id":1,"commnad":{"type":"stop_playback"}}"#)
                 .unwrap_err();
 
         assert!(matches!(refused.error, ActionError::Malformed { .. }));
@@ -399,7 +399,7 @@ mod tests {
             }
             .to_value(),
             json!({
-                "version": 1,
+                "version": 2,
                 "id": 4,
                 "error": { "kind": "unpaired" },
             }),
@@ -414,14 +414,14 @@ mod tests {
             }
             .to_value(),
             json!({
-                "version": 1,
+                "version": 2,
                 "error": { "kind": "unsupported_version", "got": 2, "supported": 1 },
             }),
             "a frame with no id says so by carrying none"
         );
         assert_eq!(
             ServerFrame::Welcome { device: None }.to_value(),
-            json!({ "version": 1, "welcome": { "device": null } }),
+            json!({ "version": 2, "welcome": { "device": null } }),
         );
     }
 

@@ -103,7 +103,7 @@ const WEEK: i64 = 7 * DAY;
 
 /// An Action as a client sends it: the versioned envelope, as JSON text.
 fn action(body: &Value) -> host_core::Action {
-    let envelope = format!(r#"{{"version":1,"action":{body}}}"#);
+    let envelope = format!(r#"{{"version":2,"action":{body}}}"#);
     host_core::Action::parse(&envelope)
         .unwrap_or_else(|error| panic!("{envelope} should parse: {error}"))
 }

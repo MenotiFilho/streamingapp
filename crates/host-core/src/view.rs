@@ -32,7 +32,7 @@ use crate::library::{Library, LibraryCache};
 use crate::log::millis;
 use crate::meta::{self, Title, TitleKey, Video};
 use crate::preview::{PreviewCeiling, Previewer};
-use crate::progress::{UnplayableReason, WatchProgress};
+use crate::progress::WatchProgress;
 use crate::provider::Provider;
 use crate::request::{
     CatalogRef, Extra, ResourceRequest, TitleRef, VideoRef, CATALOG, META, STREAM,
@@ -540,16 +540,6 @@ impl HostView {
             .is_some_and(|addon| !addon.is_enabled())
     }
 
-    /// Why `id` cannot be played from in this view, or `None` when it is
-    /// configured and enabled (ADR-0015, ADR-0044 §2).
-    fn addon_unplayable(&self, id: &AddonId) -> Option<UnplayableReason> {
-        match self.addons.iter().find(|addon| addon.id() == id) {
-            Some(addon) if addon.is_enabled() => None,
-            Some(_) => Some(UnplayableReason::AddonDisabled),
-            None => Some(UnplayableReason::AddonRemoved),
-        }
-    }
-
     /// One catalog row: what is cached, or what the Addon answers, or why it
     /// could not answer — with what was cached served instead when the Addon
     /// said it may be.
@@ -691,10 +681,8 @@ impl HostView {
     /// the cache is the part that outlives it (ADR-0038 §1).
     fn keep_title(&self, read: &KeptTitle, replacing: Option<TitleKey>, now: i64) -> bool {
         let protection = self.protection();
-        let addon_unplayable = |addon: &AddonId| self.addon_unplayable(addon);
         let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
-        let before =
-            crate::progress::continue_watching(&self.watch, cache.cached(), addon_unplayable);
+        let before = crate::progress::continue_watching(&self.watch, cache.cached());
         let changed = cache.keep(
             CachedTitle {
                 title: read.title.clone(),
@@ -707,8 +695,7 @@ impl HostView {
             &protection,
             now,
         );
-        let after =
-            crate::progress::continue_watching(&self.watch, cache.cached(), addon_unplayable);
+        let after = crate::progress::continue_watching(&self.watch, cache.cached());
 
         let moved = changed && before != after;
         if moved {

@@ -19,7 +19,7 @@
 //! owner configured their Addon to say is what the list shows, in the order the
 //! Addon said it.
 //!
-//! ## Exactly one location, and only the shapes this Host has
+//! ## Exactly one location
 //!
 //! A protocol stream object locates its bytes with one of its location fields
 //! — `url`, `ytId`, `infoHash`, `externalUrl`, `nzbUrl`, or one of the archive
@@ -29,9 +29,9 @@
 //! it is dropped, the way an unreadable catalog item is dropped, and the
 //! candidates around it stand. An object whose single location is a shape this
 //! Host does not have — a YouTube id, an external web page, an archive this
-//! Host cannot unpack — is not a Stream here either: nothing in this Host would
-//! ever play one, and a candidate no code path can reach is a promise the list
-//! would not be keeping.
+//! Host cannot unpack — is listed like any other, as [`Playback::Unsupported`],
+//! and the Host refuses it when it is pressed: nothing the Addon offered is
+//! hidden, and a refusal says why (ADR-0012's 2026-12-20 amendment).
 //!
 //! ## Hints are surfaced, never obeyed
 //!
@@ -148,8 +148,8 @@ pub struct Stream {
 
 /// Where a Stream's bytes are, and whether this Host can play it now.
 ///
-/// The two shapes, and the only two: a direct URL mpv opens as itself, and a
-/// torrent that the Torrent engine must turn into bytes first.
+/// A direct URL mpv opens as itself, a torrent that the Torrent engine must turn
+/// into bytes first, or a location this Host has no way to open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -172,6 +172,13 @@ pub enum Playback {
         /// `dht:` entries, within [`MAX_SOURCES`] and [`MAX_SOURCE_LEN`].
         #[serde(default)]
         sources: Vec<String>,
+    },
+    /// A location this Host cannot open — a YouTube id, an external web page, a
+    /// Usenet or archive location. It is listed, and refused when pressed.
+    Unsupported {
+        /// The protocol field the Addon located the Stream by, as it wrote it:
+        /// `ytId`, `externalUrl`, `nzbUrl`, `rarUrls`…
+        location: String,
     },
 }
 
@@ -308,8 +315,10 @@ fn one(value: &Value) -> Option<Stream> {
             sources: sources(object),
         },
         // ytId, externalUrl, nzbUrl, the archive lists: a single location, and
-        // a shape this Host does not have. Nothing here plays one.
-        _ => return None,
+        // a shape this Host does not have. It is listed, and refused on press.
+        other => Playback::Unsupported {
+            location: other.to_owned(),
+        },
     };
 
     let torrent = matches!(playback, Playback::Torrent { .. });
@@ -989,32 +998,61 @@ mod tests {
     }
 
     #[test]
-    fn a_candidate_whose_location_is_a_shape_this_host_does_not_have_is_not_a_candidate() {
+    fn a_candidate_whose_location_is_a_shape_this_host_does_not_have_is_listed_unsupported() {
         // A YouTube id, an external web page, an archive: each is exactly one
-        // location, and not one this Host could ever open.
-        for body in [
-            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","name":"a YouTube video"}]}"#,
-            r#"{"streams":[{"externalUrl":"https://www.netflix.com/title/123","name":"Watch on Netflix"}]}"#,
-            r#"{"streams":[{"nzbUrl":"https://example.org/a.nzb"}]}"#,
-            r#"{"streams":[{"url":"https://example.org/a.mkv","externalUrl":"https://example.org/page"}]}"#,
-            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}"#,
+        // location, and not one this Host could open. It is listed and refused
+        // when pressed, never hidden.
+        for (body, location) in [
+            (
+                r#"{"streams":[{"ytId":"dQw4w9WgXcQ","name":"a YouTube video"}]}"#,
+                "ytId",
+            ),
+            (
+                r#"{"streams":[{"externalUrl":"https://www.netflix.com/title/123","name":"Watch on Netflix"}]}"#,
+                "externalUrl",
+            ),
+            (
+                r#"{"streams":[{"nzbUrl":"https://example.org/a.nzb"}]}"#,
+                "nzbUrl",
+            ),
+            (
+                r#"{"streams":[{"rarUrls":[{"url":"https://example.org/a.rar"}]}]}"#,
+                "rarUrls",
+            ),
         ] {
-            assert!(
-                parsed(body).is_empty(),
-                "{body} is not a candidate this Host can play"
+            let streams = parsed(body);
+            assert_eq!(streams.len(), 1, "{body} is listed");
+            assert_eq!(
+                streams[0].playback,
+                Playback::Unsupported {
+                    location: location.to_owned()
+                }
             );
         }
     }
 
     #[test]
-    fn a_recorded_answer_of_places_to_watch_is_not_a_list_of_candidates() {
+    fn a_candidate_with_two_locations_is_still_dropped() {
+        for body in [
+            r#"{"streams":[{"url":"https://example.org/a.mkv","externalUrl":"https://example.org/page"}]}"#,
+            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}"#,
+        ] {
+            assert!(parsed(body).is_empty(), "{body} contradicts itself");
+        }
+    }
+
+    #[test]
+    fn a_recorded_answer_of_places_to_watch_is_listed_unsupported() {
         // WatchHub answers where a film can be *watched* — Netflix, Amazon,
         // Google Play — as `externalUrl` objects. This Host cannot play a web
-        // page, so none of them is a candidate here, and none is invented.
+        // page, and says so when one is pressed; none is hidden.
+        let streams = parsed(WATCHHUB);
+        assert!(!streams.is_empty());
         assert!(
-            parsed(WATCHHUB).is_empty(),
-            "a link out is not a candidate: {:?}",
-            parsed(WATCHHUB)
+            streams
+                .iter()
+                .all(|stream| matches!(stream.playback, Playback::Unsupported { .. })),
+            "a link out is listed and refused: {streams:?}"
         );
     }
 
