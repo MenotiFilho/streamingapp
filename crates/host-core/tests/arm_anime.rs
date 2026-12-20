@@ -623,3 +623,47 @@ fn arm_hit_with_no_tmdb_key_keeps_link_and_respells_fallback_season() {
         tmdb_season: Some(2),
     }));
 }
+
+#[test]
+fn turning_arm_on_or_expiring_a_miss_retries_arm_past_a_cached_addon_copy() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(ANIME_ADDON, ANIME_ADDON_MANIFEST)
+            .serving(ANIME_META_8671, ANIME_META_8671_BODY)
+            .serving(ARM_KITSU_8671, ARM_AOT_S2_BODY)
+            .serving(TMDB_TV_1429, TMDB_TV_1429_BODY),
+    );
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(
+        store.clone(),
+        fetcher.clone(),
+        clock.clone(),
+        Some(TMDB_KEY),
+    );
+
+    // Open while ARM is off: Addon meta is fetched and cached as unmapped.
+    host.dispatch(action(serde_json::json!({
+        "type": "set_arm_enabled",
+        "enabled": false,
+    })))
+    .expect("disable arm");
+    let unmapped = opened(&mut host, open("org.example.anime", "series", "kitsu:8671"));
+    assert_eq!(unmapped.id, "kitsu:8671");
+    assert!(
+        !fetcher.asked().contains(&ARM_KITSU_8671.to_owned()),
+        "ARM is not asked while disabled"
+    );
+
+    // Re-enable ARM while the Addon copy is still fresh: next open asks ARM
+    // and upgrades to the TMDB Title.
+    host.dispatch(action(serde_json::json!({
+        "type": "set_arm_enabled",
+        "enabled": true,
+    })))
+    .expect("re-enable arm");
+    let linked = opened(&mut host, open("org.example.anime", "series", "kitsu:8671"));
+    assert_eq!(linked.id, "tmdb:1429");
+    assert_eq!(linked.key, TitleKey::Tmdb { id: 1429 });
+    assert!(fetcher.asked().contains(&ARM_KITSU_8671.to_owned()));
+}

@@ -105,12 +105,15 @@ pub(crate) fn plan_open(
     }
 
     // 3. No kept link yet. A whole-title anime id asks ARM when the switch is
-    // on and no fresh miss is kept.
+    // on and no fresh miss is kept — even when an Addon-keyed copy was cached
+    // while ARM was off or after an earlier miss that has since expired.
     if id_kind == OpenIdKind::Anime {
+        if arm_enabled && !arm_miss_fresh {
+            return OpenPlan::ArmThenTmdb;
+        }
         return match addon_cache {
             CacheState::Fresh => OpenPlan::ReturnAddonCached { refresh: false },
             CacheState::Stale => OpenPlan::ReturnAddonCached { refresh: true },
-            CacheState::Absent if arm_enabled && !arm_miss_fresh => OpenPlan::ArmThenTmdb,
             CacheState::Absent => OpenPlan::Fallback,
         };
     }
@@ -471,6 +474,21 @@ mod tests {
             plan_open(OpenIdKind::Anime, None, true, true, true, Absent, Absent),
             Fallback,
             "fresh miss skips ARM"
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, true, true, Absent, Fresh),
+            ReturnAddonCached { refresh: false },
+            "fresh miss with cached Addon copy serves the cached copy"
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, true, false, Absent, Fresh),
+            ArmThenTmdb,
+            "an expired miss or re-enabled ARM switch retries ARM past a cached Addon copy"
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, false, false, Absent, Fresh),
+            ReturnAddonCached { refresh: false },
+            "switch off serves cached Addon copy without asking ARM"
         );
         assert_eq!(
             plan_open(
