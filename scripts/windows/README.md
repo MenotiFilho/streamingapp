@@ -29,8 +29,8 @@ button; Settings' Preferences, Credentials, Remote devices and About/Credits
 sub-screens; the subtitle appearance (colour and size, their restart, and what
 they do to an SRT and an ASS track); an Up next played directly and, with Autoplay,
 the Host's countdown, its Cancel, the switch and the next episode on its own; the
-key-gated Discover and Search; the Library sign-in gate; and the
-TMDB attribution.
+start-up TMDB key gate, Discover and Search; the Library sign-in gate; and the
+TMDB attribution on the key gate and About/Credits.
 
 The Addon it configures is a parameter, so the walkthrough can be run against the
 Addon the owner actually uses — including one whose manifest URL carries a debrid
@@ -100,10 +100,12 @@ automation in the build, so these scripts are run deliberately, never in CI.
 The window is drawn in Marquee (ADR-0043, #365), and `verify.ps1` was written
 against the surface before it. Its labels that were only renamed are updated
 (**Install an Addon**, **Install**, **No Addons installed**, **Choose stream**,
-**Close** for the player's stop, **Speed**, **Nothing in your Library yet**,
-**Discover needs a TMDB key**). **The walkthrough has not been run against
-Marquee**, and these steps read controls that Marquee draws differently, so they
-need rework before a full run can pass:
+**Close** for the player's stop, **Speed**, **Nothing in your Library yet**).
+Steps 16, 17, 19, 21, 26, 27, 30 and 32 are updated for the TMDB key gate,
+**Replace key** (no **Clear key**), row **More** cards and the removed
+unplayable mark (#410, #412, #414, #415). **The walkthrough has not been run
+against Marquee**, and these steps still read controls that Marquee draws
+differently, so they need rework before a full run can pass:
 
 | Steps | What changed |
 |---|---|
@@ -111,9 +113,9 @@ need rework before a full run can pass:
 | 7 | An Addon row opens its facts from its **Details** control, and names them **Serves** and **Id**. |
 | 10, 11, 14, 15, 17, 18, 28, 29, 30, 33 | Home has no `Feature presentation` region and no `Open the Title:` button: the hero carries **Watch now** and **Details**, and follows focus once it is in the rows. |
 | 13, 35 | Subtitles and audio are one **Audio & Subtitles** panel; Statistics and the Torrent status are in **Details**; the subtitle size is a stepper that shows the percentage alone. |
-| 16, 27 | A Home row has no **More** card, no whole-row grid and no scroll arrows. |
+| 16 | Home's `Carousel` arrows are `aria-hidden="true"`, so `Row-Bands` / `Row-Names` cannot discover rows from `Scroll * left` (rows end in `More: <row>`, and `See all` stays in the row head). |
 | 31 | The window draws no previous-episode control (ADR-0043 §4): the step has nothing to walk. |
-| 32 | Discover draws no TMDB attribution; About/Credits does (ADR-0020 asks for both). |
+| 32 | Discover draws no TMDB attribution; the start-up key gate and About/Credits do. |
 
 ## What the steps stand on
 
@@ -212,6 +214,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -Video 'C:\Users\<you>\streamingapp-verify\fixture\verify-controls.mkv'
 
 # 5. walk the checklist in the first window
+#    (if the OS keyring holds no TMDB key yet, add -TmdbKey '<key>' or enter it
+#     when prompted in the window; add -ReplaceKey with -TmdbKey only if you
+#     want step 19 to test Replace key and the 401 refusal)
 powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -File 'C:\Users\<you>\streamingapp-verify\scripts\windows\verify.ps1' \
   -Tree 'C:\Users\<you>\streamingapp-verify' \
@@ -243,7 +248,8 @@ margin is what shrinks, so those shots record the floor rather than a failure.
 
 **The focus wall (#245) is scripted in step 27, but its batch run is still
 deferred.** The step asserts the changed move: Right at the end of a short
-Continue watching row holds on the row's last control (its More card) instead of
+Continue watching row holds on the row's last control (its last card; Continue
+watching has no More card, #412) instead of
 leaving for a control in the rail below, and `27-dpad.png` records the stop. When
 there is no Continue watching row, the step skips rather than asserting a wall.
 The same step's log records both rail ends still stopping; that is check-log
@@ -257,11 +263,29 @@ outside the row (a hero or the chrome) is outside its scope and skips.
 The Remote uses the same ranking, but its arrows are the operator's own evidence
 on the second device; `verify.ps1` screenshots the Host's window only.
 
-Steps 19 and 30 enter a test TMDB key and clear it again. The key lives in the
-OS keyring, which the data-directory wipe at the top does not touch, so both
-steps clear whatever a crashed earlier run left behind before they start and
-leave no key behind. Running the walkthrough does remove a real key you had
-configured: it is a verification Host, not the daily one.
+With no TMDB key held, the window opens on the start-up key gate
+(`MarqueeKeyGate`, #414) and nothing else is reachable. The Host has no
+supported way to point TMDB at a local fixture (`TMDB_ROOT` is fixed at
+`https://api.themoviedb.org/3`), and saving a key asks TMDB once (only HTTP 401
+refuses; an unreachable TMDB keeps the key). There is no **Clear key** action
+any more — Settings offers **Replace key** only.
+
+The key lives in the OS keyring (service `dev.streamingapp.host`, id
+`tmdb-key`), which the data-directory wipe at the top does not touch. A run
+**never clears or silently overwrites** a key already held there:
+
+- If a key is already held, the Host opens directly to Home and `verify.ps1`
+  leaves that key untouched (even if `-TmdbKey` is passed).
+- If no key is held, pass `-TmdbKey '<key>'` to enter it at the key gate, or
+  omit it and enter your key directly in the window when prompted (up to five
+  minutes). A made-up key gets a 401 on a connected machine and is refused.
+- Step 19 checks that Credentials shows `Held`, **Replace key**, and no
+  **Clear key**. It only runs the mutating bogus-key / 401 refusal / restore
+  round-trip when **both** `-TmdbKey` and `-ReplaceKey` are passed, so a real
+  key in the keyring is never overwritten if TMDB happens to be unreachable.
+- Titles open through TMDB and fall back to the Addon's `meta` where TMDB has
+  no record (#415), so the fixture's synthetic `tt` IDs continue to play with a
+  key held.
 
 Screenshots, the assertion report and the log tail land in `<Tree>\evidence\` —
 read them from WSL as `/mnt/c/Users/<you>/streamingapp-verify/evidence/`.
@@ -375,10 +399,12 @@ or started).
   `~/.local/share`). Anything that assumes two distinct paths will look fine here
   and wrong there.
 - **The TMDB key lives in the OS keyring, which the data-directory wipe at the
-  top does not touch.** Steps 19 and 30 clear a key left behind before they
-  start, enter their own test key, and clear it again, so a run is honest about
-  "no key is held" either way. Running the walkthrough does remove a real key you
-  had configured: it is a verification Host, not the daily one.
+  top does not touch.** There is no **Clear key** action any more (#414): if a
+  key is already held, `verify.ps1` opens past the key gate and leaves it
+  untouched. Pass `-TmdbKey` when starting with an empty keyring (or enter it in
+  the window), and add `-ReplaceKey` only if you want step 19 to test replacing
+  it with a known key to put back. The Host has no override to redirect TMDB to
+  a fixture.
 - **The black bars are there on load, and Autocrop is what removes them.**
   `host-mpv` vendors mpv's own `TOOLS/lua/autocrop.lua` but starts it with
   `script-opts=autocrop-auto=no`, so `file-loaded` does not crop (#119). The

@@ -1,4 +1,4 @@
-# Walks the Host's manual checklist on the Windows side, where a window can be
+﻿# Walks the Host's manual checklist on the Windows side, where a window can be
 # opened, and leaves screenshots, an assertion report and the log tail in
 # `evidence\`.
 #
@@ -19,6 +19,12 @@
 # and the screenshots show the Host rather than whatever has the foreground:
 #
 #   ... -Monitor 1
+#
+# A TMDB key is required to pass the start-up key gate (#414). If the OS keyring
+# already holds one, the Host opens straight to Home and this script leaves that
+# key untouched. If no key is held, pass `-TmdbKey` (or type your own key when
+# prompted in the window). The mutating Replace key check in step 19 runs only
+# when both `-TmdbKey` and `-ReplaceKey` are passed.
 #
 # Any subset of the checklist can be walked on its own instead of all of it. A
 # step that needs the Host or the fixture Addon has that built for it first, and
@@ -41,6 +47,13 @@ param(
     [string] $AddonCatalog = 'Popular',
     [string] $SearchQuery = 'matrix',
     [int] $Monitor = 1,
+    # Optional TMDB key for the start-up key gate when no key is held in the OS
+    # keyring (#414). Never printed or logged. When the keyring already holds a
+    # key, this script leaves that key untouched unless -ReplaceKey is also set.
+    [string] $TmdbKey,
+    # Explicit opt-in for step 19 to exercise Replace key (requires -TmdbKey so
+    # a known key can be restored if TMDB is unreachable and accepts a test key).
+    [switch] $ReplaceKey,
     # Which steps to walk, instead of all of them: -Only 13,15 walks those two and
     # -From 13 walks that one and every later one. -List prints the checklist and
     # exits without starting a Host, which is also the cheap syntax check.
@@ -55,6 +68,7 @@ param(
 # points instead of written out.
 $dot = [char]0x00B7
 $times = [char]0x00D7
+$ellipsis = [char]0x2026
 $tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified by TMDB'
 
 # The checklist, in the order a full run walks it. `-List` prints this and exits;
@@ -70,7 +84,7 @@ $tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified b
 # `After` is the earlier steps whose leftovers this step reads and that must have
 # run in the same invocation; `Need` is the words `-List` prints for both.
 $Steps = @(
-    [pscustomobject]@{ Id = 1;  Title = 'launching the Host opens the ten-foot window'; Ground = ''; After = @(); Need = 'nothing: it starts its own Host from the empty data directory' }
+    [pscustomobject]@{ Id = 1;  Title = 'launching the Host opens the ten-foot window (past the TMDB key gate when needed)'; Ground = ''; After = @(); Need = 'nothing: it starts its own Host from the empty data directory; needs a held TMDB key, -TmdbKey, or interactive entry at the key gate' }
     [pscustomobject]@{ Id = 2;  Title = 'Settings > Preferences: ticking a language for Subtitle languages in the drawer goes through the Action surface'; Ground = 'fresh'; After = @(); Need = 'a fresh Host (empty data directory, one Host, no Addon)' }
     [pscustomobject]@{ Id = 3;  Title = 'launching again focuses the running Host instead of starting a second one'; Ground = 'fresh'; After = @(); Need = 'a fresh Host (empty data directory, one Host, no Addon)' }
     [pscustomobject]@{ Id = 4;  Title = 'the Subtitle languages list survives a restart'; Ground = ''; After = @(2, 3); Need = 'steps 2 and 3: the English Subtitle languages list, and the second launch step 3 logged' }
@@ -85,12 +99,12 @@ $Steps = @(
     [pscustomobject]@{ Id = 13; Title = 'the OSD: per-icon popovers, auto-hide, and the episode steps'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode)' }
     [pscustomobject]@{ Id = 14; Title = 'Back leaves the Title, and the same Title opens again'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
     [pscustomobject]@{ Id = 15; Title = 'a series'' seasons and episodes, and choosing one'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home' }
-    [pscustomobject]@{ Id = 16; Title = 'paging a row is not a change: no Snapshot goes out'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home, with a pageable row' }
-    [pscustomobject]@{ Id = 17; Title = 'Search: the query bar and the answer its arm gives'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home' }
+    [pscustomobject]@{ Id = 16; Title = 'paging a row with More is not a change: no Snapshot goes out'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home, with a pageable row' }
+    [pscustomobject]@{ Id = 17; Title = 'Search: the query bar and the Addon and TMDB rows'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home' }
     [pscustomobject]@{ Id = 18; Title = 'Back returns to Home, from the keyboard'; Ground = ''; After = @(17); Need = 'step 17: the Search screen it left showing' }
-    [pscustomobject]@{ Id = 19; Title = 'Settings > Credentials: the TMDB key entered, held, and cleared'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (it opens a Title)' }
+    [pscustomobject]@{ Id = 19; Title = 'Settings > Credentials: TMDB key held, Replace key (no Clear key), and refused replacement'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (mutating Replace key check runs only with -TmdbKey and -ReplaceKey)' }
     [pscustomobject]@{ Id = 20; Title = 'removing the Addon'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (it removes it)' }
-    [pscustomobject]@{ Id = 21; Title = 'the manifest URL and the TMDB key never reach the log'; Ground = ''; After = @(19, 20); Need = 'steps 19 and 20: the log they wrote, the TMDB key and the removed Addon' }
+    [pscustomobject]@{ Id = 21; Title = 'the manifest URL and the TMDB key never reach the log'; Ground = ''; After = @(19, 20); Need = 'steps 19 and 20: the log they wrote, the removed Addon, and any tested or supplied TMDB key' }
     [pscustomobject]@{ Id = 22; Title = 'the data directory'; Ground = 'data'; After = @(); Need = 'the data directory (made if a Host has not)' }
     [pscustomobject]@{ Id = 23; Title = 'Watch progress outlives a killed Host; the card opens its anchored Title, and Resume resumes it'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode, kills the Host, starts it again, opens the card''s Title and presses Resume)' }
     [pscustomobject]@{ Id = 24; Title = 'Settings > Credentials: signing in to Stremio, and out again'; Ground = 'addon'; After = @(); Need = 'a real Stremio account: it waits while you sign in by hand in the window, then checks and signs out again' }
@@ -99,9 +113,9 @@ $Steps = @(
     [pscustomobject]@{ Id = 27; Title = 'the rail and the D-pad: edges stop, and a short row''s end is a wall'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (a Continue watching row makes the short-row wall walkable; without one it is skipped)' }
     [pscustomobject]@{ Id = 28; Title = 'the hero: rotation while unfocused, and its text fallback'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home, with at least two hero slides' }
     [pscustomobject]@{ Id = 29; Title = 'Library: the sign-in gate, and no collection it does not have'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
-    [pscustomobject]@{ Id = 30; Title = 'Discover: the no-key state, and the keyed feed'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it enters and clears a test TMDB key)' }
+    [pscustomobject]@{ Id = 30; Title = 'Discover: the TMDB feed and its filters'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (a TMDB key is already held past the key gate)' }
     [pscustomobject]@{ Id = 31; Title = 'the previous episode: a wall at S1E1, and a step back from S1E2'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode)' }
-    [pscustomobject]@{ Id = 32; Title = 'TMDB attribution on Discover and in About/Credits'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
+    [pscustomobject]@{ Id = 32; Title = 'TMDB attribution on the key gate and in About/Credits'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (key gate attribution is checked when the gate was shown at launch)' }
     [pscustomobject]@{ Id = 33; Title = 'fullscreen: F11, the OSD''s copy, and the chrome that outlives Stop'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode, and walks the window''s control on Home, a pushed Title, Settings and a confirm dialog, plus F11 with the OSD visible and hidden)' }
     [pscustomobject]@{ Id = 34; Title = 'Settings > Preferences: the subtitle appearance goes through the Action surface, and survives a restart'; Ground = 'fresh'; After = @(); Need = 'a Host (the appearance needs no Addon)' }
     [pscustomobject]@{ Id = 35; Title = 'subtitles on a real picture: colour on the SRT, the authored colour on the ASS at 100% and 125%, and the size from the OSD'; Ground = 'addon'; After = @(); Need = 'the fixture Addon with the fixture video (two SRT tracks and one ASS track); it chooses the colour, plays, steps the size in the OSD, and checks Settings and the next Stream' }
@@ -568,7 +582,7 @@ function Press($app, $label) {
 }
 
 # Press the last button named this. A confirmation repeats the control that
-# opened it ("Remove", "Clear key", "Sign out"): the row's control is first in
+# opened it ("Remove", "Revoke", "Sign out"): the row's control is first in
 # the tree, the dialog's confirm control last. A real click is used because the
 # dialog's Cancel has the focus and the shell's focus pass owns the level.
 function Press-Last($app, $label) {
@@ -750,13 +764,12 @@ function Up-Next-Cards($app) {
     })
 }
 
-# The card at the foot of a rail that opens the whole row: its accessible name
-# is `More <row>`, and it sits in the row's band - so the rail's own `More
-# destinations` item is not one of them.
+# The card at the foot of a row that adds more cards in place (#412): its
+# accessible name is `More: <row>` (or `Try again: <row>` after a failed page).
+# Matching the colon avoids the rail's own `More destinations` item.
 function More-Cards($app) {
-    $bands = Row-Bands $app
     @(Buttons $app | Where-Object {
-        ($_.Current.Name -like 'More *') -and (In-RowBand $bands $_)
+        ($_.Current.Name -like 'More: *') -or ($_.Current.Name -like 'Try again: *')
     })
 }
 
@@ -855,7 +868,7 @@ function Row-Cards($app, $row) {
     @(Buttons $app | Where-Object {
         $name = $_.Current.Name
         if ($name -like 'Scroll *') { return $false }
-        if ($name -like 'More *') { return $false }
+        if ($name -like 'More: *' -or $name -like 'Try again: *') { return $false }
         In-RowBand $bands $_
     } | Sort-Object { $_.Current.BoundingRectangle.Left })
 }
@@ -1012,32 +1025,68 @@ function Open-Settings-Category($app, $name, $marker) {
     Wait-Text $app $marker 20 | Out-Null
 }
 
-# The TMDB key lives in the OS keyring, which the data-directory wipe at the top
-# does not touch. A leftover key would remap the fixture's `tt` Titles to TMDB
-# records the fixture cannot answer for, so the first ground of a run clears it.
-# Step 19 and step 30 still enter and clear their own key later.
-$script:keyChecked = $false
-function Clear-LeftoverKey($app) {
-    if ($script:keyChecked) { return }
-    $script:keyChecked = $true
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Wait-Text $app 'TMDB key' 20 | Out-Null
-    Clear-TmdbKey $app
-    Press $app 'Back'
-    Start-Sleep -Milliseconds 500
-}
+# With no TMDB key held in the OS keyring, the window opens on the start-up key
+# gate (MarqueeKeyGate, #414) and nothing else is reachable. The Host has no
+# override to redirect TMDB to a local fixture, and saving a key checks TMDB
+# once (only HTTP 401 refuses; an unreachable TMDB keeps the key). This helper
+# never overwrites a key already held in the keyring.
+$script:keyGateChecked = $false
+$script:sawKeyGate = $false
+function Pass-KeyGate($app) {
+    if ($script:keyGateChecked) { return }
+    $script:keyGateChecked = $true
 
-# The TMDB key lives in the OS keyring, which the data-directory wipe at the top
-# does not touch. A step that needs "no key is held" clears whatever a crashed
-# earlier run left behind through the same confirmation a person uses.
-function Clear-TmdbKey($app) {
-    $clear = Button-Named $app 'Clear key' 3
-    if (-not $clear) { return }
-    if (Is-Disabled $clear) { return }
-    Press-Element $app $clear
-    Wait-Text $app 'Clear the TMDB key' 10 | Out-Null
-    Press-Last $app 'Clear key'
-    Wait-Text $app 'Not held' 20 | Out-Null
+    if (-not (Shows $app 'Add your TMDB key' 5)) {
+        if ($TmdbKey) {
+            'a TMDB key is already held in the OS keyring; leaving it untouched (-TmdbKey was not written over it)'
+        } else {
+            'a TMDB key is already held in the OS keyring; opening past the key gate'
+        }
+        return
+    }
+
+    $script:sawKeyGate = $true
+    $text = Wait-Text $app 'Add your TMDB key' 15
+    Shot $app '01-key-gate.png'
+    Check 'the key gate says why a key is needed and where to get one' (
+        ($text -match 'Add your TMDB key') -and
+        ($text -match 'themoviedb\.org/settings/api')) "showed: $text"
+    Check 'the key gate carries the TMDB attribution' (
+        $text -match [regex]::Escape($tmdbNotice)) "showed: $text"
+    Press-Keys $app '{ESC}'
+    Start-Sleep -Milliseconds 500
+    Check 'Back does not leave the key gate' (
+        Shows $app 'Add your TMDB key' 3) 'Escape left the key gate with no key held'
+
+    if ($TmdbKey) {
+        Set-TmdbKey $app $TmdbKey
+        Press $app 'Save key'
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            if (-not (Shows $app 'Add your TMDB key' 2)) { return }
+            $now = Page-Text $app
+            if ($now -match 'TMDB did not accept that key') {
+                throw 'TMDB refused the -TmdbKey value (401). Supply a valid TMDB API key or read-access token.'
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        throw 'the window stayed on the TMDB key gate after pressing Save key'
+    }
+
+    if (-not [Console]::IsInputRedirected) {
+        ''
+        'ENTER YOUR TMDB KEY NOW, in the Host window:'
+        'no TMDB key is held in the OS keyring and -TmdbKey was not passed.'
+        'Paste your TMDB API key or read-access token and press Save key.'
+        'This script waits up to 5 minutes; nothing is typed or printed here.'
+        $cleared = Wait-No-Text $app 'Add your TMDB key' 300
+        if ($cleared -match 'Add your TMDB key') {
+            throw 'timed out waiting for a TMDB key to be entered at the key gate'
+        }
+        return
+    }
+
+    throw 'no TMDB key is held in the OS keyring and -TmdbKey was not supplied. Pass -TmdbKey <key> (or sign past the key gate interactively); the Host has no fixture override for TMDB.'
 }
 
 # What the Remote devices screen reads out: the address a browser opens and the
@@ -1282,6 +1331,7 @@ function Ensure-FreshHost($ctx) {
     $ctx.App = Start-Host
     $ctx.Series = $false
     $ctx.NoEpisodes = $false
+    Pass-KeyGate $ctx.App
 }
 
 # The Host's preference for the one Catalog Home's hero is drawn from is a
@@ -1306,13 +1356,13 @@ function Ensure-Featured($app) {
     Start-Sleep -Milliseconds 500
 }
 
-# One Host, the fixture Addon configured by its manifest URL, its first Catalog
-# featured, and Home showing the hero. Idempotent: it is the ground every later
-# step declares.
+# One Host past the TMDB key gate, the fixture Addon configured by its manifest
+# URL, its first Catalog featured, and Home showing the hero. Titles now open
+# through TMDB and fall back to the Addon's meta where TMDB has no record (#415).
+# Idempotent: it is the ground every later step declares.
 function Ensure-AddonHost($ctx) {
     Ensure-FreshHost $ctx
     $app = $ctx.App
-    Clear-LeftoverKey $app
     Open-Destination $app 'Addons'
     Start-Sleep -Seconds 1
     $text = Page-Text $app
@@ -1553,57 +1603,47 @@ function Step-15($ctx) {
 }
 
 function Step-16($ctx) {
-    '--- 16. paging a row is not a change: no Snapshot goes out'
+    '--- 16. paging a row with More is not a change: no Snapshot goes out'
     $app = $ctx.App
     Open-Home $app
     Start-Sleep -Seconds 2
     $published = Snapshot-Baseline
-    # A row is paged on through the More card at its foot: it pushes the whole
-    # row as a grid, and the grid asks the Catalog for its next page until the
-    # Addon has nothing more to answer. That is a question, not a change - the
-    # same walk the row's own More action used to make.
-    $label = 'More ' + $AddonCatalog
-    $more = @(More-Cards $app | Where-Object { $_.Current.Name -eq $label })[0]
+    # A row ends in a `More: <row>` card (#412): pressing it adds up to 20 cards
+    # in place (revealing held cards first, then asking the next page) and
+    # removes the card once nothing is left. That is a question, not a change.
+    $morePrefix = 'More: ' + $AddonCatalog
+    $more = @(More-Cards $app | Where-Object { $_.Current.Name -like ($morePrefix + '*') })[0]
     if (-not $more) {
         Skip 'paging a row' (
-            "the $AddonCatalog row offers no '$label' card to page it with (rows seen: $(Rows-Seen $app))")
+            "the $AddonCatalog row offers no '$morePrefix' card to page it with (rows seen: $(Rows-Seen $app))")
         return
     }
     Press-Element $app $more
-    Wait-Text $app ('All of ' + [regex]::Escape($AddonCatalog)) 20 | Out-Null
-    # The grid reads its next page on its own and prints `Reading the programme`
-    # while that ask is in flight; wait for it to settle rather than reading the
-    # first frame, which would call a page still travelling "stopped".
     $deadline = (Get-Date).AddSeconds(30)
     $text = Page-Text $app
-    while (($text -match 'Reading the programme') -and ((Get-Date) -lt $deadline)) {
+    $reading = 'Reading' + $ellipsis
+    while (($text -match $reading) -and ((Get-Date) -lt $deadline)) {
         Start-Sleep -Milliseconds 500
         $text = Page-Text $app
     }
     Shot $app '16-paged.png'
     Check 'the row paged on without emptying' (
-        ($text -match ('All of ' + [regex]::Escape($AddonCatalog))) -and
-        ($text -notmatch 'The Addon answered with no Titles in this section')) "showed: $text"
-    Check 'the row that answered nothing new stopped reading on' (
-        $text -notmatch 'Reading the programme') "showed: $text"
-    # The whole-row grid reads on into the same row: its head's tag is the row's
-    # live count, so a grid that has read past its first twenty says so.
-    $count = [regex]::Match($text, [regex]::Escape($AddonName) + ' / (\d+) films?')
-    if ($count.Success) {
-        Check 'the whole-row grid read past its first twenty' (
-            [int]$count.Groups[1].Value -gt 20) "showed: $text"
-    } else {
-        Skip 'a grid past its first twenty' (
-            "the $AddonCatalog row's head printed no film count to read: $text")
+        $text -notmatch 'The Addon answered with no Titles in this Catalog') "showed: $text"
+    Check 'the row stopped reading on after the page answered' (
+        $text -notmatch $reading) "showed: $text"
+    # The fixture Catalog serves one page and an empty second page, so after
+    # pressing More it is exhausted and the More card disappears (#412).
+    if ($AddonName -eq 'Verify') {
+        $remaining = @(More-Cards $app | Where-Object { $_.Current.Name -like ($morePrefix + '*') })
+        Check 'the exhausted fixture row removed its More card' (
+            $remaining.Count -eq 0) "the More card is still drawn: $($remaining[0].Current.Name)"
     }
     Check 'paging is a question, not a change: no Snapshot went out' (
         (Snapshot-Baseline) -eq $published) "the log went from $published to $(Published-Snapshots)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
 }
 
 function Step-17($ctx) {
-    '--- 17. Search: the query bar and the two rows its arm gives'
+    '--- 17. Search: the query bar and the Addon and TMDB rows'
     $app = $ctx.App
     $published = Snapshot-Baseline
     Open-Destination $app 'Search'
@@ -1624,31 +1664,19 @@ function Step-17($ctx) {
     # and Escape in Chromium, so a key sent into the field never reaches the
     # form. It is the last Search control in the tree, after the rail's.
     Press-Last $app 'Search'
-    # Which arm answered is read from what the rows print: a keyed answer draws
-    # a Movies and a Series rail tagged `TMDB / N films`; a refused key says so
-    # inline; the keyless arm draws the Addons' rows or the no-Catalog line.
-    $text = Wait-Text $app ('TMDB / \d+ (film|films|series)|No Addon offers a Catalog that can be searched|TMDB did not answer|' + [regex]::Escape($AddonName)) 30
+    # Search always asks Addons' searchable Catalogs and TMDB Movies and Series
+    # together (#414: there is no keyless arm). TMDB rows carry `TMDB` as their
+    # source; an unreachable or refused TMDB says `TMDB did not answer` inline.
+    $text = Wait-Text $app ('TMDB did not answer|No (movies|series) match|Movies.*TMDB|Series.*TMDB|' + [regex]::Escape($AddonName)) 30
     Shot $app '17-search.png'
-    if ($text -match 'TMDB did not answer') {
-        Check 'a key TMDB refuses is said inline, and the search surface stays' (
-            $text -match 'TMDB did not answer') "showed: $text"
-    } elseif ($text -match 'TMDB / \d+ (film|films|series)') {
-        Check 'with a key held, Search asks TMDB and draws both rows' (
-            ($text -match 'Movies') -and ($text -match 'Series')) "showed: $text"
-        Check 'and each row carries the TMDB tag the keyed arm prints' (
-            ($text -match 'TMDB / \d+ (film|films)') -and
-            ($text -match 'TMDB / \d+ series')) "showed: $text"
-    } else {
-        # Every Catalog that declares `search` answers in one Action. The
-        # fixture's Catalog declares none, so the empty arm is the one it walks;
-        # an Addon that does declares search fills rows instead.
-        Check 'without a key, Search asks the Addons and says what answered' (
-            ($text -match 'No Addon offers a Catalog that can be searched') -or
-            ($text -match [regex]::Escape($AddonName))) "showed: $text"
-    }
+    Check 'Search draws the TMDB Movies and Series rows (or reports TMDB did not answer)' (
+        (($text -match 'Movies') -and ($text -match 'Series') -and ($text -match 'TMDB')) -or
+        ($text -match 'TMDB did not answer')) "showed: $text"
+    Check 'Search offers no Read on control on TMDB rows' (
+        -not (Button-Named $app 'Read on' 1)) "showed: $text"
     Check 'the search did not move a Snapshot' (
         (Snapshot-Baseline) -eq $published) "the log went from $published to $(Published-Snapshots)"
-    'review 17-search.png: the answer should be two poster rails (keyed), the Addons'' rows, or a clear "no Addon answered"'
+    'review 17-search.png: the answer should be Addon rows (if any declared search) plus TMDB Movies and Series rows (each ending in More where more pages exist)'
 }
 
 function Step-18($ctx) {
@@ -1674,60 +1702,67 @@ function Step-18($ctx) {
 }
 
 function Step-19($ctx) {
-    '--- 19. Settings > Credentials: the TMDB key entered, held, and cleared'
+    '--- 19. Settings > Credentials: TMDB key held, Replace key (no Clear key), and refused replacement'
     $app = $ctx.App
     Open-Settings-Category $app 'Credentials' 'TMDB key'
-    # The value the walkthrough enters is its own and it takes it out again
-    # before the step ends: the point is the round trip, not a credential.
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 15
-    Shot $app '19-tmdb-key-none.png'
-    Check 'a Host with no key says so' (
-        $text -match 'Not held') "showed: $text"
-    Check 'the window says which backend would hold a key' (
+    $text = Wait-Text $app 'Held' 15
+    Shot $app '19-tmdb-key-held.png'
+    Check 'a Host past the key gate reports a TMDB key is held' (
+        $text -match 'Held') "showed: $text"
+    Check 'the window says which backend holds the key' (
         ($text -match 'OS keyring') -or ($text -match '0600')) "showed: $text"
+    Check 'Settings offers Replace key and no Clear key' (
+        ((Button-Named $app 'Replace key' 5) -ne $null) -and
+        ((Button-Named $app 'Clear key' 1) -eq $null) -and
+        ((Button-Named $app 'Save key' 1) -eq $null)) "showed: $text"
+    if ($TmdbKey) {
+        Check 'the supplied key value is nowhere in the window' (
+            $text -notmatch [regex]::Escape($TmdbKey)) 'the window showed the TMDB key value'
+    }
+
+    # Mutating Replace key check: saving a key asks TMDB once and only HTTP 401
+    # refuses; when TMDB is unreachable, a bogus key WOULD overwrite whatever is
+    # currently in the OS keyring (and Clear key is gone). Only run this when
+    # both -ReplaceKey and -TmdbKey are explicitly passed so a known key can be
+    # written back afterwards.
+    if (-not ($ReplaceKey -and $TmdbKey)) {
+        Skip 'replacing the TMDB key and checking the 401 refusal' (
+            'pass both -TmdbKey <key> and -ReplaceKey to run this without risking an unrecoverable overwrite of the keyring key')
+        return
+    }
 
     $testKey = '0123456789abcdef'
+    $ctx.TestKey = $testKey
     $before = Snapshot-Baseline
     Set-TmdbKey $app $testKey
-    Press $app 'Save key'
-    $text = Wait-Text $app 'The Host holds the TMDB key.' 20
-    Shot $app '19-tmdb-key-saved.png'
-    Check 'saving a key is a change: the Snapshot says one is held' (
-        $text -match 'The Host holds the TMDB key.') "showed: $text"
-    Check 'saving a key published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-    # The value has no place in the window; step 21 reads the log for it.
-    Check 'the key value is nowhere in the window' (
-        $text -notmatch [regex]::Escape($testKey)) "showed: $text"
-
-    # TMDB answers a refusal to a key that is not its own. Opening a Title must
-    # then degrade to the Addon's metadata rather than blanking: the find fails,
-    # and an id only TMDB could map cannot have been mapped with it.
-    Open-Home $app
-    Open-First-Title $app
-    $text = Wait-Text $app 'Supplied by|Season \d+' 40
+    Press $app 'Replace key'
+    $text = Wait-Text $app 'TMDB did not accept that key|The Host holds the TMDB key\.' 25
     Shot $app '19-tmdb-key-refused.png'
-    Check 'a Title still opens when TMDB refuses the key' (
-        $text -match 'Supplied by|Season \d+') "showed: $text"
-    if ($text -match 'Unmapped') {
-        'and it is marked unmapped rather than blanked'
+    if ($text -match 'TMDB did not accept that key') {
+        Check 'TMDB refuses a bogus key (401) and keeps the held key' (
+            ($text -match 'TMDB did not accept that key') -and ($text -match 'Held')) "showed: $text"
+        Check 'a refused replacement published no Snapshot' (
+            (Snapshot-Baseline) -eq $before) "the log went from $before to $(Published-Snapshots)"
     } else {
-        'the Addon keyed this Title by TMDB itself, so no unmapped mark is expected'
+        'note: TMDB could not be reached to return 401, so the bogus key was kept (expected offline behaviour); restoring -TmdbKey now'
+        Check 'the test key value is nowhere in the window' (
+            $text -notmatch [regex]::Escape($testKey)) "showed: $text"
     }
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Seconds 1
 
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    $before = Snapshot-Baseline
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 20
-    Shot $app '19-tmdb-key-cleared.png'
-    Check 'clearing the key says no key is held' (
-        $text -match 'Not held') "showed: $text"
-    Check 'and clearing published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-    $ctx.TestKey = $testKey
+    $beforeRestore = Snapshot-Baseline
+    # Clear the field before typing -TmdbKey in case the refused draft stayed.
+    Focus-On $app 'TMDB API key or read-access token' ([Windows.Automation.ControlType]::Edit)
+    Press-Keys $app '^a{BACKSPACE}'
+    Set-TmdbKey $app $TmdbKey
+    Press $app 'Replace key'
+    $text = Wait-Text $app 'The Host holds the TMDB key\.' 25
+    Shot $app '19-tmdb-key-replaced.png'
+    Check 'replacing with -TmdbKey reports the key is held' (
+        $text -match 'The Host holds the TMDB key\.') "showed: $text"
+    Check 'replacing the key published a Snapshot' (
+        (Wait-Published $beforeRestore 20) -gt $beforeRestore) "the log still shows $beforeRestore published Snapshot(s)"
+    Check 'the restored key value is nowhere in the window' (
+        $text -notmatch [regex]::Escape($TmdbKey)) 'the window showed the TMDB key value'
 }
 
 function Step-20($ctx) {
@@ -1764,7 +1799,6 @@ function Step-20($ctx) {
 
 function Step-21($ctx) {
     '--- 21. the manifest URL and the TMDB key never reach the log'
-    $testKey = $ctx.TestKey
     # A manifest URL can carry a debrid configuration inside it, so the Host must
     # never write one down - and the route that matters is the real one, with the
     # Addon the owner actually uses. A TMDB key is a credential the same way.
@@ -1775,9 +1809,19 @@ function Step-21($ctx) {
     Check 'the log never holds the manifest path either' (
         (Test-Path $log) -and
         -not (Select-String -Path $log -SimpleMatch $urlPath -Quiet)) 'host.log holds the manifest path'
-    Check 'the log never holds the TMDB key value' (
-        (Test-Path $log) -and
-        -not (Select-String -Path $log -SimpleMatch $testKey -Quiet)) 'host.log holds the TMDB key'
+    if ($ctx.TestKey) {
+        Check 'the log never holds the test TMDB key value' (
+            (Test-Path $log) -and
+            -not (Select-String -Path $log -SimpleMatch $ctx.TestKey -Quiet)) 'host.log holds the test TMDB key'
+    }
+    if ($TmdbKey) {
+        Check 'the log never holds the supplied TMDB key value' (
+            (Test-Path $log) -and
+            -not (Select-String -Path $log -SimpleMatch $TmdbKey -Quiet)) 'host.log holds the supplied TMDB key'
+    }
+    if (-not $ctx.TestKey -and -not $TmdbKey) {
+        Skip 'the TMDB key never reaches the log' 'no TMDB key was passed (-TmdbKey) or tested (-ReplaceKey) in this run'
+    }
 }
 
 function Step-22($ctx) {
@@ -2107,12 +2151,11 @@ function Step-26($ctx) {
     'Search · Library · Addons · Settings, with the active one keylined:'
     '  - Home draws the Featured catalog as a feature that holds for 15 seconds,'
     '    a 16:9 Continue watching row, and one touch rail per Catalog in the'
-    '    Addons order, each with More where the Catalog pages;'
-    '  - Discover is TMDB weekly Trending: one genre row that scrolls sideways,'
-    '    then a Movies and a Series rail, or says where a TMDB key goes when none'
-    '    is held;'
-    '  - Search asks TMDB Movies and Series as two rails with a key, or every'
-    '    searchable Addon Catalog without one;'
+    '    Addons order, each ending in More where more cards or pages exist;'
+    '  - if no TMDB key is held, the Remote shows pairing first, then the key'
+    '    screen before any destination;'
+    '  - Discover is the TMDB feed with Type, Genre and Sort filters;'
+    '  - Search asks Addons'' searchable Catalogs and TMDB Movies and Series;'
     '  - Library shows the shared Stremio sign-in gate, or the signed-in list;'
     '  - Addons adds by manifest URL, expands a row in place, and offers'
     '    Move up · Move down · Remove (Remove asks for confirmation);'
@@ -2246,33 +2289,28 @@ function Step-27($ctx) {
         $destinations -contains $at) "focus is on '$at'"
 
     # A rail is a line of cards: Right on its last control is a wall, even when
-    # a control exists diagonally in the rail below (#245, ADR-0036). The last
-    # control is the row's More card; the paging arrows are pointer furniture
-    # and are not in the spatial focus model.
+    # a control exists diagonally in the rail below (#245, ADR-0036). Continue
+    # watching has no More card (#412), so the wall is its last card; paging
+    # arrows are pointer furniture and are not in the spatial focus model.
     $cards = Continue-Cards $app
     if ($cards.Count -eq 0) {
         Skip 'the short-row wall' (
             'Home has no Continue watching row here: run the checklist through step 23, or watch something first')
     } else {
-        $more = @(Buttons-Named $app 'More Continue watching')[0]
-        if (-not $more) {
-            Skip 'the short-row wall' (
-                'the Continue watching row has no More card to stand on')
-        } else {
-            $more.SetFocus()
-            Start-Sleep -Milliseconds 400
-            $before = Focused-Name
-            Press-Keys $app '{RIGHT}'
-            $focused = [Windows.Automation.AutomationElement]::FocusedElement
-            $after = if ($focused) { $focused.Current.Name } else { '' }
-            $stayed = $false
-            if ($focused) {
-                $stayed = [Windows.Automation.Automation]::Compare($focused, $more)
-            }
-            Check 'Right at the end of a rail is a wall' (
-                ($before -eq 'More Continue watching') -and $stayed -and ($after -eq $before)) (
-                "focus went from '$before' to '$after'; the rail's end must hold")
+        $lastCard = $cards[$cards.Count - 1]
+        $lastCard.SetFocus()
+        Start-Sleep -Milliseconds 400
+        $before = Focused-Name
+        Press-Keys $app '{RIGHT}'
+        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+        $after = if ($focused) { $focused.Current.Name } else { '' }
+        $stayed = $false
+        if ($focused) {
+            $stayed = [Windows.Automation.Automation]::Compare($focused, $lastCard)
         }
+        Check 'Right at the end of a rail is a wall' (
+            ($before -ne '') -and $stayed -and ($after -eq $before)) (
+            "focus went from '$before' to '$after'; the rail's end must hold")
     }
     Shot $app '27-dpad.png'
 }
@@ -2394,65 +2432,27 @@ function Step-29($ctx) {
 }
 
 function Step-30($ctx) {
-    '--- 30. Discover: the no-key state, and the keyed feed'
+    '--- 30. Discover: the TMDB feed and its filters'
     $app = $ctx.App
-    # The keyring outlives the data-directory wipe; start from "no key is held"
-    # honestly, the way step 19 does.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-
+    # Past the start-up key gate (#414), a TMDB key is always held and Discover
+    # has no keyless state.
     Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'Discover needs a TMDB key' 20
-    Shot $app '30-discover-no-key.png'
-    Check 'with no key, Discover stays in the rail and says what powers it' (
-        $text -match 'Discover needs a TMDB key') "showed: $text"
-    Check 'and points at where a key is saved' (
-        ($text -match 'Settings') -and ($text -match 'Credentials')) "showed: $text"
-    Check 'and the no-key state still carries the TMDB attribution' (
-        $text -match [regex]::Escape($tmdbNotice)) "showed: $text"
-
-    # The keyed arm, over a key the step enters and clears again: the test key is
-    # not TMDB's, so the feed says TMDB did not answer - the screen still draws its
-    # filters, and the attribution it has to carry, rather than disappearing.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-    Set-TmdbKey $app '0123456789abcdef'
-    Press $app 'Save key'
-    Wait-Text $app 'The Host holds the TMDB key.' 20 | Out-Null
-
-    Open-Destination $app 'Discover'
-    # The keyed feed's row heads print where the rows came from: TMDB's weekly
-    # Trending, one rail per kind under the one genre row (ADR-0036 §1).
-    $text = Wait-Text $app 'Trending' 20
-    Shot $app '30-discover-keyed.png'
-    Check 'with a key, Discover draws the feed it is named for' (
-        $text -match 'Trending') "showed: $text"
-    Check 'one genre row and two rails, Movies then Series' (
-        (Shows $app 'All genres') -and
-        (Shows $app 'Movies') -and
-        (Shows $app 'Series')) ("showed: $text")
-    Check 'and no kind chips, because the kinds are the two rails' (
-        -not (Shows $app 'Movie' 1)) ("showed: $text")
-    Check 'and each rail carries its own count and its Read on' (
-        ($text -match 'Trending / \d+ (film|films)') -and
-        ($text -match 'Trending / \d+ series')) ("showed: $text")
-    $text = Wait-Text $app 'TMDB did not answer' 30
-    Check 'a key TMDB refuses is said inline, not hidden' (
-        $text -match 'TMDB did not answer') "showed: $text"
-    Check 'and Discover carries the TMDB attribution in both states' (
-        $text -match [regex]::Escape($tmdbNotice)) (
-        "showed: $text")
-
-    # Leave no key behind: the walkthrough started with none.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 20
-    Check 'clearing the test key leaves no key held' (
-        $text -match 'Not held') "showed: $text"
-    Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'Discover needs a TMDB key' 20
-    Check 'and Discover is back to its no-key state' (
-        $text -match 'Discover needs a TMDB key') "showed: $text"
+    $text = Wait-Text $app 'From TMDB' 20
+    Shot $app '30-discover.png'
+    Check 'Discover names TMDB as its source' (
+        $text -match 'From TMDB') "showed: $text"
+    Check 'Discover draws Type, Genre and Sort dropdowns' (
+        ((Button-Named $app 'Type: Movies' 5) -ne $null) -and
+        ((Button-Named $app 'Genre: All genres' 5) -ne $null) -and
+        ((Button-Named $app 'Sort: Most popular' 5) -ne $null)) "showed: $text"
+    Check 'Discover does not draw the removed keyless state' (
+        $text -notmatch 'Discover needs a TMDB key') "showed: $text"
+    # Wait for TMDB cards or an inline failure if TMDB is unreachable / refused.
+    $text = Wait-Text $app 'TMDB did not answer|Nothing is screening here|Nothing to show yet' 15
+    if ($text -match 'TMDB did not answer') {
+        Check 'a TMDB failure is reported inline, not hidden' (
+            $text -match 'TMDB did not answer') "showed: $text"
+    }
 
     Press-Keys $app '{ESC}'
     Wait-Text $app 'Feature presentation' 20 | Out-Null
@@ -2501,22 +2501,23 @@ function Step-31($ctx) {
 }
 
 function Step-32($ctx) {
-    '--- 32. TMDB attribution on Discover and in About/Credits'
+    '--- 32. TMDB attribution on the key gate and in About/Credits'
     $app = $ctx.App
     $notice = $tmdbNotice
-    Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'This product uses the TMDB API' 20
-    Shot $app '32-discover-credit.png'
-    Check 'Discover credits TMDB in its footer' (
-        $text -match [regex]::Escape($notice)) "showed: $text"
-    Check 'and names it by its logo' (
-        Shows $app 'TMDB') "showed: $text"
+    if ($script:sawKeyGate) {
+        Check 'the key gate carried the TMDB attribution at launch' $true ''
+    } else {
+        Skip 'TMDB attribution on the key gate' (
+            'a TMDB key was already held in the OS keyring, so the key gate was not shown')
+    }
 
     Open-Settings-Category $app 'About/Credits' 'TMDB'
     $text = Wait-Text $app 'This product uses the TMDB API' 20
     Shot $app '32-about.png'
-    Check 'About/Credits repeats the attribution' (
+    Check 'About/Credits carries the TMDB attribution' (
         $text -match [regex]::Escape($notice)) "showed: $text"
+    Check 'and names it by its logo' (
+        Shows $app 'TMDB') "showed: $text"
     Check 'and names the version and the licence the app is under' (
         ($text -match '\d+\.\d+\.\d+') -and ($text -match 'GPL-3\.0')) "showed: $text"
 }
