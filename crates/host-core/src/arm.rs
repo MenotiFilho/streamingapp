@@ -110,7 +110,11 @@ impl AnimeId {
 
     /// The ARM v2 request URL containing only `source` and `id`.
     pub fn arm_url(self) -> String {
-        format!("{ARM_ROOT}?source={}&id={}", self.source.arm_name(), self.id)
+        format!(
+            "{ARM_ROOT}?source={}&id={}",
+            self.source.arm_name(),
+            self.id
+        )
     }
 }
 
@@ -205,7 +209,7 @@ pub fn read_arm(body: &str, kind: Kind) -> Result<Option<ArmAnswer>, ArmError> {
             .get(source.arm_name())
             .and_then(Value::as_u64)
             .and_then(|n| u32::try_from(n).ok())
-            .filter(|&n| n >= 1 && n <= MAX_ARM_ID)
+            .filter(|&n| (1..=MAX_ARM_ID).contains(&n))
         {
             anime_ids.push(AnimeId { source, id: n });
         }
@@ -390,7 +394,10 @@ mod tests {
             read_arm("<html>502</html>", Kind::Tv),
             Err(ArmError::NotJson { .. })
         ));
-        assert_eq!(read_arm("[1,2,3]", Kind::Tv), Err(ArmError::UnexpectedShape));
+        assert_eq!(
+            read_arm("[1,2,3]", Kind::Tv),
+            Err(ArmError::UnexpectedShape)
+        );
     }
 
     #[test]
@@ -400,16 +407,8 @@ mod tests {
 
         misses.keep("series", "kitsu:99999", 1_000);
         assert!(misses.is_fresh_miss("series", "kitsu:99999", 1_000));
-        assert!(misses.is_fresh_miss(
-            "series",
-            "kitsu:99999",
-            1_000 + ARM_MISS_TTL_MILLIS - 1
-        ));
-        assert!(!misses.is_fresh_miss(
-            "series",
-            "kitsu:99999",
-            1_000 + ARM_MISS_TTL_MILLIS
-        ));
+        assert!(misses.is_fresh_miss("series", "kitsu:99999", 1_000 + ARM_MISS_TTL_MILLIS - 1));
+        assert!(!misses.is_fresh_miss("series", "kitsu:99999", 1_000 + ARM_MISS_TTL_MILLIS));
         assert!(!misses.is_fresh_miss("movie", "kitsu:99999", 1_000));
 
         let reloaded = ArmMisses::load(store.clone()).expect("reload misses");

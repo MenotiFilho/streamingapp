@@ -11,10 +11,10 @@ use std::sync::Mutex;
 
 use host_core::{
     Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
-    FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode, Preferences,
-    SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale, Title, TitleCard,
-    TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest, TorrentCache, UpNextPlayback,
-    VideoRef, WatchProgress,
+    FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode,
+    Preferences, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
+    Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest, TorrentCache,
+    UpNextPlayback, VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, Transaction};
 

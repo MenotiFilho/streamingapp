@@ -47,7 +47,8 @@ const ARM_ANIDB_10944: &str = "https://arm.haglund.dev/api/v2/ids?source=anidb&i
 
 const ARM_AOT_S1_BODY: &str = r#"{"anidb":9541,"anilist":16498,"imdb":"tt2560140","kitsu":7442,"myanimelist":16498,"media":"TV","themoviedb":1429,"themoviedb-season":1}"#;
 const ARM_AOT_S2_BODY: &str = r#"{"anidb":10944,"anilist":20958,"imdb":"tt2560140","kitsu":8671,"myanimelist":25777,"media":"TV","themoviedb":1429,"themoviedb-season":2}"#;
-const ARM_AOT_S2_NO_IMDB: &str = r#"{"kitsu":8671,"media":"TV","themoviedb":1429,"themoviedb-season":2}"#;
+const ARM_AOT_S2_NO_IMDB: &str =
+    r#"{"kitsu":8671,"media":"TV","themoviedb":1429,"themoviedb-season":2}"#;
 const ARM_ONE_PIECE_BODY: &str = r#"{"anidb":69,"anilist":21,"imdb":"tt0388629","kitsu":12,"myanimelist":21,"media":"TV","themoviedb":37854,"themoviedb-season":null}"#;
 
 const TMDB_TV_1429: &str = concat!(
@@ -258,7 +259,11 @@ fn opening_an_anime_season_links_through_arm_and_maps_streams_both_directions() 
         tmdb_id: 1429,
         tmdb_season: Some(2),
     }));
-    assert!(links.contains(&TitleLink::whole("series", "tt2560140", host_core::TmdbId(1429))));
+    assert!(links.contains(&TitleLink::whole(
+        "series",
+        "tt2560140",
+        host_core::TmdbId(1429)
+    )));
 
     // Back direction: tmdb:1429:1:1 -> kitsu:7442:1, tmdb:1429:2:2 -> kitsu:8671:2
     host.dispatch(find_streams("series", "tmdb:1429:1:1"))
@@ -345,12 +350,22 @@ fn arm_miss_is_kept_for_ttl_and_retried_after_expiry() {
             .serving(TMDB_TV_1429, TMDB_TV_1429_BODY),
     );
     let clock = Arc::new(FixtureClock::new().at(1_000_000));
-    let mut host = host_over(store.clone(), fetcher.clone(), clock.clone(), Some(TMDB_KEY));
+    let mut host = host_over(
+        store.clone(),
+        fetcher.clone(),
+        clock.clone(),
+        Some(TMDB_KEY),
+    );
 
     // First open: ARM misses -> falls back to card preview -> miss kept
     let first = opened(
         &mut host,
-        open_with_preview("org.example.anime", "series", "kitsu:99999", "Unmapped Anime"),
+        open_with_preview(
+            "org.example.anime",
+            "series",
+            "kitsu:99999",
+            "Unmapped Anime",
+        ),
     );
     assert_eq!(first.id, "kitsu:99999");
     assert_eq!(first.name, "Unmapped Anime");
@@ -368,7 +383,12 @@ fn arm_miss_is_kept_for_ttl_and_retried_after_expiry() {
     clock.tick(ARM_MISS_TTL_MILLIS - 1);
     let second = opened(
         &mut host,
-        open_with_preview("org.example.anime", "series", "kitsu:99999", "Unmapped Anime"),
+        open_with_preview(
+            "org.example.anime",
+            "series",
+            "kitsu:99999",
+            "Unmapped Anime",
+        ),
     );
     assert_eq!(second.id, "kitsu:99999");
     assert_eq!(
@@ -386,7 +406,12 @@ fn arm_miss_is_kept_for_ttl_and_retried_after_expiry() {
     clock.tick(1);
     let third = opened(
         &mut host,
-        open_with_preview("org.example.anime", "series", "kitsu:99999", "Unmapped Anime"),
+        open_with_preview(
+            "org.example.anime",
+            "series",
+            "kitsu:99999",
+            "Unmapped Anime",
+        ),
     );
     assert_eq!(third.id, "tmdb:1429");
     assert!(store.persisted_arm_misses().is_empty());
@@ -419,7 +444,10 @@ fn arm_outage_is_not_kept_as_a_miss_and_retries_on_next_open() {
     assert!(store.persisted_arm_misses().is_empty());
 
     // Malformed body: also treated as outage, NOT kept as miss
-    fetcher.update(ARM_KITSU_8671, Ok("<html>502 Bad Gateway</html>".to_owned()));
+    fetcher.update(
+        ARM_KITSU_8671,
+        Ok("<html>502 Bad Gateway</html>".to_owned()),
+    );
     let fallback2 = opened(&mut host, open("org.example.anime", "series", "kitsu:8671"));
     assert_eq!(fallback2.id, "kitsu:8671");
     assert!(store.persisted_arm_misses().is_empty());
@@ -477,7 +505,10 @@ fn arm_switch_off_makes_no_request_and_kept_links_still_work() {
     assert!(fetcher
         .asked()
         .contains(&"https://anime.example.org/stream/series/kitsu%3A7442%3A1.json".to_owned()));
-    assert!(!fetcher.asked().iter().any(|url| url.starts_with("https://arm.haglund.dev/")));
+    assert!(!fetcher
+        .asked()
+        .iter()
+        .any(|url| url.starts_with("https://arm.haglund.dev/")));
 }
 
 #[test]

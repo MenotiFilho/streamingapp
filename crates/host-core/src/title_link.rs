@@ -101,8 +101,7 @@ impl TitleLinks {
                 link.r#type == r#type
                     && link.tmdb_id == tmdb_id.0
                     && link.tmdb_season == season
-                    && AnimeId::parse(&link.source_id)
-                        .is_some_and(|anime| anime.source == source)
+                    && AnimeId::parse(&link.source_id).is_some_and(|anime| anime.source == source)
             })
             .map(|link| link.source_id.clone())
     }
