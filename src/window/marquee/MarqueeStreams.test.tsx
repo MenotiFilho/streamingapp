@@ -142,13 +142,19 @@ const DIRECT_HD: Stream = {
   bingeGroup: null,
 };
 
-const UNPLAYABLE: Stream = {
+const INVALID_URL: Stream = {
   name: "Torrentio\n4k HDR",
   description: "Severance S02E03 2160p",
   playback: { kind: "direct", url: "ftp://example.test/s2e3.mkv" },
   warnings: [],
-  filename: "Severance.S02E03.Unplayable.mkv",
+  filename: "Severance.S02E03.Invalid.mkv",
   bingeGroup: null,
+};
+
+const UNSUPPORTED: Stream = {
+  ...INVALID_URL,
+  name: "Watch on YouTube",
+  playback: { kind: "unsupported", location: "ytId" },
 };
 
 function harness(overrides: Partial<ShellContextValue> = {}) {
@@ -162,9 +168,7 @@ function harness(overrides: Partial<ShellContextValue> = {}) {
     destination: "home",
     chosenDestination: false,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn(() => "level-1"),
     remove: vi.fn(),
@@ -264,7 +268,7 @@ describe("MarqueeStreamsScreen", () => {
     await waitFor(() => expect(secondButton).toBeEnabled());
   });
 
-  it("groups by Addon and keeps its words, the filename, the warnings and the unplayable mark", () => {
+  it("groups by Addon and keeps its words and the filename, with no mark and no warning", () => {
     const { value } = harness();
     render(
       withShell(
@@ -273,7 +277,7 @@ describe("MarqueeStreamsScreen", () => {
           title={SERIES}
           video={SERIES.videos[0]!}
           groups={[
-            { addon: "torrentio", streams: [UNPLAYABLE], failure: null },
+            { addon: "torrentio", streams: [INVALID_URL], failure: null },
             { addon: "comet", streams: [DIRECT_HD], failure: null },
           ]}
         />,
@@ -283,16 +287,14 @@ describe("MarqueeStreamsScreen", () => {
     const torrentio = screen.getByTestId("streams-torrentio");
     expect(torrentio).toHaveTextContent("Torrentio");
     expect(
-      within(torrentio).getByText("Severance.S02E03.Unplayable.mkv"),
+      within(torrentio).getByText("Severance.S02E03.Invalid.mkv"),
     ).toBeInTheDocument();
     expect(within(torrentio).getByText("4k HDR")).toBeInTheDocument();
-    expect(within(torrentio).getByTestId("stream-unplayable")).toHaveTextContent(
-      "Unplayable",
-    );
+    expect(within(torrentio).queryByText(/unplayable/i)).not.toBeInTheDocument();
 
     const comet = screen.getByTestId("streams-comet");
-    expect(within(comet).getByLabelText(/Wants request headers/)).toBeInTheDocument();
-    expect(within(comet).queryByTestId("stream-unplayable")).not.toBeInTheDocument();
+    expect(within(comet).queryByLabelText(/request headers/i)).not.toBeInTheDocument();
+    expect(within(comet).queryByText(/unplayable/i)).not.toBeInTheDocument();
   });
 
   it("keeps a failed Addon and an empty one on their own groups without blanking the rest", () => {
@@ -323,7 +325,7 @@ describe("MarqueeStreamsScreen", () => {
     expect(screen.getByTestId("candidate-comet-0")).toBeInTheDocument();
   });
 
-  it("lists a torrent playable with its p2p warning, and sends the whole Stream with its Addon and Title", async () => {
+  it("lists a torrent with no warning, and sends the whole Stream with its Addon and Title", async () => {
     const { value, take } = harness();
     render(
       withShell(
@@ -337,12 +339,10 @@ describe("MarqueeStreamsScreen", () => {
     );
 
     const row = screen.getByTestId("candidate-torrentio-0");
-    expect(within(row).queryByTestId("stream-unplayable")).not.toBeInTheDocument();
-    expect(within(row).getByLabelText(/Peer-to-peer/)).toBeInTheDocument();
+    expect(within(row).queryByLabelText(/Peer-to-peer/)).not.toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button"));
 
     await waitFor(() => expect(take).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId("chosen-stream")).not.toBeInTheDocument();
     expect(take.mock.calls[0]?.[0]).toMatchObject({
       type: "play_stream",
       video: { type: "series", id: "tt11280740:2:3" },
@@ -394,7 +394,7 @@ describe("MarqueeStreamsScreen", () => {
     expect(take.mock.calls[1]?.[0]).toMatchObject({ stream: DIRECT_HD });
   });
 
-  it("refuses unplayable candidates locally without sending play_stream", () => {
+  it("sends a candidate the Host will refuse like any other, and leaves its row pressable", async () => {
     const { value, take } = harness();
     render(
       withShell(
@@ -402,16 +402,25 @@ describe("MarqueeStreamsScreen", () => {
         <MarqueeStreamsScreen
           title={SERIES}
           video={SERIES.videos[0]!}
-          groups={[{ addon: "torrentio", streams: [UNPLAYABLE], failure: null }]}
+          groups={[
+            {
+              addon: "torrentio",
+              streams: [INVALID_URL, UNSUPPORTED],
+              failure: null,
+            },
+          ]}
         />,
       ),
     );
 
-    const button = within(screen.getByTestId("candidate-torrentio-0")).getByRole("button");
-    fireEvent.click(button);
-
-    expect(screen.getByTestId("chosen-stream")).toHaveTextContent("Not playable");
-    expect(take).not.toHaveBeenCalled();
+    for (const [index, stream] of [INVALID_URL, UNSUPPORTED].entries()) {
+      const button = within(screen.getByTestId(`candidate-torrentio-${index}`)).getByRole("button");
+      expect(button).toBeEnabled();
+      fireEvent.click(button);
+      await waitFor(() => expect(take).toHaveBeenCalledTimes(index + 1));
+      expect(take.mock.calls[index]?.[0]).toMatchObject({ type: "play_stream", stream });
+      await waitFor(() => expect(button).toBeEnabled());
+    }
   });
 
   it("shows empty state when no configured Addon offers Streams", () => {

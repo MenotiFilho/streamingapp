@@ -183,7 +183,6 @@ describe("Home at hand scale", () => {
           duration: 600,
           watched: false,
           upNext: false,
-          unplayable: null,
         },
       ],
     };
@@ -212,7 +211,7 @@ describe("Home at hand scale", () => {
     await waitFor(() => expect(within(region).getByText("Two")).toBeInTheDocument());
   });
 
-  test("Continue watching renders playable entries and disables addon_disabled/addon_removed entries with ADR-0044 reason", async () => {
+  test("Continue watching draws an entry whose Addon is gone like any other, and presses it", async () => {
     const playable: ContinueEntry = {
       video: { id: "tt1:1:1", name: "Pilot", season: 1, episode: 1, thumbnail: null, airDate: null },
       title: {
@@ -228,21 +227,19 @@ describe("Home at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
-    const disabledEntry: ContinueEntry = {
+    const orphanEntry: ContinueEntry = {
       ...playable,
       video: { ...playable.video, id: "tt2:1:1" },
-      title: { ...playable.title, id: "tt2", name: "Two" },
-      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+      title: { ...playable.title, id: "tt2", name: "Two", addon: "gone" },
     };
     const { pushes } = mount({
-      snapshot: { ...SNAPSHOT, continueWatching: [playable, disabledEntry] },
+      snapshot: { ...SNAPSHOT, continueWatching: [playable, orphanEntry] },
     });
 
     const row = await screen.findByTestId("remote-continue");
-    expect(within(row).getByText(wideCardNote(disabledEntry))).toBeInTheDocument();
-    expect(screen.getByTestId("resume-tt2:1:1")).toBeDisabled();
+    expect(within(row).getAllByText(wideCardNote(orphanEntry))).toHaveLength(2);
+    expect(screen.getByTestId("resume-tt2:1:1")).toBeEnabled();
 
     fireEvent.click(screen.getByTestId("resume-tt1:1:1"));
     expect(pushes).toEqual([
@@ -378,7 +375,6 @@ describe("Home at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: false,
-      unplayable: null,
     };
     mount({
       snapshot: {

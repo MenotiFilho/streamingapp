@@ -5,10 +5,7 @@ import { CardFrame } from "./CardFrame";
 import { CardProgress } from "./CardMarks";
 import {
   cardLabel,
-  unplayableWords,
   useArtChain,
-  wideCardBadge,
-  type CardUnplayableReason,
 } from "./cards";
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
@@ -27,8 +24,6 @@ export type WideCardProps = Omit<
   logo?: string | null;
   progress?: number | null;
   upNext?: boolean;
-  /** An entry the Host will not play: listed, marked, dimmed and not pressable. */
-  unplayable?: CardUnplayableReason | null;
   /** Draw the focus treatment whatever the input modality says. */
   focused?: boolean;
 };
@@ -41,7 +36,6 @@ export function WideCard({
   logo,
   progress,
   upNext = false,
-  unplayable = null,
   focused,
   className,
   type = "button",
@@ -50,33 +44,25 @@ export function WideCard({
   onBlur,
   ...button
 }: WideCardProps) {
-  const unavailable = disabled === true || unplayable !== null;
   const focus = useShownFocus<HTMLButtonElement>({
-    focused: focused && !unavailable,
+    focused: focused && !disabled,
     onFocus,
     onBlur,
   });
   const [art, failArt] = useArtChain([backdrop, still]);
   const [wordmark, failLogo] = useArtChain([logo]);
-  const badge = wideCardBadge({ upNext, unplayable });
 
   return (
     <button
       {...button}
       {...focus.focusProps}
       type={type}
-      disabled={unavailable}
+      disabled={disabled}
       className={cx("mq-card", "mq-wide-card", className)}
-      aria-label={cardLabel(
-        name,
-        badge === "up-next" && "Up next",
-        unplayable && `Unplayable: ${unplayableWords(unplayable)}`,
-      )}
-      // A card a person cannot press is not a target for the focus engine.
-      data-focusable={unavailable ? undefined : true}
-      data-unplayable={unplayable ?? undefined}
+      aria-label={cardLabel(name, upNext && "Up next")}
+      data-focusable
     >
-      <CardFrame kind="wide" shown={focus.shown && !unavailable}>
+      <CardFrame kind="wide" shown={focus.shown && !disabled}>
         {art ? (
           <>
             <img
@@ -106,14 +92,9 @@ export function WideCard({
         ) : (
           <span className="mq-card-plate">{name}</span>
         )}
-        {badge === "up-next" ? (
+        {upNext ? (
           <Badge tone="accent" className="mq-wide-card-badge">
             UP NEXT
-          </Badge>
-        ) : null}
-        {badge === "unplayable" ? (
-          <Badge tone="danger" className="mq-wide-card-badge">
-            UNPLAYABLE
           </Badge>
         ) : null}
         <CardProgress name={name} progress={progress} />

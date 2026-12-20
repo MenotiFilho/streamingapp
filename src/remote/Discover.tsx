@@ -25,7 +25,6 @@ import {
   discoverReadOnCopy,
   discoverSortOptions,
   marqueeDiscoverRead,
-  marqueeTmdbUnplayable,
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../core/marqueeDiscover";
@@ -276,9 +275,6 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
             emptyCopy={emptyCopy}
             readOnCopy={readOnCopy}
             watchedFilmKeys={watchedFilmKeys}
-            unplayable={state.unplayable}
-            addons={snapshot.addons}
-            kind={filters.kind}
             onOpen={openMeta}
             onRetry={() => {
               if (readPlan !== null) {
@@ -306,9 +302,6 @@ function DiscoverGridBodyView({
   emptyCopy,
   readOnCopy,
   watchedFilmKeys,
-  unplayable,
-  addons,
-  kind,
   onOpen,
   onRetry,
   onReadOn,
@@ -321,9 +314,6 @@ function DiscoverGridBodyView({
   emptyCopy: { title: string; body: string };
   readOnCopy: { title: string; body: string; actionLabel: string };
   watchedFilmKeys: ReadonlySet<string>;
-  unplayable: ReadonlySet<string>;
-  addons: Parameters<typeof marqueeTmdbUnplayable>[0];
-  kind: DiscoverKind;
   onOpen: (meta: MetaPreview) => void;
   onRetry: () => void;
   onReadOn: () => void;
@@ -364,7 +354,6 @@ function DiscoverGridBodyView({
               poster={meta.poster}
               testId={`discover-card-${meta.id}`}
               watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-              unplayable={marqueeTmdbUnplayable(addons, kind, unplayable, meta.id)}
               gridCard
               onPress={() => onOpen(meta)}
             />

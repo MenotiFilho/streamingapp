@@ -25,7 +25,6 @@ import {
   discoverReadOnCopy,
   discoverSortOptions,
   marqueeDiscoverRead,
-  marqueeTmdbUnplayable,
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../../core/marqueeDiscover";
@@ -60,7 +59,7 @@ type OpenMenu = "type" | "genre" | "sort" | null;
  */
 export function MarqueeDiscover() {
   const preview = usePreviewData();
-  const { snapshot, session, choose, setBaseIntentHandler, unplayable } = useShell();
+  const { snapshot, session, choose, setBaseIntentHandler } = useShell();
   const { openTitle, openDiscoveredTitle } = useTitleOpener();
   const look = useLookHints();
   const feeds = useSyncExternalStore(
@@ -356,12 +355,6 @@ export function MarqueeDiscover() {
                       name={meta.name}
                       poster={meta.poster}
                       watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                      unplayable={marqueeTmdbUnplayable(
-                        snapshot?.addons ?? null,
-                        filters.kind,
-                        unplayable,
-                        meta.id,
-                      )}
                       onClick={() => openCard(meta)}
                     />
                   </li>

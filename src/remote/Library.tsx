@@ -164,7 +164,6 @@ function LibraryRoom({
             <div className="mq-remote-grid" data-testid="library-grid">
               {filtered.map((entry) => {
                 const addon = libraryAddon(addons, entry);
-                const unplayable = !addon || state.unplayable.has(entry.id);
                 const watched = libraryEntryWatched(entry, watchProgress);
                 const progress = libraryEntryProgress(entry, watched);
                 const preview = libraryPreview(entry);
@@ -173,13 +172,11 @@ function LibraryRoom({
                     key={`${entry.type}/${entry.id}`}
                     className="mq-remote-poster-slot"
                     data-watched={watched || undefined}
-                    data-unplayable={unplayable || undefined}
                   >
                     <PhonePoster
                       name={entry.name}
                       poster={entry.poster}
                       progress={progress}
-                      disabled={!addon}
                       testId={`library-card-${entry.id}`}
                       onPress={() => {
                         if (!addon) {
@@ -195,11 +192,7 @@ function LibraryRoom({
                         );
                       }}
                     />
-                    {unplayable ? (
-                      <span className="mq-remote-poster-badge" aria-hidden="true">
-                        Unplayable
-                      </span>
-                    ) : watched ? (
+                    {watched ? (
                       <span
                         className="mq-remote-poster-badge"
                         data-tone="accent"

@@ -77,7 +77,7 @@ function meta(id: string): MetaPreview {
   };
 }
 
-function entry(id: string, unplayable: ContinueEntry["unplayable"] = null): ContinueEntry {
+function entry(id: string): ContinueEntry {
   return {
     video: {
       id,
@@ -101,7 +101,6 @@ function entry(id: string, unplayable: ContinueEntry["unplayable"] = null): Cont
     duration: 600,
     watched: false,
     upNext: false,
-    unplayable,
   };
 }
 
@@ -352,22 +351,20 @@ describe("a Home Catalog row's See all", () => {
 });
 
 describe("Continue watching's See all", () => {
-  test("opens every entry, with the unplayable one marked and not opening", async () => {
+  test("opens every entry, one whose Addon is gone included", async () => {
     const host = fakeHost({
       ...SNAPSHOT,
-      continueWatching: [
-        entry("tt1"),
-        entry("tt2", { reason: "addon_disabled" } as ContinueEntry["unplayable"]),
-      ],
+      addons: [],
+      continueWatching: [entry("tt1"), entry("tt2")],
     });
     render(<MarqueeEntry client={host.client} />);
     const card = await screen.findByTestId("see-all-card-continue");
 
     activate(card);
 
-    const refused = await within(grid()).findByTestId("row-grid-resume-tt2");
-    expect(refused).toBeDisabled();
-    expect(refused).toHaveAccessibleName(/Unplayable/);
+    const orphan = await within(grid()).findByTestId("row-grid-resume-tt2");
+    expect(orphan).toBeEnabled();
+    expect(orphan).toHaveAccessibleName("Title tt2");
     activate(within(grid()).getByTestId("row-grid-resume-tt1"));
     expect(host.sent("open_title")).toEqual([
       { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt1" } },

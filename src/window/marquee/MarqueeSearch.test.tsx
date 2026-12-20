@@ -142,13 +142,11 @@ function renderSearch({
   ask,
   preview = false,
   node = <MarqueeSearch />,
-  unplayable = new Set<string>(),
 }: {
   snapshot?: Snapshot | null;
   ask?: (action: Action) => Promise<ActionOutcome>;
   preview?: boolean;
   node?: React.ReactNode;
-  unplayable?: ReadonlySet<string>;
 } = {}) {
   const pushed: NewShellLevel[] = [];
   const take = vi.fn(async (_action: Action) => null);
@@ -209,9 +207,7 @@ function renderSearch({
     destination: "search",
     chosenDestination: true,
     popover: null,
-    unplayable,
     pending: new Set(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -457,23 +453,17 @@ describe("Marquee Search boundary contracts", () => {
     expect(actions()).toEqual([{ type: "search_catalogs", query: "hunger games" }]);
   });
 
-  it("marks TMDB cards no Addon could play, and Addon cards only once learned unplayable", async () => {
-    renderSearch({ unplayable: new Set<string>() });
+  it("draws every card alike, a TMDB card no Addon could play included", async () => {
+    renderSearch();
     search("hunger games");
 
-    // CINEMETA declares no `stream` resource: nothing could play a TMDB Title.
+    // CINEMETA declares no `stream` resource: nothing could play a TMDB Title,
+    // and its card says nothing of it.
     expect(await screen.findByTestId("search-card-movie-tmdb:70160")).toHaveAccessibleName(
-      "The Hunger Games, Unplayable",
+      "The Hunger Games",
     );
     expect(await screen.findByTestId("search-card-cinemeta-tt1392170")).toHaveAccessibleName(
       "The Hunger Games",
-    );
-    cleanup();
-
-    renderSearch({ unplayable: new Set(["tt1392170"]) });
-    search("hunger games");
-    expect(await screen.findByTestId("search-card-cinemeta-tt1392170")).toHaveAccessibleName(
-      "The Hunger Games, Unplayable",
     );
   });
 

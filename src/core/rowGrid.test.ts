@@ -11,7 +11,6 @@ import {
   homeRailItems,
   offersSeeAll,
   rowGridMore,
-  rowGridUnplayable,
   rowGridView,
   type RowGridSource,
   type RowGridState,
@@ -256,24 +255,6 @@ describe("asking the row's store for more", () => {
     expect(stores.home.page).toHaveBeenCalledExactlyOnceWith("cinemeta/movie/top");
     expect(stores.feeds.more).toHaveBeenCalledExactlyOnceWith(searchFeedKey("q", "movie"));
     expect(stores.searchCatalogs.retry).toHaveBeenCalledExactlyOnceWith("q");
-  });
-});
-
-describe("the unplayable mark", () => {
-  const learned = new Set(["tt1"]);
-
-  test("marks a Catalog card the client learned is unplayable", () => {
-    const cards = { kind: "catalog", addon: "cinemeta", metas: [] } as const;
-
-    expect(rowGridUnplayable(cards, SNAPSHOT, learned, "tt1")).toBe(true);
-    expect(rowGridUnplayable(cards, SNAPSHOT, learned, "tt2")).toBe(false);
-  });
-
-  test("marks a Discovered Title no configured Addon could play", () => {
-    const cards = { kind: "discovered", feedKind: "movie", metas: [] } as const;
-
-    // The only Addon here serves Catalogs, no Streams.
-    expect(rowGridUnplayable(cards, SNAPSHOT, new Set(), "tmdb:1")).toBe(true);
   });
 });
 

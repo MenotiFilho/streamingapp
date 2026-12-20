@@ -45,7 +45,6 @@ function resume(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
     position: 7000,
     duration: 7200,
     watched: true,
-    unplayable: null,
     ...overrides,
   };
 }

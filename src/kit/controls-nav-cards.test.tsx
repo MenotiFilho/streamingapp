@@ -255,16 +255,6 @@ describe("cards", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("marks an unplayable poster in words and in its name, and still lets it be pressed", () => {
-    const onClick = vi.fn();
-    render(<Poster name="Dune" unplayable onClick={onClick} />);
-
-    const card = screen.getByRole("button", { name: "Dune, Unplayable" });
-    expect(screen.getByText("UNPLAYABLE")).toBeInTheDocument();
-    fireEvent.click(card);
-    expect(onClick).toHaveBeenCalledTimes(1);
-  });
-
   it("draws no progress without a reading", () => {
     render(<Poster name="Dune" />);
 
@@ -303,23 +293,6 @@ describe("cards", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "MobLand, Up next" }));
     expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["addon_removed", "MobLand, Unplayable: Addon removed"],
-    ["addon_disabled", "MobLand, Unplayable: Addon disabled"],
-  ] as const)("lists an %s entry without letting it be pressed", (reason, name) => {
-    const onClick = vi.fn();
-    render(
-      <WideCard name="MobLand" unplayable={reason} upNext focused onClick={onClick} />,
-    );
-
-    const card = screen.getByRole("button", { name });
-    expect(card).toBeDisabled();
-    expect(card).not.toHaveAttribute("data-focusable");
-    expect(card).not.toHaveAttribute("data-focused");
-    fireEvent.click(card);
-    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("opens an episode by its number and name", () => {

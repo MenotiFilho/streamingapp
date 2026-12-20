@@ -10,7 +10,6 @@ import { blankFeed, feedState } from "../../core/discover";
 import { explain } from "../../core/errors";
 import type { FeedSnapshot } from "../../core/feedStore";
 import { addonLabel } from "../../core/home";
-import { marqueeTmdbUnplayable } from "../../core/marqueeDiscover";
 import {
   marqueeSearchPlan,
   searchCanReadOn,
@@ -46,7 +45,7 @@ import "./browse.css";
  */
 export function MarqueeSearch() {
   const preview = usePreviewData();
-  const { snapshot, session, unplayable } = useShell();
+  const { snapshot, session } = useShell();
   const { openTitle, openDiscoveredTitle } = useTitleOpener();
   const look = useLookHints();
   const openGrid = useRowGridOpener();
@@ -229,7 +228,6 @@ export function MarqueeSearch() {
                                   watched={watchedFilmKeys.has(
                                     `${meta.type}:${meta.id}`,
                                   )}
-                                  unplayable={unplayable.has(meta.id)}
                                   onClick={() => openTitle(row.addon, meta)}
                                 />
                               </li>
@@ -288,9 +286,6 @@ export function MarqueeSearch() {
                         feedKey={searchFeedKey(committed, kind)}
                         feeds={feeds}
                         watchedFilmKeys={watchedFilmKeys}
-                        isUnplayable={(id) =>
-                          marqueeTmdbUnplayable(snapshot.addons, kind, unplayable, id)
-                        }
                         onMore={() => session.feeds.more(searchFeedKey(committed, kind))}
                         onOpen={(meta) => void openDiscoveredTitle(meta)}
                         onSeeAll={(title) =>
@@ -319,7 +314,6 @@ function TmdbSearchRow({
   feedKey,
   feeds,
   watchedFilmKeys,
-  isUnplayable,
   onMore,
   onOpen,
   onSeeAll,
@@ -330,7 +324,6 @@ function TmdbSearchRow({
   feedKey: string;
   feeds: FeedSnapshot;
   watchedFilmKeys: ReadonlySet<string>;
-  isUnplayable: (id: string) => boolean;
   onMore: () => void;
   onOpen: (meta: MetaPreview) => void;
   /** Open the row's whole grid, headed by the row's name. */
@@ -380,7 +373,6 @@ function TmdbSearchRow({
                 name={meta.name}
                 poster={meta.poster}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                unplayable={isUnplayable(meta.id)}
                 onClick={() => onOpen(meta)}
               />
             </li>

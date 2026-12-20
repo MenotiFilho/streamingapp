@@ -675,7 +675,7 @@ body,
 }
 
 /* --------------------------------------------------------------------------
- * Poster overlays (Watched / Unplayable marks cleanly composing PhonePoster)
+ * Poster overlays (the Watched mark cleanly composing PhonePoster)
  * -------------------------------------------------------------------------- */
 
 .mq-remote-poster-slot {
@@ -692,10 +692,6 @@ body,
   width: 100%;
   height: auto;
   aspect-ratio: 2 / 3;
-}
-
-.mq-remote-poster-slot[data-unplayable="true"] .mq-ph-card-frame {
-  opacity: 0.45;
 }
 
 .mq-remote-poster-badge {
@@ -807,10 +803,6 @@ body,
   gap: 6px;
   width: 264px;
   flex: none;
-}
-
-.mq-remote-wide-slot[data-unplayable="true"] .mq-ph-card-frame {
-  opacity: 0.45;
 }
 
 .mq-remote-row-note {

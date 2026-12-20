@@ -64,7 +64,6 @@ const RESUME: ContinueEntry = {
   duration: 600,
   watched: false,
   upNext: false,
-  unplayable: null,
 };
 
 const WITH_PROGRESS: Snapshot = { ...NOTHING, continueWatching: [RESUME] };

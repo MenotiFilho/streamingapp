@@ -112,6 +112,17 @@ describe("the Cinemeta translation", () => {
     expect(previewStream({ name: "no bytes here" })).toBeNull();
   });
 
+  it("lists a candidate whose location this Host cannot open, as the Host does", () => {
+    expect(previewStream({ name: "Watch on Netflix", externalUrl: "https://netflix.example/1" })).toMatchObject({
+      name: "Watch on Netflix",
+      playback: { kind: "unsupported", location: "externalUrl" },
+    });
+    expect(previewStream({ ytId: "dQw4w9WgXcQ" })?.playback).toEqual({
+      kind: "unsupported",
+      location: "ytId",
+    });
+  });
+
   it("builds sample progress only for films that say how long they are", () => {
     const withoutRuntime = { ...film, imdb_id: "tt0000002", runtime: undefined };
     const short = { ...film, imdb_id: "tt0000003", runtime: "90 min" };
@@ -120,7 +131,6 @@ describe("the Cinemeta translation", () => {
     expect(entries[0]?.video.id).toBe("tt14173636");
     expect(entries[0]?.duration).toBe(6420);
     expect(entries[0]?.position).toBeGreaterThan(0);
-    expect(entries[0]?.unplayable).toBeNull();
     expect(entries[1]?.duration).toBe(5400);
   });
 });
@@ -163,7 +173,6 @@ describe("the Player OSD rehearsal", () => {
     position: 900,
     duration: 6420,
     watched: false,
-    unplayable: null,
   };
 
   const nowPlaying: NowPlaying = {

@@ -17,7 +17,7 @@
  * §3, ADR-0020).
  */
 
-import type { Action, AddonManifest, DiscoverRow, MetaPreview } from "./wire";
+import type { Action, DiscoverRow, MetaPreview } from "./wire";
 import { SERIES } from "./title";
 
 /** The protocol's spelling of a film's kind. */
@@ -366,63 +366,4 @@ export function feedWith(feed: DiscoverFeed, answer: DiscoverRow): DiscoverFeed 
     failure: answer.failure,
     done: answer.failure ? feed.done : answer.sent === 0,
   };
-}
-
-/** The protocol's prefixes that can name a TMDB Title: TMDB's own, and IMDb's old one. */
-const TMDB_PREFIX = "tmdb";
-const IMDB_PREFIX = "tt";
-
-/**
- * The spelling an Addon's stream resource declares, read the way the Host
- * reads it: a resource with no prefixes of its own falls back to the
- * manifest's, and `tmdb` is preferred over `tt` where both are declared
- * (ADR-0020, `Manifest::declared_prefixes`).
- */
-function spellingOf(
-  addon: AddonManifest,
-  resource: AddonManifest["resources"][number],
-): "tmdb" | "tt" | null {
-  const declared =
-    resource.idPrefixes ?? (addon.idPrefixes.length === 0 ? [] : addon.idPrefixes);
-  if (declared.some((prefix) => prefix.startsWith(TMDB_PREFIX))) {
-    return "tmdb";
-  }
-  if (declared.some((prefix) => prefix === IMDB_PREFIX)) {
-    return "tt";
-  }
-  return null;
-}
-
-/**
- * Whether any configured Addon could ever answer for a TMDB Title of this kind.
- *
- * This is the cheap half of the unplayable mark (ADR-0020): the manifests are
- * already in the Snapshot, so a Discover card can say "nothing here can play
- * this" without asking an Addon anything. The rule is the Host's own: a
- * `stream` resource that covers the kind, whose declared prefixes name the
- * `tmdb:` spelling or the `tt` one it bridges to. An Addon that declares
- * neither is never asked, so a feed whose every Addon is like that is marked
- * before anything is pressed.
- */
-export function discoverPlayable(
-  addons: readonly AddonManifest[],
-  kind: DiscoverKind,
-): boolean {
-  return addons.some((addon) => {
-    if (!addon.enabled) {
-      return false;
-    }
-    // The Host reads the first resource named `stream`; a second one is not a
-    // second chance to be asked.
-    const index = addon.resources.findIndex((resource) => resource.name === "stream");
-    if (index < 0) {
-      return false;
-    }
-    const resource = addon.resources[index];
-    if (!resource) {
-      return false;
-    }
-    const types = resource.types ?? addon.types;
-    return types.includes(kind) && spellingOf(addon, resource) !== null;
-  });
 }

@@ -6,7 +6,7 @@ import { explain } from "../core/errors";
 import { streamsEmptyState } from "../core/marqueeStreams";
 import type { Session } from "../core/session";
 import { Session as SessionClass } from "../core/session";
-import { playStreamAction, playabilityNote } from "../core/stream";
+import { playStreamAction } from "../core/stream";
 import type { AddonStreams, AddonManifest, Response, Snapshot, Stream, Title, Video } from "../core/wire";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING } from "./fakeSocket.testing";
@@ -88,7 +88,7 @@ const TORRENT: Stream = {
 };
 
 const HASH: Stream = {
-  name: "Unplayable",
+  name: "Invalid address",
   description: null,
   playback: { kind: "direct", url: "ftp://example.test/film.mkv" },
   warnings: [],
@@ -192,14 +192,13 @@ describe("the Streams level's one question", () => {
     expect(screen.getByTestId("streams-cinemeta")).toBeInTheDocument();
   });
 
-  test("no group at all draws the empty state and marks the Title unplayable", async () => {
-    const { session } = await mountAnswered([]);
+  test("no group at all draws the empty state", async () => {
+    await mountAnswered([]);
     const empty = streamsEmptyState([]);
 
     const none = screen.getByTestId("streams-none");
     expect(none).toHaveTextContent(empty!.title);
     expect(none).toHaveTextContent(empty!.body);
-    expect(session.getState().unplayable.has(TITLE.id)).toBe(true);
   });
 });
 
@@ -270,22 +269,24 @@ describe("choosing a candidate", () => {
     await waitFor(() => expect(host.asked("play_stream")).toHaveLength(2));
   });
 
-  test("a candidate this Host cannot open is disabled, sends nothing, and draws its unplayable badge", async () => {
+  test("a candidate the Host will refuse is sent like any other, and stays pressable", async () => {
     const { host } = await mountAnswered([group("torrentio", [HASH])]);
 
     const btn = rowButton("torrentio", 0);
-    expect(btn).toBeDisabled();
+    expect(btn).toBeEnabled();
     fireEvent.click(btn);
-    await flush();
 
-    expect(host.asked("play_stream")).toEqual([]);
-    const badge = screen.getByTestId("stream-unplayable");
-    expect(badge).toHaveAttribute("aria-label", playabilityNote(HASH.playback)!);
+    await waitFor(() => expect(host.asked("play_stream")).toHaveLength(1));
+    expect(host.asked("play_stream")).toEqual([
+      playStreamAction(TITLE, VIDEO, "torrentio", HASH),
+    ]);
+    await waitFor(() => expect(rowButton("torrentio", 0)).toBeEnabled());
+    expect(screen.queryByText(/unplayable/i)).toBeNull();
   });
 });
 
 describe("a torrent candidate", () => {
-  test("is playable: one press sends the whole shape, and no unplayable badge is drawn", async () => {
+  test("one press sends the whole shape, with no mark or warning drawn", async () => {
     const { host } = await mountAnswered([group("torrentio", [TORRENT])]);
 
     fireEvent.click(rowButton("torrentio", 0));
@@ -295,31 +296,12 @@ describe("a torrent candidate", () => {
       playStreamAction(TITLE, VIDEO, "torrentio", TORRENT),
     ]);
     expect(host.asked("play_stream")[0]).toMatchObject({ stream: TORRENT });
-    expect(screen.queryByTestId("stream-unplayable")).toBeNull();
+    expect(screen.queryByText(/unplayable|peer-to-peer/i)).toBeNull();
   });
 });
 
-describe("the mark an answer settles", () => {
-  test("every group answered with no candidate, so the Title is marked unplayable", async () => {
-    const { session } = await mountAnswered([
-      group("cinemeta"),
-      group("torrentio"),
-    ]);
-
-    expect(session.getState().unplayable.has(TITLE.id)).toBe(true);
-  });
-
-  test("one candidate clears a mark an earlier answer set", async () => {
-    const host = new FakeHost(SNAPSHOT, () => answer([group("torrentio", [DIRECT])]));
-    const session = new SessionClass(host);
-    session.markUnplayable(TITLE.id, true);
-    render(<Shown session={session} />);
-    await screen.findByTestId("candidate-torrentio-0");
-
-    expect(session.getState().unplayable.has(TITLE.id)).toBe(false);
-  });
-
-  test("a failed Addon proves nothing, leaves the mark alone, and offers Try again", async () => {
+describe("a failed Addon", () => {
+  test("offers Try again, and the retry's candidates replace its group", async () => {
     const failure = { kind: "fetch", detail: "timeout" } as const;
     let attempt = 0;
     const host = new FakeHost(SNAPSHOT, () => {
@@ -335,7 +317,6 @@ describe("the mark an answer settles", () => {
     expect(within(cinemetaGroup).getByRole("status")).toHaveTextContent(
       explain(failure),
     );
-    expect(session.getState().unplayable.has(TITLE.id)).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("candidate-cinemeta-0")).toBeInTheDocument();

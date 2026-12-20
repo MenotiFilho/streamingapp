@@ -2,13 +2,12 @@ import { useLayoutEffect, useMemo, useSyncExternalStore, type Ref } from "react"
 
 import { explain } from "../core/errors";
 import { wideCardNote } from "../core/homeHero";
-import { cardName, progressOf, resumable } from "../core/library";
+import { cardName, progressOf } from "../core/library";
 import { continueArt } from "../core/home";
 import type { NewLevel } from "../core/navigation";
 import { useGridEnd } from "../core/react/useGridEnd";
 import {
   rowGridMore,
-  rowGridUnplayable,
   rowGridView,
   type RowGridSource,
 } from "../core/rowGrid";
@@ -92,20 +91,14 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
         {cards.kind === "continue" ? (
           <div className="mq-remote-wide-grid" data-testid="row-grid-cards">
             {cards.entries.map((entry) => {
-              const playable = resumable(entry);
               return (
-                <div
-                  key={`${entry.title.type}/${entry.video.id}`}
-                  className="mq-remote-wide-slot"
-                  data-unplayable={!playable || undefined}
-                >
+                <div key={`${entry.title.type}/${entry.video.id}`} className="mq-remote-wide-slot">
                   <PhoneWideCard
                     name={cardName(entry)}
                     art={continueArt(entry)}
                     logo={entry.title.logo}
                     upNext={entry.upNext}
                     progress={progressOf(entry)}
-                    disabled={!playable}
                     testId={`row-grid-resume-${entry.video.id}`}
                     onPress={() => push(continueLevel(entry))}
                   />
@@ -123,7 +116,6 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
                 poster={meta.poster}
                 testId={`row-grid-card-${meta.id}`}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                unplayable={rowGridUnplayable(cards, snapshot, state.unplayable, meta.id)}
                 gridCard
                 onPress={() =>
                   push(titleLevelOf(cards.kind === "catalog" ? cards.addon : null, meta))

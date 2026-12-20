@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { cardName, cardNote, progressOf, resumable } from "./library";
+import { cardName, cardNote, progressOf } from "./library";
 import type { ContinueEntry } from "./wire";
 
 function entry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
@@ -17,7 +17,6 @@ function entry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 8160,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -41,16 +40,6 @@ test("how far through a Video is a fraction of the length the Host stated", () =
   expect(progressOf(entry({ duration: 0 }))).toBeNull();
 });
 
-test("an entry whose Addon is gone or disabled is not one the Host will play", () => {
-  expect(resumable(entry())).toBe(true);
-  expect(
-    resumable(entry({ unplayable: { reason: "addon_removed", addon: "community.gone" } })),
-  ).toBe(false);
-  expect(
-    resumable(entry({ unplayable: { reason: "addon_disabled", addon: "community.off" } })),
-  ).toBe(false);
-});
-
 test("a card is named by its Title, and by the episode where the Video is one", () => {
   expect(cardName(entry())).toBe("The Matrix");
   expect(
@@ -69,7 +58,7 @@ test("a card is named by its Title, and by the episode where the Video is one", 
   ).toBe("Breaking Bad — S1E2");
 });
 
-test("a card says how much is left, or that it is done, or why it cannot be played", () => {
+test("a card says how much is left, or that it is done", () => {
   expect(cardNote(entry({ position: 1284, duration: 8160 }))).toBe("1:54:36 left");
   expect(cardNote(entry({ position: null }))).toBe("Not started yet");
   expect(
@@ -77,14 +66,6 @@ test("a card says how much is left, or that it is done, or why it cannot be play
     "a live Stream has a position and no length to subtract from",
   ).toBe("10:00 in");
   expect(cardNote(entry({ watched: true }))).toBe("Watched");
-  expect(
-    cardNote(entry({ unplayable: { reason: "addon_removed", addon: "community.gone" } })),
-    "the reason a stub is unplayable is what its card has to say",
-  ).toBe("Unplayable — the Addon community.gone that supplied this Title is gone.");
-  expect(
-    cardNote(entry({ unplayable: { reason: "addon_disabled", addon: "community.off" } })),
-    "a disabled Addon says disabled, distinct from removed",
-  ).toBe("Unplayable — the Addon community.off that supplied this Title is disabled.");
 });
 
 test("an Up next with no progress says what it is, with no progress bar", () => {

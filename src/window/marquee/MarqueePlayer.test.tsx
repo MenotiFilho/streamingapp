@@ -247,7 +247,6 @@ function seriesResume(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
     position: 1072,
     duration: 2913,
     watched: false,
-    unplayable: null,
     ...overrides,
   };
 }

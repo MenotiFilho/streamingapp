@@ -202,7 +202,7 @@ describe("the Remote's link: a revised Title", () => {
       const seen: Title[] = [];
       link.onRevision((title) => seen.push(title));
 
-      host.socket()?.deliver({ version: 1, revision: { not: "a revision" } });
+      host.socket()?.deliver({ version: 2, revision: { not: "a revision" } });
       expect(seen).toEqual([]);
     } finally {
       release();

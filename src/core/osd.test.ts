@@ -432,7 +432,6 @@ describe("Marquee OSD decisions", () => {
             position: 100,
             duration: 2400,
             watched: false,
-            unplayable: null,
           },
         ],
       ),

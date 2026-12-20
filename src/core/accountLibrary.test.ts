@@ -28,7 +28,13 @@ describe("the account Library's Addon bridge", () => {
     expect(libraryAddon([TORRENTIO, CINEMETA], { id: "tt0133093", type: "movie" })?.id).toBe(
       CINEMETA.id,
     );
-    expect(libraryAddon([TORRENTIO], { id: "tt0133093", type: "movie" })).toBeNull();
+  });
+
+  it("falls to the first enabled Addon when none answers, so no card is refused for it", () => {
+    expect(libraryAddon([TORRENTIO], { id: "tt0133093", type: "movie" })?.id).toBe(
+      TORRENTIO.id,
+    );
+    expect(libraryAddon([], { id: "tt0133093", type: "movie" })).toBeNull();
   });
 
   it("honours the resource's types and its own id prefixes", () => {
@@ -36,8 +42,11 @@ describe("the account Library's Addon bridge", () => {
       ...CINEMETA,
       resources: [{ name: "meta", types: ["series"], idPrefixes: ["tt"] }],
     };
-    expect(libraryAddon([onlySeries], { id: "tt0133093", type: "movie" })).toBeNull();
-    expect(libraryAddon([onlySeries], { id: "tt0903747", type: "series" })?.id).toBe(
+    const other: AddonManifest = { ...CINEMETA, id: "org.example.other" };
+    expect(libraryAddon([onlySeries, other], { id: "tt0133093", type: "movie" })?.id).toBe(
+      other.id,
+    );
+    expect(libraryAddon([onlySeries, other], { id: "tt0903747", type: "series" })?.id).toBe(
       onlySeries.id,
     );
 
@@ -45,8 +54,10 @@ describe("the account Library's Addon bridge", () => {
       ...CINEMETA,
       resources: [{ name: "meta", types: null, idPrefixes: ["tmdb:"] }],
     };
-    expect(libraryAddon([tmdbs], { id: "tt0133093", type: "movie" })).toBeNull();
-    expect(libraryAddon([tmdbs], { id: "tmdb:603", type: "movie" })?.id).toBe(tmdbs.id);
+    expect(libraryAddon([tmdbs, other], { id: "tt0133093", type: "movie" })?.id).toBe(
+      other.id,
+    );
+    expect(libraryAddon([tmdbs, other], { id: "tmdb:603", type: "movie" })?.id).toBe(tmdbs.id);
   });
 
   it("reads a resource with no prefixes as the Host does: every id", () => {

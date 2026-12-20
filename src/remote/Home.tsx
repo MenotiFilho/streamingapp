@@ -20,7 +20,7 @@ import {
   featureStepThrough,
   type FeatureProgramme,
 } from "../core/homeProgramme";
-import { cardName, progressOf, resumable } from "../core/library";
+import { cardName, progressOf } from "../core/library";
 import type { NewLevel } from "../core/navigation";
 import { homeRailItems, offersSeeAll } from "../core/rowGrid";
 import type { Session, SessionState } from "../core/session";
@@ -254,20 +254,14 @@ export function Home({ session, state, push, choose }: HomeProps) {
               </div>
               <div className="mq-remote-track mq-remote-track--wide">
                 {continueWatching.map((entry) => {
-                  const playable = resumable(entry);
                   return (
-                    <div
-                      key={`${entry.title.type}/${entry.video.id}`}
-                      className="mq-remote-wide-slot"
-                      data-unplayable={!playable || undefined}
-                    >
+                    <div key={`${entry.title.type}/${entry.video.id}`} className="mq-remote-wide-slot">
                       <PhoneWideCard
                         name={cardName(entry)}
                         art={continueArt(entry)}
                         logo={entry.title.logo}
                         upNext={entry.upNext}
                         progress={progressOf(entry)}
-                        disabled={!playable}
                         testId={`resume-${entry.video.id}`}
                         onPress={() => openContinue(entry)}
                       />
@@ -333,7 +327,6 @@ export function Home({ session, state, push, choose }: HomeProps) {
                         poster={meta.poster}
                         testId={`card-${row.addon}-${meta.id}`}
                         watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                        unplayable={state.unplayable.has(meta.id)}
                         onPress={() => openMeta(row.addon, meta)}
                       />
                     ))}

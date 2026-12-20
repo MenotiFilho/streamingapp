@@ -161,7 +161,6 @@ describe("an episode's row", () => {
       position: 300,
       duration: 600,
       watched: false,
-      unplayable: null,
     };
 
     expect(sheetEpisode(VIDEO, idle, [entry], null, TODAY).progress).toBe(0.5);

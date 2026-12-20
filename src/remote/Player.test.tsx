@@ -56,7 +56,6 @@ const EPISODE: ResumeEntry = {
   position: 300,
   duration: 600,
   watched: false,
-  unplayable: null,
 };
 
 const WATCHING: PlaybackSnapshot = {

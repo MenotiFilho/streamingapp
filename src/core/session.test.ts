@@ -378,26 +378,6 @@ describe("the Session", () => {
     expect(session.getState().error).toBeNull();
   });
 
-  test("markUnplayable keeps the set when nothing changed and copies it when it did", () => {
-    const host = fakeHost();
-    const session = new Session(host.link);
-    const before = session.getState();
-
-    session.markUnplayable("tt1", false);
-    expect(session.getState().unplayable).toBe(before.unplayable);
-
-    session.markUnplayable("tt1", true);
-    const marked = session.getState().unplayable;
-    expect(marked.has("tt1")).toBe(true);
-
-    session.markUnplayable("tt1", true);
-    expect(session.getState().unplayable).toBe(marked);
-
-    session.markUnplayable("tt1", false);
-    expect(session.getState().unplayable.has("tt1")).toBe(false);
-    expect(session.getState().unplayable).not.toBe(marked);
-  });
-
   test("Home asks through the Session's alert-free ask", async () => {
     const refusal: ActionError = { kind: "catalog", detail: "no answer" };
     const host = fakeHost({

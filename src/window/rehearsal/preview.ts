@@ -123,6 +123,9 @@ export type PreviewStream = {
   description?: string;
   url?: string;
   infoHash?: string;
+  ytId?: string;
+  externalUrl?: string;
+  nzbUrl?: string;
   fileIdx?: number;
   sources?: string[];
   behaviorHints?: {
@@ -157,7 +160,8 @@ function warningsOf(hints: PreviewStream["behaviorHints"], torrent: boolean): St
 /**
  * One Addon candidate as the Host would carry it: the Addon's words verbatim,
  * where its bytes are, the hints it declares, and the filename and binge group.
- * An object with no playable location is dropped, the way the Host drops one.
+ * A location this Host cannot open is listed as `unsupported`, as the Host lists
+ * it; an object with no location at all is dropped, the way the Host drops one.
  */
 export function previewStream(raw: PreviewStream): Stream | null {
   const name = raw.name?.trim() || null;
@@ -197,8 +201,23 @@ export function previewStream(raw: PreviewStream): Stream | null {
       ...videoSize,
     };
   }
+  const location = UNSUPPORTED_LOCATIONS.find((field) => raw[field]?.trim());
+  if (location) {
+    return {
+      name,
+      description,
+      playback: { kind: "unsupported", location },
+      warnings,
+      filename,
+      bingeGroup,
+      ...videoSize,
+    };
+  }
   return null;
 }
+
+/** The single locations this Host has no way to open. */
+const UNSUPPORTED_LOCATIONS = ["ytId", "externalUrl", "nzbUrl"] as const;
 
 const SAMPLE_POSITIONS = [0.36, 0.61, 0.18, 0.74] as const;
 
@@ -238,7 +257,6 @@ export function sampleResumeEntries(
       position,
       duration,
       watched: false,
-      unplayable: null,
     });
   }
   return entries;

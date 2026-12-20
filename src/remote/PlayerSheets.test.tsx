@@ -150,12 +150,12 @@ function stream(filename: string, overrides: Partial<Stream> = {}): Stream {
 
 const CURRENT = stream("episode.mkv");
 const OTHER = stream("other.mkv", { warnings: ["p2p"] });
-const UNPLAYABLE = stream("magnet.mkv", {
+const BAD_URL = stream("magnet.mkv", {
   playback: { kind: "direct", url: "ftp://media.test/magnet.mkv" },
 });
 
 const STREAMS: AddonStreams[] = [
-  { addon: "torrentio", failure: null, streams: [CURRENT, OTHER, UNPLAYABLE] },
+  { addon: "torrentio", failure: null, streams: [CURRENT, OTHER, BAD_URL] },
   { addon: "comet", failure: { kind: "unreachable", detail: "timed out" }, streams: [] },
 ];
 
@@ -569,16 +569,23 @@ describe("the Streams sheet", () => {
     expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).toBeEnabled();
   });
 
-  test("a Stream this Host cannot open stays listed, marked, and sends nothing", async () => {
+  test("a Stream this Host cannot open is sent like any other, and its refusal is shown and leaves it pressable", async () => {
     const { host, sheet } = await mountSheet("streams", {
-      respond: streamsAnswer(STREAMS),
+      respond: (action) =>
+        action.type === "switch_stream"
+          ? { kind: "unplayable", detail: "not an address the Host opens" }
+          : { snapshots: [], answer: { streams: STREAMS } },
     });
 
     const held = await within(sheet).findByRole("button", { name: /magnet\.mkv/ });
-    expect(held).toBeDisabled();
-    expect(within(held).getByTestId("stream-unplayable")).toBeInTheDocument();
+    expect(held).toBeEnabled();
     fireEvent.click(held);
-    expect(host.asked("switch_stream")).toEqual([]);
+
+    expect(await within(sheet).findByTestId("streams-switch-refusal")).toHaveTextContent(
+      "not an address the Host opens",
+    );
+    expect(host.asked("switch_stream")).toHaveLength(1);
+    expect(within(sheet).getByRole("button", { name: /magnet\.mkv/ })).toBeEnabled();
   });
 
   test("Try again asks once more and replaces only the Addon that failed", async () => {
@@ -632,31 +639,6 @@ describe("the Streams sheet", () => {
     expect(host.asked("find_streams")).toHaveLength(2);
   });
 
-  test.each([
-    ["no candidate anywhere marks the Title unplayable", [], true],
-    ["a candidate clears the mark", [CURRENT], false],
-  ])("%s (ADR-0020)", async (_name, streams, unplayable) => {
-    let answer: (() => void) | undefined;
-    const { session } = await mountSheet("streams", {
-      title: SERIES,
-      respond: () =>
-        new Promise((resolve) => {
-          answer = () =>
-            resolve({
-              snapshots: [],
-              answer: { streams: [{ addon: "torrentio", failure: null, streams }] },
-            });
-        }),
-    });
-    act(() => session.markUnplayable("tt1", !unplayable));
-
-    await waitFor(() => expect(answer).toBeDefined());
-    act(() => answer?.());
-
-    await waitFor(() =>
-      expect(session.getState().unplayable.has("tt1")).toBe(unplayable),
-    );
-  });
 });
 
 describe("the Episodes sheet", () => {
