@@ -677,12 +677,6 @@ export type Playback =
   | { kind: "unsupported"; location: string };
 
 /**
- * What the Addon's hints say about playing a Stream. Mirrors `Warning` in
- * `host-core`: surfaced beside the candidate, never acted on.
- */
-export type StreamWarning = "not_web_ready" | "p2p" | "proxy_headers";
-
-/**
  * One candidate a Provider returned for a Video. Mirrors `Stream` in `host-core`:
  * `name` and `description` are the Addon's own words — its badge line and the
  * release line under it — carried through verbatim, and the Host re-ranks
@@ -694,7 +688,6 @@ export type Stream = {
   name: string | null;
   description: string | null;
   playback: Playback;
-  warnings: StreamWarning[];
   filename: string | null;
   bingeGroup: string | null;
   videoSize?: number;

@@ -33,7 +33,6 @@ fn direct_stream(name: &str, url: &str, binge_group: Option<&str>) -> serde_json
         "name": name,
         "description": format!("{name} release"),
         "playback": { "kind": "direct", "url": url },
-        "warnings": [],
         "filename": format!("{name}.mkv"),
         "bingeGroup": binge_group,
     })
@@ -48,7 +47,6 @@ fn torrent_stream(name: &str, info_hash: &str, file_idx: Option<u32>) -> serde_j
             file_idx,
             sources: vec!["tracker:udp://tracker.example.org:1337".to_owned()],
         },
-        warnings: Vec::new(),
         filename: Some(format!("{name}.mkv")),
         binge_group: Some(format!("bg|{name}")),
         video_size: None,

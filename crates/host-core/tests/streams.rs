@@ -8,7 +8,7 @@ use std::sync::Arc;
 use host_core::{
     Action, ActionError, AddonProvider, AddonStreams, FetchError, FixtureClock, FixtureFetcher,
     FixturePlayer, FixtureProvider, Host, InMemorySecretStore, InMemoryStore, Playback, Provider,
-    Response, SecretBackend, Store, Stream, Warning, ACTION_VERSION,
+    Response, SecretBackend, Store, Stream, ACTION_VERSION,
 };
 
 /// A Player a test drives by hand: nothing plays unless a test says so, and
@@ -274,9 +274,9 @@ fn a_candidate_the_host_can_play_comes_through_with_its_badges_and_filename() {
         Some("The.Matrix.1999.1080p.BluRay.x265-GROUP.mkv")
     );
     assert_eq!(
-        group.streams[1].warnings,
-        vec![Warning::NotWebReady, Warning::ProxyHeaders],
-        "hints are surfaced beside the candidate, and the candidate stays"
+        group.streams.len(),
+        2,
+        "a candidate whose hints the Host does not use stays listed"
     );
 }
 
@@ -582,7 +582,6 @@ fn candidate(name: &str) -> Stream {
         playback: Playback::Direct {
             url: format!("https://example.org/{name}.mkv"),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: None,
         video_size: None,

@@ -137,7 +137,7 @@ pub use secret::{
 };
 pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
 pub use store::{InMemoryStore, Store, StoreError};
-pub use stream::{AddonStreams, Playback, Stream, StreamError, Warning, MAX_STREAM_BYTES};
+pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};

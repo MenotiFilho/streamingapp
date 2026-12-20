@@ -1891,7 +1891,6 @@ mod tests {
             name: Some("AIOStreams\n1080p".to_owned()),
             description: Some("The Matrix 1999".to_owned()),
             playback,
-            warnings: Vec::new(),
             filename: Some("The.Matrix.1999.1080p.mkv".to_owned()),
             binge_group: Some("aiostreams|1080p".to_owned()),
             video_size: None,
@@ -2799,7 +2798,6 @@ mod tests {
                     playback: Playback::Direct {
                         url: "https://stream.example.org/v/tt0903747-1-1.mkv".to_owned(),
                     },
-                    warnings: Vec::new(),
                     filename: None,
                     binge_group: None,
                     video_size: None,

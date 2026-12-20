@@ -4,8 +4,13 @@
 > more. The owner's rule is that a Stream turns out invalid only when it is
 > tried: the list shows every candidate the Addon answered, the Host refuses a
 > bad one on press with `ActionError::Unplayable` and the words saying why, and
-> the list stays as it was. So `warnings` stay on the wire as the Addon's own
-> hints but no client draws them, and the **client-side playability check**
+> the list stays as it was. The Stream's `warnings` (`notWebReady`, `p2p`,
+> `proxyHeaders`) are removed too, from the Host's `Stream`, the wire (still
+> `ACTION_VERSION` 2) and both clients: nothing reads them, and a hint nothing
+> acts on is a promise this Host does not keep (ADR-0009). The hints the Host
+> uses — `filename`, `bingeGroup`, `videoSize` — are still read. A Stream whose
+> Addon asks for request headers (`proxyHeaders`) is played without them, as it
+> always was: the Host never sent them. The **client-side playability check**
 > (`playableDirectUrl`, the "Not playable" note) is gone. The one rejection
 > below that changed: a single-location object whose shape this Host cannot
 > play — a YouTube id, an external page, a Usenet or archive location — **is now
@@ -117,7 +122,7 @@ configuration, and re-reading it here would be the ranking engine this project
 deliberately does not have. `behaviorHints.filename` and `bingeGroup` are read
 onto the Stream itself, because the list shows them and story 21 asks for them.
 
-`notWebReady`, `p2p` and `proxyHeaders` become `warnings`: surfaced beside the
+(Withdrawn 2026-12-20, see the amendment above.) `notWebReady`, `p2p` and `proxyHeaders` become `warnings`: surfaced beside the
 candidate, never obeyed, and never a filter. A hint is the Addon's expectation
 about clients — `notWebReady` is about *browsers*, and this Host's player is
 mpv, which does not care that a URL is not https — and the clients here do not

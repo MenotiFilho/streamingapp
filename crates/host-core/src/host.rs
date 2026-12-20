@@ -3028,7 +3028,6 @@ mod tests {
             playback: Playback::Direct {
                 url: url.to_owned(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,
@@ -3044,7 +3043,6 @@ mod tests {
                 file_idx: None,
                 sources: Vec::new(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,

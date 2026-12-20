@@ -112,8 +112,7 @@ fn play(host: &mut Host, addon: &str, r#type: &str, id: &str) {
         "stream": {
             "name": "1080p",
             "playback": { "kind": "direct", "url": "https://stream.example.org/v/x.mkv" },
-            "warnings": [],
-        },
+            },
     })))
     .unwrap_or_else(|error| panic!("playing a direct candidate should work: {error}"));
 }

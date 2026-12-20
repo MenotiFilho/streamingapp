@@ -51,7 +51,6 @@ fn candidate(name: &str, url: &str, binge_group: Option<&str>) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: binge_group.map(str::to_owned),
         video_size: None,
@@ -158,9 +157,8 @@ fn open_series(fixture: &mut Fixture) {
 /// it by.
 fn play(fixture: &mut Fixture, video: &str, url: &str, binge_group: Option<&str>) {
     let mut stream = serde_json::json!({
-        "name": "1080p",
-        "playback": { "kind": "direct", "url": url },
-        "warnings": [],
+    "name": "1080p",
+    "playback": { "kind": "direct", "url": url },
     });
     if let Some(binge_group) = binge_group {
         stream["bingeGroup"] = serde_json::Value::String(binge_group.to_owned());

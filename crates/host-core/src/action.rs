@@ -1737,7 +1737,6 @@ mod tests {
                             playback: crate::stream::Playback::Direct {
                                 url: "https://stream.example.org/v/x.mkv".to_owned(),
                             },
-                            warnings: Vec::new(),
                             filename: None,
                             binge_group: None,
                             video_size: None,
@@ -2535,7 +2534,7 @@ mod tests {
         let envelope = format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
+                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
         );
         let validated = Action::parse(&envelope)
             .expect("switch_stream parses")
@@ -2557,7 +2556,7 @@ mod tests {
         let bad_addon = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"not an addon id",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2567,7 +2566,7 @@ mod tests {
         let bad_url = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2577,7 +2576,7 @@ mod tests {
         let torrent = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate()
@@ -2621,8 +2620,8 @@ mod tests {
         r#"{"type":"find_streams","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
-        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
-        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"set_paused","paused":true}"#,

@@ -75,7 +75,6 @@ fn fixture(stremio: FixtureStremio, at: i64) -> Fixture {
                 playback: Playback::Direct {
                     url: EPISODE.to_owned(),
                 },
-                warnings: Vec::new(),
                 filename: None,
                 binge_group: None,
                 video_size: None,
@@ -121,7 +120,7 @@ fn play(fixture: &mut Fixture, video: &str) {
             "title": { "addon": SERIES_ID, "id": "tt0903747", "type": "series",
                        "name": "Breaking Bad", "poster": null },
             "stream": { "name": "1080p",
-                        "playback": { "kind": "direct", "url": EPISODE }, "warnings": [] },
+                        "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing");
 }
@@ -421,7 +420,7 @@ fn play_movie(fixture: &mut Fixture, id: &str, name: &str) {
             "title": { "addon": SERIES_ID, "id": id, "type": "movie",
                        "name": name, "poster": null },
             "stream": { "name": "1080p",
-                        "playback": { "kind": "direct", "url": EPISODE }, "warnings": [] },
+                        "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing movie");
 }

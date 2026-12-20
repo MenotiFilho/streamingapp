@@ -110,7 +110,6 @@ const OTHER: Stream = {
   description: null,
   filename: "other.mkv",
   bingeGroup: null,
-  warnings: [],
   playback: { kind: "direct", url: "https://media.test/other.mkv" },
 };
 

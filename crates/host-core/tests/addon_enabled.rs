@@ -73,7 +73,6 @@ fn candidate(name: &str, url: &str, binge_group: Option<&str>) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: binge_group.map(str::to_owned),
         video_size: None,
@@ -248,7 +247,6 @@ fn play_episode(
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": url },
-                "warnings": [],
                 "bingeGroup": binge_group,
             },
         })))
@@ -579,8 +577,7 @@ fn continue_watching_and_watch_progress_do_not_mark_disabled_addons() {
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": STREAM_B_MOVIE },
-                "warnings": [],
-            },
+                },
         })))
         .expect("playing discovered title succeeds");
     sample_position(&mut fixture, 600.0, 7200.0, 3_000);
@@ -1281,8 +1278,7 @@ fn a_stream_of_a_disabled_addon_still_opens_and_asks_it_nothing() {
             "stream": {
                 "name": "720p",
                 "playback": { "kind": "direct", "url": STREAM_A_EP2 },
-                "warnings": [],
-            },
+                },
         })))
         .expect("the Stream itself was handed to the Host");
 

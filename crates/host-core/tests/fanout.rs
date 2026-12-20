@@ -144,7 +144,6 @@ fn candidate(addon: &str) -> Stream {
         playback: Playback::Direct {
             url: format!("https://stream.example.org/{addon}.mkv"),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: None,
         video_size: None,

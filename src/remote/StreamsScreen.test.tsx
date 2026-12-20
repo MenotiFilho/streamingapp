@@ -62,7 +62,6 @@ const DIRECT: Stream = {
   name: "Torrentio\n4k DV",
   description: "A release, in the Addon's words.",
   playback: { kind: "direct", url: "https://example.test/film.mkv" },
-  warnings: ["p2p"],
   filename: "film.mkv",
   bingeGroup: null,
 };
@@ -82,7 +81,6 @@ const TORRENT: Stream = {
     fileIdx: 0,
     sources: [],
   },
-  warnings: ["p2p"],
   filename: "torrent.mkv",
   bingeGroup: null,
 };
@@ -91,7 +89,6 @@ const HASH: Stream = {
   name: "Invalid address",
   description: null,
   playback: { kind: "direct", url: "ftp://example.test/film.mkv" },
-  warnings: [],
   filename: null,
   bingeGroup: null,
 };

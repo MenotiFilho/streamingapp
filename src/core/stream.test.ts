@@ -97,7 +97,6 @@ describe("the Action a chosen Stream is", () => {
     name: "4k DV\nHDR",
     description: "A release, in the Addon's words.",
     playback: { kind: "direct", url: "https://example.test/film.mkv" },
-    warnings: ["p2p"],
     filename: "film.mkv",
     bingeGroup: null,
   };
@@ -112,7 +111,7 @@ describe("the Action a chosen Stream is", () => {
     });
   });
 
-  test("a torrent goes back whole: infoHash, file, sources and the p2p warning", () => {
+  test("a torrent goes back whole: infoHash, file, sources", () => {
     const torrent: Stream = {
       name: "Torrentio\n1080p",
       description: null,
@@ -122,7 +121,6 @@ describe("the Action a chosen Stream is", () => {
         fileIdx: 3,
         sources: ["tracker:udp://tracker.example.org:1337", "dht:c12fe1c06bba254a9dc9f519b335aa7c1367a88a"],
       },
-      warnings: ["p2p"],
       filename: "Show.S01E03.mkv",
       bingeGroup: "torrentio|1080p",
     };

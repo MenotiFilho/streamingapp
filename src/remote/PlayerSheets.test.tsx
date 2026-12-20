@@ -142,14 +142,13 @@ function stream(filename: string, overrides: Partial<Stream> = {}): Stream {
     description: null,
     filename,
     bingeGroup: null,
-    warnings: [],
     playback: { kind: "direct", url: `https://media.test/${filename}` },
     ...overrides,
   };
 }
 
 const CURRENT = stream("episode.mkv");
-const OTHER = stream("other.mkv", { warnings: ["p2p"] });
+const OTHER = stream("other.mkv");
 const BAD_URL = stream("magnet.mkv", {
   playback: { kind: "direct", url: "ftp://media.test/magnet.mkv" },
 });

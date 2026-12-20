@@ -128,7 +128,6 @@ const TORRENT_4K: Stream = {
     fileIdx: 0,
     sources: ["tracker:udp://tracker.example.org:1337"],
   },
-  warnings: ["p2p"],
   filename: "Severance.S02E03.2160p.ATVP.mkv",
   bingeGroup: "torrentio|4k",
 };
@@ -137,7 +136,6 @@ const DIRECT_HD: Stream = {
   name: "Comet\n1080p",
   description: "Severance S02E03 1080p\n💾 1.8 GB 🌐 Comet · direct",
   playback: { kind: "direct", url: "https://comet.example/s2e3.mkv" },
-  warnings: ["proxy_headers"],
   filename: "Severance.S02E03.1080p.mkv",
   bingeGroup: null,
 };
@@ -146,7 +144,6 @@ const INVALID_URL: Stream = {
   name: "Torrentio\n4k HDR",
   description: "Severance S02E03 2160p",
   playback: { kind: "direct", url: "ftp://example.test/s2e3.mkv" },
-  warnings: [],
   filename: "Severance.S02E03.Invalid.mkv",
   bingeGroup: null,
 };

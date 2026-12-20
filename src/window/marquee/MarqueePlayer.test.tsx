@@ -118,7 +118,6 @@ const PLAYING_STREAM: Stream = {
   name: "Torrentio\n4K\nDOLBY VISION\nATMOS",
   description: "Severance.S02E03.2160p.ATVP.mkv\n👤 214 💾 8.4 GB ⚙️ ThePirateBay",
   playback: { kind: "torrent", infoHash: "a".repeat(40), fileIdx: 0, sources: [] },
-  warnings: [],
   filename: "Severance.S02E03.2160p.ATVP.mkv",
   bingeGroup: "torrentio|4k",
 };
@@ -127,7 +126,6 @@ const ALT_STREAM: Stream = {
   name: "Torrentio\n4K",
   description: "Severance.S02E03.2160p.WEB.h265-ETHEL\n👤 97 💾 6.1 GB ⚙️ 1337x",
   playback: { kind: "torrent", infoHash: "b".repeat(40), fileIdx: 0, sources: [] },
-  warnings: [],
   filename: "Severance.S02E03.2160p.WEB.h265-ETHEL",
   bingeGroup: "torrentio|ethel",
 };
@@ -918,7 +916,6 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
                       name: "Comet\n1080p",
                       description: "Severance.S02E03.1080p.WEB.mkv",
                       playback: { kind: "direct", url: "https://cdn.test/video.mkv" },
-                      warnings: [],
                       filename: "Severance.S02E03.1080p.WEB.mkv",
                       bingeGroup: null,
                     },

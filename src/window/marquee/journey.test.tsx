@@ -162,7 +162,6 @@ const STREAM: Stream = {
   name: "Torrentio\n4k HDR",
   description: "Breaking Bad S01E01 2160p BluRay",
   playback: { kind: "direct", url: "https://stream.example.org/bb-s1e1.mkv" },
-  warnings: [],
   filename: "Breaking.Bad.S01E01.2160p.mkv",
   bingeGroup: null,
 };

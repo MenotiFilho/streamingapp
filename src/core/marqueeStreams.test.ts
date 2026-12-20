@@ -48,7 +48,6 @@ const STREAM_4K: Stream = {
     fileIdx: 0,
     sources: [],
   },
-  warnings: ["p2p"],
   filename: "Severance.S02E03.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.H.265",
   bingeGroup: "torrentio|4k",
 };
@@ -57,7 +56,6 @@ const STREAM_HD: Stream = {
   name: "Comet\n1080p",
   description: "Severance S02E03 Who Is Alive 1080p HEVC x265\n💾 1.8 GB 🌐 Comet · direct",
   playback: { kind: "direct", url: "https://comet.example/stream.mkv" },
-  warnings: [],
   filename: null,
   bingeGroup: null,
 };

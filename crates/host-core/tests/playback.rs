@@ -40,7 +40,6 @@ fn a_chosen_stream() -> serde_json::Value {
             "name": "AIOStreams\n1080p",
             "description": "The Matrix 1999 1080p BluRay x265-GROUP\n👤 112 💾 4.21 GB",
             "playback": { "kind": "direct", "url": CHOSEN },
-            "warnings": [],
             "filename": "The.Matrix.1999.1080p.BluRay.x265-GROUP.mkv",
             "bingeGroup": "aiostreams|1080p|BluRay|x265",
         },

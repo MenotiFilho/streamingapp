@@ -68,8 +68,7 @@ fn a_chosen_stream() -> serde_json::Value {
         "stream": {
             "name": "AIOStreams\n1080p",
             "playback": { "kind": "direct", "url": CHOSEN },
-            "warnings": [],
-        },
+            },
     })
 }
 

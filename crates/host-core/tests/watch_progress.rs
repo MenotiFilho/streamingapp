@@ -45,7 +45,6 @@ fn candidate(url: &str) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: None,
         video_size: None,
@@ -148,8 +147,7 @@ fn play(fixture: &mut Fixture, r#type: &str, video: &str) {
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": EPISODE },
-                "warnings": [],
-            },
+                },
         })))
         .unwrap_or_else(|error| panic!("playing a direct candidate should work: {error}"));
 }
@@ -649,8 +647,7 @@ fn play_as(fixture: &mut Fixture, r#type: &str, video: &str, card: serde_json::V
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": EPISODE },
-                "warnings": [],
-            },
+                },
         })))
         .unwrap_or_else(|error| panic!("playing a direct candidate should work: {error}"));
 }

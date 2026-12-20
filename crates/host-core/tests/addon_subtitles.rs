@@ -99,8 +99,7 @@ impl Fixture {
                 "stream": {
                     "name": "1080p",
                     "playback": { "kind": "direct", "url": "https://stream.example.org/v/x.mkv" },
-                    "warnings": [],
-                },
+                    },
             })))
             .expect("playing a direct candidate works");
     }

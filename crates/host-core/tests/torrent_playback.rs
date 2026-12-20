@@ -47,7 +47,6 @@ fn direct(name: &str, url: &str) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: None,
         video_size: None,
