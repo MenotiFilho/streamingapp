@@ -69,10 +69,20 @@ export function useMoreFocus(more: RowMore) {
       return;
     }
     const items = rowRef.current?.querySelectorAll<HTMLElement>(".mq-carousel-track > li");
-    const landOn = (index: number) =>
-      focusAndReveal(items?.[index]?.querySelector<HTMLElement>("[data-focusable]"), {
-        force: true,
-      });
+    // A page takes a while, and the owner may have gone on: focus is taken only
+    // from the card that was pressed, or from nowhere once that card has left.
+    const active = document.activeElement;
+    const stillHere =
+      active === null ||
+      active === document.body ||
+      (active.matches(".mq-more-card") && rowRef.current?.contains(active) === true);
+    const landOn = (index: number) => {
+      if (stillHere) {
+        focusAndReveal(items?.[index]?.querySelector<HTMLElement>("[data-focusable]"), {
+          force: true,
+        });
+      }
+    };
     if (more.visible > from) {
       waiting.current = null;
       landOn(from);

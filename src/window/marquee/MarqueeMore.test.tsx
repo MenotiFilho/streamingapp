@@ -173,6 +173,31 @@ function activate(control: HTMLElement): void {
 const back = () => fireEvent.keyDown(document, { key: "Escape" });
 
 describe("Home row More (#412)", () => {
+  test("a page that lands after focus went elsewhere leaves focus alone", async () => {
+    let land: (value: unknown) => void = () => undefined;
+    const page = new Promise((resolve) => {
+      land = resolve;
+    });
+    let asks = 0;
+    const host = fakeHost((action) => {
+      if (action.type !== "browse_catalog") {
+        return null;
+      }
+      asks += 1;
+      return asks === 1 ? catalogAnswer(many(0, 20)) : page;
+    });
+    render(<MarqueeEntry client={host.client} />);
+
+    activate(await screen.findByTestId(`more-card-${ROW}`));
+    await waitFor(() => expect(asks).toBe(2));
+    const elsewhere = screen.getByTestId("card-cinemeta-tt3");
+    act(() => elsewhere.focus());
+    await act(async () => land(catalogAnswer(many(20, 20))));
+
+    expect(await screen.findByTestId("card-cinemeta-tt20")).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+
   test("reveals held cards with no Action, focuses the first new card, and keeps the count after Back", async () => {
     const host = fakeHost((action) => {
       if (action.type === "browse_catalog") {
