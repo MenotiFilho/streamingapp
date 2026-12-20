@@ -25,15 +25,20 @@ would and changes no git config.
 
 ## Why not GitHub's runners
 
-The repository is private on the free plan: GitHub's hosted runners stopped
-starting (`startup_failure`) and branch protection is not available, so the
-required `verify` check no longer existed to enforce. `verify` is now this
-machine's word. `.github/workflows/ci.yml` stays as the written-down suite and
-runs only by hand (`workflow_dispatch`); the `Auto-merge` workflow is gone, its
-job is the script's.
+The repository is public, and `verify` runs on this machine by choice: GitHub's
+runners have no part in landing a change. `.github/workflows/ci.yml` stays as the
+written-down suite and runs only by hand (`workflow_dispatch`); the `Auto-merge`
+workflow is gone, its job is the script's.
 
-Because nothing on GitHub enforces it, **do not push to `main` or merge by
-hand**: a change lands only through `scripts/ci.sh`.
+`main` is protected. GitHub refuses a pull request whose `verify` status is not
+green, that is behind `main`, or that has an open conversation, and admins are
+not exempt. It takes the status at this machine's word, since nothing on GitHub
+re-runs the suites, so **do not push to `main` or merge by hand**: a change lands
+only through `scripts/ci.sh`.
+
+If the merge is refused with *the base branch policy prohibits the merge* right
+after `verify` passed, GitHub may not have registered the status yet. Run the
+script again; never pass `--admin`.
 
 ## Docs-only pull requests
 

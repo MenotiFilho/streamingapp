@@ -33,10 +33,11 @@
 
 ## Landing a pull request (CI runs on this machine)
 
-GitHub's runners are not used: the repository is private on the free plan, its
-hosted runners fail at startup, and branch protection is unavailable. `verify`
-runs here, through `scripts/ci.sh`, and **nothing on GitHub enforces it** — so
-never push to `main` and never merge by hand (`gh pr merge`, the web button).
+The repository is public. GitHub's runners are not used: `verify` runs here,
+through `scripts/ci.sh`, which posts its result to the pull request. `main` is
+protected and takes only a pull request whose `verify` is green, that is current
+with `main` and has no open conversation, admins included — so never push to
+`main` and never merge by hand (`gh pr merge`, the web button).
 
 1. Work in a worktree on a branch, never in the main checkout.
 2. Push the branch and open a pull request against `main`.
