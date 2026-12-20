@@ -41,6 +41,23 @@ describe("the kind a region declares", () => {
   });
 });
 
+describe("a rail's current item", () => {
+  test("is the item marked aria-current=page, and absent when none is", () => {
+    const root = level();
+    expect(readLevel(root, {}, measure).layout.regions["rail"]?.current).toBeUndefined();
+
+    root.querySelectorAll("nav button")[1]?.setAttribute("aria-current", "page");
+    expect(readLevel(root, {}, measure).layout.regions["rail"]?.current).toBe(1);
+  });
+
+  test("is not read from a row's own aria-current", () => {
+    const root = level();
+    root.querySelector("section button")?.setAttribute("aria-current", "page");
+
+    expect(readLevel(root, {}, measure).layout.regions["row:one"]?.current).toBeUndefined();
+  });
+});
+
 describe("reading a level's geometry from the DOM", () => {
   test("reads the regions, their parent and children, and the controls in each", () => {
     const { layout, elements } = readLevel(level(), { "row:one": 1 }, measure);

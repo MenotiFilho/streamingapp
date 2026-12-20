@@ -172,6 +172,9 @@ export function readLevel(
       if (!regionId || !region) {
         continue;
       }
+      if (region.kind === "rail" && element.getAttribute("aria-current") === "page") {
+        region.current = region.itemRects.length;
+      }
       region.itemRects.push(measure(element));
       elements[regionId]?.push(element);
     }

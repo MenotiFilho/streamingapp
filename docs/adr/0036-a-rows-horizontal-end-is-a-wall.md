@@ -96,3 +96,11 @@ evidence list follows the change.
 The Windows walkthrough is the owner's. `verify.ps1` step 27 now asserts the
 wall: it focuses the Continue watching row's More card and checks that Right
 leaves focus there, instead of the crossing #128 scripted.
+
+## Amendment (#398): the rail is entered at the current destination
+
+§2 keeps the rail reachable from a row; it did not say where it is entered. In
+navigation, a move that crosses from content into a rail lands on the rail's
+current item (`aria-current="page"`, read as `Region.current`) by whichever path
+found it, and keeps the geometric landing when no item is marked. The rail's own
+vertical steps and Right from the rail are unchanged.

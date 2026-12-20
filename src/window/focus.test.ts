@@ -22,9 +22,11 @@ function region(
     rect?: Rect;
     items?: Rect[];
     children?: string[];
+    current?: number;
   } = {},
 ): Region {
   return {
+    ...(options.current === undefined ? {} : { current: options.current }),
     id,
     label: options.label ?? id,
     kind: options.kind ?? "row",
@@ -1125,10 +1127,11 @@ describe("the walls", () => {
  * strip it has when shut, its items are drawn to x=312 over the content, and the
  * content's first column starts at 168. The window's button is at the far right.
  */
-function openRail(content: Region[]): Layout {
+function openRail(content: Region[], current?: number): Layout {
   const regions = [
     region("rail", {
       kind: "rail",
+      ...(current === undefined ? {} : { current }),
       rect: rect(0, 0, 120, 1080),
       items: Array.from({ length: 6 }, (_, index) => rect(32, 300 + index * 80, 280, 56)),
     }),
@@ -1274,6 +1277,83 @@ describe("leaving an open rail to the right", () => {
     decideMove(held, { regionId: "rail", index: 0 }, "right");
 
     expect(held.regions["rail"]?.itemRects[0]).toEqual(rect(32, 300, 280, 56));
+  });
+});
+
+describe("entering the rail lands on the current destination", () => {
+  const cards = region("cards", { items: [rect(168, 300, 220, 330), rect(412, 300, 220, 330)] });
+  const hero = region("hero", { items: [rect(168, 100, 200, 64)] });
+  const left = { regionId: "cards", index: 0 };
+
+  test("Left from content takes the current item, not the nearest", () => {
+    // Item 0 is nearest to a card at y=300; the page is on item 4.
+    const decision = decideMove(openRail([cards], 4), left, "left");
+
+    expect(decision).toMatchObject({ kind: "crossed", regionId: "rail", index: 4 });
+  });
+
+  test("keeps the geometric landing when no item is marked current", () => {
+    const marked = decideMove(openRail([cards], 4), left, "left");
+    const unmarked = decideMove(openRail([cards]), left, "left");
+
+    expect(unmarked).toMatchObject({ kind: "crossed", regionId: "rail" });
+    expect(unmarked.kind === "crossed" && unmarked.index).not.toBe(
+      marked.kind === "crossed" && marked.index,
+    );
+  });
+
+  test("applies under the stop edge's sibling crossing too", () => {
+    const decision = decideMove(openRail([cards], 5), left, "left", {
+      ...DEFAULT_RULES,
+      edge: "stop",
+    });
+
+    expect(decision).toMatchObject({ kind: "crossed", regionId: "rail", index: 5 });
+  });
+
+  test("applies to Up out of the content when the rule sends it to the rail", () => {
+    const held = layout([
+      region("rail", {
+        kind: "rail",
+        current: 3,
+        rect: rect(0, 0, 120, 1080),
+        items: Array.from({ length: 6 }, (_, index) => rect(32, 300 + index * 80, 280, 56)),
+      }),
+      hero,
+    ]);
+    const decision = decideMove(held, { regionId: "hero", index: 0 }, "up", {
+      ...DEFAULT_RULES,
+      upFromContent: "rail",
+    });
+
+    expect(decision).toMatchObject({ kind: "crossed", regionId: "rail", index: 3 });
+  });
+
+  test("does not move the rail's own vertical steps", () => {
+    const decision = decideMove(openRail([cards], 4), { regionId: "rail", index: 1 }, "down");
+
+    expect(decision).toMatchObject({ regionId: "rail", index: 2 });
+  });
+
+  test("Right from the rail still returns to the last content", () => {
+    const decision = decideMove(
+      openRail([cards], 4),
+      { regionId: "rail", index: 4 },
+      "right",
+      { ...DEFAULT_RULES, railExit: "last" },
+      { regionId: "cards", index: 1 },
+    );
+
+    expect(decision).toMatchObject({ kind: "crossed", regionId: "cards", index: 1 });
+  });
+
+  test("rehome falls back to the current destination", () => {
+    const landing = rehome(
+      openRail([region("row:one", { items: [] })], 2),
+      { regionId: "row:one", index: 0 },
+    );
+
+    expect(landing).toMatchObject({ regionId: "rail", index: 2 });
   });
 });
 
