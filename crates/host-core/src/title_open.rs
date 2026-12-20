@@ -35,19 +35,6 @@ pub(crate) enum CacheState {
     Stale,
 }
 
-/// The state of the source Addon named by an open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AddonState {
-    /// No Addon named, or not configured.
-    Missing,
-    /// Configured, but switched off by the owner.
-    Disabled,
-    /// Configured and enabled, but does not declare `meta` for this Title.
-    Unanswering,
-    /// Configured, enabled, and declares `meta` for this Title.
-    Answers,
-}
-
 /// Which path an open takes before hitting the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpenPlan {

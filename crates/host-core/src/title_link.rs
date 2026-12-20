@@ -72,6 +72,7 @@ impl TitleLinks {
 
     /// Look up any kept link for `(type, source_id)`, including season-scoped
     /// links (#417).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn link_for(&self, r#type: &str, source_id: &str) -> Option<TitleLink> {
         self.links
             .iter()
@@ -80,6 +81,7 @@ impl TitleLinks {
     }
 
     /// Every kept link pointing to a TMDB record of `type` (for #416 and #417).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn links_for_tmdb(&self, r#type: &str, tmdb_id: TmdbId) -> Vec<TitleLink> {
         self.links
             .iter()
@@ -103,13 +105,6 @@ impl TitleLinks {
             .map(|link| link.source_id.clone())
     }
 
-    /// Whole-title outside ids (or the `tmdb:<id>` id for a legacy entry) that
-    /// name the same Title as `(type, id)`, sorted and deduplicated, never
-    /// including `id` itself.
-    pub fn aliases_for(&self, r#type: &str, id: &str) -> Vec<String> {
-        known_aliases(r#type, id, &self.links)
-    }
-
     /// Record a link in memory and persist it. Writing an identical link is a
     /// no-op so re-reading a record does not touch the store.
     pub fn keep(&mut self, link: TitleLink) {
@@ -128,9 +123,8 @@ impl TitleLinks {
         let _ = self.store.write_title_link(&link);
     }
 
-    /// Every link currently held, for tests.
-    #[cfg(test)]
-    pub(crate) fn all(&self) -> &[TitleLink] {
+    /// Every link currently held.
+    pub(crate) fn as_slice(&self) -> &[TitleLink] {
         &self.links
     }
 }
@@ -216,7 +210,7 @@ mod tests {
         // Persisted to store
         let reloaded = TitleLinks::load(store).expect("reload links");
         assert_eq!(reloaded.tmdb_for("movie", "tt0133093"), Some(TmdbId(603)));
-        assert_eq!(reloaded.all().len(), 3);
+        assert_eq!(reloaded.as_slice().len(), 3);
     }
 
     #[test]
@@ -226,7 +220,7 @@ mod tests {
         links.keep(TitleLink::whole("movie", "tt0133093", TmdbId(603)));
         links.keep(TitleLink::whole("movie", "tt0133093", TmdbId(603)));
 
-        assert_eq!(links.all().len(), 1);
+        assert_eq!(links.as_slice().len(), 1);
         assert_eq!(store.persisted_title_links().len(), 1);
     }
 

@@ -442,6 +442,7 @@ fn an_open_title_action_is_flat_enough_to_write_by_hand() {
     let value = serde_json::to_value(Action::OpenTitle {
         addon: "com.linvo.cinemeta".to_owned(),
         title: TitleRef::parse("series", "tt0903747").expect("a Title"),
+        preview: None,
     })
     .expect("an Action serializes");
 
@@ -631,14 +632,19 @@ fn a_title_with_an_imdb_id_maps_to_tmdb_and_its_record_supersedes_the_addons_wor
         title.poster
     );
 
-    // The path, in order: the Addon's answer, then the identity, then the
-    // record.
+    // The path, in order: TMDB `/find`, then the record. The Addon's `meta` is
+    // not asked when TMDB answers (ADR-0048).
     let asked = fetcher.asked();
     assert!(
-        position_of(&asked, CINEMETA_MOVIE) < position_of(&asked, TMDB_FIND_MOVIE)
-            && position_of(&asked, TMDB_FIND_MOVIE) < position_of(&asked, TMDB_MOVIE_603),
-        "the Addon answers first, then the identity is found, then the metadata read: {asked:?}"
+        !asked.iter().any(|url| url == CINEMETA_MOVIE),
+        "the Addon's meta is not fetched when TMDB answers: {asked:?}"
     );
+    assert!(
+        position_of(&asked, TMDB_FIND_MOVIE) < position_of(&asked, TMDB_MOVIE_603),
+        "the identity is found, then the metadata read: {asked:?}"
+    );
+    assert_eq!(title.id, "tmdb:603");
+    assert_eq!(title.addon, None);
 }
 
 #[test]
@@ -857,17 +863,21 @@ fn a_series_maps_to_tmdb_and_its_record_supplies_its_videos() {
 
 #[test]
 fn a_series_numbered_one_to_twenty_is_one_tmdb_request() {
-    // #270's acceptance criterion, for a series whose seasons do not start at
-    // the protocol's own specials number: the Addon's list names 1 to 20, so
-    // that is the one batch the details request carries.
+    // Under ADR-0048 the Addon's meta is not fetched first, so the first batch
+    // is TMDB's default 0..19; any season past 19 rides a second batch.
     let seasons: Vec<u32> = (1..=20).collect();
-    let url = season_batch_url(1396, &seasons);
+    let default_batch: Vec<u32> = (0..20).collect();
+    let first_url = season_batch_url(1396, &default_batch);
+    let second_url = season_batch_url(1396, &[20]);
     let fetcher = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
-            .serving(CINEMETA_SERIES, series_body_with_seasons(&seasons))
             .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
-            .serving(&url, appended_details_body(1396, &seasons, &seasons)),
+            .serving(
+                &first_url,
+                appended_details_body(1396, &seasons, &(1..20).collect::<Vec<_>>()),
+            )
+            .serving(&second_url, appended_details_body(1396, &seasons, &[20])),
     );
     let mut host = host_over(fetcher.clone(), Some(TMDB_KEY));
 
@@ -880,60 +890,32 @@ fn a_series_numbered_one_to_twenty_is_one_tmdb_request() {
         .collect();
     assert_eq!(
         reads,
-        vec![&url],
-        "the record's own first twenty seasons ride the one request: {:?}",
+        vec![&first_url, &second_url],
+        "default batch 0..19 then remaining season 20: {:?}",
         fetcher.asked()
     );
     assert_eq!(title.videos.len(), 20, "and every season came back");
 }
 
 #[test]
-fn a_series_numbered_one_to_forty_is_two_tmdb_requests() {
+fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
     let seasons: Vec<u32> = (1..=40).collect();
-    let first: Vec<u32> = (1..=20).collect();
-    let second: Vec<u32> = (21..=40).collect();
+    let first: Vec<u32> = (0..20).collect();
+    let second: Vec<u32> = (20..40).collect();
+    let third: Vec<u32> = vec![40];
     let first_url = season_batch_url(1396, &first);
     let second_url = season_batch_url(1396, &second);
+    let third_url = season_batch_url(1396, &third);
     let fetcher = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
-            .serving(CINEMETA_SERIES, series_body_with_seasons(&seasons))
             .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
-            .serving(&first_url, appended_details_body(1396, &seasons, &first))
-            .serving(&second_url, appended_details_body(1396, &seasons, &second)),
-    );
-    let mut host = host_over(fetcher.clone(), Some(TMDB_KEY));
-
-    let title = opened(&mut host, open("com.linvo.cinemeta", "series", "tt0903747"));
-
-    let asked = fetcher.asked();
-    let reads: Vec<&String> = asked
-        .iter()
-        .filter(|url| url.starts_with("https://api.themoviedb.org/3/tv/1396?"))
-        .collect();
-    assert_eq!(
-        reads.len(),
-        2,
-        "ceil(40/20) requests, not three: {:?}",
-        fetcher.asked()
-    );
-    assert_eq!(reads[0], &first_url, "the first batch is the first twenty");
-    assert_eq!(reads[1], &second_url, "and the second the rest");
-    assert_eq!(title.videos.len(), 40);
-}
-
-#[test]
-fn a_series_numbered_by_year_is_one_tmdb_request() {
-    // Some records number their seasons by year (2005 to 2024). The Addon's
-    // list names them too, so no batch is spent on 0 to 19.
-    let seasons: Vec<u32> = (2005..=2024).collect();
-    let url = season_batch_url(1396, &seasons);
-    let fetcher = Arc::new(
-        FixtureFetcher::new()
-            .serving(CINEMETA, CINEMETA_MANIFEST)
-            .serving(CINEMETA_SERIES, series_body_with_seasons(&seasons))
-            .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
-            .serving(&url, appended_details_body(1396, &seasons, &seasons)),
+            .serving(
+                &first_url,
+                appended_details_body(1396, &seasons, &(1..20).collect::<Vec<_>>()),
+            )
+            .serving(&second_url, appended_details_body(1396, &seasons, &second))
+            .serving(&third_url, appended_details_body(1396, &seasons, &third)),
     );
     let mut host = host_over(fetcher.clone(), Some(TMDB_KEY));
 
@@ -946,44 +928,64 @@ fn a_series_numbered_by_year_is_one_tmdb_request() {
         .collect();
     assert_eq!(
         reads,
-        vec![&url],
-        "the year-numbered seasons are the batch: {:?}",
+        vec![&first_url, &second_url, &third_url],
+        "default 0..19 then remaining batches: {:?}",
+        fetcher.asked()
+    );
+    assert_eq!(title.videos.len(), 40);
+}
+
+#[test]
+fn a_series_numbered_by_year_fetches_its_year_seasons_after_the_initial_details_call() {
+    let seasons: Vec<u32> = (2005..=2024).collect();
+    let default_batch: Vec<u32> = (0..20).collect();
+    let first_url = season_batch_url(1396, &default_batch);
+    let second_url = season_batch_url(1396, &seasons);
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(CINEMETA, CINEMETA_MANIFEST)
+            .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
+            .serving(&first_url, appended_details_body(1396, &seasons, &[]))
+            .serving(&second_url, appended_details_body(1396, &seasons, &seasons)),
+    );
+    let mut host = host_over(fetcher.clone(), Some(TMDB_KEY));
+
+    let title = opened(&mut host, open("com.linvo.cinemeta", "series", "tt0903747"));
+
+    let asked = fetcher.asked();
+    let reads: Vec<&String> = asked
+        .iter()
+        .filter(|url| url.starts_with("https://api.themoviedb.org/3/tv/1396?"))
+        .collect();
+    assert_eq!(
+        reads,
+        vec![&first_url, &second_url],
+        "initial details call discovers year-numbered seasons and fetches them in one batch: {:?}",
         fetcher.asked()
     );
     assert_eq!(title.videos.len(), 20);
 }
 
 #[test]
-fn a_series_whose_seasons_are_not_recorded_keeps_the_addons_episode_list() {
-    // The record answered, and its appended seasons did not come back: TMDB's
-    // Videos were not read, so the Addon's list stands rather than being
-    // replaced with the emptiness of an outage (ADR-0011's amendment).
+fn a_series_whose_seasons_are_not_recorded_opens_with_no_videos() {
+    // Under ADR-0048 TMDB's record is authoritative and the source Addon's meta
+    // is not fetched when TMDB answered: a series with no readable seasons
+    // opens cleanly with an empty list so the client can say so.
     let fetcher = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
-            .serving(CINEMETA_SERIES, SERIES_BODY)
             .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
-            .serving(TMDB_TV_1396_ADDON, TMDB_TV_DETAILS),
+            .serving(TMDB_TV_1396, TMDB_TV_DETAILS),
     );
     let mut host = host_over(fetcher, Some(TMDB_KEY));
 
     let title = opened(&mut host, open("com.linvo.cinemeta", "series", "tt0903747"));
 
     assert_eq!(title.key, TitleKey::Tmdb { id: 1396 }, "the record met it");
-    assert_eq!(
-        title
-            .videos
-            .iter()
-            .map(|video| video.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![
-            "tt0903747:1:1",
-            "tt0903747:1:2",
-            "tt0903747:1:3",
-            "tt0903747:2:1",
-            "tt0903747:0:1",
-        ],
-        "the Addon's episodes stand where TMDB's could not be read, in the Host's order"
+    assert_eq!(title.id, "tmdb:1396");
+    assert!(
+        title.videos.is_empty(),
+        "a TMDB series with no readable seasons opens with no Videos"
     );
 }
 

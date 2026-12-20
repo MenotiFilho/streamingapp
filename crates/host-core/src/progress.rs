@@ -269,6 +269,7 @@ impl WatchProgress {
             position: self.position,
             duration: self.duration,
             watched: self.watched,
+            aliases: Vec::new(),
         }
     }
 
@@ -282,6 +283,7 @@ impl WatchProgress {
             duration: self.duration,
             watched: self.watched,
             up_next: false,
+            aliases: Vec::new(),
         }
     }
 }
@@ -334,6 +336,10 @@ pub struct ResumeEntry {
     /// Whether the Video counts as watched: at its end, or within
     /// [`FINISHED_TAIL`] of it.
     pub watched: bool,
+    /// Other whole-title ids linked to this entry's Title (for example, `tt...`
+    /// for a `tmdb:<id>` entry, or `tmdb:<id>` for a legacy entry awaiting #418).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 /// One Title on Continue watching, as every client is told it: the Title's card
@@ -364,6 +370,10 @@ pub struct ContinueEntry {
     /// partly watched, and it is the Video a Title opened from this card is
     /// anchored on (#274, #275).
     pub up_next: bool,
+    /// Other whole-title ids linked to this entry's Title (for example, `tt...`
+    /// for a `tmdb:<id>` entry, or `tmdb:<id>` for a legacy entry awaiting #418).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 /// The Continue watching row: one [`ContinueEntry`] per Title, the Title's card
@@ -460,6 +470,7 @@ fn up_next_entry(card: &WatchProgress, video: &Video, progress: &[WatchProgress]
         duration: watched.and_then(|entry| entry.duration),
         watched: watched.is_some_and(|entry| entry.watched),
         up_next: true,
+        aliases: Vec::new(),
     }
 }
 
