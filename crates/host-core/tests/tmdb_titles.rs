@@ -586,7 +586,7 @@ fn snapshot_aliases_expose_kept_links_in_both_directions() {
 }
 
 #[test]
-fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids() {
+fn streams_reuse_kept_link_without_calling_external_ids_and_push_uses_imdb_id() {
     let store = Arc::new(InMemoryStore::new());
     let fetcher = Arc::new(
         FixtureFetcher::new()
@@ -663,7 +663,7 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
         "tmdb-only Addon gets tmdb spelling"
     );
 
-    // Play and stop under tmdb:603: push_title must NEVER push a tmdb: id to Stremio.
+    // Play and stop under tmdb:603: push_title maps back to tt0133093 and NEVER pushes a tmdb: id.
     host.dispatch(action(serde_json::json!({
         "type": "play_stream",
         "video": { "type": "movie", "id": "tmdb:603" },
@@ -685,9 +685,11 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
     host.dispatch(action(serde_json::json!({ "type": "stop_playback" })))
         .expect("stop");
 
-    assert!(
-        stremio.put_ids.lock().expect("not poisoned").is_empty(),
-        "must never write tmdb: id to Stremio account"
+    let put_ids = stremio.put_ids.lock().expect("not poisoned").clone();
+    assert_eq!(
+        put_ids,
+        vec!["tt0133093"],
+        "must push under kept tt id, never a tmdb: id"
     );
 }
 
