@@ -896,13 +896,19 @@ fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
     let title = opened(&mut host, open("com.linvo.cinemeta", "series", "tt0903747"));
 
     let asked = fetcher.asked();
-    let reads: Vec<&String> = asked
+    let mut reads: Vec<&String> = asked
         .iter()
         .filter(|url| url.starts_with("https://api.themoviedb.org/3/tv/1396?"))
         .collect();
+    // The default batch is asked first; the remaining batches are fanned out
+    // together, so their order is not part of the contract.
+    assert_eq!(reads.first(), Some(&&first_url), "{:?}", fetcher.asked());
+    reads[1..].sort();
+    let mut rest = [&second_url, &third_url];
+    rest.sort();
     assert_eq!(
-        reads,
-        vec![&first_url, &second_url, &third_url],
+        reads[1..],
+        rest[..],
         "default 0..19 then remaining batches: {:?}",
         fetcher.asked()
     );
