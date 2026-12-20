@@ -1,6 +1,7 @@
 import type { ActionError } from "./errors";
 import type { Action, ContinueEntry, MetaPreview, Title, UpNextPlayback, Video } from "./wire";
 import {
+  entryMatchesTitle,
   isSeries,
   labelOf,
   releaseOf,
@@ -86,7 +87,7 @@ export function titleSide(title: Title): TitleSide {
     return {
       kind: "series-empty",
       kicker: "A series with no episodes",
-      note: "This series' Addon listed no episodes, so there is nothing to ask Streams of.",
+      note: "No episodes are listed for this series yet, so there is nothing to ask Streams of.",
     };
   }
 
@@ -104,9 +105,8 @@ function continueEntryOf(
   continueWatching: readonly ContinueEntry[],
 ): ContinueEntry | null {
   return (
-    continueWatching.find(
-      (entry) => entry.title.type === title.type && entry.title.id === title.id,
-    ) ?? null
+    continueWatching.find((entry) => entryMatchesTitle(entry, title.type, title.id)) ??
+    null
   );
 }
 

@@ -434,6 +434,11 @@ export function useMarqueeTitleOpener() {
         } else {
           remove(id);
         }
+      } catch (error) {
+        if (!cancelled) {
+          remove(id);
+        }
+        throw error;
       } finally {
         opening.current = false;
       }

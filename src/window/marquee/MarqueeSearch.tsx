@@ -21,6 +21,7 @@ import {
 } from "../../core/marqueeSearch";
 import { offersSeeAll } from "../../core/rowGrid";
 import { queryOf, searchFeedKey, type SearchKind } from "../../core/search";
+import { watchedFilmKeysOf } from "../../core/title";
 import type { MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Button } from "../../kit/Button";
@@ -78,15 +79,10 @@ export function MarqueeSearch() {
     }
   }, [committed, keyed, session, snapshot]);
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const setDraft = (next: string) =>
     session.searchView.set({ draft: next, query: committed });

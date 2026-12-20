@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 
-import type { MetaPreview, Title, Video } from "./wire";
-import { airsNote, discoveredKeyOf, titleArtOf, titleStubOf } from "./title";
+import type { MetaPreview, ResumeEntry, Title, Video } from "./wire";
+import {
+  airsNote,
+  discoveredKeyOf,
+  entryMatchesTitle,
+  titleArtOf,
+  titleStubOf,
+  watchedFilmKeysOf,
+} from "./title";
 
 function title(overrides: Partial<Title> = {}): Title {
   return {
@@ -164,5 +171,56 @@ describe("the air date an announced episode carries", () => {
     for (const airDate of ["2026-13-01", "2026-02-30", "2026-1-2", "soon"]) {
       expect(airsNote(video({ airDate }), today)).toBeNull();
     }
+  });
+});
+
+describe("TMDB identity and outside-id aliases", () => {
+  test("titleStubOf sends tmdb:<id> with null addon for TMDB-keyed Titles", () => {
+    const stub = titleStubOf(
+      title({
+        addon: "com.linvo.cinemeta",
+        id: "tt0133093",
+        key: { kind: "tmdb", id: 603 },
+      }),
+    );
+
+    expect(stub.id).toBe("tmdb:603");
+    expect(stub.addon).toBeNull();
+  });
+
+  test("entryMatchesTitle matches direct id and outside-id aliases scoped by type", () => {
+    const entry = {
+      title: { type: "movie", id: "tmdb:603" },
+      aliases: ["tt0133093"],
+    };
+
+    expect(entryMatchesTitle(entry, "movie", "tmdb:603")).toBe(true);
+    expect(entryMatchesTitle(entry, "movie", "tt0133093")).toBe(true);
+    expect(entryMatchesTitle(entry, "series", "tt0133093")).toBe(false);
+    expect(entryMatchesTitle(entry, "movie", "tt9999999")).toBe(false);
+  });
+
+  test("watchedFilmKeysOf indexes both the entry id and its aliases", () => {
+    const watchProgress: ResumeEntry[] = [
+      {
+        video: video({ id: "tmdb:603" }),
+        title: {
+          addon: null,
+          id: "tmdb:603",
+          type: "movie",
+          name: "The Matrix",
+          poster: null,
+        },
+        position: 8000,
+        duration: 8160,
+        watched: true,
+        aliases: ["tt0133093"],
+      },
+    ];
+
+    const keys = watchedFilmKeysOf(watchProgress);
+    expect(keys.has("movie:tmdb:603")).toBe(true);
+    expect(keys.has("movie:tt0133093")).toBe(true);
+    expect(keys.has("series:tt0133093")).toBe(false);
   });
 });

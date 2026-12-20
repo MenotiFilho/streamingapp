@@ -10,7 +10,7 @@
  */
 
 import { seriesRef, type SeriesRef } from "./episodes";
-import { tmdbFilmId } from "./title";
+import { entryMatchesTitle, tmdbFilmId } from "./title";
 import type { ContinueEntry, PlaybackState, Snapshot, Title, Video } from "./wire";
 
 /** What the window should do on a Snapshot transition. */
@@ -113,9 +113,9 @@ export function matchesTitleIdentity(title: TitleIdentity, ref: SeriesRef): bool
 /** Whether a Continue watching card belongs to the Title `ref` names. */
 function matchesContinueEntry(entry: ContinueEntry, ref: SeriesRef): boolean {
   if (ref.kind === "addon") {
-    return entry.title.type === ref.title.type && entry.title.id === ref.title.id;
+    return entryMatchesTitle(entry, ref.title.type, ref.title.id);
   }
-  return entry.title.type === ref.type && entry.title.id === tmdbFilmId(ref.key.id);
+  return entryMatchesTitle(entry, ref.type, tmdbFilmId(ref.key.id));
 }
 
 /**

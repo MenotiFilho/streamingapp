@@ -638,6 +638,8 @@ export type ResumeEntry = {
   position: number | null;
   duration: number | null;
   watched: boolean;
+  /** Other whole-title ids linked to this entry's Title (ADR-0048). */
+  aliases?: string[];
 };
 
 /**
@@ -659,6 +661,8 @@ export type ContinueEntry = {
    * watched, and it is the Video a Title opened from this card is anchored on.
    */
   upNext: boolean;
+  /** Other whole-title ids linked to this entry's Title (ADR-0048). */
+  aliases?: string[];
 };
 
 /**
@@ -817,6 +821,8 @@ export type Action =
       type: "open_title";
       addon: string;
       title: { type: string; id: string };
+      /** Optional card preview for fallback when TMDB and Addon cannot answer. */
+      preview?: MetaPreview;
     }
   // A Discovered Title: one TMDB named before any Addon did, opened against
   // TMDB itself rather than through an Addon (ADR-0020). The key says TMDB's

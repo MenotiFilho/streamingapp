@@ -435,4 +435,39 @@ describe("MarqueeTitleScreen", () => {
       await gate;
     });
   });
+
+  it("removes the Loading level when openTitle rejects", async () => {
+    const take = vi.fn(() => Promise.reject(new Error("Host refused")));
+    const remove = vi.fn();
+    const { value } = harness({ take });
+    value.remove = remove;
+
+    let caught: unknown = null;
+    function OpenerHarness() {
+      const { openTitle } = useMarqueeTitleOpener();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            void openTitle("cinemeta", {
+              id: SERIES.id,
+              type: "series",
+              name: "Severance",
+              poster: null,
+              background: null,
+            }).catch((error: unknown) => {
+              caught = error;
+            });
+          }}
+        >
+          Open
+        </button>
+      );
+    }
+
+    render(withShell(value, <OpenerHarness />));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("level-1"));
+    expect(caught).toBeInstanceOf(Error);
+  });
 });

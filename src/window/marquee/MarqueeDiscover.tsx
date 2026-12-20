@@ -28,6 +28,7 @@ import {
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../../core/marqueeDiscover";
+import { watchedFilmKeysOf } from "../../core/title";
 import type { MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Dropdown } from "../../kit/Dropdown";
@@ -194,15 +195,10 @@ export function MarqueeDiscover() {
     count: feed.items.length,
   });
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const openCard = (meta: MetaPreview) => {
     if (source === "preview") {

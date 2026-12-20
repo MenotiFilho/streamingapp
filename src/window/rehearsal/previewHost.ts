@@ -376,19 +376,63 @@ function airDateOf(text: string | undefined): string | null {
   return text.slice(0, 10);
 }
 
+const cachedTitles = new Map<string, Title>();
+
+function fallbackTitleFromPreview(
+  action: Extract<Action, { type: "open_title" }>,
+): Title | null {
+  const preview = action.preview;
+  if (!preview) {
+    return null;
+  }
+  return {
+    addon: action.addon,
+    id: action.title.id,
+    key: { kind: "addon", addon: action.addon, id: action.title.id },
+    type: action.title.type,
+    name: preview.name || action.title.id,
+    poster: preview.poster ?? null,
+    background: preview.background ?? null,
+    logo: null,
+    description: preview.description ?? null,
+    releaseInfo: preview.releaseInfo ?? null,
+    runtime: null,
+    imdbRating: preview.imdbRating ?? null,
+    genres: preview.genres ?? [],
+    videos: [],
+  };
+}
+
 async function answerOpenTitle(
   action: Extract<Action, { type: "open_title" }>,
 ): Promise<Response> {
+  const { type, id } = action.title;
+  const cacheKey = `${type}:${id}`;
+  const kept = cachedTitles.get(cacheKey);
+
   if (addonDisabled(current?.addons ?? [], action.addon)) {
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    if (fallback) {
+      return { snapshots: [], answer: { title: fallback } };
+    }
     return refuse({ kind: "addon_disabled", id: action.addon });
   }
-  const { type, id } = action.title;
-  const body = await readJson<{ meta?: Record<string, unknown> }>(
-    `${CINEMETA}/meta/${type}/${id}.json`,
-  );
+  let body: { meta?: Record<string, unknown> };
+  try {
+    body = await readJson<{ meta?: Record<string, unknown> }>(
+      `${CINEMETA}/meta/${type}/${id}.json`,
+    );
+  } catch {
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    if (fallback) {
+      return { snapshots: [], answer: { title: fallback } };
+    }
+    return { snapshots: [], answer: null };
+  }
   const raw = body.meta;
   if (!raw || typeof raw.name !== "string") {
-    return { snapshots: [], answer: null };
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    return { snapshots: [], answer: fallback ? { title: fallback } : null };
   }
   const title: Title = {
     addon: ADDON,
@@ -408,6 +452,7 @@ async function answerOpenTitle(
       : [],
     videos: videosOf(raw),
   };
+  cachedTitles.set(cacheKey, title);
   return { snapshots: [], answer: { title } };
 }
 
