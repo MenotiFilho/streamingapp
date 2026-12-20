@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId, Manifest};
+use crate::arm::ArmMisses;
 use crate::autoplay::{self, Pending};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
@@ -168,6 +169,9 @@ pub struct Host {
     /// Kept links between outside ids (`tt...`) and TMDB records, loaded once
     /// at startup and shared with every view (ADR-0048).
     title_links: Arc<Mutex<TitleLinks>>,
+    /// Kept confirmed ARM misses, loaded once at startup and shared with every
+    /// view (ADR-0049).
+    arm_misses: Arc<Mutex<ArmMisses>>,
     /// The work waiting to run outside the change lock: a stale Title's
     /// refresh, and a read-ahead of a Title the row or the Library holds.
     /// Shared with every view, because a stale open is resolved by one and
@@ -295,6 +299,7 @@ impl Host {
             crate::title_link::learn_from_cache(loaded.cached(), &mut title_links);
         }
         let title_links = Arc::new(Mutex::new(title_links));
+        let arm_misses = Arc::new(Mutex::new(ArmMisses::load(store.clone())?));
         let state = State::holding(
             store.read_preferences()?,
             store.read_addons()?,
@@ -361,6 +366,7 @@ impl Host {
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
             titles,
             title_links,
+            arm_misses,
             background: Arc::new(Mutex::new(BackgroundQueue::default())),
             read_ahead_scanned_at: None,
             autoplay: None,
@@ -493,6 +499,8 @@ impl Host {
                 stremio: self.stremio.clone(),
                 titles: self.titles.clone(),
                 title_links: self.title_links.clone(),
+                arm_misses: self.arm_misses.clone(),
+                arm_enabled: self.state.preferences().arm_enabled(),
                 background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
@@ -1710,6 +1718,9 @@ impl Host {
                 // on an ended episode, the countdown it was waiting for
                 // ([`Host::commit`]).
                 Resolved::Change(Change::SetAutoplay(autoplay))
+            }
+            ValidatedAction::SetArmEnabled(enabled) => {
+                Resolved::Change(Change::SetArmEnabled(enabled))
             }
             ValidatedAction::CancelAutoplay => {
                 // With nothing counting down there is nothing to say: two

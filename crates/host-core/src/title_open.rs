@@ -3,6 +3,7 @@
 //! Separated from fetching so every combination of kept link, key presence,
 //! cache state, and Addon state is tested as a table without network I/O.
 
+use crate::arm;
 use crate::meta::{Title, TitleKey, Video};
 use crate::tmdb::{self, TmdbId};
 
@@ -13,6 +14,9 @@ pub(crate) enum OpenIdKind {
     Tmdb(TmdbId),
     /// A whole-title IMDb id (`tt` followed by digits only, never `tt...:s:e`).
     Imdb,
+    /// A whole-title anime id (`kitsu:`, `mal:`, `anilist:`, `anidb:`) for a
+    /// TMDB-supported type (`movie` or `series`).
+    Anime,
     /// Anything else (custom id, `tt` episode id, unsupported type).
     Other,
 }
@@ -22,6 +26,9 @@ impl OpenIdKind {
         match tmdb::ExternalId::parse(r#type, id) {
             Some(tmdb::ExternalId::Tmdb(tmdb_id)) => Self::Tmdb(tmdb_id),
             Some(tmdb::ExternalId::Imdb(_)) => Self::Imdb,
+            None if tmdb::Kind::parse(r#type).is_some() && arm::AnimeId::parse(id).is_some() => {
+                Self::Anime
+            }
             None => Self::Other,
         }
     }
@@ -47,6 +54,10 @@ pub(crate) enum OpenPlan {
     /// TMDB's record; on no record, fall back (and cache if from Addon); on
     /// TMDB outage, fall back without caching as unmapped.
     FindThenTmdb,
+    /// Look up an anime id via ARM; on a hit, keep the link (and season if
+    /// known) and open TMDB's record; on a definitive miss, keep the miss for
+    /// its TTL and fall back; on outage, fall back without keeping a miss.
+    ArmThenTmdb,
     /// Return the kept Addon-keyed copy; queue a background refresh if stale.
     ReturnAddonCached { refresh: bool },
     /// No TMDB lookup applies: go straight to the fallback ladder.
@@ -62,11 +73,13 @@ pub(crate) fn plan_open(
     id_kind: OpenIdKind,
     kept_link: Option<TmdbId>,
     tmdb_key: bool,
+    arm_enabled: bool,
+    arm_miss_fresh: bool,
     tmdb_cache: CacheState,
     addon_cache: CacheState,
 ) -> OpenPlan {
     // 1. A known TMDB id — from `tmdb:<id>` itself or a kept link — wins
-    // regardless of Addon state or key presence.
+    // regardless of Addon state, key presence, or whether ARM is switched off.
     let known_tmdb = match id_kind {
         OpenIdKind::Tmdb(id) => Some(id),
         _ => kept_link,
@@ -91,7 +104,18 @@ pub(crate) fn plan_open(
         };
     }
 
-    // 3. Non-mappable ids (custom namespace, `tt` episode id, unsupported type)
+    // 3. No kept link yet. A whole-title anime id asks ARM when the switch is
+    // on and no fresh miss is kept.
+    if id_kind == OpenIdKind::Anime {
+        return match addon_cache {
+            CacheState::Fresh => OpenPlan::ReturnAddonCached { refresh: false },
+            CacheState::Stale => OpenPlan::ReturnAddonCached { refresh: true },
+            CacheState::Absent if arm_enabled && !arm_miss_fresh => OpenPlan::ArmThenTmdb,
+            CacheState::Absent => OpenPlan::Fallback,
+        };
+    }
+
+    // 4. Non-mappable ids (custom namespace, `tt` episode id, unsupported type)
     // stay on the Addon/fallback path.
     match addon_cache {
         CacheState::Fresh => OpenPlan::ReturnAddonCached { refresh: false },
@@ -167,10 +191,34 @@ pub(crate) fn respell_videos_for_tmdb(videos: &mut [Video], id: TmdbId) {
 /// Move a fallback or legacy Title onto its TMDB identity (`tmdb:<id>`, no
 /// Addon, and numbered Videos respelled to `tmdb:<id>:<s>:<e>`).
 pub(crate) fn as_tmdb_identity(title: &mut Title, id: TmdbId) {
+    as_tmdb_identity_for_season(title, id, None);
+}
+
+/// Move a fallback or legacy Title onto its TMDB identity, overriding each
+/// non-special episode's season number when a season-scoped link (e.g. from
+/// ARM) tells us which TMDB season this anime entry represents.
+pub(crate) fn as_tmdb_identity_for_season(
+    title: &mut Title,
+    id: TmdbId,
+    known_season: Option<u32>,
+) {
     title.key = fallback_key(Some(id), title.key.clone());
     title.id = tmdb::video_spelling(id, None);
     title.addon = None;
-    respell_videos_for_tmdb(&mut title.videos, id);
+    if let Some(season) = known_season {
+        for video in &mut title.videos {
+            if let Some(episode) = video.episode {
+                if video.season == Some(0) {
+                    video.id = tmdb::video_spelling(id, Some((0, episode)));
+                } else {
+                    video.season = Some(season);
+                    video.id = tmdb::video_spelling(id, Some((season, episode)));
+                }
+            }
+        }
+    } else {
+        respell_videos_for_tmdb(&mut title.videos, id);
+    }
 }
 
 #[cfg(test)]
@@ -195,7 +243,13 @@ mod tests {
             OpenIdKind::Other,
             "an IMDb episode id must not be treated as a whole-title IMDb lookup"
         );
-        assert_eq!(OpenIdKind::of("series", "kitsu:12"), OpenIdKind::Other);
+        assert_eq!(OpenIdKind::of("series", "kitsu:12"), OpenIdKind::Anime);
+        assert_eq!(OpenIdKind::of("movie", "kitsu:11614"), OpenIdKind::Anime);
+        assert_eq!(OpenIdKind::of("series", "mal:25777"), OpenIdKind::Anime);
+        assert_eq!(OpenIdKind::of("series", "anilist:20958"), OpenIdKind::Anime);
+        assert_eq!(OpenIdKind::of("series", "anidb:10944"), OpenIdKind::Anime);
+        assert_eq!(OpenIdKind::of("series", "kitsu:12:3"), OpenIdKind::Other);
+        assert_eq!(OpenIdKind::of("channel", "kitsu:12"), OpenIdKind::Other);
         assert_eq!(
             OpenIdKind::of("channel", "tt0133093"),
             OpenIdKind::Other,
@@ -383,12 +437,54 @@ mod tests {
 
         for c in cases {
             assert_eq!(
-                plan_open(c.id_kind, c.link, c.key, c.tmdb_cache, c.addon_cache),
+                plan_open(
+                    c.id_kind,
+                    c.link,
+                    c.key,
+                    true,
+                    false,
+                    c.tmdb_cache,
+                    c.addon_cache
+                ),
                 c.expected,
                 "case: {}",
                 c.label
             );
         }
+
+        // Anime cases
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, true, false, Absent, Absent),
+            ArmThenTmdb
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, false, true, false, Absent, Absent),
+            ArmThenTmdb,
+            "ARM needs no TMDB key"
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, false, false, Absent, Absent),
+            Fallback,
+            "switch off makes no ARM request"
+        );
+        assert_eq!(
+            plan_open(OpenIdKind::Anime, None, true, true, true, Absent, Absent),
+            Fallback,
+            "fresh miss skips ARM"
+        );
+        assert_eq!(
+            plan_open(
+                OpenIdKind::Anime,
+                Some(id),
+                true,
+                false,
+                false,
+                Absent,
+                Absent
+            ),
+            OpenTmdb { id },
+            "kept anime link still opens TMDB when switch is off"
+        );
     }
 
     #[test]
