@@ -581,7 +581,7 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
     );
   });
 
-  it("keeps an all-unplayable Continue watching row's See all on the arrows' way down and up", async () => {
+  async function mountHomeWithBaseIntent(continueWatching: ContinueEntry[]) {
     markNavigation();
     layOutHomeBands();
     const home = new HomeStore(firstPage);
@@ -590,12 +590,7 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
       ...renderlessShell(home),
       snapshot: {
         ...BASE_SNAPSHOT,
-        continueWatching: ["tt10:2:3", "tt10:2:4"].map((id) =>
-          resumeEntry({
-            video: { ...resumeEntry().video, id },
-            unplayable: { reason: "addon_disabled", addon: "cinemeta" },
-          }),
-        ),
+        continueWatching,
       },
       setBaseIntentHandler: vi.fn((handler) => {
         baseIntent = handler as typeof baseIntent;
@@ -621,11 +616,24 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
       </MotionConfig>,
     );
     await flush();
-
     const press = (key: "ArrowDown" | "ArrowUp") =>
       act(() => {
         fireEvent.keyDown(document.activeElement ?? document.body, { key });
       });
+    return { press };
+  }
+
+  const disabledEntry = (id: string) =>
+    resumeEntry({
+      video: { ...resumeEntry().video, id },
+      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+    });
+
+  it("keeps an all-unplayable Continue watching row's See all on the arrows' way down and up", async () => {
+    const { press } = await mountHomeWithBaseIntent([
+      disabledEntry("tt10:2:3"),
+      disabledEntry("tt10:2:4"),
+    ]);
     const watchNow = screen.getByRole("button", { name: "Watch now" });
     const seeAll = screen.getByTestId("see-all-card-continue");
     act(() => watchNow.focus());
@@ -649,6 +657,30 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Watch now" })),
     );
     expect(heroMode()).toBe("rotating");
+  });
+
+  it("lands Down from the hero on the first playable Continue watching entry past unplayable ones (#403)", async () => {
+    const { press } = await mountHomeWithBaseIntent([
+      disabledEntry("tt10:2:3"),
+      disabledEntry("tt10:2:4"),
+      resumeEntry({ video: { ...resumeEntry().video, id: "tt10:2:5" } }),
+    ]);
+    act(() => screen.getByRole("button", { name: "Watch now" }).focus());
+
+    press("ArrowDown");
+    expect(document.activeElement).toBe(screen.getByTestId("resume-tt10:2:5"));
+  });
+
+  it("keeps Down from the hero on the geometry when the first entry is playable", async () => {
+    const { press } = await mountHomeWithBaseIntent([
+      resumeEntry({ video: { ...resumeEntry().video, id: "tt10:2:3" } }),
+      disabledEntry("tt10:2:4"),
+    ]);
+    act(() => screen.getByRole("button", { name: "Watch now" }).focus());
+
+    press("ArrowDown");
+    // Home steps aside: the focus engine, with no layout here, decides.
+    expect(document.activeElement).not.toBe(screen.getByTestId("see-all-card-continue"));
   });
 
   it("clears pendingHeroFocus when Featured disappears so re-enabling Featured does not steal focus", async () => {

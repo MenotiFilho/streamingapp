@@ -229,27 +229,64 @@ export function continueRowHeroTarget(
   return entry ? { kind: "continue", entry } : null;
 }
 
+/** Where a move into Continue watching lands: a playable entry, or the row's *See all* card. */
+export type ContinueRowLanding =
+  | { kind: "entry"; entry: ContinueEntry }
+  | { kind: "see-all" };
+
 /**
- * Whether a move enters a Continue watching row with no playable entry, which
- * Home has to carry out itself. The row's one stop is then its *See all* card at
- * the far end of the track, lined up with nothing above or below, so the focus
- * engine passes the row by (#391): Down from the hero, and Up from the first
- * Catalog row, go to that card.
+ * Whether a horizontal span has a card of the row above it under its middle: the
+ * card the focus engine would take for an Up from it.
  */
-export function entersUnplayableContinueRow(state: {
+export function linedUpAbove(
+  from: { x: number; w: number },
+  cards: readonly { x: number; w: number }[],
+): boolean {
+  const middle = from.x + from.w / 2;
+  return cards.some((card) => middle >= card.x && middle <= card.x + card.w);
+}
+
+/**
+ * Where a move into the Continue watching row lands when Home has to carry it
+ * out itself, or null to leave it to the focus engine (#391, #403). Disabled
+ * (unplayable) cards keep their columns but are no focus target, so a row whose
+ * leading entries are unplayable is passed by: the engine finds nothing under
+ * the origin. Home names the card instead, the first playable entry, or the
+ * row's *See all* card when none is playable.
+ *
+ * - Down from the hero, unless the first entry is playable and geometry reaches it.
+ * - Up from the first Catalog row, unless a card lines up above the origin
+ *   (`linedUp`) or every entry is playable.
+ */
+export function continueRowLanding(state: {
   intent: Intent;
   activeRowId: string | null;
   continueWatching: readonly ContinueEntry[];
   rows: readonly Row[];
-}): boolean {
-  const { intent, activeRowId, continueWatching, rows } = state;
-  if (activeRowId === null || continueWatching.length === 0 || continueWatching.some(resumable)) {
-    return false;
+  /** Whether an enabled card of the row lines up above the focused card (Up only). */
+  linedUp?: boolean;
+}): ContinueRowLanding | null {
+  const { intent, activeRowId, continueWatching, rows, linedUp = false } = state;
+  const first = continueWatching[0];
+  if (activeRowId === null || !first) {
+    return null;
   }
+  const playable = continueWatching.find(resumable);
+  const landing: ContinueRowLanding = playable
+    ? { kind: "entry", entry: playable }
+    : { kind: "see-all" };
   if (intent === "down") {
-    return activeRowId === "home-hero";
+    return activeRowId === "home-hero" && !resumable(first) ? landing : null;
   }
-  return intent === "up" && activeRowId === topHomeRowId({ continueWatching: [], rows });
+  if (
+    intent === "up" &&
+    activeRowId === topHomeRowId({ continueWatching: [], rows }) &&
+    !continueWatching.every(resumable) &&
+    !linedUp
+  ) {
+    return landing;
+  }
+  return null;
 }
 
 /**

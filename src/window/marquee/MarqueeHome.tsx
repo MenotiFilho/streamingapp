@@ -17,7 +17,7 @@ import { addonLabel, featuredRow } from "../../core/home";
 import {
   MARQUEE_HERO_SLIDES,
   continueRowHeroTarget,
-  entersUnplayableContinueRow,
+  continueRowLanding,
   heroDisplayFor,
   heroMode,
   heroRotatesInMode,
@@ -25,6 +25,7 @@ import {
   heroWatchIntent,
   homeRowRegionId,
   homeUsesPageLayout,
+  linedUpAbove,
   marqueeHomeEmptyState,
   shouldReturnToRotatingHero,
   topHomeRowId,
@@ -79,6 +80,12 @@ import {
   navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
 } from "./frame";
+
+/** A node's horizontal span, for lining a focused card up with a row above it. */
+function rectOf(node: Element | null): { x: number; w: number } {
+  const box = node?.getBoundingClientRect();
+  return { x: box?.left ?? 0, w: box?.width ?? 0 };
+}
 
 /**
  * Marquee Home (`01.jpg`–`03.jpg`, `docs/design-system.md` §8):
@@ -201,12 +208,30 @@ export function MarqueeHome() {
       const activeRegion =
         active instanceof HTMLElement ? active.closest("[data-region]") : null;
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
-      if (
-        entersUnplayableContinueRow({ intent, activeRowId, continueWatching, rows: visibleRows })
-      ) {
+      const continueRow = rowNodes.current.get("home-continue");
+      const landing = continueRowLanding({
+        intent,
+        activeRowId,
+        continueWatching,
+        rows: visibleRows,
+        linedUp: linedUpAbove(
+          rectOf(active),
+          Array.from(
+            continueRow?.querySelectorAll<HTMLElement>(
+              "[data-focusable]:not([disabled]):not([data-focus-shortcut])",
+            ) ?? [],
+            rectOf,
+          ),
+        ),
+      });
+      if (landing) {
         markNavigation();
         focusAndReveal(
-          rowNodes.current.get("home-continue")?.querySelector<HTMLElement>(".mq-see-all-card"),
+          landing.kind === "entry"
+            ? continueRow?.querySelector<HTMLElement>(
+                `[data-testid="resume-${landing.entry.video.id}"]`,
+              )
+            : continueRow?.querySelector<HTMLElement>(".mq-see-all-card"),
         );
         return true;
       }

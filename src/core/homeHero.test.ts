@@ -10,7 +10,8 @@ import {
   heroModeForFocus,
   heroRotatesInMode,
   continueRowHeroTarget,
-  entersUnplayableContinueRow,
+  continueRowLanding,
+  linedUpAbove,
   homeRowRegionId,
   topHomeRowId,
   heroTransitionOnFocus,
@@ -380,29 +381,52 @@ describe("Home's top row and the Continue watching row's hero (#391)", () => {
     });
   });
 
-  it("takes Down from the hero and Up from the first Catalog row when none is playable", () => {
-    const continueWatching = [unplayable("a")];
-    const from = (intent: "up" | "down" | "left", activeRowId: string | null) =>
-      entersUnplayableContinueRow({ intent, activeRowId, continueWatching, rows });
-    expect(from("down", "home-hero")).toBe(true);
-    expect(from("up", homeRowRegionId("cinemeta/movie/top"))).toBe(true);
-    expect(from("down", homeRowRegionId("cinemeta/movie/top"))).toBe(false);
-    expect(from("up", "home-continue")).toBe(false);
-    expect(from("left", "home-hero")).toBe(false);
-    expect(from("down", null)).toBe(false);
-  });
+  describe("where a move into Continue watching lands (#391, #403)", () => {
+    const top = homeRowRegionId("cinemeta/movie/top");
+    const playable = continueEntry({ video: { ...continueEntry().video, id: "p" } });
+    const land = (
+      intent: "up" | "down" | "left",
+      activeRowId: string | null,
+      continueWatching: ContinueEntry[],
+      linedUp = false,
+    ) => continueRowLanding({ intent, activeRowId, continueWatching, rows, linedUp });
 
-  it("leaves the arrows to the focus engine with a playable entry or no row", () => {
-    for (const continueWatching of [[continueEntry(), unplayable("b")], []]) {
-      expect(
-        entersUnplayableContinueRow({
-          intent: "down",
-          activeRowId: "home-hero",
-          continueWatching,
-          rows,
-        }),
-      ).toBe(false);
-    }
+    it("names See all when no entry is playable, from the hero and from the first Catalog row", () => {
+      const none = [unplayable("a")];
+      expect(land("down", "home-hero", none)).toEqual({ kind: "see-all" });
+      expect(land("up", top, none)).toEqual({ kind: "see-all" });
+      expect(land("down", top, none)).toBeNull();
+      expect(land("up", "home-continue", none)).toBeNull();
+      expect(land("left", "home-hero", none)).toBeNull();
+      expect(land("down", null, none)).toBeNull();
+    });
+
+    it("names the first playable entry when the leading ones are unplayable", () => {
+      const row = [unplayable("a"), unplayable("b"), playable, continueEntry()];
+      expect(land("down", "home-hero", row)).toEqual({ kind: "entry", entry: playable });
+      expect(land("up", top, row)).toEqual({ kind: "entry", entry: playable });
+    });
+
+    it("leaves Down to the engine when the first entry is playable", () => {
+      expect(land("down", "home-hero", [playable, unplayable("b")])).toBeNull();
+    });
+
+    it("leaves Up to the engine when a card lines up above, or every entry is playable", () => {
+      const row = [unplayable("a"), playable];
+      expect(land("up", top, row, true)).toBeNull();
+      expect(land("up", top, [playable, continueEntry()])).toBeNull();
+    });
+
+    it("leaves the arrows alone with no Continue watching row", () => {
+      expect(land("down", "home-hero", [])).toBeNull();
+    });
+
+    it("lines a span up with a card under its middle", () => {
+      const cards = [{ x: 200, w: 100 }, { x: 320, w: 100 }];
+      expect(linedUpAbove({ x: 150, w: 100 }, cards)).toBe(true);
+      expect(linedUpAbove({ x: 20, w: 100 }, cards)).toBe(false);
+      expect(linedUpAbove({ x: 20, w: 100 }, [])).toBe(false);
+    });
   });
 
   it("shows the last entry when none is playable, and nothing for an empty row", () => {
