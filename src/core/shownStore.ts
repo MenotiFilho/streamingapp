@@ -10,6 +10,11 @@
 
 import { SnapshotStore, sameMap } from "./store";
 
+/** The key a Search row's shown count lives under in `ShownStore`. */
+export function searchShownKey(query: string, rowKey: string): string {
+  return `${query}\u0000${rowKey}`;
+}
+
 export class ShownStore extends SnapshotStore<ReadonlyMap<string, number>> {
   constructor() {
     super(new Map());

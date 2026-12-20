@@ -11,14 +11,13 @@
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
 
-import { keyOf, pageable, type Row } from "./browse";
+import { keyOf, pageable } from "./browse";
 import type { CatalogSearchSnapshot, CatalogSearchStore } from "./catalogSearch";
 import { blankFeed } from "./discover";
 import type { ActionError } from "./errors";
 import type { FeedSnapshot, FeedStore } from "./feedStore";
 import { gridPaging, type GridPaging } from "./gridPaging";
 import { addonLabel } from "./home";
-import { HOME_RAIL_ITEMS } from "./homeHero";
 import type { HomeSnapshot, HomeStore } from "./homeStore";
 import { SEARCH_KINDS, searchFeedKey, type SearchKind } from "./search";
 import type { ContinueEntry, MetaPreview, Snapshot } from "./wire";
@@ -73,15 +72,6 @@ const TRY_AGAIN = "Try again";
 /** A row with no cards has nothing a grid could add, so it offers no *See all*. */
 export function offersSeeAll(count: number): boolean {
   return count > 0;
-}
-
-/**
- * What a Home row draws: its first twenty Titles, until a grid has read a later
- * page into it. From then on it draws everything it holds, so Back shows the
- * pages the grid read.
- */
-export function homeRailItems(row: Row, paged: boolean): MetaPreview[] {
-  return paged ? row.metas : row.metas.slice(0, HOME_RAIL_ITEMS);
 }
 
 /** A level with no next page: nothing to ask, nothing in flight. */

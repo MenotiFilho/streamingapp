@@ -21,6 +21,7 @@ import {
 import { offersSeeAll } from "../../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
 import { queryOf, searchFeedKey, type SearchKind } from "../../core/search";
+import { searchShownKey } from "../../core/shownStore";
 import type { CatalogRow, MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { EmptyState } from "../../kit/EmptyState";
@@ -189,7 +190,7 @@ export function MarqueeSearch() {
                   {catalogRows?.map((row, index) => {
                     const rowKey = keyOf(row);
                     const title = catalogTitles[index] ?? row.name;
-                    const shownKey = `${committed}\u0000${rowKey}`;
+                    const shownKey = searchShownKey(committed, rowKey);
                     return (
                       <CatalogSearchRow
                         key={rowKey}

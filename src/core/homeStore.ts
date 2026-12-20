@@ -57,11 +57,6 @@ export type HomeSnapshot = {
    */
   paging: ReadonlySet<string>;
   /**
-   * The keys a later page has landed new Titles in. Home draws only a row's
-   * first Titles until then, and all it holds after (#391).
-   */
-  paged: ReadonlySet<string>;
-  /**
    * How many cards a row has been asked to show, by key (#412). A row with no
    * entry shows its first twenty; a press of its *More* card, or a page the
    * grid read, moves the count. Home remounts on Back, and this is what keeps it.
@@ -117,15 +112,13 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
    * `row.offset` cannot say which request failed on its own; the ask is kept.
    */
   private failedAsks = new Map<string, { extra: Extra[]; shown: number | null }>();
-  /** Keys a later page has added Titles to. */
-  private pagedKeys = new Set<string>();
   private shownCounts = new Map<string, number>();
   private queue: string[] = [];
   private pending = new Map<string, PendingAsk>();
   private running = 0;
 
   constructor(private readonly ask: Ask) {
-    super({ rows: [], answered: new Set(), paging: new Set(), paged: new Set(), shown: new Map() });
+    super({ rows: [], answered: new Set(), paging: new Set(), shown: new Map() });
   }
 
   /**
@@ -150,7 +143,6 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       this.answeredKeys.delete(key);
       this.dropped.delete(key);
       this.failedAsks.delete(key);
-      this.pagedKeys.delete(key);
       this.shownCounts.delete(key);
     }
     this.declared = declared;
@@ -379,10 +371,8 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     this.rows.set(task.key, next);
     if (task.kind === "first") {
       // A refreshed Catalog starts over: the old count would show a stale tail.
-      this.pagedKeys.delete(task.key);
       this.shownCounts.delete(task.key);
     } else if (next.metas.length > base.metas.length) {
-      this.pagedKeys.add(task.key);
       // A grid's page has no limit and shows everything read so far; a More
       // press caps at the count it aimed for.
       this.shownCounts.set(task.key, task.shown ?? next.metas.length);
@@ -401,7 +391,6 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     this.order = this.order.filter((held) => held !== key);
     this.dropped.add(key);
     this.failedAsks.delete(key);
-    this.pagedKeys.delete(key);
     this.shownCounts.delete(key);
   }
 
@@ -411,14 +400,12 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       .filter((row): row is Row => row !== undefined);
     const answered = new Set(this.answeredKeys);
     const paging = new Set(this.pending.keys());
-    const paged = new Set(this.pagedKeys);
     const shown = new Map(this.shownCounts);
-    this.publishSnapshot({ rows, answered, paging, paged, shown }, (previous) =>
+    this.publishSnapshot({ rows, answered, paging, shown }, (previous) =>
       rows.length === previous.rows.length &&
       rows.every((row, index) => row === previous.rows[index]) &&
       sameSet(previous.answered, answered) &&
       sameSet(previous.paging, paging) &&
-      sameSet(previous.paged, paged) &&
       sameMap(previous.shown, shown));
   }
 }

@@ -505,8 +505,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender, *See all*, whose target is 44px tall and runs into the gutter so the
   head stays 28px. It is on every Home Catalog row, Continue watching and every
   Search row that has at least one card, and its accessible name says the row
-  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it; there
-  is no card at the end of the track on the phone.
+  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it.
+- **More card** ends every Home Catalog or Search row track when more cards
+  remain or a next page can be asked (#413), matching the phone poster size
+  (116×174, radius 12) on surface-2 with a plus icon and **More**. It follows
+  the same rule as the window (`src/core/rowMore.ts`): 20 cards a press,
+  revealing held cards before asking the next page, *Reading…* while busy,
+  **Try again** after a failed page, and no card when nothing is left. Search's
+  TMDB row loses its separate *Read on* button. *(Amended 2026-12-20.)*
 - **The row grid** is a Level over the row's screen, with the level header (Back,
   the row's name, a subtitle of who it is from and the query). Posters sit in the
   same three columns as Discover. Continue watching is one column of wide cards
