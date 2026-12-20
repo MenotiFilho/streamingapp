@@ -737,10 +737,12 @@ impl HostView {
                                 self.keep_title(&read, None, now);
                                 Ok(Answer::Title(Box::new(read.title)))
                             }
-                            Err(err) => match self.fallback_title(addon, asked, preview, Some(id)) {
-                                Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                                None => Err(err),
-                            },
+                            Err(err) => {
+                                match self.fallback_title(addon, asked, preview, Some(id)) {
+                                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
+                                    None => Err(err),
+                                }
+                            }
                         }
                     }
                     Ok(None) => {
@@ -872,7 +874,9 @@ impl HostView {
                     fetched.videos = meta::ordered_videos(&fetched.videos);
                     (fetched, true)
                 }
-                FallbackSource::KeptCopy => (kept.expect("KeptCopy source is present").title, false),
+                FallbackSource::KeptCopy => {
+                    (kept.expect("KeptCopy source is present").title, false)
+                }
                 FallbackSource::Preview => (
                     title_from_preview(addon, asked, &card.expect("Preview source is present")),
                     false,

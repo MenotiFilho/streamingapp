@@ -553,32 +553,6 @@ fn appended_details_body(id: u32, all: &[u32], appended: &[u32]) -> String {
     body.to_string()
 }
 
-/// An Addon's meta answer listing one episode in each season, so a Title's own
-/// season numbering is what the first TMDB batch is built from.
-fn series_body_with_seasons(seasons: &[u32]) -> String {
-    let videos: Vec<serde_json::Value> = seasons
-        .iter()
-        .map(|season| {
-            serde_json::json!({
-                "id": format!("tt0903747:{season}:1"),
-                "name": format!("Season {season}"),
-                "season": season,
-                "episode": 1,
-            })
-        })
-        .collect();
-
-    serde_json::json!({
-        "meta": {
-            "id": "tt0903747",
-            "type": "series",
-            "name": "Breaking Bad",
-            "videos": videos,
-        },
-    })
-    .to_string()
-}
-
 /// Where `url` happened in the asks a fetcher recorded, or a complaint.
 fn position_of(asked: &[String], url: &str) -> usize {
     asked

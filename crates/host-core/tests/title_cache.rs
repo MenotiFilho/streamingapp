@@ -483,8 +483,7 @@ fn a_stale_title_whose_addon_is_gone_is_refetched_from_tmdb() {
 
     assert_eq!(refreshed.key, TitleKey::Tmdb { id: 1396 });
     assert_eq!(
-        refreshed.addon,
-        None,
+        refreshed.addon, None,
         "every TMDB-backed Title shares the same no-Addon TMDB identity (ADR-0048)"
     );
     assert_eq!(

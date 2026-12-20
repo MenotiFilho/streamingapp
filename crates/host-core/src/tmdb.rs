@@ -898,7 +898,9 @@ pub fn is_imdb_id(raw: &str) -> bool {
     let Some(digits) = raw.strip_prefix("tt") else {
         return false;
     };
-    !digits.is_empty() && digits.len() <= MAX_STRING_LEN && digits.chars().all(|c| c.is_ascii_digit())
+    !digits.is_empty()
+        && digits.len() <= MAX_STRING_LEN
+        && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Which IMDb id TMDB keeps for a record, where it keeps one.

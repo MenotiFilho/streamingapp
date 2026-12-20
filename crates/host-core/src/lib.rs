@@ -139,7 +139,6 @@ pub use secret::{
 };
 pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
 pub use store::{InMemoryStore, Store, StoreError};
-pub use title_link::TitleLink;
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
@@ -148,6 +147,7 @@ pub use title_cache::{
     CachedTitle, TitleSource, CAUGHT_UP_CHECK_MILLIS, MAX_CACHED_TITLES, OTHER_FRESH_MILLIS,
     RUNNING_FRESH_MILLIS, TMDB_CACHE_CEILING_MILLIS,
 };
+pub use title_link::TitleLink;
 pub use tmdb::{
     video_id, video_spelling, Credential, DiscoverQuery, DiscoverQueryError, ExternalId, Kind,
     NextEpisode, SearchQuery, SearchQueryError, SeriesStatus, TmdbDetails, TmdbError, TmdbId,

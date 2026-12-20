@@ -63,9 +63,7 @@ impl TitleLinks {
         self.links
             .iter()
             .find(|link| {
-                link.r#type == r#type
-                    && link.source_id == source_id
-                    && link.tmdb_season.is_none()
+                link.r#type == r#type && link.source_id == source_id && link.tmdb_season.is_none()
             })
             .and_then(|link| TmdbId::from_number(link.tmdb_id))
     }
@@ -151,9 +149,10 @@ pub fn known_aliases(r#type: &str, id: &str, links: &[TitleLink]) -> Vec<String>
                 aliases.push(link.source_id.clone());
             }
         }
-    } else if let Some(link) = links.iter().find(|link| {
-        link.r#type == r#type && link.source_id == id && link.tmdb_season.is_none()
-    }) {
+    } else if let Some(link) = links
+        .iter()
+        .find(|link| link.r#type == r#type && link.source_id == id && link.tmdb_season.is_none())
+    {
         if let Some(tmdb_id) = TmdbId::from_number(link.tmdb_id) {
             let tmdb_spelling = video_spelling(tmdb_id, None);
             if tmdb_spelling != id {
@@ -198,13 +197,21 @@ mod tests {
             "a season-scoped link is not a whole-title link"
         );
         assert_eq!(
-            links.link_for("series", "kitsu:12").and_then(|l| l.tmdb_season),
+            links
+                .link_for("series", "kitsu:12")
+                .and_then(|l| l.tmdb_season),
             Some(1)
         );
 
         // TMDB -> outside
-        assert_eq!(links.imdb_for_tmdb("movie", TmdbId(603)).as_deref(), Some("tt0133093"));
-        assert_eq!(links.imdb_for_tmdb("series", TmdbId(1429)).as_deref(), Some("tt2560140"));
+        assert_eq!(
+            links.imdb_for_tmdb("movie", TmdbId(603)).as_deref(),
+            Some("tt0133093")
+        );
+        assert_eq!(
+            links.imdb_for_tmdb("series", TmdbId(1429)).as_deref(),
+            Some("tt2560140")
+        );
         assert_eq!(links.links_for_tmdb("series", TmdbId(1429)).len(), 2);
 
         // Persisted to store

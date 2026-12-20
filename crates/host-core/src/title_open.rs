@@ -146,10 +146,7 @@ pub(crate) fn cache_unmapped_fallback(
 ///
 /// When a link is known and TMDB is down with no kept copy, Watch progress
 /// started from the fallback page must not create a second identity that stays.
-pub(crate) fn fallback_key(
-    known_tmdb: Option<TmdbId>,
-    addon_key: TitleKey,
-) -> TitleKey {
+pub(crate) fn fallback_key(known_tmdb: Option<TmdbId>, addon_key: TitleKey) -> TitleKey {
     match known_tmdb {
         Some(id) => TitleKey::Tmdb { id: id.0 },
         None => addon_key,
@@ -163,8 +160,14 @@ mod tests {
 
     #[test]
     fn open_id_kind_classifies_tmdb_imdb_episode_and_type_mismatch() {
-        assert_eq!(OpenIdKind::of("movie", "tmdb:603"), OpenIdKind::Tmdb(TmdbId(603)));
-        assert_eq!(OpenIdKind::of("series", "tmdb:1396"), OpenIdKind::Tmdb(TmdbId(1396)));
+        assert_eq!(
+            OpenIdKind::of("movie", "tmdb:603"),
+            OpenIdKind::Tmdb(TmdbId(603))
+        );
+        assert_eq!(
+            OpenIdKind::of("series", "tmdb:1396"),
+            OpenIdKind::Tmdb(TmdbId(1396))
+        );
         assert_eq!(OpenIdKind::of("movie", "tt0133093"), OpenIdKind::Imdb);
         assert_eq!(OpenIdKind::of("series", "tt0903747"), OpenIdKind::Imdb);
         assert_eq!(
@@ -186,36 +189,184 @@ mod tests {
         use OpenIdKind::{Imdb, Other, Tmdb};
         use OpenPlan::*;
 
+        struct Case {
+            label: &'static str,
+            id_kind: OpenIdKind,
+            link: Option<TmdbId>,
+            key: bool,
+            tmdb_cache: CacheState,
+            addon_cache: CacheState,
+            expected: OpenPlan,
+        }
+        let case = |label, id_kind, link, key, tmdb_cache, addon_cache, expected| Case {
+            label,
+            id_kind,
+            link,
+            key,
+            tmdb_cache,
+            addon_cache,
+            expected,
+        };
+
         let id = TmdbId(603);
-        let cases: &[(&str, OpenIdKind, Option<TmdbId>, bool, CacheState, CacheState, OpenPlan)] = &[
+        let cases = [
             // Direct tmdb: id
-            ("tmdb fresh", Tmdb(id), None, true, Fresh, Absent, ReturnTmdbCached { id, refresh: false }),
-            ("tmdb stale", Tmdb(id), None, true, Stale, Absent, ReturnTmdbCached { id, refresh: true }),
-            ("tmdb absent with key", Tmdb(id), None, true, Absent, Absent, OpenTmdb { id }),
-            ("tmdb absent without key", Tmdb(id), None, false, Absent, Absent, OpenTmdb { id }),
+            case(
+                "tmdb fresh",
+                Tmdb(id),
+                None,
+                true,
+                Fresh,
+                Absent,
+                ReturnTmdbCached { id, refresh: false },
+            ),
+            case(
+                "tmdb stale",
+                Tmdb(id),
+                None,
+                true,
+                Stale,
+                Absent,
+                ReturnTmdbCached { id, refresh: true },
+            ),
+            case(
+                "tmdb absent with key",
+                Tmdb(id),
+                None,
+                true,
+                Absent,
+                Absent,
+                OpenTmdb { id },
+            ),
+            case(
+                "tmdb absent without key",
+                Tmdb(id),
+                None,
+                false,
+                Absent,
+                Absent,
+                OpenTmdb { id },
+            ),
             // Kept link overrides Addon/cache/key
-            ("linked imdb fresh", Imdb, Some(id), true, Fresh, Fresh, ReturnTmdbCached { id, refresh: false }),
-            ("linked imdb stale", Imdb, Some(id), false, Stale, Absent, ReturnTmdbCached { id, refresh: true }),
-            ("linked imdb absent key", Imdb, Some(id), true, Absent, Absent, OpenTmdb { id }),
-            ("linked imdb absent no key", Imdb, Some(id), false, Absent, Absent, OpenTmdb { id }),
-            ("linked custom id", Other, Some(id), true, Absent, Absent, OpenTmdb { id }),
+            case(
+                "linked imdb fresh",
+                Imdb,
+                Some(id),
+                true,
+                Fresh,
+                Fresh,
+                ReturnTmdbCached { id, refresh: false },
+            ),
+            case(
+                "linked imdb stale",
+                Imdb,
+                Some(id),
+                false,
+                Stale,
+                Absent,
+                ReturnTmdbCached { id, refresh: true },
+            ),
+            case(
+                "linked imdb absent key",
+                Imdb,
+                Some(id),
+                true,
+                Absent,
+                Absent,
+                OpenTmdb { id },
+            ),
+            case(
+                "linked imdb absent no key",
+                Imdb,
+                Some(id),
+                false,
+                Absent,
+                Absent,
+                OpenTmdb { id },
+            ),
+            case(
+                "linked custom id",
+                Other,
+                Some(id),
+                true,
+                Absent,
+                Absent,
+                OpenTmdb { id },
+            ),
             // Unlinked imdb
-            ("unlinked imdb key absent", Imdb, None, true, Absent, Absent, FindThenTmdb),
-            ("unlinked imdb key fresh addon", Imdb, None, true, Absent, Fresh, ReturnAddonCached { refresh: false }),
-            ("unlinked imdb key stale addon", Imdb, None, true, Absent, Stale, ReturnAddonCached { refresh: true }),
-            ("unlinked imdb no key absent", Imdb, None, false, Absent, Absent, Fallback),
-            ("unlinked imdb no key stale", Imdb, None, false, Absent, Stale, ReturnAddonCached { refresh: true }),
+            case(
+                "unlinked imdb key absent",
+                Imdb,
+                None,
+                true,
+                Absent,
+                Absent,
+                FindThenTmdb,
+            ),
+            case(
+                "unlinked imdb key fresh addon",
+                Imdb,
+                None,
+                true,
+                Absent,
+                Fresh,
+                ReturnAddonCached { refresh: false },
+            ),
+            case(
+                "unlinked imdb key stale addon",
+                Imdb,
+                None,
+                true,
+                Absent,
+                Stale,
+                ReturnAddonCached { refresh: true },
+            ),
+            case(
+                "unlinked imdb no key absent",
+                Imdb,
+                None,
+                false,
+                Absent,
+                Absent,
+                Fallback,
+            ),
+            case(
+                "unlinked imdb no key stale",
+                Imdb,
+                None,
+                false,
+                Absent,
+                Stale,
+                ReturnAddonCached { refresh: true },
+            ),
             // Non-mappable id
-            ("other fresh", Other, None, true, Absent, Fresh, ReturnAddonCached { refresh: false }),
-            ("other stale", Other, None, true, Absent, Stale, ReturnAddonCached { refresh: true }),
-            ("other absent", Other, None, true, Absent, Absent, Fallback),
+            case(
+                "other fresh",
+                Other,
+                None,
+                true,
+                Absent,
+                Fresh,
+                ReturnAddonCached { refresh: false },
+            ),
+            case(
+                "other stale",
+                Other,
+                None,
+                true,
+                Absent,
+                Stale,
+                ReturnAddonCached { refresh: true },
+            ),
+            case("other absent", Other, None, true, Absent, Absent, Fallback),
         ];
 
-        for (label, id_kind, link, key, tmdb_cache, addon_cache, expected) in cases {
+        for c in cases {
             assert_eq!(
-                plan_open(*id_kind, *link, *key, *tmdb_cache, *addon_cache),
-                *expected,
-                "case: {label}"
+                plan_open(c.id_kind, c.link, c.key, c.tmdb_cache, c.addon_cache),
+                c.expected,
+                "case: {}",
+                c.label
             );
         }
     }

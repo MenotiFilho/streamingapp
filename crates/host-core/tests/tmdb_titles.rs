@@ -15,7 +15,8 @@ const NO_META: &str = "https://nometa.example.org/manifest.json";
 const CINEMETA_MOVIE: &str = "https://v3-cinemeta.strem.io/meta/movie/tt0133093.json";
 const CINEMETA_MOVIE_UNMAPPED: &str = "https://v3-cinemeta.strem.io/meta/movie/tt9999999.json";
 const CINEMETA_SERIES_MISMATCH: &str = "https://v3-cinemeta.strem.io/meta/series/tt0133093.json";
-const CINEMETA_SERIES_EPISODE: &str = "https://v3-cinemeta.strem.io/meta/series/tt0903747%3A1%3A1.json";
+const CINEMETA_SERIES_EPISODE: &str =
+    "https://v3-cinemeta.strem.io/meta/series/tt0903747%3A1%3A1.json";
 
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_FIND_MOVIE: &str =
@@ -105,8 +106,10 @@ fn host_over(
 }
 
 fn add_addon(host: &mut Host, url: &str) {
-    host.dispatch(action(serde_json::json!({ "type": "add_addon", "url": url })))
-        .expect("addon adds");
+    host.dispatch(action(
+        serde_json::json!({ "type": "add_addon", "url": url }),
+    ))
+    .expect("addon adds");
 }
 
 fn opened(host: &mut Host, req: Action) -> Title {
@@ -144,14 +147,13 @@ impl StremioApi for RecordingStremio {
         Ok(Vec::new())
     }
 
-    fn put_library(
-        &self,
-        _auth_key: &str,
-        items: &[serde_json::Value],
-    ) -> Result<(), SyncError> {
+    fn put_library(&self, _auth_key: &str, items: &[serde_json::Value]) -> Result<(), SyncError> {
         for item in items {
             if let Some(id) = item.get("_id").and_then(|v| v.as_str()) {
-                self.put_ids.lock().expect("not poisoned").push(id.to_owned());
+                self.put_ids
+                    .lock()
+                    .expect("not poisoned")
+                    .push(id.to_owned());
             }
         }
         Ok(())
@@ -240,9 +242,8 @@ fn link_persists_across_restart_and_opens_when_addon_is_gone_disabled_or_without
 
     // Disable Cinemeta, then restart a fresh Host with NO cached Title copy —
     // only the kept link survives.
-    let empty_cache_store = Arc::new(
-        InMemoryStore::new().holding_title_links(store.persisted_title_links()),
-    );
+    let empty_cache_store =
+        Arc::new(InMemoryStore::new().holding_title_links(store.persisted_title_links()));
     let fetcher2 = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
@@ -321,7 +322,10 @@ fn type_mismatch_and_tt_episode_id_fall_back_rather_than_linking_wrong_record() 
     assert!(store.persisted_title_links().is_empty());
 
     // tt episode id skips /find entirely and falls back.
-    let episode = opened(&mut host, open("com.linvo.cinemeta", "series", "tt0903747:1:1"));
+    let episode = opened(
+        &mut host,
+        open("com.linvo.cinemeta", "series", "tt0903747:1:1"),
+    );
     assert_eq!(episode.name, "Episode as title");
     assert!(
         !fetcher
@@ -388,36 +392,40 @@ fn no_tmdb_record_falls_back_through_addon_meta_then_kept_copy_then_preview() {
             }
         })),
     );
-    assert_eq!(from_preview.id, "tt9999999", "preview cannot rename the Title");
+    assert_eq!(
+        from_preview.id, "tt9999999",
+        "preview cannot rename the Title"
+    );
     assert_eq!(from_preview.r#type, "series");
     assert!(
         from_preview.videos.is_empty(),
         "a series fallback with no known Videos opens cleanly"
     );
-    assert_eq!(from_preview.poster.as_deref(), Some("https://img.example.org/p.jpg"));
+    assert_eq!(
+        from_preview.poster.as_deref(),
+        Some("https://img.example.org/p.jpg")
+    );
     assert_eq!(from_preview.release_info.as_deref(), Some("2024"));
-    assert_eq!(from_preview.name, "tt9999999", "control chars drop the name back to id");
+    assert_eq!(
+        from_preview.name, "tt9999999",
+        "control chars drop the name back to id"
+    );
 }
 
 #[test]
 fn tmdb_outage_keeps_known_link_identity_and_never_caches_unlinked_fallback() {
     // Case 1: link known, NO kept TMDB copy, TMDB down -> fallback keeps tmdb:603 identity.
-    let store = Arc::new(
-        InMemoryStore::new().holding_title_links(vec![TitleLink {
-            r#type: "movie".to_owned(),
-            source_id: "tt0133093".to_owned(),
-            tmdb_id: 603,
-            tmdb_season: None,
-        }]),
-    );
+    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![TitleLink {
+        r#type: "movie".to_owned(),
+        source_id: "tt0133093".to_owned(),
+        tmdb_id: 603,
+        tmdb_season: None,
+    }]));
     let fetcher = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
             .serving(CINEMETA_MOVIE, MOVIE_BODY)
-            .failing(
-                TMDB_MOVIE_603,
-                FetchError::Status { status: 503 },
-            ),
+            .failing(TMDB_MOVIE_603, FetchError::Status { status: 503 }),
     );
     let mut host = host_over(
         store,
@@ -449,7 +457,10 @@ fn tmdb_outage_keeps_known_link_identity_and_never_caches_unlinked_fallback() {
     );
     add_addon(&mut down_host, CINEMETA);
 
-    let during_outage = opened(&mut down_host, open("com.linvo.cinemeta", "movie", "tt0133093"));
+    let during_outage = opened(
+        &mut down_host,
+        open("com.linvo.cinemeta", "movie", "tt0133093"),
+    );
     assert_eq!(during_outage.id, "tt0133093");
     assert!(
         unlinked_store.persisted_titles().is_empty(),
@@ -469,7 +480,10 @@ fn tmdb_outage_keeps_known_link_identity_and_never_caches_unlinked_fallback() {
         Some(TMDB_KEY),
     );
     add_addon(&mut recovered, CINEMETA);
-    let after_recovery = opened(&mut recovered, open("com.linvo.cinemeta", "movie", "tt0133093"));
+    let after_recovery = opened(
+        &mut recovered,
+        open("com.linvo.cinemeta", "movie", "tt0133093"),
+    );
     assert_eq!(after_recovery.id, "tmdb:603");
 }
 
@@ -535,14 +549,12 @@ fn tmdb_neighbour_video_reads_title_cache_before_tmdb() {
 
 #[test]
 fn snapshot_aliases_expose_kept_links_in_both_directions() {
-    let store = Arc::new(
-        InMemoryStore::new().holding_title_links(vec![TitleLink {
-            r#type: "movie".to_owned(),
-            source_id: "tt0133093".to_owned(),
-            tmdb_id: 603,
-            tmdb_season: None,
-        }]),
-    );
+    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![TitleLink {
+        r#type: "movie".to_owned(),
+        source_id: "tt0133093".to_owned(),
+        tmdb_id: 603,
+        tmdb_season: None,
+    }]));
     let mut host = host_over(
         store,
         Arc::new(FixtureFetcher::new()),
@@ -583,8 +595,14 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
             .serving(NO_META, no_meta_manifest())
             .serving(TMDB_FIND_MOVIE, TMDB_FIND_MOVIE_BODY)
             .serving(TMDB_MOVIE_603, TMDB_MOVIE_DETAILS)
-            .serving("https://second.example.org/stream/movie/tt0133093.json", r#"{"streams":[]}"#)
-            .serving("https://nometa.example.org/stream/movie/tmdb%3A603.json", r#"{"streams":[]}"#),
+            .serving(
+                "https://second.example.org/stream/movie/tt0133093.json",
+                r#"{"streams":[]}"#,
+            )
+            .serving(
+                "https://nometa.example.org/stream/movie/tmdb%3A603.json",
+                r#"{"streams":[]}"#,
+            ),
     );
     let stremio = Arc::new(RecordingStremio::default());
     let provider: Arc<dyn Provider> = Arc::new(AddonProvider::new(fetcher.clone()));
@@ -599,8 +617,10 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
     .expect("host starts")
     .with_stremio(stremio.clone());
 
-    host.dispatch(action(serde_json::json!({ "type": "set_tmdb_key", "key": TMDB_KEY })))
-        .expect("key sets");
+    host.dispatch(action(
+        serde_json::json!({ "type": "set_tmdb_key", "key": TMDB_KEY }),
+    ))
+    .expect("key sets");
     add_addon(&mut host, SECOND);
     add_addon(&mut host, NO_META);
     host.dispatch(action(serde_json::json!({
@@ -621,16 +641,25 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
     })))
     .expect("find_streams succeeds");
     assert!(
-        !fetcher.asked().iter().any(|url| url == TMDB_EXTERNAL_IDS_MOVIE),
+        !fetcher
+            .asked()
+            .iter()
+            .any(|url| url == TMDB_EXTERNAL_IDS_MOVIE),
         "kept link avoids /external_ids round trip: {:?}",
         fetcher.asked()
     );
     assert!(
-        fetcher.asked().iter().any(|url| url.ends_with("/stream/movie/tt0133093.json")),
+        fetcher
+            .asked()
+            .iter()
+            .any(|url| url.ends_with("/stream/movie/tt0133093.json")),
         "tt-only Addon gets tt spelling"
     );
     assert!(
-        fetcher.asked().iter().any(|url| url.ends_with("/stream/movie/tmdb%3A603.json")),
+        fetcher
+            .asked()
+            .iter()
+            .any(|url| url.ends_with("/stream/movie/tmdb%3A603.json")),
         "tmdb-only Addon gets tmdb spelling"
     );
 
