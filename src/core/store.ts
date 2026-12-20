@@ -66,3 +66,16 @@ export function sameSet<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): boolean
   }
   return true;
 }
+
+/** Whether two maps hold the same entries. */
+export function sameMap<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const [key, value] of left) {
+    if (!right.has(key) || right.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
