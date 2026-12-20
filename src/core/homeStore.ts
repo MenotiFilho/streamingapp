@@ -28,7 +28,8 @@ import type { Action, Extra, Response } from "./wire";
 import { asActionError, type ActionError } from "./errors";
 import { answeredCatalogs } from "./answers";
 import type { ActionOutcome } from "./answers";
-import { SnapshotStore, sameSet, type Ask } from "./store";
+import type { MorePress } from "./rowMore";
+import { SnapshotStore, sameMap, sameSet, type Ask } from "./store";
 
 /**
  * How many `browse_catalog` asks Home has in flight at once, `More` included.
@@ -60,6 +61,12 @@ export type HomeSnapshot = {
    * first Titles until then, and all it holds after (#391).
    */
   paged: ReadonlySet<string>;
+  /**
+   * How many cards a row has been asked to show, by key (#412). A row with no
+   * entry shows its first twenty; a press of its *More* card, or a page the
+   * grid read, moves the count. Home remounts on Back, and this is what keeps it.
+   */
+  shown: ReadonlyMap<string, number>;
 };
 
 /** The Shell's one door, as the store needs it. */
@@ -76,6 +83,8 @@ type PendingAsk = {
    */
   epoch: number;
   running: boolean;
+  /** The count a *More* press asked for; a grid's page has none and shows all it read. */
+  shown: number | null;
 };
 
 /**
@@ -107,15 +116,16 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
    * the first page with no values, or the page a later failure was asking for.
    * `row.offset` cannot say which request failed on its own; the ask is kept.
    */
-  private failedAsks = new Map<string, Extra[]>();
+  private failedAsks = new Map<string, { extra: Extra[]; shown: number | null }>();
   /** Keys a later page has added Titles to. */
   private pagedKeys = new Set<string>();
+  private shownCounts = new Map<string, number>();
   private queue: string[] = [];
   private pending = new Map<string, PendingAsk>();
   private running = 0;
 
   constructor(private readonly ask: Ask) {
-    super({ rows: [], answered: new Set(), paging: new Set(), paged: new Set() });
+    super({ rows: [], answered: new Set(), paging: new Set(), paged: new Set(), shown: new Map() });
   }
 
   /**
@@ -141,6 +151,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       this.dropped.delete(key);
       this.failedAsks.delete(key);
       this.pagedKeys.delete(key);
+      this.shownCounts.delete(key);
     }
     this.declared = declared;
 
@@ -202,8 +213,9 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       if (row.failure) {
         // The request that failed: a first page with no values, or the page a
         // later failure was asking for.
-        const extra = this.failedAsks.get(key) ?? [];
-        this.enqueue(key, extra.length === 0 ? "first" : "page", extra);
+        const failed = this.failedAsks.get(key);
+        const extra = failed?.extra ?? [];
+        this.enqueue(key, extra.length === 0 ? "first" : "page", extra, failed?.shown ?? null);
       } else if (!this.answeredKeys.has(key)) {
         this.enqueue(key, "first", []);
       }
@@ -213,15 +225,36 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
 
   /** Page one row on, through the same four-wide queue as first paint. */
   page(key: string): void {
+    this.pageOn(key, null);
+  }
+
+  /**
+   * A press of a row's *More* card, as `pressMore` decided it: show cards the
+   * row already holds, or ask its next page, through the same queue as the grid.
+   */
+  more(key: string, press: MorePress): void {
+    if (press.kind === "reveal") {
+      this.shownCounts.set(key, press.shown);
+      this.publish();
+    } else if (press.kind === "page") {
+      this.pageOn(key, press.shown);
+    }
+  }
+
+  private pageOn(key: string, shown: number | null): void {
     const row = this.rows.get(key);
     if (!row || row.done) {
       return;
     }
-    this.enqueue(key, "page", [{ name: SKIP, value: String(row.offset) }]);
+    const held = this.pending.get(key);
+    if (held && held.epoch === this.epochOf(key)) {
+      return;
+    }
+    this.enqueue(key, "page", [{ name: SKIP, value: String(row.offset) }], shown);
     this.publish();
   }
 
-  private enqueue(key: string, kind: AskKind, extra: Extra[]): void {
+  private enqueue(key: string, kind: AskKind, extra: Extra[], shown: number | null = null): void {
     const held = this.pending.get(key);
     if (held && held.epoch === this.epochOf(key)) {
       return;
@@ -238,6 +271,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
       kind,
       epoch: this.epochOf(key),
       running: false,
+      shown,
       action: {
         type: "browse_catalog",
         addon: row.addon,
@@ -310,7 +344,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
         }
         return;
       }
-      this.failedAsks.set(task.key, extraOf(task.action));
+      this.failedAsks.set(task.key, { extra: extraOf(task.action), shown: task.shown });
       const row = this.rows.get(task.key);
       if (row) {
         this.rows.set(task.key, { ...row, failure: error });
@@ -344,14 +378,19 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     const next = rowWith(base, answer);
     this.rows.set(task.key, next);
     if (task.kind === "first") {
+      // A refreshed Catalog starts over: the old count would show a stale tail.
       this.pagedKeys.delete(task.key);
+      this.shownCounts.delete(task.key);
     } else if (next.metas.length > base.metas.length) {
       this.pagedKeys.add(task.key);
+      // A grid's page has no limit and shows everything read so far; a More
+      // press caps at the count it aimed for.
+      this.shownCounts.set(task.key, task.shown ?? next.metas.length);
     }
     if (answer.failure) {
       // The Addon could not answer the page itself, so the row says why and a
       // return repeats that request; a good page clears the record.
-      this.failedAsks.set(task.key, extraOf(task.action));
+      this.failedAsks.set(task.key, { extra: extraOf(task.action), shown: task.shown });
     } else {
       this.failedAsks.delete(task.key);
     }
@@ -363,6 +402,7 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     this.dropped.add(key);
     this.failedAsks.delete(key);
     this.pagedKeys.delete(key);
+    this.shownCounts.delete(key);
   }
 
   private publish(): void {
@@ -372,12 +412,14 @@ export class HomeStore extends SnapshotStore<HomeSnapshot> {
     const answered = new Set(this.answeredKeys);
     const paging = new Set(this.pending.keys());
     const paged = new Set(this.pagedKeys);
-    this.publishSnapshot({ rows, answered, paging, paged }, (previous) =>
+    const shown = new Map(this.shownCounts);
+    this.publishSnapshot({ rows, answered, paging, paged, shown }, (previous) =>
       rows.length === previous.rows.length &&
       rows.every((row, index) => row === previous.rows[index]) &&
       sameSet(previous.answered, answered) &&
       sameSet(previous.paging, paging) &&
-      sameSet(previous.paged, paged));
+      sameSet(previous.paged, paged) &&
+      sameMap(previous.shown, shown));
   }
 }
 

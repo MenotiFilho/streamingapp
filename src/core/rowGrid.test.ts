@@ -72,7 +72,7 @@ function row(overrides: Partial<Row> = {}): Row {
 function state(overrides: Partial<RowGridState> = {}): RowGridState {
   return {
     snapshot: SNAPSHOT,
-    home: { rows: [], answered: new Set(), paging: new Set(), paged: new Set() },
+    home: { rows: [], answered: new Set(), paging: new Set(), paged: new Set(), shown: new Map() },
     feeds: { rows: new Map(), reading: new Set() },
     search: { answers: new Map(), reading: new Set() },
     ...overrides,
@@ -86,6 +86,7 @@ function homeState(held: Row, reading = false): RowGridState {
       answered: new Set(),
       paging: new Set(reading ? [`${held.addon}/${held.type}/${held.id}`] : []),
       paged: new Set(),
+      shown: new Map(),
     },
   });
 }

@@ -325,12 +325,16 @@ to three genres separated by dots.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
-- **See all card**: the last item of a Home or Search row's track, in the shape
-  of its cards (208×312, or 400×225 in Continue watching): surface-2, radius 16, a
-  caret and **See all**. It is a control, so focus fills it white and it doesn't
-  scale. It is the arrows' and the D-pad's way to the row's grid. When no
-  Continue watching entry is playable it is that row's one stop, and Down from
-  the hero and Up from the first Catalog row go to it.
+- **More card**: the last item of a Home Catalog or Search row's track when more
+  cards remain or a next page can be asked (#412), in the shape of its posters
+  (208×312): surface-2, radius 16, a plus icon and **More**. It is a control, so
+  focus fills it white and it doesn't scale. While a page is on its way it dims,
+  reads *Reading…*, and ignores a second press; after a failure it shows a
+  counter-clockwise arrow and **Try again**, keeping the cards already read. A
+  press adds 20 cards in place — revealing held cards first, then asking the next
+  page — and disappears when nothing is left (Continue watching has no trailing
+  card). **See all** stays in the row header for the pointer and `Tab`.
+  *(Amended 2026-12-20; replaced the duplicate See all card.)*
 
 ### Controls
 
@@ -393,8 +397,8 @@ reveal and the Tab key work as they always did.
   cards with captions for Continue watching), between the full margins, so columns
   are added as the window widens. It opens on its first card, reads the next page
   as the scroll or the focus nears the end, and shares those pages with the row: a
-  Home row draws its first 20 Titles until its grid has read a later page, and all
-  it holds after. A failed page keeps the cards and offers the Addon notice. Back
+  Home row draws the count *More* reached (20 to start), or every card read once
+  its grid reads a later page. A failed page keeps the cards and offers the Addon notice. Back
   returns to the control that opened it.
 - **Addon notice**: a red-tinted row with the warning icon, *X did not answer*,
   the Host's reason verbatim, and Try again.
