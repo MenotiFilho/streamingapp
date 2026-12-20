@@ -696,13 +696,10 @@ fn a_stremio_that_errors_leaves_ended_tick_and_play_replacement_succeeding() {
 // --- TMDB identity sync (#416, ADR-0048) -------------------------------------
 
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
-const TMDB_FIND_MOVIE: &str =
-    "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_EXTERNAL_IDS_MOVIE: &str =
     "https://api.themoviedb.org/3/movie/603/external_ids?api_key=0123456789abcdef0123456789abcdef";
 const TMDB_EXTERNAL_IDS_SERIES: &str =
     "https://api.themoviedb.org/3/tv/1396/external_ids?api_key=0123456789abcdef0123456789abcdef";
-const TMDB_FIND_MOVIE_BODY: &str = include_str!("fixtures/tmdb-find-matrix.json");
 const TMDB_EXTERNAL_IDS_MOVIE_BODY: &str = include_str!("fixtures/tmdb-external-ids-matrix.json");
 const TMDB_EXTERNAL_IDS_SERIES_BODY: &str = include_str!("fixtures/tmdb-external-ids-bb.json");
 
@@ -961,16 +958,32 @@ fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
 }
 
 #[test]
-fn unlinked_pulled_item_links_via_tmdb_find_then_merges_without_refetching() {
+fn unlinked_pulled_item_links_via_external_ids_without_querying_unrelated_library_items() {
     let remote_movie = json!({
         "_id": "tt0133093", "name": "The Matrix", "type": "movie",
         "removed": false, "temp": false, "_mtime": REMOTE_ISO,
         "state": { "video_id": "tt0133093", "timeOffset": 1_200_000,
                    "duration": 8_160_000, "timesWatched": 0 }
     });
-    let stremio = Arc::new(account().holding(vec![remote_movie]));
+    let unrelated = |id: &str| {
+        json!({
+            "_id": id, "name": format!("Other {id}"), "type": "movie",
+            "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+            "state": { "video_id": id, "timeOffset": 50_000,
+                       "duration": 5_000_000, "timesWatched": 0 }
+        })
+    };
+    let stremio = Arc::new(account().holding(vec![
+        unrelated("tt0000001"),
+        unrelated("tt0000002"),
+        unrelated("tt0000003"),
+        remote_movie,
+        unrelated("tt0000004"),
+    ]));
     let store = Arc::new(InMemoryStore::new());
-    let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_FIND_MOVIE, TMDB_FIND_MOVIE_BODY));
+    let fetcher = Arc::new(
+        FixtureFetcher::new().serving(TMDB_EXTERNAL_IDS_MOVIE, TMDB_EXTERNAL_IDS_MOVIE_BODY),
+    );
     let (mut host, player, clock) =
         tmdb_host(store.clone(), fetcher.clone(), stremio.clone(), OLDER);
     host.dispatch(action(&json!({ "type": "set_tmdb_key", "key": TMDB_KEY })))
@@ -995,21 +1008,108 @@ fn unlinked_pulled_item_links_via_tmdb_find_then_merges_without_refetching() {
     assert_eq!(store.persisted_title_links().len(), 1);
     assert_eq!(store.persisted_title_links()[0].source_id, "tt0133093");
     assert_eq!(store.persisted_title_links()[0].tmdb_id, 603);
-    let find_calls = fetcher
-        .asked()
-        .into_iter()
-        .filter(|url| url == TMDB_FIND_MOVIE)
-        .count();
-    assert_eq!(find_calls, 1);
+    assert_eq!(
+        fetcher.asked(),
+        vec![TMDB_EXTERNAL_IDS_MOVIE.to_owned()],
+        "must resolve only the one unlinked local TMDB entry, never per remote library item"
+    );
 
-    // Second pull reuses the kept link with no second /find call.
+    // Second pull reuses the kept link with no second TMDB call.
     host.pull_remote();
-    let find_calls_after = fetcher
-        .asked()
-        .into_iter()
-        .filter(|url| url == TMDB_FIND_MOVIE)
-        .count();
-    assert_eq!(find_calls_after, 1);
+    assert_eq!(fetcher.asked().len(), 1);
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn movie_and_series_sharing_a_tmdb_number_sync_independently() {
+    // TMDB movie and TV namespaces overlap (e.g. movie 1396 vs TV 1396).
+    let remote_movie = json!({
+        "_id": "tt0099999", "name": "Movie 1396", "type": "movie",
+        "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+        "state": { "video_id": "tt0099999", "timeOffset": 400_000,
+                   "duration": 6_000_000, "timesWatched": 0 }
+    });
+    let remote_series = remote("tt0903747:1:1", 900_000, &[]);
+    let stremio = Arc::new(account().holding(vec![remote_movie, remote_series]));
+    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![
+        TitleLink::whole("movie", "tt0099999", host_core::TmdbId(1396)),
+        TitleLink::whole("series", "tt0903747", host_core::TmdbId(1396)),
+    ]));
+    let (mut host, player, clock) = tmdb_host(
+        store,
+        Arc::new(FixtureFetcher::new()),
+        stremio.clone(),
+        OLDER,
+    );
+
+    // Play movie tmdb:1396, then series tmdb:1396:1:1.
+    host.dispatch(action(&json!({
+        "type": "play_stream",
+        "video": { "type": "movie", "id": "tmdb:1396" },
+        "addon": SERIES_ID,
+        "title": { "addon": null, "id": "tmdb:1396", "type": "movie",
+                   "name": "Movie 1396", "poster": null },
+        "stream": { "name": "1080p",
+                    "playback": { "kind": "direct", "url": EPISODE } },
+    })))
+    .expect("movie plays");
+    player.now_reporting(Observation::playing(100.0, 6000.0));
+    clock.set(OLDER + 10);
+    host.sample().expect("movie progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("movie stops");
+
+    play_tmdb_episode(&mut host, "tmdb:1396:1:1");
+    player.now_reporting(Observation::playing(200.0, 2820.0));
+    clock.set(OLDER + 20);
+    host.sample().expect("series progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("series stops");
+
+    // Pull merges each into its own type without cross-contamination.
+    sign_in_host(&mut host);
+    let snap = host.snapshot();
+    let movie = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.title.r#type() == "movie" && e.title.id() == "tmdb:1396")
+        .expect("movie entry");
+    let series = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.title.r#type() == "series" && e.title.id() == "tmdb:1396")
+        .expect("series entry");
+    assert_eq!(movie.position, Some(400.0));
+    assert_eq!(series.position, Some(900.0));
+
+    // Push series tmdb:1396 writes only to tt0903747, never tt0099999.
+    clock.set(NEWER);
+    play_tmdb_episode(&mut host, "tmdb:1396:1:1");
+    player.now_reporting(Observation::playing(1500.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("series progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("series stops and pushes");
+
+    let stored = stremio.stored();
+    let series_remote = RemoteItem::parse(
+        stored
+            .iter()
+            .find(|v| v["_id"] == "tt0903747")
+            .cloned()
+            .expect("tt0903747"),
+    )
+    .unwrap();
+    let movie_remote = RemoteItem::parse(
+        stored
+            .iter()
+            .find(|v| v["_id"] == "tt0099999")
+            .cloned()
+            .expect("tt0099999"),
+    )
+    .unwrap();
+    assert_eq!(series_remote.offset_seconds(), Some(1500.0));
+    assert_eq!(movie_remote.offset_seconds(), Some(400.0));
     assert_no_tmdb_written(&stremio);
 }
 

@@ -5,13 +5,15 @@
 > while the Stremio account names its items by IMDb (`tt...`) ids:
 > - **Pull** matches each account item to the local Title through the kept
 >   `title_links` table (scoped by `type`), falling back to direct id match for
->   legacy or unmapped Titles. Where no link is kept yet and an unlinked `tmdb:`
->   Watch progress entry of the same type exists, pull reuses TMDB `/find`
->   (`HostView::tmdb_find` + `HostView::keep_tmdb_link`) — no new network path.
-> - **Push** maps a TMDB Title back to its kept `tt...` id (or learns it once
->   via `HostView::tmdb_imdb` / `/external_ids`). A Title with no `tt` id is
->   skipped without error, and a guard rejects any `tmdb:` title id, `video_id`,
->   or bitfield anchor before writing to the account.
+>   legacy or unmapped Titles. Before scanning a pulled library, any local
+>   `tmdb:` Watch progress entry that has no kept `tt...` link yet is resolved
+>   once via `HostView::tmdb_imdb` (`/external_ids`) so unrelated Stremio
+>   library items never trigger TMDB `/find` requests.
+> - **Push** scopes the Title by `(type, id)` (since TMDB movie and TV ids are
+>   separate namespaces) and maps a TMDB Title back to its kept `tt...` id (or
+>   learns it once via `HostView::tmdb_imdb` / `/external_ids`). A Title with
+>   no `tt` id is skipped without error, and a guard rejects any `tmdb:` title
+>   id, `video_id`, or bitfield anchor before writing to the account.
 > - **Watched bitfield order** for TMDB series comes from the Title's own TMDB
 >   Videos (cached copy first, else `HostView::read_discovered`), respelled to
 >   `{imdb}:{season}:{episode}` from `(season, episode)` rather than from a
