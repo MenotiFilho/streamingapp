@@ -5,7 +5,6 @@ import type { Destination } from "../core/destinations";
 import { explain } from "../core/errors";
 import { addonLabel, continueArt, featuredRow } from "../core/home";
 import {
-  HOME_RAIL_ITEMS,
   MARQUEE_HERO_SLIDES,
   heroDisplayFor,
   heroWatchIntent,
@@ -23,6 +22,7 @@ import {
 } from "../core/homeProgramme";
 import { cardName, progressOf, resumable } from "../core/library";
 import type { NewLevel } from "../core/navigation";
+import { homeRailItems, offersSeeAll } from "../core/rowGrid";
 import type { Session, SessionState } from "../core/session";
 import type { ContinueEntry, MetaPreview } from "../core/wire";
 import { BrandMark } from "../kit/BrandMark";
@@ -30,10 +30,10 @@ import { EmptyState } from "../kit/EmptyState";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneCardCaption } from "../kit/phone/PhoneCardCaption";
 import { PhoneHero } from "../kit/phone/PhoneHero";
-import { PhonePoster } from "../kit/phone/PhonePoster";
 import { PhoneRowHeader } from "../kit/phone/PhoneRowHeader";
 import { PhoneWideCard } from "../kit/phone/PhoneWideCard";
-import { titleLevel, titleLevelOf, type RemotePayload } from "./levels";
+import { PosterSlot } from "./PosterSlot";
+import { continueLevel, rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
 
 export type HomeProps = {
   session: Session;
@@ -46,7 +46,7 @@ const COMPACT_SCROLL_THRESHOLD = 420;
 
 export function Home({ session, state, push, choose }: HomeProps) {
   const snapshot = state.snapshot;
-  const { rows, answered } = useSyncExternalStore(
+  const { rows, answered, paged } = useSyncExternalStore(
     session.home.subscribe,
     session.home.getSnapshot,
   );
@@ -145,14 +145,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
   const empty = marqueeHomeEmptyState(snapshot, catalogs.length);
 
   const openContinue = (entry: ContinueEntry) => {
-    push(
-      titleLevel({
-        addon: entry.title.addon,
-        id: entry.title.id,
-        type: entry.title.type,
-        name: entry.title.name,
-      }),
-    );
+    push(continueLevel(entry));
   };
 
   const openMeta = (addon: string, meta: MetaPreview) => {
@@ -250,7 +243,14 @@ export function Home({ session, state, push, choose }: HomeProps) {
               data-testid="remote-continue"
             >
               <div className="mq-remote-row-head">
-                <PhoneRowHeader title="Continue watching" />
+                <PhoneRowHeader
+                  title="Continue watching"
+                  onSeeAll={
+                    offersSeeAll(continueWatching.length)
+                      ? () => push(rowGridLevel({ kind: "continue" }, "Continue watching"))
+                      : undefined
+                  }
+                />
               </div>
               <div className="mq-remote-track mq-remote-track--wide">
                 {continueWatching.map((entry) => {
@@ -297,7 +297,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
             const rowKey = keyOf(row);
             const failure = row.failure;
             const source = addonLabel(snapshot, row.addon);
-            const items = row.metas.slice(0, HOME_RAIL_ITEMS);
+            const items = homeRailItems(row, paged.has(rowKey));
             const isAnswered = answered.has(rowKey);
 
             return (
@@ -307,43 +307,36 @@ export function Home({ session, state, push, choose }: HomeProps) {
                 data-testid={`remote-row-${rowKey}`}
               >
                 <div className="mq-remote-row-head">
-                  <PhoneRowHeader title={row.name} source={source} />
+                  <PhoneRowHeader
+                    title={row.name}
+                    source={source}
+                    onSeeAll={
+                      offersSeeAll(row.metas.length)
+                        ? () =>
+                            push(
+                              rowGridLevel(
+                                { kind: "home", rowKey, name: row.name },
+                                `${row.name} (${source})`,
+                              ),
+                            )
+                        : undefined
+                    }
+                  />
                 </div>
 
                 {items.length > 0 ? (
                   <div className="mq-remote-track">
-                    {items.map((meta) => {
-                      const watched = watchedFilmKeys.has(`${meta.type}:${meta.id}`);
-                      const unplayable = state.unplayable.has(meta.id);
-                      return (
-                        <div
-                          key={meta.id}
-                          className="mq-remote-poster-slot"
-                          data-watched={watched || undefined}
-                          data-unplayable={unplayable || undefined}
-                        >
-                          <PhonePoster
-                            name={meta.name}
-                            poster={meta.poster}
-                            testId={`card-${row.addon}-${meta.id}`}
-                            onPress={() => openMeta(row.addon, meta)}
-                          />
-                          {unplayable ? (
-                            <span className="mq-remote-poster-badge" aria-hidden="true">
-                              Unplayable
-                            </span>
-                          ) : watched ? (
-                            <span
-                              className="mq-remote-poster-badge"
-                              data-tone="accent"
-                              aria-hidden="true"
-                            >
-                              Watched
-                            </span>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                    {items.map((meta) => (
+                      <PosterSlot
+                        key={meta.id}
+                        name={meta.name}
+                        poster={meta.poster}
+                        testId={`card-${row.addon}-${meta.id}`}
+                        watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                        unplayable={state.unplayable.has(meta.id)}
+                        onPress={() => openMeta(row.addon, meta)}
+                      />
+                    ))}
                   </div>
                 ) : null}
 
