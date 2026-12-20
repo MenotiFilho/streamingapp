@@ -229,6 +229,20 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test("inline ARM switch sends set_arm_enabled", async () => {
+    const { host } = mount({ snapshot: WITH_SETTINGS });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    const row = screen.getByTestId("pref-row-arm-enabled");
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(host.asked("set_arm_enabled")).toEqual([
+        { type: "set_arm_enabled", enabled: false },
+      ]),
+    );
+  });
+
   test("Subtitle languages sub-level shows Following the file, renders Add a language inline, and Escape pops the sub-level", async () => {
     const { host } = mount({
       snapshot: {

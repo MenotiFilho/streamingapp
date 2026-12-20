@@ -98,6 +98,10 @@ pub enum Action {
     ///
     /// A preference of the Host's, shared by every client (#302, #314).
     SetAutoplay { autoplay: bool },
+    /// Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+    /// up through ARM when a Title is opened (ADR-0049). Links already kept
+    /// still work when switched off.
+    SetArmEnabled { enabled: bool },
     /// Stop the countdown Autoplay is running, and nothing else: the preference
     /// stays as it is, and the Host stays on the ended state.
     ///
@@ -455,6 +459,7 @@ action_spellings! {
     Action::SetTorrentCache { .. } => "set_torrent_cache",
     Action::SetUpNextPlayback { .. } => "set_up_next_playback",
     Action::SetAutoplay { .. } => "set_autoplay",
+    Action::SetArmEnabled { .. } => "set_arm_enabled",
     Action::CancelAutoplay => "cancel_autoplay",
     Action::SetFeaturedCatalog { .. } => "set_featured_catalog",
     Action::ClearFeaturedCatalog => "clear_featured_catalog",
@@ -560,6 +565,7 @@ impl Action {
             | Self::SetTorrentCache { .. }
             | Self::SetUpNextPlayback { .. }
             | Self::SetAutoplay { .. }
+            | Self::SetArmEnabled { .. }
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -630,6 +636,7 @@ impl Action {
                 Ok(ValidatedAction::SetUpNextPlayback(playback))
             }
             Action::SetAutoplay { autoplay } => Ok(ValidatedAction::SetAutoplay(autoplay)),
+            Action::SetArmEnabled { enabled } => Ok(ValidatedAction::SetArmEnabled(enabled)),
             Action::CancelAutoplay => Ok(ValidatedAction::CancelAutoplay),
             Action::SetFeaturedCatalog { addon, catalog } => {
                 let addon = AddonId::parse(&addon)?;
@@ -934,6 +941,8 @@ pub enum ValidatedAction {
     SetUpNextPlayback(UpNextPlayback),
     /// Whether the Host advances on its own when an episode's Stream ends.
     SetAutoplay(bool),
+    /// Whether anime ids may be looked up through ARM (ADR-0049).
+    SetArmEnabled(bool),
     /// Stop the running Autoplay countdown, keeping the preference.
     CancelAutoplay,
     /// A Catalog the owner marked as the featured one, with both halves judged
@@ -1112,6 +1121,7 @@ impl ValidatedAction {
             | Self::SetTorrentCache(_)
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
+            | Self::SetArmEnabled(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1176,6 +1186,7 @@ impl ValidatedAction {
             | Self::SetTorrentCache(_)
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
+            | Self::SetArmEnabled(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -2643,6 +2654,7 @@ mod tests {
         r#"{"type":"set_torrent_cache","megabytes":2000}"#,
         r#"{"type":"set_up_next_playback","playback":"picker"}"#,
         r#"{"type":"set_autoplay","autoplay":false}"#,
+        r#"{"type":"set_arm_enabled","enabled":false}"#,
         r#"{"type":"cancel_autoplay"}"#,
         r#"{"type":"set_featured_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"}}"#,
         r#"{"type":"clear_featured_catalog"}"#,

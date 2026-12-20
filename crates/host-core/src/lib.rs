@@ -37,6 +37,7 @@
 
 mod action;
 mod addon;
+mod arm;
 mod autoplay;
 mod background;
 mod cache;
@@ -86,6 +87,7 @@ pub use addon::{
     Manifest, ManifestError, ManifestUrl, Resource, MAX_ITEMS, MAX_MANIFEST_BYTES, MAX_STRING_LEN,
     MAX_URL_LEN,
 };
+pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
 pub use background::{FixtureRevisions, RevisionSink};
 pub use catalog::{CacheHints, CatalogError, CatalogRow, MetaPreview, Page, MAX_CATALOG_BYTES};

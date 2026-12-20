@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId, Manifest, MAX_ITEMS};
+use crate::arm::{self, AnimeSource, ArmMisses};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
 use crate::catalog::{CatalogRow, MetaPreview, Page};
@@ -44,8 +45,8 @@ use crate::stremio::StremioApi;
 use crate::title_cache::{CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource};
 use crate::title_link::{TitleLink, TitleLinks};
 use crate::title_open::{
-    as_tmdb_identity, cache_unmapped_fallback, fallback_source, plan_open, CacheState,
-    FallbackSource, OpenIdKind, OpenPlan,
+    as_tmdb_identity, as_tmdb_identity_for_season, cache_unmapped_fallback, fallback_source,
+    plan_open, CacheState, FallbackSource, OpenIdKind, OpenPlan,
 };
 use crate::tmdb;
 
@@ -68,6 +69,11 @@ pub(crate) struct HostViewShared {
     /// Kept links between outside ids and TMDB records, shared with the Host
     /// and every view (ADR-0048).
     pub(crate) title_links: Arc<Mutex<TitleLinks>>,
+    /// Kept confirmed ARM misses, shared with the Host and every view
+    /// (ADR-0049).
+    pub(crate) arm_misses: Arc<Mutex<ArmMisses>>,
+    /// Whether anime ids may be looked up through ARM, frozen with this view.
+    pub(crate) arm_enabled: bool,
     /// The work waiting to run outside the change lock. Shared so that a stale
     /// open, which resolves in a view, can hand a refresh to the Host's one
     /// queue (ADR-0038 §2).
@@ -116,6 +122,11 @@ pub struct HostView {
     /// Kept links between outside ids and TMDB records, shared with the Host
     /// and every view (ADR-0048).
     title_links: Arc<Mutex<TitleLinks>>,
+    /// Kept confirmed ARM misses, shared with the Host and every view
+    /// (ADR-0049).
+    arm_misses: Arc<Mutex<ArmMisses>>,
+    /// Whether anime ids may be looked up through ARM, frozen with this view.
+    arm_enabled: bool,
     /// The Host's background queue. A stale open pushes a refresh and answers
     /// the cached copy; the door runs the queue outside the change lock
     /// (ADR-0038 §2).
@@ -205,6 +216,8 @@ impl HostView {
             stremio: shared.stremio,
             titles: shared.titles,
             title_links: shared.title_links,
+            arm_misses: shared.arm_misses,
+            arm_enabled: shared.arm_enabled,
             background: shared.background,
             clock: shared.clock,
             watch: shared.watch,
@@ -440,6 +453,7 @@ impl HostView {
             | ValidatedAction::SetTorrentCache(_)
             | ValidatedAction::SetUpNextPlayback(_)
             | ValidatedAction::SetAutoplay(_)
+            | ValidatedAction::SetArmEnabled(_)
             | ValidatedAction::CancelAutoplay
             | ValidatedAction::SetFeaturedCatalog { .. }
             | ValidatedAction::ClearFeaturedCatalog
@@ -654,6 +668,29 @@ impl HostView {
             .imdb_for_tmdb(kind.as_protocol(), id)
     }
 
+    /// Look up a kept link for an anime id (including season-scoped links).
+    fn anime_link_for(&self, r#type: &str, id: &str) -> Option<TitleLink> {
+        self.title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .link_for(r#type, id)
+    }
+
+    /// Look up an anime id in `source` for a TMDB record (exact season only for
+    /// series; whole-title for movies).
+    fn anime_id_for_tmdb(
+        &self,
+        kind: tmdb::Kind,
+        id: tmdb::TmdbId,
+        source: AnimeSource,
+        season: Option<u32>,
+    ) -> Option<String> {
+        self.title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .anime_for_tmdb(kind.as_protocol(), id, source, season)
+    }
+
     /// Keep a whole-title link from an IMDb id to a TMDB record.
     pub(crate) fn keep_tmdb_link(&self, kind: tmdb::Kind, imdb: String, id: tmdb::TmdbId) {
         self.title_links
@@ -662,7 +699,49 @@ impl HostView {
             .keep(TitleLink::whole(kind.as_protocol(), imdb, id));
     }
 
-    /// The one Host path for opening a Title from a Catalog card (ADR-0048).
+    /// Keep the links returned by an ARM hit and clear any expired misses for
+    /// those ids.
+    fn keep_arm_answer(&self, kind: tmdb::Kind, requested_id: &str, answer: &arm::ArmAnswer) {
+        let r#type = kind.as_protocol();
+        let mut links = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned");
+        let mut misses = self
+            .arm_misses
+            .lock()
+            .expect("the ARM misses are not poisoned");
+
+        links.keep(TitleLink {
+            r#type: r#type.to_owned(),
+            source_id: requested_id.to_owned(),
+            tmdb_id: answer.tmdb_id.0,
+            tmdb_season: answer.tmdb_season,
+        });
+        misses.clear(r#type, requested_id);
+
+        for sibling in &answer.anime_ids {
+            let sibling_id = sibling.to_source_id();
+            if sibling_id != requested_id && links.link_for(r#type, &sibling_id).is_none() {
+                links.keep(TitleLink {
+                    r#type: r#type.to_owned(),
+                    source_id: sibling_id.clone(),
+                    tmdb_id: answer.tmdb_id.0,
+                    tmdb_season: answer.tmdb_season,
+                });
+            }
+            misses.clear(r#type, &sibling_id);
+        }
+
+        if let Some(imdb) = &answer.imdb {
+            if links.link_for(r#type, imdb).is_none() {
+                links.keep(TitleLink::whole(r#type, imdb.clone(), answer.tmdb_id));
+            }
+        }
+    }
+
+    /// The one Host path for opening a Title from a Catalog card (ADR-0048,
+    /// ADR-0049).
     fn open_title_answer(
         &self,
         addon: &AddonId,
@@ -672,7 +751,13 @@ impl HostView {
     ) -> Result<Answer, ActionError> {
         let now = self.clock.now_millis();
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
-        let kept_link = self.tmdb_link_for(&asked.r#type, &asked.id);
+        let (kept_link, kept_season) = match id_kind {
+            OpenIdKind::Anime => match self.anime_link_for(&asked.r#type, &asked.id) {
+                Some(link) => (tmdb::TmdbId::from_number(link.tmdb_id), link.tmdb_season),
+                None => (None, None),
+            },
+            _ => (self.tmdb_link_for(&asked.r#type, &asked.id), None),
+        };
         let known_tmdb = match id_kind {
             OpenIdKind::Tmdb(id) => Some(id),
             _ => kept_link,
@@ -692,10 +777,19 @@ impl HostView {
             Some(_) => CacheState::Stale,
         };
         let has_key = self.tmdb_credential().is_some();
+        let arm_miss_fresh = id_kind == OpenIdKind::Anime
+            && known_tmdb.is_none()
+            && self
+                .arm_misses
+                .lock()
+                .expect("the ARM misses are not poisoned")
+                .is_fresh_miss(&asked.r#type, &asked.id, now);
         let plan = plan_open(
             id_kind,
             kept_link,
             has_key,
+            self.arm_enabled,
+            arm_miss_fresh,
             cache_state(&tmdb_cached),
             cache_state(&addon_cached),
         );
@@ -713,22 +807,24 @@ impl HostView {
             }
             OpenPlan::OpenTmdb { id } => {
                 let Some(kind) = kind else {
-                    return self.open_fallback_required(addon, asked, preview, None);
+                    return self.open_fallback_required(addon, asked, preview, None, None);
                 };
                 match self.read_discovered(id, kind, None) {
                     Ok(read) => {
                         self.keep_title(&read, None, now);
                         Ok(Answer::Title(Box::new(read.title)))
                     }
-                    Err(err) => match self.fallback_title(addon, asked, preview, Some(id)) {
-                        Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                        None => Err(err),
-                    },
+                    Err(err) => {
+                        match self.fallback_title(addon, asked, preview, Some(id), kept_season) {
+                            Some((title, _)) => Ok(Answer::Title(Box::new(title))),
+                            None => Err(err),
+                        }
+                    }
                 }
             }
             OpenPlan::FindThenTmdb => {
                 let Some(kind) = kind else {
-                    return self.open_fallback_required(addon, asked, preview, None);
+                    return self.open_fallback_required(addon, asked, preview, None, None);
                 };
                 match self.tmdb_find(kind, &asked.id) {
                     Ok(Some(id)) => {
@@ -739,7 +835,7 @@ impl HostView {
                                 Ok(Answer::Title(Box::new(read.title)))
                             }
                             Err(err) => {
-                                match self.fallback_title(addon, asked, preview, Some(id)) {
+                                match self.fallback_title(addon, asked, preview, Some(id), None) {
                                     Some((title, _)) => Ok(Answer::Title(Box::new(title))),
                                     None => Err(err),
                                 }
@@ -750,7 +846,7 @@ impl HostView {
                         // Definitive "no record" (including a type mismatch):
                         // fall back and cache an Addon's meta as unmapped.
                         let (title, from_addon_meta) =
-                            self.open_fallback_with_source(addon, asked, preview, None)?;
+                            self.open_fallback_with_source(addon, asked, preview, None, None)?;
                         if cache_unmapped_fallback(None, false, from_addon_meta) {
                             self.keep_title(
                                 &KeptTitle {
@@ -768,13 +864,14 @@ impl HostView {
                     Err(err) => {
                         // TMDB outage: fall back without caching as unmapped so
                         // a later open retries `/find`.
-                        match self.fallback_title(addon, asked, preview, None) {
+                        match self.fallback_title(addon, asked, preview, None, None) {
                             Some((title, _)) => Ok(Answer::Title(Box::new(title))),
                             None => Err(err),
                         }
                     }
                 }
             }
+            OpenPlan::ArmThenTmdb => self.arm_then_open(addon, asked, preview, revisions, now),
             OpenPlan::ReturnAddonCached { refresh } => {
                 let cached = addon_cached.expect("ReturnAddonCached requires an Addon cached copy");
                 if refresh {
@@ -791,7 +888,7 @@ impl HostView {
             }
             OpenPlan::Fallback => {
                 let (title, from_addon_meta) =
-                    self.open_fallback_with_source(addon, asked, preview, None)?;
+                    self.open_fallback_with_source(addon, asked, preview, None, None)?;
                 if cache_unmapped_fallback(None, false, from_addon_meta) {
                     self.keep_title(
                         &KeptTitle {
@@ -805,6 +902,101 @@ impl HostView {
                     );
                 }
                 Ok(Answer::Title(Box::new(title)))
+            }
+        }
+    }
+
+    /// Resolve a whole-title anime id through ARM, then open its TMDB record
+    /// (reusing a cached TMDB copy if already held, e.g. from another season).
+    fn arm_then_open(
+        &self,
+        addon: &AddonId,
+        asked: &TitleRef,
+        preview: Option<&MetaPreview>,
+        revisions: Option<&Arc<dyn RevisionSink>>,
+        now: i64,
+    ) -> Result<Answer, ActionError> {
+        let (Some(kind), Some(anime_id)) = (
+            tmdb::Kind::parse(&asked.r#type),
+            arm::AnimeId::parse(&asked.id),
+        ) else {
+            return self.open_fallback_required(addon, asked, preview, None, None);
+        };
+
+        let url = anime_id.arm_url();
+        let body = match self.fetcher.fetch(&url) {
+            Ok(body) => body,
+            Err(error) => {
+                // Outage: never keep as a miss and never cache an unmapped
+                // fallback so the next open retries ARM.
+                let err = arm_failure(error);
+                return match self.fallback_title(addon, asked, preview, None, None) {
+                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
+                    None => Err(err),
+                };
+            }
+        };
+
+        match arm::read_arm(&body, kind) {
+            Ok(Some(answer)) => {
+                self.keep_arm_answer(kind, &asked.id, &answer);
+                let id = answer.tmdb_id;
+                if let Some(mut cached) = self.cached_for_tmdb(id, kind, now) {
+                    if !cached.is_fresh(now) {
+                        self.queue_refresh(Work::Discovered { id, kind }, &cached, revisions);
+                    }
+                    as_tmdb_identity(&mut cached.title, id);
+                    return Ok(Answer::Title(Box::new(cached.title)));
+                }
+                match self.read_discovered(id, kind, None) {
+                    Ok(read) => {
+                        self.keep_title(&read, None, now);
+                        Ok(Answer::Title(Box::new(read.title)))
+                    }
+                    Err(err) => match self.fallback_title(
+                        addon,
+                        asked,
+                        preview,
+                        Some(id),
+                        answer.tmdb_season,
+                    ) {
+                        Some((title, _)) => Ok(Answer::Title(Box::new(title))),
+                        None => Err(err),
+                    },
+                }
+            }
+            Ok(None) => {
+                // Definitive miss: record for the TTL and fall back.
+                self.arm_misses
+                    .lock()
+                    .expect("the ARM misses are not poisoned")
+                    .keep(kind.as_protocol(), &asked.id, now);
+                let (title, from_addon_meta) =
+                    self.open_fallback_with_source(addon, asked, preview, None, None)?;
+                if cache_unmapped_fallback(None, false, from_addon_meta) {
+                    self.keep_title(
+                        &KeptTitle {
+                            title: title.clone(),
+                            source: TitleSource::Addon,
+                            status: None,
+                            next_episode: None,
+                        },
+                        None,
+                        now,
+                    );
+                }
+                Ok(Answer::Title(Box::new(title)))
+            }
+            Err(error) => {
+                // Malformed body is treated like an outage: never kept as a
+                // miss, never cached as unmapped.
+                let err = ActionError::Fetch {
+                    detail: error.to_string(),
+                };
+                match self.fallback_title(addon, asked, preview, None, None) {
+                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
+                    None => Err(err),
+                }
             }
         }
     }
@@ -837,8 +1029,9 @@ impl HostView {
         asked: &TitleRef,
         preview: Option<&MetaPreview>,
         known_tmdb: Option<tmdb::TmdbId>,
+        known_season: Option<u32>,
     ) -> Option<(Title, bool)> {
-        self.fallback_title_inner(addon, asked, preview, known_tmdb)
+        self.fallback_title_inner(addon, asked, preview, known_tmdb, known_season)
             .0
     }
 
@@ -848,6 +1041,7 @@ impl HostView {
         asked: &TitleRef,
         preview: Option<&MetaPreview>,
         known_tmdb: Option<tmdb::TmdbId>,
+        known_season: Option<u32>,
     ) -> (Option<(Title, bool)>, Option<ActionError>) {
         let now = self.clock.now_millis();
         // 1. Source Addon's meta if configured, enabled, and answers `meta`.
@@ -892,7 +1086,7 @@ impl HostView {
         // Keep the link's TMDB identity when one is known so Watch progress
         // started from a fallback page never creates a second identity.
         if let Some(id) = known_tmdb {
-            as_tmdb_identity(&mut title, id);
+            as_tmdb_identity_for_season(&mut title, id, known_season);
         }
         (Some((title, from_addon_meta)), addon_error)
     }
@@ -903,8 +1097,9 @@ impl HostView {
         asked: &TitleRef,
         preview: Option<&MetaPreview>,
         known_tmdb: Option<tmdb::TmdbId>,
+        known_season: Option<u32>,
     ) -> Result<Answer, ActionError> {
-        self.open_fallback_with_source(addon, asked, preview, known_tmdb)
+        self.open_fallback_with_source(addon, asked, preview, known_tmdb, known_season)
             .map(|(title, _)| Answer::Title(Box::new(title)))
     }
 
@@ -914,8 +1109,10 @@ impl HostView {
         asked: &TitleRef,
         preview: Option<&MetaPreview>,
         known_tmdb: Option<tmdb::TmdbId>,
+        known_season: Option<u32>,
     ) -> Result<(Title, bool), ActionError> {
-        let (found, addon_error) = self.fallback_title_inner(addon, asked, preview, known_tmdb);
+        let (found, addon_error) =
+            self.fallback_title_inner(addon, asked, preview, known_tmdb, known_season);
         if let Some(result) = found {
             return Ok(result);
         }
@@ -1871,10 +2068,12 @@ impl HostView {
         };
 
         let kind = tmdb_video.kind;
+        let season = tmdb_video.at.map(|(season, _)| season);
+        let episode = tmdb_video.at.map(|(_, episode)| episode);
         // Which spelling each enabled Addon that offers the resource wants,
         // settled before anything is resolved: an Addon with no `stream`
         // resource — or one switched off by the owner — is never worth an
-        // `/external_ids` ask (ADR-0020, ADR-0044 §2).
+        // `/external_ids` ask (ADR-0020, ADR-0044 §2, ADR-0049).
         let spelled: Vec<(&Addon, Option<Spelling>)> = self
             .addons
             .iter()
@@ -1891,7 +2090,7 @@ impl HostView {
 
         let wants_imdb = spelled
             .iter()
-            .any(|(_, spelling)| *spelling == Some(Spelling::Imdb));
+            .any(|(_, spelling)| matches!(spelling, Some(Spelling::Imdb { .. })));
         let imdb = wants_imdb
             .then(|| self.tmdb_imdb(kind, tmdb_video.id))
             .flatten();
@@ -1899,16 +2098,34 @@ impl HostView {
         spelled
             .into_iter()
             .map(|(addon, spelling)| {
+                let anime_request = |sources: &[AnimeSource]| -> Option<ResourceRequest> {
+                    for source in sources {
+                        if let Some(source_id) =
+                            self.anime_id_for_tmdb(kind, tmdb_video.id, *source, season)
+                        {
+                            let id = anime_episode_spelling(&source_id, episode);
+                            return Some(ResourceRequest::new(resource, &video.r#type, id));
+                        }
+                    }
+                    None
+                };
                 let requested = match (spelling, imdb.as_deref()) {
                     (Some(Spelling::Tmdb), _) => Some(plain(video)),
-                    (Some(Spelling::Imdb), Some(imdb)) => Some(ResourceRequest::new(
+                    (Some(Spelling::Imdb { .. }), Some(imdb)) => Some(ResourceRequest::new(
                         resource,
                         &video.r#type,
                         episode_spelling(imdb, tmdb_video.at),
                     )),
-                    // A spelling this Host could not build — the IMDb id TMDB
-                    // does not keep, or an Addon that declared neither — is an
-                    // Addon that is not asked.
+                    // When an Addon declares both `tt` and an anime prefix,
+                    // fall back to the kept anime link if TMDB carries no IMDb
+                    // id.
+                    (Some(Spelling::Imdb { anime_fallback }), None) => {
+                        anime_request(&anime_fallback)
+                    }
+                    (Some(Spelling::Anime(sources)), _) => anime_request(&sources),
+                    // A spelling this Host could not build — missing IMDb id,
+                    // unknown season for an anime link, or an Addon declaring
+                    // none of these families — is an Addon that is not asked.
                     _ => None,
                 };
 
@@ -2086,32 +2303,39 @@ fn title_from_preview(addon: &AddonId, asked: &TitleRef, preview: &MetaPreview) 
 }
 
 /// How one Addon's manifest says a TMDB-keyed Video is spelled to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Spelling {
     /// `tmdb:<id>`, or `tmdb:<id>:<season>:<episode>`: the id the client
     /// named, which needs no second ask.
     Tmdb,
     /// `tt…`, or `tt…:<season>:<episode>`: TMDB's `/external_ids` answer,
-    /// re-spelled.
-    Imdb,
+    /// re-spelled; falls back to kept anime links when TMDB carries no IMDb id.
+    Imdb { anime_fallback: Vec<AnimeSource> },
+    /// `<anime_prefix>:<id>`, or `<anime_prefix>:<id>:<episode>`: kept ARM
+    /// link for the exact season (or whole-title for a movie).
+    Anime(Vec<AnimeSource>),
 }
 
 /// The spelling an Addon's declared id prefixes ask for, where it declares one.
 ///
-/// `tmdb:` is preferred where an Addon declares both spellings, because it is
-/// the id in hand and the `tt` one is a network hop. An Addon that declares
-/// neither family — including one that declares nothing at all, which the
-/// protocol reads as "every id" — is not asked: which of two namespaces to
-/// guess is not the Host's to guess, and the ADR says the group is empty
-/// (ADR-0020).
+/// `tmdb:` is preferred where an Addon declares it, then `tt`, then declared
+/// anime prefixes (`kitsu`, `mal`, `anilist`, `anidb`). An Addon that declares
+/// none of these families — including one that declares nothing at all — is
+/// not asked (ADR-0020, ADR-0049).
 fn spelling_of(prefixes: &[String]) -> Option<Spelling> {
     if prefixes.iter().any(|prefix| prefix.starts_with("tmdb")) {
-        Some(Spelling::Tmdb)
-    } else if prefixes.iter().any(|prefix| prefix == "tt") {
-        Some(Spelling::Imdb)
-    } else {
-        None
+        return Some(Spelling::Tmdb);
     }
+    let anime = arm::declared_anime_sources(prefixes);
+    if prefixes.iter().any(|prefix| prefix == "tt") {
+        return Some(Spelling::Imdb {
+            anime_fallback: anime,
+        });
+    }
+    if !anime.is_empty() {
+        return Some(Spelling::Anime(anime));
+    }
+    None
 }
 
 /// The id an Addon keyed by `tt` is asked an episode by: TMDB's IMDb id with
@@ -2120,6 +2344,28 @@ fn episode_spelling(imdb: &str, at: Option<(u32, u32)>) -> String {
     match at {
         Some((season, episode)) => format!("{imdb}:{season}:{episode}"),
         None => imdb.to_owned(),
+    }
+}
+
+/// The id an Addon keyed by an anime prefix is asked for: `<source_id>:<ep>`
+/// for a series episode, or `<source_id>` for a film.
+fn anime_episode_spelling(source_id: &str, episode: Option<u32>) -> String {
+    match episode {
+        Some(episode) => format!("{source_id}:{episode}"),
+        None => source_id.to_owned(),
+    }
+}
+
+/// Why an ARM call failed, in ARM's name.
+fn arm_failure(error: FetchError) -> ActionError {
+    ActionError::Fetch {
+        detail: match error {
+            FetchError::Status { status } => format!("ARM answered with status {status}"),
+            FetchError::Unreachable { detail } => format!("ARM could not be reached: {detail}"),
+            FetchError::Body { detail } => {
+                format!("ARM answered with something that is not text: {detail}")
+            }
+        },
     }
 }
 

@@ -513,6 +513,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: true,
+      armEnabled: true,
     },
     addons: [
       {
@@ -1028,6 +1029,10 @@ async function dispatch(action: Action): Promise<Response> {
     case "set_autoplay":
       return change((state) => ({
         preferences: { ...state.preferences, autoplay: action.autoplay },
+      }));
+    case "set_arm_enabled":
+      return change((state) => ({
+        preferences: { ...state.preferences, armEnabled: action.enabled },
       }));
     case "set_featured_catalog":
       return setFeatured(action);

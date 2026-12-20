@@ -203,14 +203,18 @@ function PreferencesPane({
   onOpenSubLevel: (id: PreferenceSubLevelId) => void;
 }) {
   const { snapshot, ask } = useShell();
-  const [autoplayError, setAutoplayError] = useState<ActionError | null>(null);
+  const [switchError, setSwitchError] = useState<ActionError | null>(null);
   const rows = preferenceListEntries(snapshot);
 
-  const toggleAutoplay = async (autoplay: boolean) => {
-    setAutoplayError(null);
-    const outcome = await ask({ type: "set_autoplay", autoplay });
+  const toggleSwitch = async (id: "autoplay" | "arm-enabled", next: boolean) => {
+    setSwitchError(null);
+    const outcome = await ask(
+      id === "autoplay"
+        ? { type: "set_autoplay", autoplay: next }
+        : { type: "set_arm_enabled", enabled: next },
+    );
     if (outcome.error) {
-      setAutoplayError(outcome.error);
+      setSwitchError(outcome.error);
     }
   };
 
@@ -230,7 +234,7 @@ function PreferencesPane({
               icon={entry.icon}
               label={entry.label}
               checked={entry.checked}
-              onToggle={(next) => void toggleAutoplay(next)}
+              onToggle={(next) => void toggleSwitch(entry.id, next)}
             />
           ) : (
             <ListRow
@@ -243,9 +247,9 @@ function PreferencesPane({
           ),
         )}
       </div>
-      {autoplayError ? (
+      {switchError ? (
         <p role="alert" className="mq-inline-refusal" data-testid="autoplay-error">
-          {explain(autoplayError)}
+          {explain(switchError)}
         </p>
       ) : null}
     </div>

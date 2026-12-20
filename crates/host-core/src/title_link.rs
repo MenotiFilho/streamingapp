@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use crate::arm::{AnimeId, AnimeSource};
 use crate::meta::TitleKey;
 use crate::store::{Store, StoreError};
 use crate::title_cache::CachedTitle;
@@ -73,12 +74,36 @@ impl TitleLinks {
 
     /// Look up any kept link for `(type, source_id)`, including season-scoped
     /// links (#417).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn link_for(&self, r#type: &str, source_id: &str) -> Option<TitleLink> {
         self.links
             .iter()
             .find(|link| link.r#type == r#type && link.source_id == source_id)
             .cloned()
+    }
+
+    /// Look up an anime id in `source` for a TMDB record.
+    ///
+    /// - For a series episode (`season: Some(s)`), only an exact season-scoped
+    ///   link (`tmdb_season == Some(s)`) matches; a link with no known season
+    ///   or another season never answers with a guess (#417).
+    /// - For a film (`season: None`), only a whole-title link
+    ///   (`tmdb_season.is_none()`) matches.
+    pub fn anime_for_tmdb(
+        &self,
+        r#type: &str,
+        tmdb_id: TmdbId,
+        source: AnimeSource,
+        season: Option<u32>,
+    ) -> Option<String> {
+        self.links
+            .iter()
+            .find(|link| {
+                link.r#type == r#type
+                    && link.tmdb_id == tmdb_id.0
+                    && link.tmdb_season == season
+                    && AnimeId::parse(&link.source_id).is_some_and(|anime| anime.source == source)
+            })
+            .map(|link| link.source_id.clone())
     }
 
     /// Every kept link pointing to a TMDB record of `type` (for #416 and #417).
@@ -288,5 +313,68 @@ mod tests {
         );
         assert!(known_aliases("series", "tt0133093", &links).is_empty());
         assert!(known_aliases("series", "kitsu:12", &links).is_empty());
+    }
+
+    #[test]
+    fn anime_for_tmdb_matches_exact_season_and_never_guesses_unknown_season() {
+        let store = Arc::new(InMemoryStore::new());
+        let mut links = TitleLinks::load(store).expect("load links");
+
+        links.keep(TitleLink {
+            r#type: "series".to_owned(),
+            source_id: "kitsu:7442".to_owned(),
+            tmdb_id: 1429,
+            tmdb_season: Some(1),
+        });
+        links.keep(TitleLink {
+            r#type: "series".to_owned(),
+            source_id: "kitsu:8671".to_owned(),
+            tmdb_id: 1429,
+            tmdb_season: Some(2),
+        });
+        links.keep(TitleLink {
+            r#type: "series".to_owned(),
+            source_id: "kitsu:12".to_owned(),
+            tmdb_id: 37854,
+            tmdb_season: None,
+        });
+        links.keep(TitleLink {
+            r#type: "movie".to_owned(),
+            source_id: "kitsu:11614".to_owned(),
+            tmdb_id: 372058,
+            tmdb_season: None,
+        });
+
+        assert_eq!(
+            links
+                .anime_for_tmdb("series", TmdbId(1429), AnimeSource::Kitsu, Some(1))
+                .as_deref(),
+            Some("kitsu:7442")
+        );
+        assert_eq!(
+            links
+                .anime_for_tmdb("series", TmdbId(1429), AnimeSource::Kitsu, Some(2))
+                .as_deref(),
+            Some("kitsu:8671")
+        );
+        assert_eq!(
+            links.anime_for_tmdb("series", TmdbId(1429), AnimeSource::Kitsu, Some(3)),
+            None
+        );
+        assert_eq!(
+            links.anime_for_tmdb("series", TmdbId(37854), AnimeSource::Kitsu, Some(1)),
+            None,
+            "a series link with unknown season must never answer for a specific season"
+        );
+        assert_eq!(
+            links
+                .anime_for_tmdb("movie", TmdbId(372058), AnimeSource::Kitsu, None)
+                .as_deref(),
+            Some("kitsu:11614")
+        );
+        assert_eq!(
+            links.anime_for_tmdb("series", TmdbId(1429), AnimeSource::Mal, Some(2)),
+            None
+        );
     }
 }

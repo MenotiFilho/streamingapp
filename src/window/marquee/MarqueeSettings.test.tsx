@@ -96,6 +96,7 @@ const BASE_SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -261,6 +262,19 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
 
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_autoplay", autoplay: false }),
+    );
+  });
+
+  test("inline ARM switch in Preferences dispatches set_arm_enabled", async () => {
+    const { value, ask } = harness();
+    render(withShell(value, <MarqueeSettings />));
+
+    const toggle = screen.getByRole("switch", { name: "Link anime through ARM" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(actions(ask)).toContainEqual({ type: "set_arm_enabled", enabled: false }),
     );
   });
 

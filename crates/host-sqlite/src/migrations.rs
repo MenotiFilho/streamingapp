@@ -198,6 +198,18 @@ pub const MIGRATIONS: &[Migration] = &[
              );
              CREATE INDEX title_links_tmdb ON title_links (type, tmdb_id);",
     },
+    Migration {
+        // Confirmed ARM misses (ADR-0049, #417), kept with the timestamp they
+        // were recorded at so unmapped anime ids are not re-asked within the
+        // TTL. Outages are never stored here.
+        version: 14,
+        sql: "CREATE TABLE arm_misses (
+                 type      TEXT NOT NULL,
+                 source_id TEXT NOT NULL,
+                 missed_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, source_id)
+             );",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.

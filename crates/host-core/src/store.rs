@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::addon::Addon;
+use crate::arm::ArmMiss;
 use crate::device::{Device, DeviceId};
 use crate::meta::TitleKey;
 use crate::preferences::Preferences;
@@ -70,6 +71,15 @@ pub trait Store: Send + Sync + 'static {
     /// existing link for the same `(type, source_id)`.
     fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError>;
 
+    /// Every kept ARM miss (outside anime id that ARM reported as unmapped).
+    fn read_arm_misses(&self) -> Result<Vec<ArmMiss>, StoreError>;
+
+    /// Persist one ARM miss, replacing any existing entry for `(type, source_id)`.
+    fn write_arm_miss(&self, miss: &ArmMiss) -> Result<(), StoreError>;
+
+    /// Remove a kept ARM miss once ARM returns a hit for `(type, source_id)`.
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError>;
+
     /// The devices the Host has paired, in the order they paired.
     ///
     /// Read once at startup, like Addons and Watch progress: the Host holds them
@@ -127,6 +137,7 @@ pub struct InMemoryStore {
     watch: Mutex<Vec<WatchProgress>>,
     titles: Mutex<Vec<CachedTitle>>,
     title_links: Mutex<Vec<TitleLink>>,
+    arm_misses: Mutex<Vec<ArmMiss>>,
     devices: Mutex<Vec<Device>>,
     failing_writes: AtomicBool,
 }
@@ -144,6 +155,7 @@ impl InMemoryStore {
             watch: Mutex::new(Vec::new()),
             titles: Mutex::new(Vec::new()),
             title_links: Mutex::new(Vec::new()),
+            arm_misses: Mutex::new(Vec::new()),
             devices: Mutex::new(Vec::new()),
             failing_writes: AtomicBool::new(false),
         }
@@ -182,6 +194,15 @@ impl InMemoryStore {
             .title_links
             .lock()
             .expect("the in-memory store is not poisoned") = links;
+        self
+    }
+
+    /// The same, with the ARM misses a previous run kept.
+    pub fn holding_arm_misses(self, misses: Vec<ArmMiss>) -> Self {
+        *self
+            .arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned") = misses;
         self
     }
 
@@ -239,6 +260,14 @@ impl InMemoryStore {
     /// The same look, at the kept outside-id-to-TMDB links.
     pub fn persisted_title_links(&self) -> Vec<TitleLink> {
         self.title_links
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .clone()
+    }
+
+    /// The same look, at the kept ARM misses.
+    pub fn persisted_arm_misses(&self) -> Vec<ArmMiss> {
+        self.arm_misses
             .lock()
             .expect("the in-memory store is not poisoned")
             .clone()
@@ -367,6 +396,42 @@ impl Store for InMemoryStore {
             !(existing.r#type == link.r#type && existing.source_id == link.source_id)
         });
         held.push(link.clone());
+        Ok(())
+    }
+
+    fn read_arm_misses(&self) -> Result<Vec<ArmMiss>, StoreError> {
+        Ok(self.persisted_arm_misses())
+    }
+
+    fn write_arm_miss(&self, miss: &ArmMiss) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        let mut held = self
+            .arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|existing| {
+            !(existing.r#type == miss.r#type && existing.source_id == miss.source_id)
+        });
+        held.push(miss.clone());
+        Ok(())
+    }
+
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        self.arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .retain(|existing| !(existing.r#type == r#type && existing.source_id == source_id));
         Ok(())
     }
 

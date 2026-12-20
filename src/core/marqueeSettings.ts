@@ -7,6 +7,7 @@
 
 import { catalogKey, declaredCatalogs, keyOf, type DeclaredCatalog } from "./browse";
 import {
+  ARM_SWITCH_LABEL,
   AUTOPLAY_SWITCH_LABEL,
   STREAM_BUFFER_DEFAULT_MEGABYTES,
   STREAM_BUFFER_DEFAULT_SECONDS,
@@ -18,6 +19,7 @@ import {
   SUBTITLE_SCALE_MIN,
   TORRENT_CACHE_DEFAULT_MEGABYTES,
   UP_NEXT_PLAYBACK_CHOICES,
+  armEnabled,
   autoplayOn,
   colorSelected,
   formatBufferMegabytes,
@@ -159,8 +161,8 @@ export type PreferenceListEntry =
     }
   | {
       kind: "switch";
-      id: "autoplay";
-      icon: "skip-forward";
+      id: "autoplay" | "arm-enabled";
+      icon: "skip-forward" | "globe";
       label: string;
       checked: boolean;
     };
@@ -243,6 +245,13 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       label: "Torrent cache",
       value: formatTorrentCache(torrentCacheMb),
       subLevel: "stream-buffer",
+    },
+    {
+      kind: "switch",
+      id: "arm-enabled",
+      icon: "globe",
+      label: ARM_SWITCH_LABEL,
+      checked: armEnabled(snapshot),
     },
   ];
 }
