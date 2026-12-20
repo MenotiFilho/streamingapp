@@ -71,9 +71,12 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
         }),
       );
     const onMove = (event: PointerEvent) => {
-      if (event.pointerType !== "touch") {
-        track(event.clientX);
+      // A drag that crosses the strip belongs to what it started on.
+      if (event.pointerType === "touch" || event.buttons !== 0) {
+        return;
       }
+      // Under a Level the rail is inert, and so is its strip.
+      track(region.current?.closest("[inert]") ? null : event.clientX);
     };
     const onLeave = () => track(null);
     document.addEventListener("pointermove", onMove);

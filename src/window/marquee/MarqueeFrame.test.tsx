@@ -81,6 +81,15 @@ function FrameHarness() {
   );
 }
 
+/** A mouse move as the page hears it; `buttons` is what is held down. */
+function moveTo(clientX: number, buttons = 0) {
+  act(() => {
+    const move = new Event("pointermove", { bubbles: true });
+    Object.assign(move, { clientX, buttons, pointerType: "mouse" });
+    document.dispatchEvent(move);
+  });
+}
+
 function rail() {
   return screen.getByRole("navigation", { name: "Destinations" });
 }
@@ -331,14 +340,11 @@ describe("Marquee frame and collapsible rail", () => {
     // The rail's region is 120px wide shut; the pointer is tracked on the page.
     const region = nav.closest<HTMLElement>("[data-region=rail]")!;
     vi.spyOn(region, "getBoundingClientRect").mockReturnValue({ width: 120 } as DOMRect);
-    const moveTo = (clientX: number) =>
-      act(() => {
-        const move = new Event("pointermove", { bubbles: true });
-        Object.assign(move, { clientX, pointerType: "mouse" });
-        document.dispatchEvent(move);
-      });
 
     moveTo(250);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+    // A drag that started on the content does not open it.
+    moveTo(60, 1);
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
     moveTo(60);
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
@@ -443,6 +449,20 @@ function PlayerHarness() {
 }
 
 describe("Marquee levels and player takeover", () => {
+  test("a pointer over the rail's strip opens nothing while a level is up", async () => {
+    render(<PushHarness />);
+    const nav = rail();
+    const region = nav.closest<HTMLElement>("[data-region=rail]")!;
+    vi.spyOn(region, "getBoundingClientRect").mockReturnValue({ width: 120 } as DOMRect);
+
+    moveTo(60);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("Inside");
+    moveTo(61);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+  });
+
   test("under reduced motion a pushed level arrives with a fade and no horizontal shift", async () => {
     render(
       <MotionConfig reducedMotion="always">

@@ -228,9 +228,7 @@ export function MarqueeHome() {
         markNavigation();
         focusAndReveal(
           landing.kind === "entry"
-            ? continueRow?.querySelector<HTMLElement>(
-                `[data-testid="resume-${landing.entry.video.id}"]`,
-              )
+            ? continueRow?.querySelector<HTMLElement>(".mq-wide-card:not([disabled])")
             : continueRow?.querySelector<HTMLElement>(".mq-see-all-card"),
         );
         return true;
