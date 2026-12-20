@@ -26,7 +26,7 @@
 //!     Arc::new(FixturePlayer::new()),
 //!     Arc::new(FixtureClock::new()),
 //! )?;
-//! let action = Action::parse(r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR"]}}"#)?;
+//! let action = Action::parse(r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR"]}}"#)?;
 //! let response = host.dispatch(action)?;
 //!
 //! let published = &response.snapshots[0];
@@ -120,8 +120,8 @@ pub use preview::{
     PREVIEW_BITRATE_GRACE_MS, PREVIEW_BUCKET_SECONDS, PREVIEW_CACHE_FRAMES, PREVIEW_CEILING_BPS,
 };
 pub use progress::{
-    continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, UnplayableEntry,
-    UnplayableReason, WatchProgress, FINISHED_TAIL, PROGRESS_EVERY,
+    continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
+    FINISHED_TAIL, PROGRESS_EVERY,
 };
 pub use provider::{AddonProvider, FixtureProvider, Provider};
 pub use request::{
@@ -137,7 +137,7 @@ pub use secret::{
 };
 pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
 pub use store::{InMemoryStore, Store, StoreError};
-pub use stream::{AddonStreams, Playback, Stream, StreamError, Warning, MAX_STREAM_BYTES};
+pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};

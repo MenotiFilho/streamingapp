@@ -4,7 +4,6 @@ import { keyOf } from "../core/browse";
 import { blankFeed, feedState } from "../core/discover";
 import { explain } from "../core/errors";
 import { addonLabel } from "../core/home";
-import { marqueeTmdbUnplayable } from "../core/marqueeDiscover";
 import {
   marqueeSearchPlan,
   searchCanReadOn,
@@ -18,7 +17,7 @@ import type { NewLevel } from "../core/navigation";
 import { offersSeeAll } from "../core/rowGrid";
 import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
 import { EMPTY_SEARCH_VIEW, type Session, type SessionState } from "../core/session";
-import type { AddonManifest, MetaPreview } from "../core/wire";
+import type { MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
 import { SearchField } from "../kit/SearchField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
@@ -206,7 +205,6 @@ export function Search({ session, state, push }: SearchProps) {
                             poster={meta.poster}
                             testId={`search-card-${row.addon}-${meta.id}`}
                             watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                            unplayable={state.unplayable.has(meta.id)}
                             onPress={() => openTitle(row.addon, meta)}
                           />
                         ))}
@@ -241,9 +239,7 @@ export function Search({ session, state, push }: SearchProps) {
                   kind={kind}
                   query={committed}
                   session={session}
-                  addons={snapshot.addons}
                   watchedFilmKeys={watchedFilmKeys}
-                  unplayable={state.unplayable}
                   onOpen={(meta) => openTitle(null, meta)}
                   onSeeAll={(name) =>
                     push(
@@ -264,18 +260,14 @@ function TmdbSearchRow({
   kind,
   query,
   session,
-  addons,
   watchedFilmKeys,
-  unplayable,
   onOpen,
   onSeeAll,
 }: {
   kind: SearchKind;
   query: string;
   session: Session;
-  addons: readonly AddonManifest[];
   watchedFilmKeys: ReadonlySet<string>;
-  unplayable: ReadonlySet<string>;
   onOpen: (meta: MetaPreview) => void;
   /** Open the row's grid; `name` is the row as the accessible name says it. */
   onSeeAll: (name: string) => void;
@@ -308,7 +300,6 @@ function TmdbSearchRow({
               poster={meta.poster}
               testId={`search-card-${kind}-${meta.id}`}
               watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-              unplayable={marqueeTmdbUnplayable(addons, kind, unplayable, meta.id)}
               onPress={() => onOpen(meta)}
             />
           ))}

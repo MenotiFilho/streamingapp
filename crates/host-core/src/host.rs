@@ -1877,12 +1877,6 @@ impl Host {
             }
             ValidatedAction::PlayUpNext { title } => {
                 let (entry, previous) = self.up_next(&title)?;
-                if let Some(addon) = entry.title.addon() {
-                    self.require_not_disabled(addon)?;
-                }
-                if let Some(stream_addon) = previous.stream_addon.as_ref() {
-                    self.require_not_disabled(stream_addon)?;
-                }
                 let chosen = self.up_next_stream(&entry, &previous)?;
                 Resolved::Change(self.open_stream(Box::new(chosen), Some(entry.title), None)?)
             }
@@ -2590,13 +2584,6 @@ impl Host {
             });
         };
         let now = &playing.now_playing;
-        self.require_not_disabled(&now.addon)?;
-        if let Some(title_addon) = self
-            .playing_title()
-            .and_then(|title| title.addon().cloned())
-        {
-            self.require_not_disabled(&title_addon)?;
-        }
         let refused = |detail: String| step.refusal(detail);
 
         let neighbour = self.neighbour_video(step, &now.video)?;
@@ -2692,22 +2679,27 @@ impl Host {
     /// one was named, else that Addon's first playable candidate (ADR-0012,
     /// ADR-0014).
     ///
-    /// A different Addon is not a substitute: continuing a release is
-    /// continuity rather than a second ranking.
+    /// A different Addon is not a substitute for one that is still enabled:
+    /// continuing a release is continuity rather than a second ranking.
     fn stream_by_continuity(
         &self,
         stream_addon: &AddonId,
         binge_group: Option<&str>,
         video: &VideoRef,
     ) -> Result<ChosenStream, String> {
-        let addon = self
+        // An Addon that was removed or switched off since it streamed the
+        // previous Video cannot be continued from, and is not a reason to stop:
+        // the first enabled Addon with a Stream for the Video plays it.
+        let Some(addon) = self
             .state
             .addon(stream_addon)
+            .filter(|addon| addon.is_enabled())
             .cloned()
-            .ok_or_else(|| format!("the Addon {stream_addon} is no longer configured"))?;
-        if !addon.is_enabled() {
-            return Err(format!("the Addon {stream_addon} is disabled"));
-        }
+        else {
+            return self
+                .first_playable(video)
+                .ok_or_else(|| format!("no enabled Addon offers a Stream for {video}"));
+        };
         let requested = self
             .view()
             .ask_of(&addon, STREAM, video)
@@ -2744,9 +2736,7 @@ impl Host {
     fn up_next(&self, title: &TitleRef) -> Result<(ContinueEntry, WatchProgress), ActionError> {
         let cards = {
             let titles = self.titles.lock().expect("the Title cache is not poisoned");
-            crate::progress::continue_watching(self.state.watch(), titles.cached(), |addon| {
-                self.state.addon_unplayable(addon)
-            })
+            crate::progress::continue_watching(self.state.watch(), titles.cached())
         };
 
         let entry = cards
@@ -2812,11 +2802,11 @@ impl Host {
     /// not resume the Video.
     ///
     /// The Host reads its own Watch progress — the client names only the Video —
-    /// asks every configured Addon that answers for its Streams, and takes the
-    /// first candidate it can play. The Addon that supplied the Title has to
-    /// still be configured: an entry whose Addon is gone is a stub the Snapshot
-    /// marks unplayable, and opening it through some other Addon would be a
-    /// different Title wearing its card (#29).
+    /// asks every enabled Addon that answers for its Streams, and takes the
+    /// first candidate it can play. The Addon that supplied the Title is not
+    /// asked for by name: it may have been removed or switched off since, and a
+    /// Video's id is the same wherever it is asked, so whoever has a Stream for
+    /// it plays it, and where none does the refusal is the ordinary one.
     fn resume(
         &self,
         video: &VideoRef,
@@ -2828,26 +2818,6 @@ impl Host {
                 .ok_or_else(|| ActionError::NoProgress {
                     video: video.clone(),
                 })?;
-
-        // An entry with no Addon behind it — a Discovered Title — has no
-        // configured Addon to check and resumes like any other (ADR-0020).
-        if let Some(addon) = entry.title.addon() {
-            match self.state.addon(addon) {
-                Some(configured) if configured.is_enabled() => {}
-                Some(_) => {
-                    return Err(ActionError::AddonDisabled {
-                        id: addon.as_str().to_owned(),
-                    });
-                }
-                None => {
-                    return Err(ActionError::Unplayable(Unplayable {
-                        detail: format!(
-                            "the Addon {addon} that supplied this Title is no longer configured"
-                        ),
-                    }));
-                }
-            }
-        }
 
         let chosen = self.first_playable(video).ok_or_else(|| {
             ActionError::Unplayable(Unplayable {
@@ -2904,17 +2874,6 @@ impl Host {
             .ok_or_else(|| ActionError::UnknownAddon {
                 id: id.as_str().to_owned(),
             })
-    }
-
-    /// Refuse with [`ActionError::AddonDisabled`] when `id` is configured and
-    /// switched off. A missing Addon is left to the caller's own refusal.
-    fn require_not_disabled(&self, id: &AddonId) -> Result<(), ActionError> {
-        if self.state.is_addon_disabled(id) {
-            return Err(ActionError::AddonDisabled {
-                id: id.as_str().to_owned(),
-            });
-        }
-        Ok(())
     }
 }
 
@@ -3069,7 +3028,6 @@ mod tests {
             playback: Playback::Direct {
                 url: url.to_owned(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,
@@ -3085,7 +3043,6 @@ mod tests {
                 file_idx: None,
                 sources: Vec::new(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,
@@ -3317,9 +3274,14 @@ mod tests {
         assert_eq!(no_group.info_hash(), fallback.info_hash());
 
         let unknown_addon = AddonId::parse("org.example.missing").unwrap();
-        assert!(host
+        let continued = host
             .stream_by_continuity(&unknown_addon, Some("the-release"), &target)
-            .is_err());
+            .expect("an Addon that is gone is not continued from: the first enabled one plays");
+        assert_eq!(
+            continued.info_hash(),
+            fallback.info_hash(),
+            "the first enabled Addon's first playable candidate is not binge-group matched"
+        );
     }
 
     #[test]

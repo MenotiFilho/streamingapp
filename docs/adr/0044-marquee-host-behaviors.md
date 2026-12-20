@@ -1,5 +1,15 @@
 # Marquee Host behaviours and protocol decisions
 
+> **Amended 2026-12-20 (#410).** §2's "Continue watching stays listed with a
+> distinct reason" is withdrawn with the mark itself: `UnplayableReason`,
+> `addon_disabled` and `addon_removed` are gone, and a disabled Addon's entries
+> are drawn like any other. `resume`, `play_up_next`, `next_episode` and
+> `previous_episode` are no longer refused for a disabled or removed source
+> Addon; the first enabled Addon with a Stream for the Video plays it. The
+> refusals of `open_title`, `browse_catalog` and `set_featured_catalog` against
+> a disabled Addon stand. The wire is `ACTION_VERSION` 2.
+
+
 [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4 listed the
 places where the Marquee drawing asks for behaviour beyond what `main` does and
 deliberately refused to decide them in a design record. Implementation map #352

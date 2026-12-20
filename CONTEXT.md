@@ -207,7 +207,7 @@ whose card would be a finished Video with nothing after it leaves the row,
 though its Watch progress stays. A card opens its Title. It is drawn from the
 Host's own record, so every client shows the same row. Real and offline: it
 needs no account and no network, and an entry whose Addon is gone or disabled
-stays listed, marked unplayable with which of the two it is.
+is drawn like any other: nothing on the row is marked or hidden.
 _Avoid_: library, history, watchlist, resume
 
 **Up next**:

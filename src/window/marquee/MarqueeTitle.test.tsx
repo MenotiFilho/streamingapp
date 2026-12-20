@@ -148,7 +148,6 @@ function continueEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 2760,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -165,9 +164,7 @@ function harness(overrides: Partial<ShellContextValue> = {}) {
     destination: "home",
     chosenDestination: false,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);

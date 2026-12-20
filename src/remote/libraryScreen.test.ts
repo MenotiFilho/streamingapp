@@ -1,13 +1,11 @@
 import { describe, expect, test } from "vitest";
 
 import type { ActionError } from "../core/errors";
-import type { AddonManifest, Library, LibraryEntry } from "../core/wire";
-import { titleLevelOf } from "./levels";
+import type { Library, LibraryEntry } from "../core/wire";
 import {
   LIBRARY_EMPTY,
   LIBRARY_SETTINGS_CONTROL,
   SIGNED_OUT,
-  libraryCards,
   libraryFailure,
   libraryFailureCopy,
   libraryPhase,
@@ -17,28 +15,9 @@ import {
  * The Library screen's own decisions (#208, ADR-0032).
  *
  * The four states, the failure that is a way back in rather than an empty
- * Library, the signed-out offer that is a destination change, and the card that
- * opens only where an Addon answers it. Nothing here draws; the component test
- * reads the boundary.
+ * Library, and the signed-out offer that is a destination change. Nothing here
+ * draws; the component test reads the boundary.
  */
-
-const CINEMETA: AddonManifest = {
-  id: "cinemeta",
-  name: "Cinemeta",
-  version: "3.0.14",
-  resources: [{ name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }],
-  types: ["movie", "series"],
-  catalogs: [],
-  idPrefixes: ["tt"],
-  behaviorHints: { configurable: false, configurationRequired: false },
-  enabled: true,
-};
-
-const TORRENTIO: AddonManifest = {
-  ...CINEMETA,
-  id: "torrentio",
-  resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
-};
 
 function entry(overrides: Partial<LibraryEntry> = {}): LibraryEntry {
   return {
@@ -123,37 +102,5 @@ describe("the Library's signed-out offer", () => {
   test("the empty account says what the room will hold", () => {
     expect(LIBRARY_EMPTY.title.length).toBeGreaterThan(0);
     expect(LIBRARY_EMPTY.body).toContain("Stremio");
-  });
-});
-
-describe("the Library's cards", () => {
-  test("an entry opens through the Addon whose meta resource answers it", () => {
-    const [card] = libraryCards([TORRENTIO, CINEMETA], [entry()]);
-    expect(card?.openable).toBe(true);
-    expect(card?.level).toEqual(
-      titleLevelOf("cinemeta", {
-        id: "tt0133093",
-        type: "movie",
-        name: "The Matrix",
-      }),
-    );
-  });
-
-  test("an entry no Addon answers is a still with the Unplayable mark, not a press", () => {
-    const [card] = libraryCards([TORRENTIO], [entry()]);
-    expect(card?.openable).toBe(false);
-    expect(card?.level).toBeNull();
-  });
-
-  test("the Continue mark is the account entry's own, carried without arithmetic", () => {
-    const [marked, plain] = libraryCards(
-      [CINEMETA],
-      [
-        entry({ id: "tt0133093", continueWatching: true }),
-        entry({ id: "tt0234215", continueWatching: false }),
-      ],
-    );
-    expect(marked?.continueWatching).toBe(true);
-    expect(plain?.continueWatching).toBe(false);
   });
 });

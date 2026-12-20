@@ -1,5 +1,15 @@
 # Watch progress, the library, and resume: written while it plays, and a card the client hands back
 
+> **Amended 2026-12-20 (#410).** The mark is gone. An entry whose Addon was
+> removed or disabled is drawn like any other: `ContinueEntry` and `ResumeEntry`
+> carry no `unplayable`, and `UnplayableEntry`, `UnplayableReason` and
+> `addon_unplayable` no longer exist. `resume` no longer refuses for the Addon's
+> absence — it asks the enabled Addons that offer Streams for the Video, and
+> only an ordinary error comes back when none plays it. The section "The library
+> is a mark, not a hiding" below is history; its other half, that the entry is
+> neither deleted nor filtered, is unchanged.
+
+
 > **Terminology note (#55).** This ADR predates the Library / Continue watching
 > split: where it says "the library" it means the Host's Watch progress — the row
 > `CONTEXT.md` now calls **Continue watching**. **Library** today means the

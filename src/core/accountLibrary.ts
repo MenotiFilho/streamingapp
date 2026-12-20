@@ -2,41 +2,44 @@
  * The account Library's pure front-end readings.
  *
  * The Host's answer already carries the name, poster and order, so the window
- * only has to decide whether a card can open a Title with a configured Addon.
- * The rule mirrors the Host's `Manifest::answers` for the `meta` resource: the
- * resource's types, else the manifest's, and its own id prefixes where it
- * declares any.
+ * only has to decide which Addon a card's press asks. The rule mirrors the
+ * Host's `Manifest::answers` for the `meta` resource: the resource's types, else
+ * the manifest's, and its own id prefixes where it declares any.
  */
 
 import type { AddonManifest, LibraryEntry } from "./wire";
 import type { ActionError } from "./errors";
 import type { OpenablePreview } from "./title";
 
-/** The first configured, enabled Addon whose `meta` resource answers for this item. */
+/**
+ * The Addon a Library press asks: the first enabled one whose `meta` resource
+ * answers for this item, else the first enabled one at all, because the Host
+ * opens a Title through an Addon it is told. No card is refused for want of an
+ * Addon that answers — the Host's own answer or refusal is what the press
+ * shows — so this is null only where no Addon is enabled.
+ */
 export function libraryAddon(
   addons: readonly AddonManifest[],
   entry: Pick<LibraryEntry, "id" | "type">,
 ): AddonManifest | null {
+  const enabled = addons.filter((addon) => addon.enabled);
+  return enabled.find((addon) => answersMeta(addon, entry)) ?? enabled[0] ?? null;
+}
+
+function answersMeta(addon: AddonManifest, entry: Pick<LibraryEntry, "id" | "type">): boolean {
+  const resource = addon.resources.find((held) => held.name === "meta");
+  if (!resource) {
+    return false;
+  }
+  const types = resource.types ?? addon.types;
+  if (!types.includes(entry.type)) {
+    return false;
+  }
+  const prefixes = resource.idPrefixes;
   return (
-    addons.find((addon) => {
-      if (!addon.enabled) {
-        return false;
-      }
-      const resource = addon.resources.find((held) => held.name === "meta");
-      if (!resource) {
-        return false;
-      }
-      const types = resource.types ?? addon.types;
-      if (!types.includes(entry.type)) {
-        return false;
-      }
-      const prefixes = resource.idPrefixes;
-      return (
-        prefixes === null ||
-        prefixes.length === 0 ||
-        prefixes.some((prefix) => entry.id.startsWith(prefix))
-      );
-    }) ?? null
+    prefixes === null ||
+    prefixes.length === 0 ||
+    prefixes.some((prefix) => entry.id.startsWith(prefix))
   );
 }
 

@@ -1,8 +1,6 @@
-import { libraryAddon, libraryExpired, libraryPreview } from "../core/accountLibrary";
+import { libraryExpired } from "../core/accountLibrary";
 import type { ActionError } from "../core/errors";
-import type { NewLevel } from "../core/navigation";
-import type { AddonManifest, Library, LibraryEntry } from "../core/wire";
-import { titleLevelOf, type RemotePayload } from "./levels";
+import type { Library } from "../core/wire";
 
 /**
  * The Library screen's own decisions and words (#208, ADR-0035 §1).
@@ -10,8 +8,7 @@ import { titleLevelOf, type RemotePayload } from "./levels";
  * The account Library is not the Host's Snapshot: it is a question, answered to
  * the client that asked, and the screen holds the answer for the visit. What
  * lives here is only what draws from that answer — the four states a read can
- * be in, the way out of each failure, the signed-out offer, and the card each
- * entry becomes. The Addon bridge and the expired-session reading are the
+ * be in, the way out of each failure, and the signed-out offer. The Addon bridge and the expired-session reading are the
  * core's `accountLibrary` (ADR-0029).
  */
 
@@ -98,36 +95,4 @@ export function libraryFailureCopy(failure: ActionError): LibraryFailureCopy {
     };
   }
   return { note: null, control: "retry" };
-}
-
-/** One entry as its card decides it. */
-export type LibraryCard = {
-  entry: LibraryEntry;
-  /** Whether the card is a control: no Addon means a still, not a press. */
-  openable: boolean;
-  /** The account's own Continue mark, carried untouched. */
-  continueWatching: boolean;
-  /** The Title level a press pushes, where the card opens. */
-  level: NewLevel<RemotePayload> | null;
-};
-
-/**
- * The account's entries, each decided against the configured Addons. A press
- * opens the Title through B3's level — its identity, and the Addon whose
- * `meta` resource answers it — and an entry with no such Addon keeps its
- * picture and its mark and pushes nothing (ADR-0020, ADR-0029).
- */
-export function libraryCards(
-  addons: readonly AddonManifest[],
-  entries: readonly LibraryEntry[],
-): LibraryCard[] {
-  return entries.map((entry) => {
-    const addon = libraryAddon(addons, entry);
-    return {
-      entry,
-      openable: addon !== null,
-      continueWatching: entry.continueWatching,
-      level: addon ? titleLevelOf(addon.id, libraryPreview(entry)) : null,
-    };
-  });
 }

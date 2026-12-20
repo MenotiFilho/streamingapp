@@ -17,7 +17,6 @@ import { addonLabel, featuredRow } from "../../core/home";
 import {
   MARQUEE_HERO_SLIDES,
   continueRowHeroTarget,
-  continueRowLanding,
   heroDisplayFor,
   heroMode,
   heroRotatesInMode,
@@ -25,7 +24,6 @@ import {
   heroWatchIntent,
   homeRowRegionId,
   homeUsesPageLayout,
-  linedUpAbove,
   marqueeHomeEmptyState,
   shouldReturnToRotatingHero,
   topHomeRowId,
@@ -52,9 +50,9 @@ import {
   type FeatureProgramme,
 } from "../../core/homeProgramme";
 import { inputModality, markNavigation } from "../../core/inputModality";
-import { progressOf, resumable } from "../../core/library";
+import { progressOf } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
-import { homeRailItems, offersSeeAll, rowGridUnplayable } from "../../core/rowGrid";
+import { homeRailItems, offersSeeAll } from "../../core/rowGrid";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -82,22 +80,15 @@ import {
   pageScrollTopFromNavigation,
 } from "./frame";
 
-/** A node's horizontal span, for lining a focused card up with a row above it. */
-function rectOf(node: Element | null): { x: number; w: number } {
-  const box = node?.getBoundingClientRect();
-  return { x: box?.left ?? 0, w: box?.width ?? 0 };
-}
-
 /**
  * Marquee Home (`01.jpg`–`03.jpg`, `docs/design-system.md` §8):
  * - Rotating Featured hero with Watch now + Details + HeroTicks, transitioning
  *   to Following focus when focus moves into Continue watching or Catalog rows.
- * - Continue watching WideCards with Title wordmark (`logo`), UP NEXT, and
- *   `addon_disabled` / `addon_removed` unplayable marks.
+ * - Continue watching WideCards with Title wordmark (`logo`) and UP NEXT.
  * - Catalog Poster rows, plus Host empty and error states.
  */
 export function MarqueeHome() {
-  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler, unplayable } =
+  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler } =
     useShell();
   const { openTitle } = useTitleOpener();
   const openEntry = useContinueOpener();
@@ -209,31 +200,6 @@ export function MarqueeHome() {
       const activeRegion =
         active instanceof HTMLElement ? active.closest("[data-region]") : null;
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
-      const continueRow = rowNodes.current.get("home-continue");
-      const landing = continueRowLanding({
-        intent,
-        activeRowId,
-        continueWatching,
-        rows: visibleRows,
-        linedUp: linedUpAbove(
-          rectOf(active),
-          Array.from(
-            continueRow?.querySelectorAll<HTMLElement>(
-              "[data-focusable]:not([disabled]):not([data-focus-shortcut])",
-            ) ?? [],
-            rectOf,
-          ),
-        ),
-      });
-      if (landing) {
-        markNavigation();
-        focusAndReveal(
-          landing.kind === "entry"
-            ? continueRow?.querySelector<HTMLElement>(".mq-wide-card:not([disabled])")
-            : continueRow?.querySelector<HTMLElement>(".mq-see-all-card"),
-        );
-        return true;
-      }
       if (intent !== "up" || currentHeroMode !== "following") {
         return false;
       }
@@ -711,7 +677,6 @@ export function MarqueeHome() {
             </div>
             <Carousel as="ul" className="mq-row-track mq-row-track--wide">
               {continueWatching.map((entry) => {
-                const playable = resumable(entry);
                 const hintTarget: LookHintTarget = {
                   addon: entry.title.addon,
                   type: entry.title.type,
@@ -720,20 +685,15 @@ export function MarqueeHome() {
                 return (
                   <li key={`${entry.title.type}/${entry.video.id}`} className="mq-home-wide-item">
                     <WideCard
-                      {...cardFocusProps(
-                        "home-continue",
-                        hintTarget,
-                        playable ? { kind: "continue", entry } : null,
-                      )}
+                      {...cardFocusProps("home-continue", hintTarget, { kind: "continue", entry })}
                       name={entry.title.name}
                       backdrop={entry.title.background ?? null}
                       still={entry.video.thumbnail ?? null}
                       logo={entry.title.logo ?? null}
                       progress={progressOf(entry)}
                       upNext={entry.upNext}
-                      unplayable={entry.unplayable?.reason ?? null}
                       data-testid={`resume-${entry.video.id}`}
-                      onClick={playable ? () => openEntry(entry) : undefined}
+                      onClick={() => openEntry(entry)}
                     />
                     <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
                   </li>
@@ -813,12 +773,6 @@ export function MarqueeHome() {
                         name={meta.name}
                         poster={meta.poster}
                         watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                        unplayable={rowGridUnplayable(
-                          { kind: "catalog", addon: row.addon, metas: items },
-                          snapshot,
-                          unplayable,
-                          meta.id,
-                        )}
                         data-testid={`card-${row.addon}-${meta.id}`}
                         onClick={() => openTitle(row.addon, meta)}
                       />

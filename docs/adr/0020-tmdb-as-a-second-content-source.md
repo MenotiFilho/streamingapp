@@ -1,5 +1,11 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-12-20 (#410).** "A Discovered Title no Addon can play is marked
+> twice" is withdrawn: neither the local mark on a Discover card (`discoverPlayable`)
+> nor the mark on open is drawn any more. Every card is pressable, and a Title
+> nothing answers for shows the ordinary empty Streams answer.
+
+
 > **A second consumer since this was written.** Ticket #64 made **Search**
 > TMDB's whenever a credential is held: the Search screen asks the new
 > `Action::Search` against TMDB (`/search/movie` + `/search/tv`, one row per

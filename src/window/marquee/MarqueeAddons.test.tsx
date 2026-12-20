@@ -143,9 +143,7 @@ function harness(snapshot: Snapshot | null = BASE_SNAPSHOT) {
     destination: "addons",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -219,9 +217,7 @@ function AddonsFrameHarness({
     destination,
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: (next) => {
       setDestination(next === "home" ? "home" : "addons");
       setLevels([]);

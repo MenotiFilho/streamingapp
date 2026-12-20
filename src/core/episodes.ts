@@ -1,15 +1,13 @@
 /**
  * The Episodes decisions: which series a playing Stream belongs to, how its
- * seasons are grouped, and which candidate is the first this Host can open
- * (#191 §8).
+ * seasons are grouped (#191 §8).
  *
  * The window and the served Remote both draw an Episodes menu; these decisions
  * are shared so neither can grow a second rule for the same questions.
  */
 
-import { playabilityNote } from "./stream";
 import { discoveredKeyOf, seasonsOf, type Season } from "./title";
-import type { Action, AddonStreams, NowPlaying, Snapshot, Stream, Title } from "./wire";
+import type { Action, NowPlaying, Snapshot, Title } from "./wire";
 
 /**
  * Which series a playing Stream belongs to, and how a client asks for its
@@ -131,23 +129,4 @@ export function seriesAction(ref: SeriesRef): Action {
  */
 export function episodesOf(title: Title): Season[] {
   return seasonsOf(title);
-}
-
-/**
- * The first candidate an Episodes press can play, as the Addon that offered it
- * and the Stream itself — enough to send `play_stream`. Addons are read in the
- * configured order, and each group's candidates in the Addon's order; a
- * candidate this Host cannot open is skipped rather than chosen and refused.
- */
-export function firstPlayableStream(
-  groups: readonly AddonStreams[],
-): { addon: string; stream: Stream } | null {
-  for (const group of groups) {
-    for (const stream of group.streams) {
-      if (playabilityNote(stream.playback) === null) {
-        return { addon: group.addon, stream };
-      }
-    }
-  }
-  return null;
 }

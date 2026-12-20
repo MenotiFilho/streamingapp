@@ -83,7 +83,6 @@ function entry(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
     position: 0,
     duration: null,
     watched: false,
-    unplayable: null,
     ...overrides,
   };
 }

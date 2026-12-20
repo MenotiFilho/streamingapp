@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(info.get_port(), 8090);
         assert_eq!(
             info.get_property_val_str(VERSION_KEY),
-            Some("1"),
+            Some(WIRE_VERSION.to_string().as_str()),
             "the version is the protocol's, not the application's"
         );
         assert!(info

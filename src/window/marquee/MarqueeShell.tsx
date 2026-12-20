@@ -32,8 +32,8 @@ const PLAYER_LEVEL = "player";
 export function MarqueeShell({ client }: { client?: HostLink }) {
   const link = useMemo(() => client ?? new TauriLink(), [client]);
   const { session, state } = useSession(link);
-  const { snapshot, error, unplayable, pending } = state;
-  const { ask, take: takeAction, markUnplayable, home, hint } = session;
+  const { snapshot, error, pending } = state;
+  const { ask, take: takeAction, home, hint } = session;
   const nav = useNavigation<WindowPayload>();
   const [closing, setClosing] = useState(false);
   const [chosenDestination, setChosenDestination] = useState(false);
@@ -250,7 +250,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       destination: nav.destination,
       chosenDestination,
       popover,
-      unplayable,
       pending,
       choose,
       push,
@@ -261,7 +260,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       ask,
       take: takeWithStop,
       hint,
-      markUnplayable,
       home,
       setIntentHandler,
       setBaseIntentHandler,
@@ -273,7 +271,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       nav.destination,
       chosenDestination,
       popover,
-      unplayable,
       pending,
       choose,
       push,
@@ -284,7 +281,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       ask,
       takeWithStop,
       hint,
-      markUnplayable,
       home,
       setIntentHandler,
       setBaseIntentHandler,

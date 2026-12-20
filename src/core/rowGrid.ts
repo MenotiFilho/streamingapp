@@ -20,7 +20,6 @@ import { gridPaging, type GridPaging } from "./gridPaging";
 import { addonLabel } from "./home";
 import { HOME_RAIL_ITEMS } from "./homeHero";
 import type { HomeSnapshot, HomeStore } from "./homeStore";
-import { marqueeTmdbUnplayable } from "./marqueeDiscover";
 import { SEARCH_KINDS, searchFeedKey, type SearchKind } from "./search";
 import type { ContinueEntry, MetaPreview, Snapshot } from "./wire";
 
@@ -255,18 +254,6 @@ export function rowGridMore(source: RowGridSource, stores: RowGridStores): void 
     case "continue":
       return;
   }
-}
-
-/** Whether a card carries the unplayable mark (ADR-0020). */
-export function rowGridUnplayable(
-  cards: Exclude<RowGridCards, { kind: "continue" }>,
-  snapshot: Snapshot | null,
-  learned: ReadonlySet<string>,
-  id: string,
-): boolean {
-  return cards.kind === "discovered"
-    ? marqueeTmdbUnplayable(snapshot?.addons ?? null, cards.feedKind, learned, id)
-    : learned.has(id);
 }
 
 /** How a Continue watching entry opens its Title: through its Addon, or by discovery. */

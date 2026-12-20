@@ -137,7 +137,7 @@ behaviour is tested there. (ADR-0008, ADR-0009, ADR-0013)
 An Action arrives as JSON in a versioned envelope:
 
 ```json
-{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}
+{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}
 ```
 
 1. **Parse** (`action.rs`). The version is checked *before* the body, so a
@@ -190,8 +190,7 @@ carried one.
   TorBox…) would arrive as further Providers with nothing above them changing.
   A Stream is a direct URL or a torrent (an `infoHash`, or a `magnet:`). A
   torrent is served by the **Torrent engine** seam (`torrent.rs`) before the
-  Player opens it, in `Host::open_stream`, and carries the `p2p` warning whether
-  or not its Addon says so. (ADR-0012, ADR-0042)
+  Player opens it, in `Host::open_stream`. (ADR-0012, ADR-0042)
 - **TMDB** (`tmdb.rs`, `discover.rs`, `search.rs`): the Host's metadata source.
   It keys Titles by TMDB id where one exists, powers **Discover** and Search
   (with the Addons' own search catalogs as the fallback when no key is held),

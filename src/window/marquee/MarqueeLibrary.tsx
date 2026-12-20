@@ -277,7 +277,6 @@ function LibraryRoom() {
               const preview = libraryPreview(entry);
               const watched = libraryEntryWatched(entry, watchProgress);
               const progress = libraryEntryProgress(entry, watched);
-              const playable = addon !== null;
               return (
                 <li key={entry.id} className="mq-poster-grid-item">
                   <Poster
@@ -292,9 +291,7 @@ function LibraryRoom() {
                     poster={entry.poster}
                     watched={watched}
                     progress={progress}
-                    unplayable={!playable}
-                    disabled={!playable}
-                    onClick={playable ? () => openTitle(addon.id, preview) : undefined}
+                    onClick={addon ? () => openTitle(addon.id, preview) : undefined}
                   />
                 </li>
               );

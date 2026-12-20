@@ -12,9 +12,9 @@
 //! Title, carrying the Video that Title played last — the card — and enough of
 //! its Title to draw it without opening anything (#273). A Title is a client's
 //! own business (ADR-0005), so the Host is *told* which Title a Video belongs to
-//! rather than working it out from an Addon — and the Addon that supplied it is
-//! what a removed Addon is judged against: an entry whose Addon is gone stays
-//! listed, marked unplayable, rather than vanishing.
+//! rather than working it out from an Addon — so an entry whose Addon has since
+//! been removed or switched off stays listed, drawn like any other, and is
+//! played through whichever enabled Addon has a Stream for it.
 //!
 //! ## Finished is a moment, not a state
 //!
@@ -261,30 +261,20 @@ impl WatchProgress {
         }
     }
 
-    /// The entry as every client is told it, given why the Addon that supplied
-    /// its Title — where one did — cannot be asked (`None` when it is configured
-    /// and enabled).
-    ///
-    /// The stub is a mark and not a hiding: an entry whose Addon is gone or
-    /// disabled is published exactly as it was, with [`UnplayableEntry`] saying
-    /// why it cannot be played now (ADR-0015, ADR-0044 §2). An entry with **no**
-    /// Addon behind it — a Discovered Title — has no Addon to judge and is never
-    /// marked (ADR-0020).
-    pub fn resume_entry(&self, reason: Option<UnplayableReason>) -> ResumeEntry {
+    /// The entry as every client is told it.
+    pub fn resume_entry(&self) -> ResumeEntry {
         ResumeEntry {
             video: Video::keyed(&self.video.id),
             title: self.title.clone(),
             position: self.position,
             duration: self.duration,
             watched: self.watched,
-            unplayable: self.unplayable(reason),
         }
     }
 
     /// The Title's Continue watching card, where this entry is the Video the
-    /// Title played last. The same judgement of a removed or disabled Addon as
-    /// [`WatchProgress::resume_entry`].
-    pub fn continue_entry(&self, reason: Option<UnplayableReason>) -> ContinueEntry {
+    /// Title played last.
+    pub fn continue_entry(&self) -> ContinueEntry {
         ContinueEntry {
             video: Video::keyed(&self.video.id),
             title: self.title.clone(),
@@ -292,17 +282,7 @@ impl WatchProgress {
             duration: self.duration,
             watched: self.watched,
             up_next: false,
-            unplayable: self.unplayable(reason),
         }
-    }
-
-    /// Why this entry cannot be played now, or `None` when it can.
-    fn unplayable(&self, reason: Option<UnplayableReason>) -> Option<UnplayableEntry> {
-        let addon = self.title.addon()?;
-        reason.map(|reason| UnplayableEntry {
-            reason,
-            addon: addon.clone(),
-        })
     }
 }
 
@@ -333,7 +313,7 @@ pub(crate) fn caught_up(progress: &[WatchProgress], cached: &[CachedTitle]) -> b
 }
 
 /// One Video with Watch progress, as every client is told it: a card's worth of
-/// the Video and its Title, where it was left, and whether it can be played now.
+/// the Video and its Title, and where it was left.
 ///
 /// One per Video, which is the unit Watch progress is kept in. The Continue
 /// watching row is not this list: it is one card per Title, drawn by
@@ -354,14 +334,11 @@ pub struct ResumeEntry {
     /// Whether the Video counts as watched: at its end, or within
     /// [`FINISHED_TAIL`] of it.
     pub watched: bool,
-    /// Why this entry cannot be played now, or `None` when it can.
-    pub unplayable: Option<UnplayableEntry>,
 }
 
 /// One Title on Continue watching, as every client is told it: the Title's card
 /// — the Video it played last, or that Video's Up next once it is finished —
-/// with the Title it belongs to, where the card's Video was left, and whether it
-/// can be played now.
+/// with the Title it belongs to, and where the card's Video was left.
 ///
 /// One per Title, never one per Video: watching six episodes of a series is six
 /// Watch progress entries and one card (#273). Which Video is the card, and
@@ -387,8 +364,6 @@ pub struct ContinueEntry {
     /// partly watched, and it is the Video a Title opened from this card is
     /// anchored on (#274, #275).
     pub up_next: bool,
-    /// Why this card cannot be played now, or `None` when it can.
-    pub unplayable: Option<UnplayableEntry>,
 }
 
 /// The Continue watching row: one [`ContinueEntry`] per Title, the Title's card
@@ -404,19 +379,11 @@ pub struct ContinueEntry {
 /// (#274, ADR-0038). A finished Video whose Title is not cached stays on the row
 /// marked watched; once the Title is cached the next Snapshot moves it on.
 ///
-/// `addon_unplayable` judges a card's Addon the way the Snapshot does: a card
-/// whose Addon is gone or disabled stays listed, marked unplayable with
-/// [`UnplayableReason::AddonRemoved`] or [`UnplayableReason::AddonDisabled`].
-///
 /// A card leaves the row when there is nothing left to continue: a finished
 /// film; a series whose finished Video is the last of its numbered episodes or
 /// has nothing listed after it; a finished special with no special after it.
 /// Watch progress itself is always kept.
-pub fn continue_watching(
-    progress: &[WatchProgress],
-    cached: &[CachedTitle],
-    addon_unplayable: impl Fn(&AddonId) -> Option<UnplayableReason>,
-) -> Vec<ContinueEntry> {
+pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> Vec<ContinueEntry> {
     let mut cards: Vec<&WatchProgress> = Vec::new();
     for entry in progress {
         match cards.iter_mut().find(|card| same_title(card, entry)) {
@@ -435,11 +402,9 @@ pub fn continue_watching(
         if is_finished_film(card) {
             continue;
         }
-        let reason = card.title.addon().and_then(&addon_unplayable);
-
         // A Video still being watched is the card, whatever comes after it.
         if !card.watched {
-            entries.push(card.continue_entry(reason));
+            entries.push(card.continue_entry());
             continue;
         }
 
@@ -448,13 +413,13 @@ pub fn continue_watching(
         // finished Video stays; a cached list with nothing after it is a series
         // with nothing left to continue, and the card leaves the row.
         let Some(videos) = cached_videos(cached, card) else {
-            entries.push(card.continue_entry(reason));
+            entries.push(card.continue_entry());
             continue;
         };
         let Some(next) = next_video(videos, &card.video.id) else {
             continue;
         };
-        entries.push(up_next_entry(card, next, progress, reason));
+        entries.push(up_next_entry(card, next, progress));
     }
     entries
 }
@@ -483,12 +448,7 @@ fn cached_videos<'a>(cached: &'a [CachedTitle], card: &WatchProgress) -> Option<
 
 /// The card a finished Video moves on to: its Up next, carrying that Video's own
 /// Watch progress where it was already partly watched (#274).
-fn up_next_entry(
-    card: &WatchProgress,
-    video: &Video,
-    progress: &[WatchProgress],
-    reason: Option<UnplayableReason>,
-) -> ContinueEntry {
+fn up_next_entry(card: &WatchProgress, video: &Video, progress: &[WatchProgress]) -> ContinueEntry {
     let watched = progress
         .iter()
         .find(|entry| entry.video.id == video.id && entry.video.r#type == card.video.r#type);
@@ -500,7 +460,6 @@ fn up_next_entry(
         duration: watched.and_then(|entry| entry.duration),
         watched: watched.is_some_and(|entry| entry.watched),
         up_next: true,
-        unplayable: card.unplayable(reason),
     }
 }
 
@@ -521,28 +480,6 @@ pub(crate) fn names(title: &TitleStub, r#type: &str, id: &str) -> bool {
 /// to continue, so it leaves the row while its Watch progress stays (#273).
 fn is_finished_film(entry: &WatchProgress) -> bool {
     entry.watched && entry.title.r#type() == "movie"
-}
-
-/// Why a Continue watching entry is not one the Host will play.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct UnplayableEntry {
-    pub reason: UnplayableReason,
-    /// The Addon that is no longer configured or is switched off.
-    pub addon: AddonId,
-}
-
-/// The reasons a Continue watching entry is marked unplayable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UnplayableReason {
-    /// The Addon that supplied the Title is no longer configured, so the Host
-    /// cannot ask it again — and the entry stays listed rather than vanishing.
-    AddonRemoved,
-    /// The Addon that supplied the Title is still configured, but switched off
-    /// by the owner (ADR-0044 §2). Re-enabling it restores the entry without
-    /// re-adding the Addon.
-    AddonDisabled,
 }
 
 /// A word a client sent, kept only where it is one the Host will hold and
@@ -633,7 +570,7 @@ mod tests {
     }
 
     fn cards(entries: &[WatchProgress]) -> Vec<ContinueEntry> {
-        continue_watching(entries, &[], |_| None)
+        continue_watching(entries, &[])
     }
 
     #[test]
@@ -661,9 +598,8 @@ mod tests {
     }
 
     #[test]
-    fn a_title_with_no_addon_keeps_no_addon_and_is_never_marked_removed() {
-        // A Discovered Title has no Addon to lose: `addon_removed` is a mark
-        // about an Addon that is gone, and there is none to be gone (ADR-0020).
+    fn a_title_with_no_addon_keeps_no_addon() {
+        // A Discovered Title is not any Addon's (ADR-0020).
         let stub = TitleStub::parse(&TitleCard {
             addon: None,
             id: "tmdb:1396".to_owned(),
@@ -676,61 +612,6 @@ mod tests {
         .expect("a Discovered Title is one the Host will key by its own id");
 
         assert_eq!(stub.addon(), None);
-
-        let entry = WatchProgress {
-            video: video("series", "tmdb:1396:1:1"),
-            title: stub.clone(),
-            position: Some(120.0),
-            duration: Some(2820.0),
-            watched: false,
-            stream_addon: None,
-            binge_group: None,
-            updated_at: 1_000,
-        };
-        assert_eq!(
-            entry
-                .resume_entry(Some(UnplayableReason::AddonRemoved))
-                .unplayable,
-            None,
-            "there is no removed Addon where there was no Addon"
-        );
-        assert_eq!(
-            entry
-                .resume_entry(Some(UnplayableReason::AddonDisabled))
-                .unplayable,
-            None,
-            "there is no disabled Addon where there was no Addon"
-        );
-
-        let was_the_addons = WatchProgress {
-            title: TitleStub::parse(&card("Breaking Bad")).expect("a card the Host will keep"),
-            ..entry
-        };
-        assert!(
-            matches!(
-                was_the_addons
-                    .resume_entry(Some(UnplayableReason::AddonRemoved))
-                    .unplayable,
-                Some(UnplayableEntry {
-                    reason: UnplayableReason::AddonRemoved,
-                    ..
-                })
-            ),
-            "a Title that did have an Addon keeps the mark when it is gone"
-        );
-        assert!(
-            matches!(
-                was_the_addons
-                    .resume_entry(Some(UnplayableReason::AddonDisabled))
-                    .unplayable,
-                Some(UnplayableEntry {
-                    reason: UnplayableReason::AddonDisabled,
-                    ..
-                })
-            ),
-            "a Title that did have an Addon wears the disabled mark when it is switched off"
-        );
-        assert_eq!(was_the_addons.resume_entry(None).unplayable, None);
     }
 
     #[test]
@@ -964,28 +845,19 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_whose_addon_is_gone_is_published_as_a_stub_rather_than_hidden() {
+    fn an_entry_is_published_with_its_video_and_title_only() {
         let entry = progress();
 
-        let playable = entry.resume_entry(None);
-        assert_eq!(playable.unplayable, None);
-        assert_eq!(playable.video.season, Some(1));
-        assert_eq!(playable.video.episode, Some(2));
+        let published_entry = entry.resume_entry();
+        assert_eq!(published_entry.video.season, Some(1));
+        assert_eq!(published_entry.video.episode, Some(2));
+        assert_eq!(published_entry.title.name(), "Breaking Bad");
 
-        let stub = entry.resume_entry(Some(UnplayableReason::AddonRemoved));
+        let published = serde_json::to_value(&published_entry).expect("an entry serializes");
         assert_eq!(
-            stub.unplayable,
-            Some(UnplayableEntry {
-                reason: UnplayableReason::AddonRemoved,
-                addon: addon(),
-            })
-        );
-        assert_eq!(stub.title.name(), "Breaking Bad");
-
-        let published = serde_json::to_value(&stub).expect("an entry serializes");
-        assert_eq!(
-            published["unplayable"],
-            serde_json::json!({ "reason": "addon_removed", "addon": "com.linvo.cinemeta" })
+            published.get("unplayable"),
+            None,
+            "no entry is marked: an Addon that is gone does not change how it is drawn"
         );
         assert_eq!(published["title"]["type"], "series");
         assert_eq!(
@@ -1000,20 +872,6 @@ mod tests {
             published["updatedAt"],
             serde_json::Value::Null,
             "when it was written is the Host's own bookkeeping and never travels"
-        );
-
-        let disabled = entry.resume_entry(Some(UnplayableReason::AddonDisabled));
-        assert_eq!(
-            disabled.unplayable,
-            Some(UnplayableEntry {
-                reason: UnplayableReason::AddonDisabled,
-                addon: addon(),
-            })
-        );
-        let published_disabled = serde_json::to_value(&disabled).expect("an entry serializes");
-        assert_eq!(
-            published_disabled["unplayable"],
-            serde_json::json!({ "reason": "addon_disabled", "addon": "com.linvo.cinemeta" })
         );
     }
 
@@ -1130,37 +988,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_card_whose_addon_is_gone_is_listed_and_marked_unplayable() {
-        let cards = continue_watching(
-            &[episode("tt0903747:1:2", 100.0, 1_000, false)],
-            &[],
-            |_| Some(UnplayableReason::AddonRemoved),
-        );
-
-        assert_eq!(
-            cards[0].unplayable,
-            Some(UnplayableEntry {
-                reason: UnplayableReason::AddonRemoved,
-                addon: addon(),
-            })
-        );
-
-        let disabled = continue_watching(
-            &[episode("tt0903747:1:2", 100.0, 1_000, false)],
-            &[],
-            |_| Some(UnplayableReason::AddonDisabled),
-        );
-
-        assert_eq!(
-            disabled[0].unplayable,
-            Some(UnplayableEntry {
-                reason: UnplayableReason::AddonDisabled,
-                addon: addon(),
-            })
-        );
-    }
-
     /// A cached copy of the series the fixture's episodes belong to: opened
     /// through its Addon, met by TMDB (so keyed by TMDB's id, with TMDB's Videos).
     fn cached_under_tmdb(title_id: &str) -> CachedTitle {
@@ -1236,7 +1063,7 @@ mod tests {
             ..episode("tmdb:1396:1:1", 2_820.0, 1_000, true)
         };
 
-        let cards = continue_watching(&[card], &[cached], |_| None);
+        let cards = continue_watching(&[card], &[cached]);
 
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].video.id, "tmdb:1396:1:2");
@@ -1253,11 +1080,7 @@ mod tests {
         // The copy cannot say what follows a Video it does not hold, so the card
         // stays the finished Video as watched rather than guessing (#274).
         let cached = cached_under_tmdb("tt0903747");
-        let cards = continue_watching(
-            &[episode("tt0903747:1:9", 2_820.0, 1_000, true)],
-            &[cached],
-            |_| None,
-        );
+        let cards = continue_watching(&[episode("tt0903747:1:9", 2_820.0, 1_000, true)], &[cached]);
 
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].video.id, "tt0903747:1:9");

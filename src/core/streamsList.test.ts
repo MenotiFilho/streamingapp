@@ -32,7 +32,6 @@ describe("a group's answer", () => {
             name: "AIOStreams\n1080p",
             description: null,
             playback: { kind: "direct", url: "https://stream.example.org/a.mkv" },
-            warnings: [],
             filename: null,
             bingeGroup: null,
           },

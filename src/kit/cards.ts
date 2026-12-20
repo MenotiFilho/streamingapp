@@ -6,8 +6,6 @@
 
 import { useCallback, useState } from "react";
 
-import type { UnplayableReason } from "../core/wire";
-
 export type CardKind = "poster" | "wide" | "episode";
 
 /** The recorded focus growth of each card, the fallback for the sheet's tokens. */
@@ -68,33 +66,6 @@ export function useArtChain(
     setFailed((current) => new Set(current).add(art));
   }, []);
   return [firstArt(candidates, failed), fail];
-}
-
-/** Why a card cannot be played. `addon_disabled` is ADR-0044 §2's second reason. */
-export type CardUnplayableReason = UnplayableReason | "addon_disabled";
-
-const UNPLAYABLE_WORDS: Record<CardUnplayableReason, string> = {
-  addon_removed: "Addon removed",
-  addon_disabled: "Addon disabled",
-};
-
-/** The words a card's accessible name says about an unplayable entry. */
-export function unplayableWords(reason: CardUnplayableReason): string {
-  return UNPLAYABLE_WORDS[reason];
-}
-
-/**
- * The one badge a wide card carries at its top left. An entry that cannot be
- * played says so in place of **Up next**: the mark that matters wins.
- */
-export function wideCardBadge(state: {
-  upNext: boolean;
-  unplayable: CardUnplayableReason | null;
-}): "unplayable" | "up-next" | null {
-  if (state.unplayable) {
-    return "unplayable";
-  }
-  return state.upNext ? "up-next" : null;
 }
 
 /** A card's accessible name: what it is, then the marks it carries. */

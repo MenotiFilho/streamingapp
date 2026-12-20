@@ -308,7 +308,6 @@ mod tests {
             playback: Playback::Direct {
                 url: "https://example.org/x.mkv".to_owned(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: None,
             video_size: None,

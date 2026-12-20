@@ -59,7 +59,6 @@ import {
   PREVIEW_PAIRING_CODE,
   addonDisabled,
   publishedFeaturedCatalog,
-  reconcileUnplayable,
   removedAddon,
   reorderedAddons,
 } from "./previewState";
@@ -768,8 +767,6 @@ async function addAddon(
     revision: state.revision + 1,
     addons,
     featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-    continueWatching: reconcileUnplayable(state.continueWatching, addons),
-    watchProgress: reconcileUnplayable(state.watchProgress, addons),
   });
 }
 
@@ -798,11 +795,9 @@ function removeAddon(
   if (storedFeaturedCatalog?.addon === action.id) {
     storedFeaturedCatalog = null;
   }
-  return change((state) => ({
+  return change(() => ({
     addons,
     featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-    continueWatching: reconcileUnplayable(state.continueWatching, addons),
-    watchProgress: reconcileUnplayable(state.watchProgress, addons),
   }));
 }
 
@@ -854,8 +849,6 @@ async function dispatch(action: Action): Promise<Response> {
         return {
           addons,
           featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-          continueWatching: reconcileUnplayable(state.continueWatching, addons),
-          watchProgress: reconcileUnplayable(state.watchProgress, addons),
         };
       });
     }

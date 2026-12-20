@@ -507,7 +507,7 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   the row's name, a subtitle of who it is from and the query). Posters sit in the
   same three columns as Discover. Continue watching is one column of wide cards
   filling the 358px of content (16:9-ish, radius 14), each with its caption; an
-  unplayable entry is listed and cannot be pressed. It opens at the top, reads the
+  entry whose Addon is gone is drawn and pressed like any other. It opens at the top, reads the
   next page as its end nears, and says *Reading more…*; a failure, a retry and an
   empty row use the Addon notice and the quiet note the window's grid prints.
 - **Lists** use the phone's rows: stream rows 358×112, episode rows with the

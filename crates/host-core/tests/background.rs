@@ -39,7 +39,7 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 
 /// An Action as a client sends it: the versioned envelope, as JSON text.
 fn action(body: &Value) -> Action {
-    let envelope = format!(r#"{{"version":1,"action":{body}}}"#);
+    let envelope = format!(r#"{{"version":2,"action":{body}}}"#);
     Action::parse(&envelope).unwrap_or_else(|error| panic!("{envelope} should parse: {error}"))
 }
 

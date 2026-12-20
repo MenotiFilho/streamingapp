@@ -205,6 +205,13 @@ impl SwitchedStream {
                 file_idx: *file_idx,
                 sources: crate::stream::bounded(sources.iter().map(String::as_str)),
             }),
+            Playback::Unsupported { location } => {
+                return Err(Unplayable {
+                    detail: format!(
+                        "this Host cannot open a Stream its Addon locates by `{location}`"
+                    ),
+                });
+            }
         };
 
         Ok(Self {
@@ -1884,7 +1891,6 @@ mod tests {
             name: Some("AIOStreams\n1080p".to_owned()),
             description: Some("The Matrix 1999".to_owned()),
             playback,
-            warnings: Vec::new(),
             filename: Some("The.Matrix.1999.1080p.mkv".to_owned()),
             binge_group: Some("aiostreams|1080p".to_owned()),
             video_size: None,
@@ -2046,6 +2052,23 @@ mod tests {
             chosen.now_playing.name.as_deref(),
             Some("AIOStreams\n1080p"),
             "the Addon's words travel as they do for a direct Stream"
+        );
+    }
+
+    #[test]
+    fn a_stream_located_where_this_host_cannot_open_is_refused_with_why() {
+        let refused = ChosenStream::parse(
+            video(),
+            addon(),
+            &candidate(Playback::Unsupported {
+                location: "ytId".to_owned(),
+            }),
+        )
+        .expect_err("a YouTube id is not something this Host opens");
+
+        assert!(
+            refused.detail.contains("ytId"),
+            "the refusal names what the Addon located it by: {refused}"
         );
     }
 
@@ -2775,7 +2798,6 @@ mod tests {
                     playback: Playback::Direct {
                         url: "https://stream.example.org/v/tt0903747-1-1.mkv".to_owned(),
                     },
-                    warnings: Vec::new(),
                     filename: None,
                     binge_group: None,
                     video_size: None,

@@ -56,7 +56,7 @@ and a two-file season pack (**A Series From A Torrent**, `tt7777778`, with S1E1,
 S1E2 and a missing S1E3), and lists **A Film From The Swarm** (Sintel, CC BY
 3.0) and **A Film Nobody Shares** (dead `infoHash`) for the by-hand torrent
 checks (#311, #347). Step 12 checks that the torrent film's candidate is listed
-with no unplayable note, and step 39 walks playing it from the local seed,
+listed like any other, and step 39 walks playing it from the local seed,
 answering the Windows Security Alert, asserting the opening block and absent
 Seek preview, and confirming cleanup on Stop, Host exit, and relaunch.
 

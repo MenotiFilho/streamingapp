@@ -53,7 +53,6 @@ fn candidate() -> Stream {
         playback: Playback::Direct {
             url: RELEASE.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: Some("the-release".to_owned()),
         video_size: None,
@@ -121,7 +120,6 @@ fn start(fixture: &mut Fixture, episode: u32) {
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": RELEASE },
-                "warnings": [],
                 "bingeGroup": "the-release",
             },
         }),

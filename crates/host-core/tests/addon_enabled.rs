@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, Addon, AddonId, AutoplayPhase, CachedTitle, ClientFrame, FixtureClock,
-    FixtureFetcher, FixturePlayer, FixtureProvider, FixtureStremio, Host, InMemorySecretStore,
-    InMemoryStore, Manifest, ManifestUrl, Observation, Playback, PlaybackState, SecretBackend,
-    SeriesStatus, Snapshot, Store, Stream, StreamUrl, Subtitle, Telling, Title, TitleCard,
-    TitleKey, TitleSource, TitleStub, Track, TrackId, TrackKind, UnplayableReason, Video, VideoRef,
-    WatchProgress, ACTION_VERSION, AUTOPLAY_COUNTDOWN_MS, WIRE_VERSION,
+    Action, ActionError, Addon, AddonId, CachedTitle, ClientFrame, FixtureClock, FixtureFetcher,
+    FixturePlayer, FixtureProvider, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
+    Manifest, ManifestUrl, Observation, Playback, PlaybackState, SecretBackend, SeriesStatus,
+    Snapshot, Store, Stream, StreamUrl, Subtitle, Telling, Title, TitleCard, TitleKey, TitleSource,
+    TitleStub, Track, TrackId, TrackKind, Video, VideoRef, WatchProgress, ACTION_VERSION,
+    AUTOPLAY_COUNTDOWN_MS, WIRE_VERSION,
 };
 
 const ADDON_A_URL: &str = "https://addon-a.example.org/token/eyJzZWNyZXQiOiJLRVkifQ/manifest.json";
@@ -73,7 +73,6 @@ fn candidate(name: &str, url: &str, binge_group: Option<&str>) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: binge_group.map(str::to_owned),
         video_size: None,
@@ -248,7 +247,6 @@ fn play_episode(
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": url },
-                "warnings": [],
                 "bingeGroup": binge_group,
             },
         })))
@@ -549,7 +547,7 @@ fn direct_targeting_of_a_disabled_addon_is_refused_without_fetching() {
 }
 
 #[test]
-fn continue_watching_and_watch_progress_mark_disabled_addons_distinct_from_removed() {
+fn continue_watching_and_watch_progress_do_not_mark_disabled_addons() {
     let mut fixture = two_addon_fixture();
 
     // Play an Addon-supplied Title and a Discovered Title (addon: null).
@@ -579,93 +577,48 @@ fn continue_watching_and_watch_progress_mark_disabled_addons_distinct_from_remov
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": STREAM_B_MOVIE },
-                "warnings": [],
-            },
+                },
         })))
         .expect("playing discovered title succeeds");
     sample_position(&mut fixture, 600.0, 7200.0, 3_000);
 
-    // Disabling Addon A marks the Addon-supplied Title as AddonDisabled on both
-    // Continue watching and Watch progress, while leaving the Discovered Title playable.
+    // Disabling Addon A changes nothing about how the Addon-supplied Title is
+    // listed: no entry is marked, and the Snapshot carries no such field.
     let disabled = set_enabled(&mut fixture.host, ADDON_A_ID, false).expect("disable A");
     let snapshot = &disabled[0];
-
-    let series_cw = snapshot
-        .continue_watching
-        .iter()
-        .find(|entry| entry.title.id() == "tt0903747")
-        .expect("disabled Addon's Title remains listed in Continue watching");
-    assert_eq!(
-        series_cw.unplayable.as_ref().map(|entry| entry.reason),
-        Some(UnplayableReason::AddonDisabled)
+    assert!(
+        snapshot
+            .continue_watching
+            .iter()
+            .any(|entry| entry.title.id() == "tt0903747"),
+        "the disabled Addon's Title remains listed in Continue watching"
     );
-
-    let series_wp = snapshot
-        .watch_progress
-        .iter()
-        .find(|entry| entry.video.id == "tt0903747:1:1")
-        .expect("disabled Addon's Video remains listed in Watch progress");
-    assert_eq!(
-        series_wp.unplayable.as_ref().map(|entry| entry.reason),
-        Some(UnplayableReason::AddonDisabled)
+    assert!(
+        snapshot
+            .watch_progress
+            .iter()
+            .any(|entry| entry.video.id == "tt0903747:1:1"),
+        "the disabled Addon's Video remains listed in Watch progress"
     );
-
-    let discovered_cw = snapshot
-        .continue_watching
-        .iter()
-        .find(|entry| entry.title.id() == "tt0133093")
-        .expect("Discovered Title remains listed");
-    assert_eq!(
-        discovered_cw.unplayable, None,
-        "a Discovered Title has no supplying Addon and is never marked AddonDisabled"
-    );
-
-    // Wire spelling is snake_case "addon_disabled".
     let wire = serde_json::to_string(snapshot).expect("Snapshot serializes");
-    assert!(wire.contains(r#""reason":"addon_disabled""#));
+    assert!(!wire.contains("unplayable"));
 
-    // Resuming the Addon-supplied Title is refused with AddonDisabled,
-    // while resuming the Discovered Title skips Addon A and resolves from Addon B.
+    // Resuming the Addon-supplied Title is not refused for the Addon's sake: the
+    // enabled Addon B has a Stream for the Video and plays it.
     let asked_before = fixture.provider.asked().len();
-    let refused_resume = fixture.host.dispatch(action(&serde_json::json!({
-        "type": "resume",
-        "video": { "type": "series", "id": "tt0903747:1:1" },
-    })));
-    assert!(matches!(
-        refused_resume,
-        Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID
-    ));
-    assert_eq!(fixture.provider.asked().len(), asked_before);
-
     fixture
         .host
         .dispatch(action(&serde_json::json!({
             "type": "resume",
-            "video": { "type": "movie", "id": "tt0133093" },
+            "video": { "type": "series", "id": "tt0903747:1:1" },
         })))
-        .expect("resuming a Discovered Title falls through to enabled Addon B");
+        .expect("resuming a Title whose Addon is off asks the enabled Addons");
     assert_eq!(
         fixture.provider.asked()[asked_before..],
         vec![ADDON_B_ID.to_owned()]
     );
 
-    // Re-enabling Addon A clears the unplayable mark on both lists.
-    let reenabled = set_enabled(&mut fixture.host, ADDON_A_ID, true).expect("re-enable A");
-    let series_cw = reenabled[0]
-        .continue_watching
-        .iter()
-        .find(|entry| entry.title.id() == "tt0903747")
-        .expect("series entry present");
-    assert_eq!(series_cw.unplayable, None);
-    let series_wp = reenabled[0]
-        .watch_progress
-        .iter()
-        .find(|entry| entry.video.id == "tt0903747:1:1")
-        .expect("watch progress entry present");
-    assert_eq!(series_wp.unplayable, None);
-
-    // Disabling then removing transitions AddonDisabled -> AddonRemoved.
-    set_enabled(&mut fixture.host, ADDON_A_ID, false).expect("disable A again");
+    // Removing the Addon altogether changes nothing either.
     let removed = fixture
         .host
         .dispatch(action(&serde_json::json!({
@@ -673,19 +626,14 @@ fn continue_watching_and_watch_progress_mark_disabled_addons_distinct_from_remov
             "id": ADDON_A_ID,
         })))
         .expect("removing a disabled Addon works");
-    let series_cw = removed.snapshots[0]
+    assert!(removed.snapshots[0]
         .continue_watching
         .iter()
-        .find(|entry| entry.title.id() == "tt0903747")
-        .expect("series entry still listed after removal");
-    assert_eq!(
-        series_cw.unplayable.as_ref().map(|entry| entry.reason),
-        Some(UnplayableReason::AddonRemoved)
-    );
+        .any(|entry| entry.title.id() == "tt0903747"));
 }
 
 #[test]
-fn next_episode_and_previous_episode_refuse_disabled_addons() {
+fn the_previous_episode_is_played_by_an_enabled_addon_when_the_stream_addon_is_off() {
     let mut fixture = two_addon_fixture();
 
     // Play episode 2 from Addon A, then disable Addon A while playing.
@@ -700,31 +648,21 @@ fn next_episode_and_previous_episode_refuse_disabled_addons() {
     sample_position(&mut fixture, 120.0, 2800.0, 2_000);
     set_enabled(&mut fixture.host, ADDON_A_ID, false).expect("disable A");
 
-    let asked_provider_before = fixture.provider.asked().len();
-    let next = fixture
+    let asked_before = fixture.provider.asked().len();
+    fixture
         .host
-        .dispatch(action(&serde_json::json!({ "type": "next_episode" })));
-    assert!(
-        matches!(next, Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID),
-        "next_episode should refuse disabled Addon A: {next:?}"
-    );
-
-    let prev = fixture
-        .host
-        .dispatch(action(&serde_json::json!({ "type": "previous_episode" })));
-    assert!(
-        matches!(prev, Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID),
-        "previous_episode should refuse disabled Addon A: {prev:?}"
-    );
+        .dispatch(action(&serde_json::json!({ "type": "previous_episode" })))
+        .expect("an Addon that is off is not continued from, and not a reason to stop");
     assert_eq!(
-        fixture.provider.asked().len(),
-        asked_provider_before,
-        "disabled next/previous episode must not ask streams"
+        fixture.provider.asked()[asked_before..],
+        vec![ADDON_B_ID.to_owned()],
+        "only the enabled Addon is asked"
     );
 }
 
-#[test]
-fn play_up_next_refuses_when_title_or_stream_addon_is_disabled() {
+/// Two Addons, with episode 1 of the series finished — streamed by Addon A, the
+/// Title supplied by Addon B — so that episode 2 is its Up next.
+fn fixture_with_an_up_next() -> Fixture {
     let mut fixture = two_addon_fixture();
 
     // Open the series meta from B so the Title cache knows episode 2 comes after episode 1.
@@ -757,32 +695,45 @@ fn play_up_next_refuses_when_title_or_stream_addon_is_disabled() {
         .host
         .sample()
         .expect("ending episode 1 promotes Up next");
+    fixture
+}
 
+#[test]
+fn play_up_next_falls_to_an_enabled_addon_when_the_stream_addon_is_disabled() {
+    let mut fixture = fixture_with_an_up_next();
     set_enabled(&mut fixture.host, ADDON_A_ID, false).expect("disable stream Addon A");
-    let asked_before_up_next = fixture.provider.asked().len();
-    let up_next = fixture.host.dispatch(action(&serde_json::json!({
-        "type": "play_up_next",
-        "title": { "type": "series", "id": "tt0903747" },
-    })));
-    assert!(
-        matches!(up_next, Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID),
-        "play_up_next should refuse disabled stream Addon A: {up_next:?}"
-    );
-    assert_eq!(fixture.provider.asked().len(), asked_before_up_next);
 
-    // Re-enable A and disable Title's supplying Addon B: play_up_next refuses on B too.
-    set_enabled(&mut fixture.host, ADDON_A_ID, true).expect("re-enable A");
+    let asked_before = fixture.provider.asked().len();
+    fixture
+        .host
+        .dispatch(action(&serde_json::json!({
+            "type": "play_up_next",
+            "title": { "type": "series", "id": "tt0903747" },
+        })))
+        .expect("a disabled stream Addon is not a reason to refuse");
+    assert_eq!(
+        fixture.provider.asked()[asked_before..],
+        vec![ADDON_B_ID.to_owned()]
+    );
+}
+
+#[test]
+fn play_up_next_does_not_refuse_for_a_disabled_title_addon() {
+    let mut fixture = fixture_with_an_up_next();
     set_enabled(&mut fixture.host, ADDON_B_ID, false).expect("disable Title Addon B");
-    let up_next_title_disabled = fixture.host.dispatch(action(&serde_json::json!({
-        "type": "play_up_next",
-        "title": { "type": "series", "id": "tt0903747" },
-    })));
-    assert!(
-        matches!(
-            up_next_title_disabled,
-            Err(ActionError::AddonDisabled { ref id }) if id == ADDON_B_ID
-        ),
-        "play_up_next should refuse disabled Title Addon B: {up_next_title_disabled:?}"
+
+    let asked_before = fixture.provider.asked().len();
+    fixture
+        .host
+        .dispatch(action(&serde_json::json!({
+            "type": "play_up_next",
+            "title": { "type": "series", "id": "tt0903747" },
+        })))
+        .expect("a disabled Title Addon is not a reason to refuse");
+    assert_eq!(
+        fixture.provider.asked()[asked_before..],
+        vec![ADDON_A_ID.to_owned()],
+        "continuity from the Addon that is on stands"
     );
 }
 
@@ -854,7 +805,7 @@ fn episode_steps_read_the_series_list_only_from_enabled_addons() {
 }
 
 #[test]
-fn episode_steps_refuse_a_disabled_title_addon_even_when_the_stream_addon_is_on() {
+fn episode_steps_do_not_refuse_for_a_disabled_title_addon() {
     let mut fixture = two_addon_fixture();
     play_episode(
         &mut fixture,
@@ -866,22 +817,15 @@ fn episode_steps_refuse_a_disabled_title_addon_even_when_the_stream_addon_is_on(
     );
     sample_position(&mut fixture, 120.0, 2800.0, 2_000);
     set_enabled(&mut fixture.host, ADDON_B_ID, false).expect("disable Title Addon B");
-    let asked_before = fixture.provider.asked().len();
 
-    for step in ["next_episode", "previous_episode"] {
-        let refused = fixture
-            .host
-            .dispatch(action(&serde_json::json!({ "type": step })));
-        assert!(
-            matches!(refused, Err(ActionError::AddonDisabled { ref id }) if id == ADDON_B_ID),
-            "{step} should refuse the disabled Title Addon: {refused:?}"
-        );
-    }
-    assert_eq!(fixture.provider.asked().len(), asked_before);
+    fixture
+        .host
+        .dispatch(action(&serde_json::json!({ "type": "previous_episode" })))
+        .expect("the Addon that supplied the Title being off is not a reason to refuse");
 }
 
 #[test]
-fn autoplay_over_a_disabled_stream_addon_opens_nothing_and_says_why() {
+fn autoplay_over_a_disabled_stream_addon_opens_the_next_episode_from_an_enabled_one() {
     let mut fixture = two_addon_fixture();
     play_episode(
         &mut fixture,
@@ -892,7 +836,6 @@ fn autoplay_over_a_disabled_stream_addon_opens_nothing_and_says_why() {
         Some("rel-a"),
     );
     set_enabled(&mut fixture.host, ADDON_A_ID, false).expect("disable stream Addon A");
-    let asked_before = fixture.provider.asked().len();
     let opened_before = fixture.player.opened().len();
 
     fixture.clock.tick(5_000);
@@ -904,18 +847,13 @@ fn autoplay_over_a_disabled_stream_addon_opens_nothing_and_says_why() {
     });
     fixture.host.sample().expect("the episode ends");
     fixture.clock.tick(AUTOPLAY_COUNTDOWN_MS);
-    let expired = fixture.host.sample().expect("the countdown runs out");
+    fixture.host.sample().expect("the countdown runs out");
 
-    let autoplay = expired
-        .playback
-        .autoplay
-        .expect("the Host says what happened");
-    assert!(
-        matches!(autoplay.phase, AutoplayPhase::NoStream { ref detail } if detail.contains("disabled")),
-        "continuity from a disabled Addon finds nothing: {autoplay:?}"
+    assert_eq!(
+        fixture.player.opened()[opened_before..],
+        vec![STREAM_B_EP2.to_owned()],
+        "continuity from an Addon that is off falls to the one that is on"
     );
-    assert_eq!(fixture.provider.asked().len(), asked_before);
-    assert_eq!(fixture.player.opened().len(), opened_before);
 }
 
 /// An Addon as a store holds one, offering `meta` and Streams.
@@ -1340,8 +1278,7 @@ fn a_stream_of_a_disabled_addon_still_opens_and_asks_it_nothing() {
             "stream": {
                 "name": "720p",
                 "playback": { "kind": "direct", "url": STREAM_A_EP2 },
-                "warnings": [],
-            },
+                },
         })))
         .expect("the Stream itself was handed to the Host");
 

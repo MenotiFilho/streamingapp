@@ -106,7 +106,6 @@ function continueEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: null,
     watched: false,
     upNext: true,
-    unplayable: null,
     ...overrides,
   };
 }

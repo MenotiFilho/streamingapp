@@ -28,7 +28,11 @@ use crate::tmdb;
 ///
 /// The version sits in the envelope, not in the Action, so that a client that is
 /// too old or too new is told exactly that instead of being misparsed.
-pub const ACTION_VERSION: u16 = 1;
+///
+/// 2: the Snapshot no longer carries `unplayable` on a Continue watching or
+/// Watch progress entry, and its entries are strict about unknown fields, so a
+/// client from version 1 is told rather than failing to read the Snapshot.
+pub const ACTION_VERSION: u16 = 2;
 
 /// Everything a client can ask the Host to do.
 ///
@@ -489,7 +493,7 @@ action_spellings! {
 }
 
 impl Action {
-    /// Parse the wire form: `{"version":1,"action":{"type":"…", …}}`.
+    /// Parse the wire form: `{"version":2,"action":{"type":"…", …}}`.
     pub fn parse(json: &str) -> Result<Self, ActionError> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|error| ActionError::Malformed {
@@ -1489,7 +1493,7 @@ mod tests {
     #[test]
     fn an_envelope_parses_into_its_action() {
         let action = Action::parse(
-            r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
+            r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
         )
         .expect("a well-formed envelope parses");
         assert_eq!(
@@ -1511,14 +1515,14 @@ mod tests {
 
         assert_eq!(
             validated(
-                r#"{"version":1,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
+                r#"{"version":2,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
             ),
             ValidatedAction::SetAudioLanguages(
                 LanguageList::parse(&["pt-BR", "en"]).expect("a list")
             )
         );
         assert_eq!(
-            validated(r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
+            validated(r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
             ValidatedAction::SetSubtitleLanguages(LanguageList::empty()),
             "[] clears the list"
         );
@@ -1555,7 +1559,7 @@ mod tests {
     #[test]
     fn subtitle_appearance_actions_carry_their_value_judged_and_normalized() {
         let color = Action::parse(
-            r##"{"version":1,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
+            r##"{"version":2,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
         )
         .expect("a colour Action parses")
         .validate()
@@ -1567,7 +1571,7 @@ mod tests {
 
         for valid_scale in [0.25, 1.25, 3.0] {
             let scale = Action::parse(&format!(
-                r#"{{"version":1,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
+                r#"{{"version":2,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
             ))
             .expect("a size Action parses")
             .validate()
@@ -1733,7 +1737,6 @@ mod tests {
                             playback: crate::stream::Playback::Direct {
                                 url: "https://stream.example.org/v/x.mkv".to_owned(),
                             },
-                            warnings: Vec::new(),
                             filename: None,
                             binge_group: None,
                             video_size: None,
@@ -2531,7 +2534,7 @@ mod tests {
         let envelope = format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
+                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
         );
         let validated = Action::parse(&envelope)
             .expect("switch_stream parses")
@@ -2553,7 +2556,7 @@ mod tests {
         let bad_addon = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"not an addon id",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2563,7 +2566,7 @@ mod tests {
         let bad_url = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2573,7 +2576,7 @@ mod tests {
         let torrent = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate()
@@ -2617,8 +2620,8 @@ mod tests {
         r#"{"type":"find_streams","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
-        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
-        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"set_paused","paused":true}"#,

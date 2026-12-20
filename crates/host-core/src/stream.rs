@@ -19,7 +19,7 @@
 //! owner configured their Addon to say is what the list shows, in the order the
 //! Addon said it.
 //!
-//! ## Exactly one location, and only the shapes this Host has
+//! ## Exactly one location
 //!
 //! A protocol stream object locates its bytes with one of its location fields
 //! — `url`, `ytId`, `infoHash`, `externalUrl`, `nzbUrl`, or one of the archive
@@ -29,18 +29,17 @@
 //! it is dropped, the way an unreadable catalog item is dropped, and the
 //! candidates around it stand. An object whose single location is a shape this
 //! Host does not have — a YouTube id, an external web page, an archive this
-//! Host cannot unpack — is not a Stream here either: nothing in this Host would
-//! ever play one, and a candidate no code path can reach is a promise the list
-//! would not be keeping.
+//! Host cannot unpack — is listed like any other, as [`Playback::Unsupported`],
+//! and the Host refuses it when it is pressed: nothing the Addon offered is
+//! hidden, and a refusal says why (ADR-0012's 2026-12-20 amendment).
 //!
-//! ## Hints are surfaced, never obeyed
+//! ## Hints the Host does not use are not read
 //!
-//! `behaviorHints` says how the Addon expects the Stream to behave —
-//! `notWebReady` (no https, or not an MP4), `p2p`, `proxyHeaders` (the URL
-//! wants particular request headers) — and every one of those is a warning
-//! beside the candidate rather than a filter that removes it. A hint is the
-//! Addon's opinion about some client; which client can do what with it is the
-//! client's business, and mpv is not a web page.
+//! `behaviorHints` carries the Addon's expectations about some client:
+//! `notWebReady`, `p2p` and `proxyHeaders` say nothing the Host acts on, so none
+//! of them is read, and no candidate is removed or marked for one. The ones the
+//! Host does use are `filename`, `bingeGroup` and `videoSize`. A Stream whose
+//! Addon asks for request headers is played without them (ADR-0012).
 //!
 //! ## A torrent is read whole
 //!
@@ -127,10 +126,6 @@ pub struct Stream {
     pub description: Option<String>,
     /// Where the bytes are, and whether this Host can open them.
     pub playback: Playback,
-    /// What the Addon's hints say about playing it, in the order they were
-    /// read. Surfaced, never acted on: a warning is not a filter.
-    #[serde(default)]
-    pub warnings: Vec<Warning>,
     /// The file's own name, where the Addon knows it
     /// (`behaviorHints.filename`).
     #[serde(default)]
@@ -148,8 +143,8 @@ pub struct Stream {
 
 /// Where a Stream's bytes are, and whether this Host can play it now.
 ///
-/// The two shapes, and the only two: a direct URL mpv opens as itself, and a
-/// torrent that the Torrent engine must turn into bytes first.
+/// A direct URL mpv opens as itself, a torrent that the Torrent engine must turn
+/// into bytes first, or a location this Host has no way to open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -173,25 +168,13 @@ pub enum Playback {
         #[serde(default)]
         sources: Vec<String>,
     },
-}
-
-/// What the Addon's hints say about playing a Stream.
-///
-/// Every one of these is shown beside the candidate and removes none of them:
-/// they are the Addon's expectations about clients, and the clients here are
-/// mpv and a browser on another device, which do not agree about what they can
-/// play.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Warning {
-    /// The URL is not fit for a browser — no https, or not an MP4
-    /// (`behaviorHints.notWebReady`).
-    NotWebReady,
-    /// The Stream comes from peers (`behaviorHints.p2p`).
-    P2p,
-    /// The URL wants particular request headers sent with it
-    /// (`behaviorHints.proxyHeaders`), which this Host does not send yet.
-    ProxyHeaders,
+    /// A location this Host cannot open — a YouTube id, an external web page, a
+    /// Usenet or archive location. It is listed, and refused when pressed.
+    Unsupported {
+        /// The protocol field the Addon located the Stream by, as it wrote it:
+        /// `ytId`, `externalUrl`, `nzbUrl`, `rarUrls`…
+        location: String,
+    },
 }
 
 /// One Addon's answer to a Video's stream request, on its way to the client that
@@ -308,11 +291,11 @@ fn one(value: &Value) -> Option<Stream> {
             sources: sources(object),
         },
         // ytId, externalUrl, nzbUrl, the archive lists: a single location, and
-        // a shape this Host does not have. Nothing here plays one.
-        _ => return None,
+        // a shape this Host does not have. It is listed, and refused on press.
+        other => Playback::Unsupported {
+            location: other.to_owned(),
+        },
     };
-
-    let torrent = matches!(playback, Playback::Torrent { .. });
 
     Some(Stream {
         name: field(object, "name"),
@@ -321,7 +304,6 @@ fn one(value: &Value) -> Option<Stream> {
         // with, so a Stream reads both and shows one.
         description: field(object, "description").or_else(|| field(object, "title")),
         playback,
-        warnings: warnings(object, torrent),
         filename: hint(object, "filename"),
         binge_group: hint(object, "bingeGroup"),
         video_size: video_size(object),
@@ -427,32 +409,6 @@ fn locates(value: &Value) -> bool {
         Value::Array(items) => !items.is_empty(),
         _ => false,
     }
-}
-
-/// The warnings a candidate carries, in a fixed order.
-///
-/// Mostly its hints'. The exception is `p2p`: a torrent is peer-to-peer whether
-/// or not its Addon says so — Torrentio sends no such hint — and the swarm sees
-/// the owner's address, so every torrent Stream carries the warning. A direct
-/// Stream keeps the hint-only rule.
-fn warnings(object: &Map<String, Value>, torrent: bool) -> Vec<Warning> {
-    let no_hints = Map::new();
-    let hints = object
-        .get("behaviorHints")
-        .and_then(Value::as_object)
-        .unwrap_or(&no_hints);
-
-    let mut warnings = Vec::new();
-    if hints.get("notWebReady") == Some(&Value::Bool(true)) {
-        warnings.push(Warning::NotWebReady);
-    }
-    if torrent || hints.get("p2p") == Some(&Value::Bool(true)) {
-        warnings.push(Warning::P2p);
-    }
-    if hints.get("proxyHeaders").is_some_and(Value::is_object) {
-        warnings.push(Warning::ProxyHeaders);
-    }
-    warnings
 }
 
 /// One named field of a stream object, read as a string.
@@ -859,27 +815,6 @@ mod tests {
             streams[0].binge_group.as_deref(),
             Some("aiostreams|1080p|BluRay|x265")
         );
-        assert!(
-            streams[0].warnings.is_empty(),
-            "a stream whose hints say nothing warns about nothing: {:?}",
-            streams[0].warnings
-        );
-    }
-
-    #[test]
-    fn hints_are_surfaced_as_warnings_without_removing_the_candidate() {
-        let streams = parsed(DIRECT);
-
-        assert_eq!(
-            streams[1].warnings,
-            vec![Warning::NotWebReady, Warning::ProxyHeaders],
-            "the Addon's hints arrive as warnings, in a fixed order"
-        );
-        assert_eq!(
-            url(&streams[1]),
-            "https://proxy.example.net/v/tt0133093-720p",
-            "a warned candidate is still a candidate"
-        );
     }
 
     #[test]
@@ -900,70 +835,6 @@ mod tests {
         ] {
             assert_eq!(size(unknown), None, "{unknown}");
         }
-    }
-
-    #[test]
-    fn a_hint_that_is_not_true_is_not_a_warning() {
-        let quiet = parsed(
-            r#"{"streams":[{"url":"https://example.org/x.mkv","behaviorHints":{"p2p":false,"notWebReady":false,"proxyHeaders":"soon"}}]}"#,
-        );
-
-        assert!(
-            quiet[0].warnings.is_empty(),
-            "hints are read as what they say: {:?}",
-            quiet[0].warnings
-        );
-
-        let peers = parsed(
-            r#"{"streams":[{"url":"https://example.org/x.mkv","behaviorHints":{"p2p":true}}]}"#,
-        );
-        assert_eq!(peers[0].warnings, vec![Warning::P2p]);
-    }
-
-    #[test]
-    fn every_torrent_warns_that_it_shares_the_owners_address_whatever_its_hints_say() {
-        // Torrentio sends no `p2p` hint (docs/research/torrent-streams-in-the-
-        // addon-protocol-291.md), and a torrent is peer-to-peer whether or not
-        // the Addon says so: the swarm sees the owner's address.
-        let info_hash =
-            parsed(r#"{"streams":[{"infoHash":"c12fe1c06bba254a9dc9f519b335aa7c1367a88a"}]}"#);
-        let magnet = parsed(
-            r#"{"streams":[{"url":"magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a"}]}"#,
-        );
-        let denied = parsed(
-            r#"{"streams":[{"infoHash":"c12fe1c06bba254a9dc9f519b335aa7c1367a88a","behaviorHints":{"p2p":false}}]}"#,
-        );
-        let said = parsed(
-            r#"{"streams":[{"infoHash":"c12fe1c06bba254a9dc9f519b335aa7c1367a88a","behaviorHints":{"p2p":true}}]}"#,
-        );
-
-        for torrent in [&info_hash, &magnet, &denied, &said] {
-            assert_eq!(torrent[0].warnings, vec![Warning::P2p]);
-        }
-    }
-
-    #[test]
-    fn a_torrents_p2p_warning_keeps_its_place_among_the_others() {
-        let both = parsed(
-            r#"{"streams":[{"infoHash":"c12fe1c06bba254a9dc9f519b335aa7c1367a88a","behaviorHints":{"notWebReady":true,"proxyHeaders":{"request":{}}}}]}"#,
-        );
-
-        assert_eq!(
-            both[0].warnings,
-            vec![Warning::NotWebReady, Warning::P2p, Warning::ProxyHeaders],
-            "one P2p, in the fixed order every client reads"
-        );
-    }
-
-    #[test]
-    fn a_direct_stream_warns_of_peers_only_when_its_hint_says_so() {
-        let quiet = parsed(r#"{"streams":[{"url":"https://example.org/x.mkv"}]}"#);
-
-        assert!(
-            quiet[0].warnings.is_empty(),
-            "a direct URL is not a swarm: {:?}",
-            quiet[0].warnings
-        );
     }
 
     #[test]
@@ -989,32 +860,61 @@ mod tests {
     }
 
     #[test]
-    fn a_candidate_whose_location_is_a_shape_this_host_does_not_have_is_not_a_candidate() {
+    fn a_candidate_whose_location_is_a_shape_this_host_does_not_have_is_listed_unsupported() {
         // A YouTube id, an external web page, an archive: each is exactly one
-        // location, and not one this Host could ever open.
-        for body in [
-            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","name":"a YouTube video"}]}"#,
-            r#"{"streams":[{"externalUrl":"https://www.netflix.com/title/123","name":"Watch on Netflix"}]}"#,
-            r#"{"streams":[{"nzbUrl":"https://example.org/a.nzb"}]}"#,
-            r#"{"streams":[{"url":"https://example.org/a.mkv","externalUrl":"https://example.org/page"}]}"#,
-            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}"#,
+        // location, and not one this Host could open. It is listed and refused
+        // when pressed, never hidden.
+        for (body, location) in [
+            (
+                r#"{"streams":[{"ytId":"dQw4w9WgXcQ","name":"a YouTube video"}]}"#,
+                "ytId",
+            ),
+            (
+                r#"{"streams":[{"externalUrl":"https://www.netflix.com/title/123","name":"Watch on Netflix"}]}"#,
+                "externalUrl",
+            ),
+            (
+                r#"{"streams":[{"nzbUrl":"https://example.org/a.nzb"}]}"#,
+                "nzbUrl",
+            ),
+            (
+                r#"{"streams":[{"rarUrls":[{"url":"https://example.org/a.rar"}]}]}"#,
+                "rarUrls",
+            ),
         ] {
-            assert!(
-                parsed(body).is_empty(),
-                "{body} is not a candidate this Host can play"
+            let streams = parsed(body);
+            assert_eq!(streams.len(), 1, "{body} is listed");
+            assert_eq!(
+                streams[0].playback,
+                Playback::Unsupported {
+                    location: location.to_owned()
+                }
             );
         }
     }
 
     #[test]
-    fn a_recorded_answer_of_places_to_watch_is_not_a_list_of_candidates() {
+    fn a_candidate_with_two_locations_is_still_dropped() {
+        for body in [
+            r#"{"streams":[{"url":"https://example.org/a.mkv","externalUrl":"https://example.org/page"}]}"#,
+            r#"{"streams":[{"ytId":"dQw4w9WgXcQ","infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}"#,
+        ] {
+            assert!(parsed(body).is_empty(), "{body} contradicts itself");
+        }
+    }
+
+    #[test]
+    fn a_recorded_answer_of_places_to_watch_is_listed_unsupported() {
         // WatchHub answers where a film can be *watched* — Netflix, Amazon,
         // Google Play — as `externalUrl` objects. This Host cannot play a web
-        // page, so none of them is a candidate here, and none is invented.
+        // page, and says so when one is pressed; none is hidden.
+        let streams = parsed(WATCHHUB);
+        assert!(!streams.is_empty());
         assert!(
-            parsed(WATCHHUB).is_empty(),
-            "a link out is not a candidate: {:?}",
-            parsed(WATCHHUB)
+            streams
+                .iter()
+                .all(|stream| matches!(stream.playback, Playback::Unsupported { .. })),
+            "a link out is listed and refused: {streams:?}"
         );
     }
 
@@ -1175,7 +1075,6 @@ mod tests {
                     "kind": "direct",
                     "url": "https://stream.example.org/v/tt0133093-1080p-abc123.mkv",
                 },
-                "warnings": [],
                 "filename": "The.Matrix.1999.1080p.BluRay.x265-GROUP.mkv",
                 "bingeGroup": "aiostreams|1080p|BluRay|x265",
             }),

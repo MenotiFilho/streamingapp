@@ -12,10 +12,8 @@ import {
   discoverSortOptions,
   marqueeDiscoverFeedKey,
   marqueeDiscoverRead,
-  marqueeTmdbUnplayable,
   reconcileDiscoverFilters,
 } from "./marqueeDiscover";
-import type { AddonManifest } from "./wire";
 
 describe("Marquee Discover types, genres, and sorts", () => {
   test("offers single-kind Type choices: Movies then Series", () => {
@@ -223,33 +221,6 @@ describe("Marquee Discover Actions and feed keys", () => {
     expect(
       discoverEmptyCopy({ id: "27", label: "Horror", tmdbId: 27, previewName: null }).title,
     ).toBe("Nothing in Horror");
-  });
-});
-
-const STREAMER: AddonManifest = {
-  id: "streamer",
-  name: "Streamer",
-  version: "1.0.0",
-  resources: [{ name: "stream", types: ["movie"], idPrefixes: ["tt"] }],
-  types: ["movie"],
-  catalogs: [],
-  idPrefixes: ["tt"],
-  behaviorHints: { configurable: false, configurationRequired: false },
-  enabled: true,
-};
-
-describe("Marquee unplayable marks (ADR-0020)", () => {
-  test("marks a TMDB card when no Addon could play its kind", () => {
-    expect(marqueeTmdbUnplayable([], "movie", new Set(), "tmdb:603")).toBe(true);
-    expect(marqueeTmdbUnplayable([STREAMER], "movie", new Set(), "tmdb:603")).toBe(false);
-    expect(marqueeTmdbUnplayable([STREAMER], "series", new Set(), "tmdb:1396")).toBe(true);
-  });
-
-  test("marks a TMDB card this client learned is unplayable, and waits for the Addons", () => {
-    expect(
-      marqueeTmdbUnplayable([STREAMER], "movie", new Set(["tmdb:603"]), "tmdb:603"),
-    ).toBe(true);
-    expect(marqueeTmdbUnplayable(null, "movie", new Set(), "tmdb:603")).toBe(false);
   });
 });
 

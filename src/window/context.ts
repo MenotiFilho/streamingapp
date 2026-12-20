@@ -34,25 +34,11 @@ export type ShellContextValue = {
    */
   popover: string | null;
   /**
-   * Titles this client has learned are unplayable, by the id their card
-   * carries. A Discover card is marked locally when no configured Addon could
-   * ever answer for it, and marked here when a Title is opened and every
-   * Addon's Streams answer came back empty (ADR-0020). It is this client's own
-   * knowledge, not the Host's state: a fresh window starts without it.
-   */
-  unplayable: ReadonlySet<string>;
-  /**
    * The keys of the Actions this client has sent and whose answers are still on
    * their way. A control derives its wait from its own Action's key, so a
    * double press is one dispatch and a repeated Action is a new step (#137).
    */
   pending: ReadonlySet<string>;
-  /**
-   * Remember what a Title's Streams answer said: `true` when every Addon
-   * answered with no candidate, `false` when a later answer carried one. A
-   * failed Addon proves nothing either way, so its caller leaves the mark be.
-   */
-  markUnplayable: (id: string, unplayable: boolean) => void;
   choose: (destination: Destination) => void;
   /** Push an overlay level. Returns the id the shell gave it. */
   push: (level: NewShellLevel) => string;

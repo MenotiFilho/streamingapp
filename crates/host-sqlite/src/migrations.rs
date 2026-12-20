@@ -42,7 +42,7 @@ pub const MIGRATIONS: &[Migration] = &[
         // Watch progress, one row per Video (#29). The Video is keyed by the id
         // it is indexed by, and the Title it belongs to is carried beside it as
         // the card the library draws — the Addon that supplied it included,
-        // because a removed Addon is what marks a row unplayable. `updated_at`
+        // which is the first one asked for the Title when it is opened. `updated_at`
         // is milliseconds since the epoch: it orders the library, and it is what
         // a later merge resolves two writes by. `position` and `duration` are
         // deliberately nullable — a Stream that has only just opened has neither.

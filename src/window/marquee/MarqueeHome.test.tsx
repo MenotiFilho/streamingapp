@@ -156,7 +156,6 @@ function resumeEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 3360,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -165,9 +164,7 @@ function renderHome({
   snapshot = BASE_SNAPSHOT,
   ask = firstPage,
   chosenDestination = true,
-  learned = new Set<string>(),
 }: {
-  learned?: ReadonlySet<string>;
   snapshot?: Snapshot | null;
   ask?: (action: Action) => Promise<ActionOutcome>;
   chosenDestination?: boolean;
@@ -186,9 +183,7 @@ function renderHome({
     destination: "home",
     chosenDestination,
     popover: null,
-    unplayable: learned,
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose,
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -275,9 +270,7 @@ describe("Marquee Home hero rotation and actions", () => {
           destination: "home",
           chosenDestination: false,
           popover: null,
-          unplayable: new Set(),
           pending: new Set(),
-          markUnplayable: vi.fn(),
           choose: vi.fn(),
           push: vi.fn(() => "l1"),
           remove: vi.fn(),
@@ -306,9 +299,7 @@ describe("Marquee Home hero rotation and actions", () => {
           destination: "home",
           chosenDestination: false,
           popover: null,
-          unplayable: new Set(),
           pending: new Set(),
-          markUnplayable: vi.fn(),
           choose: vi.fn(),
           push: vi.fn(() => "l1"),
           remove: vi.fn(),
@@ -470,9 +461,7 @@ function renderlessShell(home: HomeStore): Omit<ShellContextValue, "snapshot" | 
     destination: "home",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn(() => "l1"),
     remove: vi.fn(),
@@ -623,64 +612,29 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
     return { press };
   }
 
-  const disabledEntry = (id: string) =>
+  const orphanEntry = (id: string) =>
     resumeEntry({
       video: { ...resumeEntry().video, id },
-      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+      title: { ...resumeEntry().title, addon: "old" },
     });
 
-  it("keeps an all-unplayable Continue watching row's See all on the arrows' way down and up", async () => {
+  it("leaves the arrows into Continue watching to the focus engine, entries whose Addon is gone included", async () => {
     const { press } = await mountHomeWithBaseIntent([
-      disabledEntry("tt10:2:3"),
-      disabledEntry("tt10:2:4"),
+      orphanEntry("tt10:2:3"),
+      orphanEntry("tt10:2:4"),
     ]);
+    for (const id of ["tt10:2:3", "tt10:2:4"]) {
+      const card = screen.getByTestId(`resume-${id}`);
+      expect(card).toBeEnabled();
+      expect(card).toHaveAttribute("data-focusable");
+    }
     const watchNow = screen.getByRole("button", { name: "Watch now" });
-    const seeAll = screen.getByTestId("see-all-card-continue");
     act(() => watchNow.focus());
 
+    // Home steps aside on Down: the focus engine, with no layout here, decides.
     press("ArrowDown");
-    expect(document.activeElement).toBe(seeAll);
-    expect(heroMode()).toBe("following");
-    expect(screen.getByRole("heading", { name: "The Last of Us" })).toBeInTheDocument();
-
-    press("ArrowDown");
-    expect(screen.getByTestId("home-row-cinemeta/movie/top")).toContainElement(
-      document.activeElement as HTMLElement,
-    );
-
-    press("ArrowUp");
-    expect(document.activeElement).toBe(seeAll);
-    expect(heroMode()).toBe("following");
-
-    press("ArrowUp");
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Watch now" })),
-    );
-    expect(heroMode()).toBe("rotating");
-  });
-
-  it("lands Down from the hero on the first playable Continue watching entry past unplayable ones (#403)", async () => {
-    const { press } = await mountHomeWithBaseIntent([
-      disabledEntry("tt10:2:3"),
-      disabledEntry("tt10:2:4"),
-      resumeEntry({ video: { ...resumeEntry().video, id: "tt10:2:5" } }),
-    ]);
-    act(() => screen.getByRole("button", { name: "Watch now" }).focus());
-
-    press("ArrowDown");
-    expect(document.activeElement).toBe(screen.getByTestId("resume-tt10:2:5"));
-  });
-
-  it("keeps Down from the hero on the geometry when the first entry is playable", async () => {
-    const { press } = await mountHomeWithBaseIntent([
-      resumeEntry({ video: { ...resumeEntry().video, id: "tt10:2:3" } }),
-      disabledEntry("tt10:2:4"),
-    ]);
-    act(() => screen.getByRole("button", { name: "Watch now" }).focus());
-
-    press("ArrowDown");
-    // Home steps aside: the focus engine, with no layout here, decides.
-    expect(document.activeElement).not.toBe(screen.getByTestId("see-all-card-continue"));
+    expect(document.activeElement).toHaveAttribute("data-focusable");
+    expect(document.activeElement).not.toBe(watchNow);
   });
 
   it("clears pendingHeroFocus when Featured disappears so re-enabling Featured does not steal focus", async () => {
@@ -827,7 +781,7 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
 });
 
 describe("Marquee Home Continue watching, rows, look hints and empty/error states", () => {
-  it("marks addon_disabled and addon_removed entries unplayable without allowing press", async () => {
+  it("draws an entry whose Addon is disabled or removed like any other, and opens it", async () => {
     const { pushed, take } = renderHome({
       snapshot: {
         ...BASE_SNAPSHOT,
@@ -841,7 +795,6 @@ describe("Marquee Home Continue watching, rows, look hints and empty/error state
               thumbnail: null,
               airDate: null,
             },
-            unplayable: { reason: "addon_disabled", addon: "cinemeta" },
           }),
           resumeEntry({
             video: {
@@ -852,7 +805,7 @@ describe("Marquee Home Continue watching, rows, look hints and empty/error state
               thumbnail: null,
               airDate: null,
             },
-            unplayable: { reason: "addon_removed", addon: "old" },
+            title: { ...resumeEntry().title, addon: "old" },
           }),
         ],
       },
@@ -861,23 +814,13 @@ describe("Marquee Home Continue watching, rows, look hints and empty/error state
 
     const disabledCard = screen.getByTestId("resume-tt20:1:1");
     const removedCard = screen.getByTestId("resume-tt21:1:1");
-    expect(disabledCard).toBeDisabled();
-    expect(removedCard).toBeDisabled();
-    expect(disabledCard).toHaveAccessibleName(/Addon disabled/);
-    expect(removedCard).toHaveAccessibleName(/Addon removed/);
+    expect(disabledCard).toBeEnabled();
+    expect(removedCard).toBeEnabled();
+    expect(removedCard.getAttribute("aria-label")).not.toMatch(/unplayable|removed/i);
 
-    fireEvent.click(disabledCard);
     fireEvent.click(removedCard);
-    expect(pushed).toHaveLength(0);
-    expect(take).not.toHaveBeenCalled();
-  });
-
-  it("marks a Catalog Poster the client learned is unplayable, as the See all grid does (ADR-0020)", async () => {
-    renderHome({ learned: new Set(["tt1"]) });
     await flush();
-
-    expect(screen.getByTestId("card-cinemeta-tt1")).toHaveAccessibleName(/Unplayable/);
-    expect(screen.getByTestId("card-cinemeta-tt3")).not.toHaveAccessibleName(/Unplayable/);
+    expect(pushed.length + take.mock.calls.length).toBeGreaterThan(0);
   });
 
   it("opens Continue watching and Catalog cards via open_title or open_discovered_title", async () => {

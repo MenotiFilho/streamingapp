@@ -320,13 +320,13 @@ describe("Discover over TMDB", () => {
     ).toHaveLength(asksBeforeAway);
   });
 
-  test("marks cards unplayable when no configured Addon can answer their kind (ADR-0020)", async () => {
+  test("draws a card no configured Addon can answer for like any other", async () => {
     mount({
       snapshot: { ...WITH_KEY, addons: [] },
     });
 
     const card = await screen.findByTestId("discover-card-tmdb:m1");
-    expect(card.closest("[data-unplayable]")).toHaveAttribute("data-unplayable", "true");
+    expect(card).toBeEnabled();
   });
 
   test("draws PhoneAddonNotice on failure and retries cleanly", async () => {

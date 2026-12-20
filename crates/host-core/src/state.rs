@@ -9,7 +9,7 @@ use crate::preferences::{
     FeaturedCatalog, LanguageList, Preferences, StreamBuffer, SubtitleColor, SubtitleScale,
     TorrentCache, UpNextPlayback,
 };
-use crate::progress::{TitleStub, UnplayableReason, WatchProgress};
+use crate::progress::{TitleStub, WatchProgress};
 use crate::request::VideoRef;
 use crate::secret::SecretBackend;
 use crate::torrent::TorrentStatus;
@@ -230,16 +230,6 @@ impl State {
         self.addon(id).is_some_and(|addon| !addon.is_enabled())
     }
 
-    /// Why an Addon cannot be played from, or `None` when it is configured and
-    /// enabled (ADR-0015, ADR-0044 §2).
-    pub(crate) fn addon_unplayable(&self, id: &AddonId) -> Option<UnplayableReason> {
-        match self.addon(id) {
-            Some(addon) if addon.is_enabled() => None,
-            Some(_) => Some(UnplayableReason::AddonDisabled),
-            None => Some(UnplayableReason::AddonRemoved),
-        }
-    }
-
     /// Take one change, and say which part of the store it left behind.
     ///
     /// Pure: no I/O, and nothing to fail — the I/O an Action needed was done
@@ -329,8 +319,8 @@ impl State {
             }
             Change::RemoveAddon(id) => {
                 // The Addon goes and its Titles stay: an entry whose Addon is no
-                // longer configured is a stub the Snapshot marks unplayable, not
-                // a row that vanishes with it (#29).
+                // longer configured is still listed, not a row that vanishes with
+                // it (#29).
                 self.addons.retain(|held| held.id() != &id);
                 // Taking the Addon away takes the Featured catalog with it: a
                 // preference that named a removed Addon would be a hero drawn

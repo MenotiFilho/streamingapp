@@ -70,7 +70,6 @@ function continueEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 2400,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -216,7 +215,6 @@ describe("episodeProgress", () => {
         position: 2400,
         duration: 2400,
         watched: true,
-        unplayable: null,
       },
       {
         video: EP2,
@@ -224,7 +222,6 @@ describe("episodeProgress", () => {
         position: 900,
         duration: 2400,
         watched: false,
-        unplayable: null,
       },
     ];
 

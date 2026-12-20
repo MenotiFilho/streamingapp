@@ -192,16 +192,15 @@ describe("the Library with an account", () => {
     ).toBe(false);
   });
 
-  test("an entry no Addon answers keeps its picture and mark, and presses nothing", async () => {
+  test("an entry is drawn enabled and pressable, whatever the Addons say of it", async () => {
     const { pushes } = mount({
-      snapshot: { ...WITH_ACCOUNT, addons: [] },
       respond: () => account([entry()]),
     });
 
     const card = await screen.findByTestId("library-card-tt0133093");
-    expect(card).toBeDisabled();
+    expect(card).toBeEnabled();
     fireEvent.click(card);
-    expect(pushes).toEqual([]);
+    expect(pushes).toHaveLength(1);
   });
 
   test("an expired session draws the Host's words and inline Stremio re-sign-in form", async () => {

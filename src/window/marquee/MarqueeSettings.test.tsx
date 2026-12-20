@@ -127,9 +127,7 @@ function harness(snapshot: Snapshot | null = BASE_SNAPSHOT) {
     destination: "settings",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -192,9 +190,7 @@ function SettingsFrameHarness({
     destination,
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: (next) => {
       setDestination(next === "home" ? "home" : "settings");
       setLevels([]);

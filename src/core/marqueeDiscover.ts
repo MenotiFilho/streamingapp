@@ -10,7 +10,6 @@
 
 import {
   MOVIE,
-  discoverPlayable,
   genresOf,
   type DiscoverFeed,
   type DiscoverKind,
@@ -18,7 +17,7 @@ import {
   type FeedState,
 } from "./discover";
 import { SERIES } from "./title";
-import type { Action, AddonManifest } from "./wire";
+import type { Action } from "./wire";
 
 export type DiscoverTypeOption = {
   id: DiscoverKind;
@@ -290,18 +289,4 @@ export function discoverReadOnCopy(): { title: string; body: string; actionLabel
     body: "This page held no titles the Host could read.",
     actionLabel: "Read on",
   };
-}
-
-/**
- * The unplayable mark of a TMDB card (ADR-0020): no configured Addon could ever
- * answer for its kind, or this client learned that none did. `addons` is `null`
- * before the Host's first Snapshot, which says nothing about the Addons.
- */
-export function marqueeTmdbUnplayable(
-  addons: readonly AddonManifest[] | null,
-  kind: DiscoverKind,
-  learned: ReadonlySet<string>,
-  id: string,
-): boolean {
-  return (addons !== null && !discoverPlayable(addons, kind)) || learned.has(id);
 }

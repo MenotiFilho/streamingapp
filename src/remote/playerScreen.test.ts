@@ -353,7 +353,6 @@ describe("the Title naming what is playing", () => {
     position: 300,
     duration: 600,
     watched: false,
-    unplayable: null,
   };
   const held: Title = {
     addon: "cinemeta",

@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { HomeStore } from "../../core/homeStore";
 import type { Intent } from "../../core/input";
 import { Session } from "../../core/session";
-import type { Action, AddonManifest, MetaPreview, Snapshot } from "../../core/wire";
+import type { Action, MetaPreview, Snapshot } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import { PreviewDataProvider } from "../rehearsal/previewData";
 import { MarqueeDiscover } from "./MarqueeDiscover";
@@ -39,18 +39,6 @@ function fakePad() {
   });
   return buttons;
 }
-
-const STREAMER: AddonManifest = {
-  id: "streamer",
-  name: "Streamer",
-  version: "1.0.0",
-  resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
-  types: ["movie", "series"],
-  catalogs: [],
-  idPrefixes: ["tt"],
-  behaviorHints: { configurable: false, configurationRequired: false },
-  enabled: true,
-};
 
 const BASE_SNAPSHOT: Snapshot = {
   revision: 1,
@@ -128,14 +116,12 @@ function renderDiscover({
   ask,
   preview = false,
   node = <MarqueeDiscover />,
-  unplayable = new Set<string>(),
   session: held,
 }: {
   snapshot?: Snapshot | null;
   ask?: (action: Action) => Promise<ActionOutcome>;
   preview?: boolean;
   node?: React.ReactNode;
-  unplayable?: ReadonlySet<string>;
   /** A Session from an earlier render, as the shell keeps across destinations. */
   session?: Session;
 } = {}) {
@@ -207,9 +193,7 @@ function renderDiscover({
     destination: "discover",
     chosenDestination: true,
     popover: null,
-    unplayable,
     pending: new Set(),
-    markUnplayable: vi.fn(),
     choose,
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -381,26 +365,15 @@ describe("Marquee Discover boundary contracts", () => {
     );
   });
 
-  it("marks a card no Addon could play, or this client learned is unplayable, and still opens it", async () => {
+  it("draws a card no Addon could play like any other, and opens it", async () => {
     const { take } = renderDiscover();
-    const unservable = await screen.findByRole("button", { name: "The Matrix, Unplayable" });
-    fireEvent.click(unservable);
+    const card = await screen.findByRole("button", { name: "The Matrix" });
+    fireEvent.click(card);
     await waitFor(() =>
       expect(take).toHaveBeenCalledWith(
         expect.objectContaining({ type: "open_discovered_title" }),
       ),
     );
-    cleanup();
-
-    const servable = { ...BASE_SNAPSHOT, addons: [STREAMER] };
-    renderDiscover({ snapshot: servable });
-    expect(await screen.findByRole("button", { name: "The Matrix" })).toBeInTheDocument();
-    cleanup();
-
-    renderDiscover({ snapshot: servable, unplayable: new Set(["tmdb:603"]) });
-    expect(
-      await screen.findByRole("button", { name: "The Matrix, Unplayable" }),
-    ).toBeInTheDocument();
   });
 
   it("keeps Type, Genre and Sort in the Session across destination changes", async () => {

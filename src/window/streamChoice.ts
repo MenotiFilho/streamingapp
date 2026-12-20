@@ -1,10 +1,11 @@
 /**
  * Choosing a Stream, apart from the drawing of the list.
  *
- * The decision is the Host's and the behaviour is frozen (#27, #137): a
- * candidate this Host can open is taken back to the Host with its Title card,
- * a candidate it cannot is marked where it stands and asks the Host nothing,
- * and every row is locked while one candidate is opening. Two guards enforce
+ * The decision is the Host's and the behaviour is frozen (#27, #137): every
+ * candidate is taken back to the Host with its Title card, and the Host says
+ * whether it opens — a refusal is the window's one alert, and the candidate
+ * stays in the list and pressable. Every row is locked while one candidate is
+ * opening. Two guards enforce
  * that (ADR-0027 §2): this control's ref drops a second press before React
  * paints, and the Session's door joins an identical Action. Only the drawing of
  * that decision belongs to a surface, which is why this hook lives outside the
@@ -15,13 +16,11 @@ import { useCallback, useRef, useState } from "react";
 
 import { actionKey } from "../core/actionKey";
 import type { Action, Stream, Title, Video } from "../core/wire";
-import { playabilityNote, playStreamAction } from "../core/stream";
+import { playStreamAction } from "../core/stream";
 import type { OpenablePreview } from "../core/title";
 import { useShell } from "./context";
 
 export type StreamChoice = {
-  /** The unplayable candidate that was pressed, drawn as a note. */
-  chosen: Stream | null;
   /** Whether any candidate is being asked for right now. */
   opening: boolean;
   /** The candidate whose opening wait is drawn, where there is one. */
@@ -36,7 +35,6 @@ export function useStreamChoice(
   onOpened?: () => void,
 ): StreamChoice {
   const { take, pending } = useShell();
-  const [chosen, setChosen] = useState<Stream | null>(null);
   // The control's synchronous guard: set before React paints, so two presses in
   // one tick cannot both start. The hook is the door's join, not this layer.
   const openingRef = useRef(false);
@@ -47,11 +45,6 @@ export function useStreamChoice(
 
   const choose = useCallback(
     async (addon: string, stream: Stream) => {
-      if (playabilityNote(stream.playback) !== null) {
-        setChosen(stream);
-        return;
-      }
-
       // Every row is locked while one candidate is opening: a press that lands
       // before the drawing disables it is dropped here, not sent as a second
       // play_stream. Its different key would not join at the Session's door.
@@ -60,7 +53,6 @@ export function useStreamChoice(
       }
       openingRef.current = true;
 
-      setChosen(null);
       // One Action, built once by the core: the same one is taken and whose
       // key names the wait this row draws.
       const action: Action = playStreamAction(title, video, addon, stream, preview);
@@ -83,7 +75,6 @@ export function useStreamChoice(
   const waiting = opening !== null && pending.has(actionKey(opening.action));
 
   return {
-    chosen,
     opening: waiting,
     openingStream: waiting ? opening.stream : null,
     choose,

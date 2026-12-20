@@ -56,7 +56,6 @@ const EPISODE: ResumeEntry = {
   position: 300,
   duration: 600,
   watched: false,
-  unplayable: null,
 };
 
 const WATCHING: PlaybackSnapshot = {
@@ -111,7 +110,6 @@ const OTHER: Stream = {
   description: null,
   filename: "other.mkv",
   bingeGroup: null,
-  warnings: [],
   playback: { kind: "direct", url: "https://media.test/other.mkv" },
 };
 

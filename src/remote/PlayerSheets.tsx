@@ -22,7 +22,6 @@ import {
 } from "../core/playerPanels";
 import { usePlaybackView } from "../core/react/usePlaybackView";
 import type { Session, SessionState } from "../core/session";
-import { playabilityNote } from "../core/stream";
 import { groupAnswerNote } from "../core/streamsList";
 import { seasonName } from "../core/title";
 import type {
@@ -36,7 +35,7 @@ import type {
 import { Chip } from "../kit/Chip";
 import { GroupLabel } from "../kit/GroupLabel";
 import { BottomSheet } from "../kit/phone/BottomSheet";
-import { controlState, PhoneBadge, PhoneButton } from "../kit/phone/controls";
+import { controlState, PhoneButton } from "../kit/phone/controls";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
@@ -44,14 +43,12 @@ import { SizeStepper } from "../kit/SizeStepper";
 import { StatList, StatRow } from "../kit/StatRow";
 import { SyncControl } from "../kit/SyncControl";
 import { TrackOption } from "../kit/TrackOption";
-import { playingTitle } from "./playerScreen";
 import {
   NO_EPISODES,
   SHEET_TITLES,
   sheetEpisode,
   type PlayerSheetName,
 } from "./playerSheets";
-import { unplayableAfter } from "./streamsScreen";
 
 export type PlayerSheetsProps = {
   /** Which menu the Remote opened. */
@@ -128,7 +125,7 @@ export function PlayerSheets({
         ) : plate === "picture" ? (
           <PictureSheet {...sheet} />
         ) : plate === "streams" ? (
-          <StreamsSheet {...sheet} title={title} session={session} onClose={onClose} />
+          <StreamsSheet {...sheet} session={session} onClose={onClose} />
         ) : plate === "episodes" ? (
           <EpisodesSheet {...sheet} title={title} session={session} onEpisode={onEpisode} />
         ) : plate === "speed" ? (
@@ -274,18 +271,16 @@ type StreamsLookup =
 
 /**
  * The other Streams of the Video playing (`P4d`): a tap sends `switch_stream`,
- * so the Host keeps the position and the Hand pick (ADR-0044 §3). A Stream this
- * Host cannot open stays listed and marked, an Addon that did not answer offers
- * **Try again** on its own group, and what the answer proves about the Title is
- * remembered (ADR-0020).
+ * so the Host keeps the position and the Hand pick (ADR-0044 §3). Every Stream
+ * is listed and every one can be pressed: one the Host refuses says why, and
+ * stays. An Addon that did not answer offers **Try again** on its own group.
  */
 function StreamsSheet({
   playback,
   state,
-  title,
   session,
   onClose,
-}: SheetProps & { title: Title | null; session: Session; onClose: () => void }) {
+}: SheetProps & { session: Session; onClose: () => void }) {
   const [lookup, setLookup] = useState<StreamsLookup>({ kind: "waiting" });
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
   const [switching, setSwitching] = useState(false);
@@ -304,18 +299,6 @@ function StreamsSheet({
   const videoId = playback.nowPlaying?.video.id ?? null;
   const shownVideo = useRef(videoId);
   shownVideo.current = videoId;
-  const titleId = playingTitle(playback, state.snapshot?.watchProgress ?? [], title).id;
-
-  // Each answer, a retried one included, settles what it proves (ADR-0020).
-  useEffect(() => {
-    if (lookup.kind !== "answered") {
-      return;
-    }
-    const unplayable = unplayableAfter(lookup.groups);
-    if (titleId !== null && unplayable !== null) {
-      session.markUnplayable(titleId, unplayable);
-    }
-  }, [lookup]);
 
   const findStreams = () =>
     session.ask({ type: "find_streams", video: { type: videoType!, id: videoId! } });
@@ -372,7 +355,7 @@ function StreamsSheet({
   };
 
   const choose = async (addon: string, stream: Stream) => {
-    if (switching || playabilityNote(stream.playback) !== null) {
+    if (switching) {
       return;
     }
     setSwitching(true);
@@ -471,25 +454,9 @@ function StreamsSheet({
                       video !== null &&
                       isPlayingStream(playback, group.addon, video, stream)
                     }
-                    disabled={switching || row.unplayable !== null}
+                    disabled={switching}
                     onPlay={() => void choose(group.addon, stream)}
-                  >
-                    {row.warnings.map((warning) => (
-                      <PhoneBadge key={warning.tag} title={warning.note} aria-label={warning.note}>
-                        {warning.tag}
-                      </PhoneBadge>
-                    ))}
-                    {row.unplayable ? (
-                      <PhoneBadge
-                        tone="danger"
-                        title={row.unplayable}
-                        aria-label={row.unplayable}
-                        data-testid="stream-unplayable"
-                      >
-                        Unplayable
-                      </PhoneBadge>
-                    ) : null}
-                  </PhoneStreamRow>
+                  />
                 );
               })}
               {group.failure ? (

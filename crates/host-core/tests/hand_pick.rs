@@ -47,7 +47,6 @@ fn candidates() -> Vec<Stream> {
         playback: Playback::Direct {
             url: episode_url(2),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: Some("the-release".to_owned()),
         video_size: None,
@@ -163,7 +162,6 @@ impl Fixture {
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": url },
-                "warnings": [],
                 "bingeGroup": "the-release",
             },
         }));

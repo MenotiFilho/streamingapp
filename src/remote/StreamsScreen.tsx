@@ -17,17 +17,15 @@ import {
 import type { Session, SessionState } from "../core/session";
 import {
   playStreamAction,
-  playabilityNote,
 } from "../core/stream";
 import type { AddonStreams, Stream, Title, Video } from "../core/wire";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
 import { GroupLabel } from "../kit/GroupLabel";
-import { PhoneBadge } from "../kit/phone/controls";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
-import { streamsAsk, unplayableAfter } from "./streamsScreen";
+import { streamsAsk } from "./streamsScreen";
 
 export type StreamsScreenProps = {
   title: Title;
@@ -40,7 +38,7 @@ export type StreamsScreenProps = {
 
 /**
  * Streams (`P6`): Addon filter `Chip`s, `GroupLabel` per Addon,
- * `PhoneStreamRow` candidates with verbatim warnings & unplayable flags, and
+ * `PhoneStreamRow` candidates, every one pressable, and
  * `PhoneAddonNotice` with **Try again** per failing Addon.
  */
 export function StreamsScreen({
@@ -83,10 +81,6 @@ export function StreamsScreen({
     }
     const answered = answeredStreams(outcome.response);
     setGroups(answered);
-    const settlement = unplayableAfter(answered);
-    if (settlement !== null) {
-      session.markUnplayable(title.id, settlement);
-    }
   }, [session, title, video]);
 
   useEffect(() => {
@@ -112,18 +106,11 @@ export function StreamsScreen({
       return;
     }
     const answered = answeredStreams(outcome.response);
-    setGroups((current) => {
-      const merged = mergeRetriedAddonGroup(current, addonId, answered);
-      const settlement = unplayableAfter(merged);
-      if (settlement !== null) {
-        session.markUnplayable(title.id, settlement);
-      }
-      return merged;
-    });
+    setGroups((current) => mergeRetriedAddonGroup(current, addonId, answered));
   };
 
   const play = async (addon: string, stream: Stream) => {
-    if (opening || playabilityNote(stream.playback) !== null) {
+    if (opening) {
       return;
     }
     setOpening(true);
@@ -231,8 +218,6 @@ export function StreamsScreen({
                     <ol className="mq-remote-streams-list">
                       {group.streams.map((stream, index) => {
                         const view = streamRowView(stream);
-                        const unplayableReason = playabilityNote(stream.playback);
-                        const canPlay = unplayableReason === null;
                         const playing = isPlayingStream(
                           state.snapshot?.playback,
                           group.addon,
@@ -259,30 +244,9 @@ export function StreamsScreen({
                               details={details}
                               marks={view.marks}
                               playing={playing}
-                              disabled={!canPlay || opening}
+                              disabled={opening}
                               onPlay={() => void play(group.addon, stream)}
-                            >
-                              {view.warnings.map((warning) => (
-                                <PhoneBadge
-                                  key={warning.tag}
-                                  tone="neutral"
-                                  title={warning.note}
-                                  aria-label={warning.note}
-                                >
-                                  {warning.tag}
-                                </PhoneBadge>
-                              ))}
-                              {unplayableReason ? (
-                                <PhoneBadge
-                                  tone="danger"
-                                  title={unplayableReason}
-                                  aria-label={unplayableReason}
-                                  data-testid="stream-unplayable"
-                                >
-                                  Unplayable
-                                </PhoneBadge>
-                              ) : null}
-                            </PhoneStreamRow>
+                            />
                           </li>
                         );
                       })}
