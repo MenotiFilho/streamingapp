@@ -668,11 +668,29 @@
 }
 
 .mq-ph-row-source {
-  flex: none;
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--mq-text-faint);
   font-size: var(--mq-remote-text-caption);
   font-weight: var(--mq-weight-semibold);
   line-height: 18px;
+}
+
+.mq-ph.mq-ph-row-see-all {
+  /* A 44px target in a 28px head: it grows into the gutter and past the lines. */
+  flex: none;
+  min-width: var(--mq-remote-touch);
+  min-height: var(--mq-remote-touch);
+  margin: -8px -12px -8px auto;
+  padding: 0 12px;
+  border-radius: calc(var(--mq-remote-touch) / 2);
+  color: var(--mq-accent);
+  font-size: var(--mq-remote-text-caption);
+  font-weight: var(--mq-weight-bold);
+  white-space: nowrap;
 }
 
 /* --------------------------------------------------------------------------

@@ -36,7 +36,7 @@ import type { MetaPreview } from "../core/wire";
 import { Dropdown } from "../kit/Dropdown";
 import { EmptyState } from "../kit/EmptyState";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
-import { PhonePoster } from "../kit/phone/PhonePoster";
+import { PosterSlot } from "./PosterSlot";
 import { titleLevelOf, type RemotePayload } from "./levels";
 
 type OpenMenu = "type" | "genre" | "sort" | null;
@@ -357,44 +357,18 @@ function DiscoverGridBodyView({
     content = (
       <>
         <div className="mq-remote-grid" data-testid="discover-grid">
-          {metas.map((meta) => {
-            const watched = watchedFilmKeys.has(`${meta.type}:${meta.id}`);
-            const isUnplayable = marqueeTmdbUnplayable(
-              addons,
-              kind,
-              unplayable,
-              meta.id,
-            );
-            return (
-              <div
-                key={meta.id}
-                className="mq-remote-poster-slot"
-                data-grid-card="true"
-                data-watched={watched || undefined}
-                data-unplayable={isUnplayable || undefined}
-              >
-                <PhonePoster
-                  name={meta.name}
-                  poster={meta.poster}
-                  testId={`discover-card-${meta.id}`}
-                  onPress={() => onOpen(meta)}
-                />
-                {isUnplayable ? (
-                  <span className="mq-remote-poster-badge" aria-hidden="true">
-                    Unplayable
-                  </span>
-                ) : watched ? (
-                  <span
-                    className="mq-remote-poster-badge"
-                    data-tone="accent"
-                    aria-hidden="true"
-                  >
-                    Watched
-                  </span>
-                ) : null}
-              </div>
-            );
-          })}
+          {metas.map((meta) => (
+            <PosterSlot
+              key={meta.id}
+              name={meta.name}
+              poster={meta.poster}
+              testId={`discover-card-${meta.id}`}
+              watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+              unplayable={marqueeTmdbUnplayable(addons, kind, unplayable, meta.id)}
+              gridCard
+              onPress={() => onOpen(meta)}
+            />
+          ))}
         </div>
 
         {reading ? (

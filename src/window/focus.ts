@@ -94,6 +94,8 @@ export type Region = {
   rect: Rect;
   /** The focusable controls inside it, in DOM order. */
   itemRects: Rect[];
+  /** For a rail: the item of the destination being shown, if the page marks one. */
+  current?: number;
 };
 
 /** A level's regions, and where each region was last left. */
@@ -872,6 +874,32 @@ export function decideMove(
    */
   lastContent: Focus | null = null,
 ): MoveDecision {
+  const decision = decideGeometry(measured, focus, direction, rules, lastContent);
+  // Crossing into a rail from content lands on the destination being shown,
+  // by whichever path found the rail; a rail with no current item keeps the
+  // geometric landing.
+  if (decision.kind !== "crossed" || measured.regions[focus.regionId]?.kind === "rail") {
+    return decision;
+  }
+  const entered = measured.regions[decision.regionId];
+  if (entered?.kind !== "rail" || entered.current === undefined) {
+    return decision;
+  }
+  return {
+    ...decision,
+    index: clampIndex(entered.current, entered.itemRects.length),
+    landedBy: "the destination being shown",
+    why: `${decision.why}; the rail takes it at the current destination`,
+  };
+}
+
+function decideGeometry(
+  measured: Layout,
+  focus: Focus,
+  direction: Direction,
+  rules: Rules,
+  lastContent: Focus | null = null,
+): MoveDecision {
   const layout = withRailsShut(measured);
   const region = layout.regions[focus.regionId];
   if (!region || region.itemRects.length === 0) {
@@ -1148,7 +1176,7 @@ export function rehome(
     const remembered = layout.memory[rail.id];
     return {
       regionId: rail.id,
-      index: clampIndex(remembered ?? 0, rail.itemRects.length),
+      index: clampIndex(rail.current ?? remembered ?? 0, rail.itemRects.length),
       why: "the whole region went away, so focus fell back to the rail",
     };
   }

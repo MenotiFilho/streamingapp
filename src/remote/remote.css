@@ -780,6 +780,8 @@ body,
 }
 
 .mq-remote-row-head {
+  /* A grid item keeps its content's width otherwise, and a long name pushes See all off the screen. */
+  min-width: 0;
   padding: 0 16px;
 }
 
@@ -850,6 +852,30 @@ body,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
   padding: 0 16px 16px;
+}
+
+.mq-remote-grid-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+/* One column fills the 358px of content; a wide card is 16:9-ish at any width. */
+.mq-remote-wide-grid {
+  display: grid;
+  gap: 16px;
+  padding: 0 16px 16px;
+}
+
+.mq-remote-wide-grid .mq-remote-wide-slot,
+.mq-remote-wide-grid .mq-ph-caption {
+  width: 100%;
+}
+
+.mq-remote-wide-grid .mq-ph-wide {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 264 / 149;
 }
 
 .mq-remote-grid-status {

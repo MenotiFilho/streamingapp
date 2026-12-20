@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { formatNavClock, railShouldExpand } from "../../core/homeHero";
+import { formatNavClock, railHeldByPointer, railShouldExpand } from "../../core/homeHero";
 import { useInputModality } from "../../core/react/useInputModality";
 import { NavRail } from "../../kit/NavRail";
 import type { Destination } from "../navigation";
@@ -29,6 +29,7 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
   const now = useNow();
   const modality = useInputModality();
   const region = useRef<HTMLDivElement | null>(null);
+  const modalityRef = useRef(modality);
   const pendingTab = useRef(false);
   const [hovered, setHovered] = useState(false);
   const [focusedInRail, setFocusedInRail] = useState(false);
@@ -57,6 +58,43 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
     };
   }, []);
 
+  // The pointer holds the rail open from its collapsed strip, tracked on the
+  // page: the region itself passes clicks through to the content beneath.
+  useEffect(() => {
+    const track = (x: number | null) =>
+      setHovered((held) =>
+        railHeldByPointer({
+          held,
+          x,
+          strip: region.current?.getBoundingClientRect().width ?? 0,
+          modality: modalityRef.current,
+        }),
+      );
+    const onMove = (event: PointerEvent) => {
+      // A drag that crosses the strip belongs to what it started on.
+      if (event.pointerType === "touch" || event.buttons !== 0) {
+        return;
+      }
+      // Under a Level the rail is inert, and so is its strip.
+      track(region.current?.closest("[inert]") ? null : event.clientX);
+    };
+    const onLeave = () => track(null);
+    document.addEventListener("pointermove", onMove);
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+    };
+  }, []);
+
+  // Navigation modality lets go of a hover; it does not hold the rail.
+  useEffect(() => {
+    modalityRef.current = modality;
+    if (modality !== "pointer") {
+      setHovered(false);
+    }
+  }, [modality]);
+
   // Catch modality switching to navigation while a rail item already holds focus.
   useEffect(() => {
     const activeElement = document.activeElement;
@@ -81,8 +119,6 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
       data-region="rail"
       data-kind="rail"
       data-label="Destinations"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       onFocus={() => {
         const fromTab = pendingTab.current;
         setFocusedInRail(true);

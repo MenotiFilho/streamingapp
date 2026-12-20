@@ -17,7 +17,7 @@ import { addonLabel, featuredRow } from "../../core/home";
 import {
   MARQUEE_HERO_SLIDES,
   continueRowHeroTarget,
-  entersUnplayableContinueRow,
+  continueRowLanding,
   heroDisplayFor,
   heroMode,
   heroRotatesInMode,
@@ -25,6 +25,7 @@ import {
   heroWatchIntent,
   homeRowRegionId,
   homeUsesPageLayout,
+  linedUpAbove,
   marqueeHomeEmptyState,
   shouldReturnToRotatingHero,
   topHomeRowId,
@@ -53,7 +54,7 @@ import {
 import { inputModality, markNavigation } from "../../core/inputModality";
 import { progressOf, resumable } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
-import { homeRailItems, offersSeeAll } from "../../core/rowGrid";
+import { homeRailItems, offersSeeAll, rowGridUnplayable } from "../../core/rowGrid";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -80,6 +81,12 @@ import {
   pageScrollTopFromNavigation,
 } from "./frame";
 
+/** A node's horizontal span, for lining a focused card up with a row above it. */
+function rectOf(node: Element | null): { x: number; w: number } {
+  const box = node?.getBoundingClientRect();
+  return { x: box?.left ?? 0, w: box?.width ?? 0 };
+}
+
 /**
  * Marquee Home (`01.jpg`–`03.jpg`, `docs/design-system.md` §8):
  * - Rotating Featured hero with Watch now + Details + HeroTicks, transitioning
@@ -89,7 +96,8 @@ import {
  * - Catalog Poster rows, plus Host empty and error states.
  */
 export function MarqueeHome() {
-  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler } = useShell();
+  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler, unplayable } =
+    useShell();
   const { openTitle } = useTitleOpener();
   const openEntry = useContinueOpener();
   const openGrid = useRowGridOpener();
@@ -200,12 +208,28 @@ export function MarqueeHome() {
       const activeRegion =
         active instanceof HTMLElement ? active.closest("[data-region]") : null;
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
-      if (
-        entersUnplayableContinueRow({ intent, activeRowId, continueWatching, rows: visibleRows })
-      ) {
+      const continueRow = rowNodes.current.get("home-continue");
+      const landing = continueRowLanding({
+        intent,
+        activeRowId,
+        continueWatching,
+        rows: visibleRows,
+        linedUp: linedUpAbove(
+          rectOf(active),
+          Array.from(
+            continueRow?.querySelectorAll<HTMLElement>(
+              "[data-focusable]:not([disabled]):not([data-focus-shortcut])",
+            ) ?? [],
+            rectOf,
+          ),
+        ),
+      });
+      if (landing) {
         markNavigation();
         focusAndReveal(
-          rowNodes.current.get("home-continue")?.querySelector<HTMLElement>(".mq-see-all-card"),
+          landing.kind === "entry"
+            ? continueRow?.querySelector<HTMLElement>(".mq-wide-card:not([disabled])")
+            : continueRow?.querySelector<HTMLElement>(".mq-see-all-card"),
         );
         return true;
       }
@@ -788,6 +812,12 @@ export function MarqueeHome() {
                         name={meta.name}
                         poster={meta.poster}
                         watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                        unplayable={rowGridUnplayable(
+                          { kind: "catalog", addon: row.addon, metas: items },
+                          snapshot,
+                          unplayable,
+                          meta.id,
+                        )}
                         data-testid={`card-${row.addon}-${meta.id}`}
                         onClick={() => openTitle(row.addon, meta)}
                       />

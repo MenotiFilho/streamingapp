@@ -211,3 +211,22 @@ stuck in navigation modality until a click.
    rail's fade gradient carries `pointer-events: none` so hovering over content
    next to the rail never holds the rail open). Hovering the rail itself still
    expands it.
+
+## Amendment (#402): hover opens the rail from its strip, not from the panel
+
+Amendment §3 said that hovering the rail itself expands it. The expanded panel is
+three times the width of the collapsed strip, so a panel opened by `Tab` or
+by arrows drew under a resting pointer and the pointer then held it open, and so
+did one that appeared while content mounted under a pointer at rest.
+
+- The pointer opens the rail only from its collapsed strip, the 120px column. Over
+  content, or over a panel it did not open, it holds nothing.
+- Once the pointer opened it, the rail stays while the pointer is over the open
+  panel, so the labels are reachable, and closes when the pointer leaves the panel
+  or the window.
+- In navigation modality hover holds nothing, and a hover held when the modality
+  changes is let go.
+- The rail's region still passes clicks through to the content; the pointer is
+  tracked on the page, not by an element over it.
+
+The decision is `railHeldByPointer` in `src/core/homeHero.ts`.

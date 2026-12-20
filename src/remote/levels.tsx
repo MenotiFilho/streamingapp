@@ -4,11 +4,13 @@ import { explain, type ActionError } from "../core/errors";
 import type { Level, NewLevel } from "../core/navigation";
 import type { PreferenceSubLevelId } from "../core/marqueeSettings";
 import type { Session, SessionState } from "../core/session";
+import { continueOpening, type RowGridSource } from "../core/rowGrid";
 import type { SettingsCategoryId } from "../core/settingsRegister";
-import type { Action, Title, Video } from "../core/wire";
+import type { Action, ContinueEntry, Title, Video } from "../core/wire";
 import { Confirm } from "../kit/Confirm";
 import { AddonDetails } from "./Addons";
 import { PlayerCard } from "./Player";
+import { RowGridScreen } from "./RowGridScreen";
 import { PlayerSheets } from "./PlayerSheets";
 import { PreferenceSubLevel, SettingsLeaf } from "./Settings";
 import { StreamsScreen } from "./StreamsScreen";
@@ -35,6 +37,8 @@ export type RemoteConfirm = {
 export type RemotePayload =
   | { kind: "title"; title: RemoteTitle; answer: Title | null }
   | { kind: "streams"; title: Title; video: Video }
+  /** A row opened as a whole grid; `name` is the row as *See all of …* says it. */
+  | { kind: "row-grid"; source: RowGridSource; name: string }
   | { kind: "addon-details"; addonId: string }
   | { kind: "settings"; category: SettingsCategoryId }
   | { kind: "settings-pref"; subLevel: PreferenceSubLevelId }
@@ -87,6 +91,17 @@ export function titleLevelOf(
   return titleLevel({ addon, id: meta.id, type: meta.type, name: meta.name });
 }
 
+/** A row's *See all*: its grid, over the screen that holds the row. */
+export function rowGridLevel(source: RowGridSource, name: string): NewLevel<RemotePayload> {
+  return { name: `All of ${name}`, kind: "overlay", payload: { kind: "row-grid", source, name } };
+}
+
+/** A Continue watching entry's Title, as its row and its grid both open it. */
+export function continueLevel(entry: ContinueEntry): NewLevel<RemotePayload> {
+  const { addon, preview } = continueOpening(entry);
+  return titleLevelOf(addon, preview);
+}
+
 export function RemoteLevel({
   level,
   session,
@@ -111,6 +126,16 @@ export function RemoteLevel({
           levelId={level.id}
           card={payload.title}
           answer={payload.answer}
+          session={session}
+          state={state}
+          push={push}
+          pop={pop}
+        />
+      );
+    case "row-grid":
+      return (
+        <RowGridScreen
+          source={payload.source}
           session={session}
           state={state}
           push={push}

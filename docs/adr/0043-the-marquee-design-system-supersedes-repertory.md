@@ -141,3 +141,21 @@ reach the end of a row; **the header link alone**, since as a D-pad stop it woul
 sit between every two rows (and, on Home's first row, Up goes to the hero);
 **lifting the twenty-card cap**, which lengthens every row to reach what a grid
 shows better.
+
+### The Remote, 2026-12-20 (#399)
+
+The phone Remote capped Home rows at twenty Titles with no way to the rest, and its
+Search rows had no grid. It now has the same: Home's Catalog rows, Continue
+watching and Search's rows (each Addon Catalog's and each TMDB's) have **See all**,
+which pushes a grid Level over the row's screen. It is drawn from the same
+decisions in `src/core/rowGrid.ts` and the same stores, so a page the grid read is
+in the row after Back, and a Home row draws twenty Titles until then.
+
+The phone gets one control, not two: the row header carries **See all** at its
+trailing edge, as a 44px target. A *See all* card ending the track would be a
+second way to the same grid for a finger that already has the header, and it would
+sit at the far end of a row a thumb has to swipe through to reach. The D-pad's
+reason for the card does not apply to touch.
+
+Rejected: **the card as well**, for the reason above; **a *More* button under the
+grid**, since the grid pages by itself as the end comes into view.

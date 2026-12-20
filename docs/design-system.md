@@ -189,8 +189,12 @@ and `Shift+Tab` paint `:focus-visible` using the kit's focus treatment (and
 expand the nav rail when tabbed into), while text inputs show their caret alone
 and a mouse click paints no focus ring. The player's picture rings just inside
 its edges, and only while the OSD is up. A click, wheel scroll, or mouse move
-returns to pointer modality. Hovering never moves focus, scrolls, swaps the
-hero, or expands the rail over content. When focus is shown, it follows three
+returns to pointer modality. Hovering never moves focus, scrolls or swaps the
+hero. It opens the rail only from the rail's own collapsed strip (the 120px
+column), keeps it open while the pointer is over the open panel, and closes it
+when the pointer leaves the panel; a panel drawn under a resting pointer, or a
+pointer over content, never opens it, and hover holds nothing in navigation
+modality. When focus is shown, it follows three
 rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
@@ -276,7 +280,11 @@ measurements below are its own.
   the top and the clock at the foot. Items are 56px circles 80px apart. Active is
   a lavender glyph on a lavender pill at 16%, and focus is a white circle. When
   focus enters it, it widens to 280px items with labels over a near-opaque panel,
-  and dims the screen to 55%.
+  and dims the screen to 55%. A pointer on the 120px strip opens it too and the
+  open panel holds it until the pointer leaves; the strip passes clicks through to
+  the content. In navigation, Left from content lands on the item of the
+  destination being shown (`aria-current="page"`), not the nearest one; Right
+  returns to where the content was left.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
@@ -466,6 +474,19 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender at 80px, +10s, next episode), the volume box, seven menus (Subtitles,
   Picture, Streams, Episodes, Speed, Chapters, Details) that open one bottom sheet,
   and the Autoplay switch.
+- **See all** is in the row head, at the trailing edge: a ghost text control in
+  lavender, *See all*, whose target is 44px tall and runs into the gutter so the
+  head stays 28px. It is on every Home Catalog row, Continue watching and every
+  Search row that has at least one card, and its accessible name says the row
+  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it; there
+  is no card at the end of the track on the phone.
+- **The row grid** is a Level over the row's screen, with the level header (Back,
+  the row's name, a subtitle of who it is from and the query). Posters sit in the
+  same three columns as Discover. Continue watching is one column of wide cards
+  filling the 358px of content (16:9-ish, radius 14), each with its caption; an
+  unplayable entry is listed and cannot be pressed. It opens at the top, reads the
+  next page as its end nears, and says *Reading more…*; a failure, a retry and an
+  empty row use the Addon notice and the quiet note the window's grid prints.
 - **Lists** use the phone's rows: stream rows 358×112, episode rows with the
   still, the description under it, and Settings and Addon rows of 60–76px. Addons
   has an **Edit** mode with remove (red minus) and drag handles.

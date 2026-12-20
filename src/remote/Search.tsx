@@ -15,16 +15,17 @@ import {
   searchTmdbRowNote,
 } from "../core/marqueeSearch";
 import type { NewLevel } from "../core/navigation";
+import { offersSeeAll } from "../core/rowGrid";
 import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
 import { EMPTY_SEARCH_VIEW, type Session, type SessionState } from "../core/session";
 import type { AddonManifest, MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
 import { SearchField } from "../kit/SearchField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
-import { PhonePoster } from "../kit/phone/PhonePoster";
 import { PhoneRowHeader } from "../kit/phone/PhoneRowHeader";
 import { PhoneButton } from "../kit/phone/controls";
-import { titleLevelOf, type RemotePayload } from "./levels";
+import { PosterSlot } from "./PosterSlot";
+import { rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
 
 export type SearchProps = {
   session: Session;
@@ -174,43 +175,41 @@ export function Search({ session, state, push }: SearchProps) {
                     data-testid={`search-row-${rowKey}`}
                   >
                     <div className="mq-remote-row-head">
-                      <PhoneRowHeader title={title} source={source} />
+                      <PhoneRowHeader
+                        title={title}
+                        source={source}
+                        onSeeAll={
+                          offersSeeAll(row.metas.length)
+                            ? () =>
+                                push(
+                                  rowGridLevel(
+                                    {
+                                      kind: "search-catalog",
+                                      query: committed,
+                                      rowKey,
+                                      title,
+                                    },
+                                    `${title} (${source})`,
+                                  ),
+                                )
+                            : undefined
+                        }
+                      />
                     </div>
 
                     {row.metas.length > 0 ? (
                       <div className="mq-remote-track">
-                        {row.metas.map((meta) => {
-                          const watched = watchedFilmKeys.has(`${meta.type}:${meta.id}`);
-                          const unplayable = state.unplayable.has(meta.id);
-                          return (
-                            <div
-                              key={meta.id}
-                              className="mq-remote-poster-slot"
-                              data-watched={watched || undefined}
-                              data-unplayable={unplayable || undefined}
-                            >
-                              <PhonePoster
-                                name={meta.name}
-                                poster={meta.poster}
-                                testId={`search-card-${row.addon}-${meta.id}`}
-                                onPress={() => openTitle(row.addon, meta)}
-                              />
-                              {unplayable ? (
-                                <span className="mq-remote-poster-badge" aria-hidden="true">
-                                  Unplayable
-                                </span>
-                              ) : watched ? (
-                                <span
-                                  className="mq-remote-poster-badge"
-                                  data-tone="accent"
-                                  aria-hidden="true"
-                                >
-                                  Watched
-                                </span>
-                              ) : null}
-                            </div>
-                          );
-                        })}
+                        {row.metas.map((meta) => (
+                          <PosterSlot
+                            key={meta.id}
+                            name={meta.name}
+                            poster={meta.poster}
+                            testId={`search-card-${row.addon}-${meta.id}`}
+                            watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                            unplayable={state.unplayable.has(meta.id)}
+                            onPress={() => openTitle(row.addon, meta)}
+                          />
+                        ))}
                       </div>
                     ) : null}
 
@@ -246,6 +245,11 @@ export function Search({ session, state, push }: SearchProps) {
                   watchedFilmKeys={watchedFilmKeys}
                   unplayable={state.unplayable}
                   onOpen={(meta) => openTitle(null, meta)}
+                  onSeeAll={(name) =>
+                    push(
+                      rowGridLevel({ kind: "search-tmdb", query: committed, feedKind: kind }, name),
+                    )
+                  }
                 />
               ))}
             </div>
@@ -264,6 +268,7 @@ function TmdbSearchRow({
   watchedFilmKeys,
   unplayable,
   onOpen,
+  onSeeAll,
 }: {
   kind: SearchKind;
   query: string;
@@ -272,6 +277,8 @@ function TmdbSearchRow({
   watchedFilmKeys: ReadonlySet<string>;
   unplayable: ReadonlySet<string>;
   onOpen: (meta: MetaPreview) => void;
+  /** Open the row's grid; `name` is the row as the accessible name says it. */
+  onSeeAll: (name: string) => void;
 }) {
   const feeds = useSyncExternalStore(session.feeds.subscribe, session.feeds.getSnapshot);
   const feedKey = searchFeedKey(query, kind);
@@ -285,43 +292,26 @@ function TmdbSearchRow({
   return (
     <section className="mq-remote-row" data-testid={`remote-search-row-${kind}`}>
       <div className="mq-remote-row-head">
-        <PhoneRowHeader title={title} source="TMDB" />
+        <PhoneRowHeader
+          title={title}
+          source="TMDB"
+          onSeeAll={offersSeeAll(feed.items.length) ? () => onSeeAll(`${title} (TMDB)`) : undefined}
+        />
       </div>
 
       {feed.items.length > 0 ? (
         <div className="mq-remote-track">
-          {feed.items.map((meta) => {
-            const watched = watchedFilmKeys.has(`${meta.type}:${meta.id}`);
-            const isUnplayable = marqueeTmdbUnplayable(addons, kind, unplayable, meta.id);
-            return (
-              <div
-                key={meta.id}
-                className="mq-remote-poster-slot"
-                data-watched={watched || undefined}
-                data-unplayable={isUnplayable || undefined}
-              >
-                <PhonePoster
-                  name={meta.name}
-                  poster={meta.poster}
-                  testId={`search-card-${kind}-${meta.id}`}
-                  onPress={() => onOpen(meta)}
-                />
-                {isUnplayable ? (
-                  <span className="mq-remote-poster-badge" aria-hidden="true">
-                    Unplayable
-                  </span>
-                ) : watched ? (
-                  <span
-                    className="mq-remote-poster-badge"
-                    data-tone="accent"
-                    aria-hidden="true"
-                  >
-                    Watched
-                  </span>
-                ) : null}
-              </div>
-            );
-          })}
+          {feed.items.map((meta) => (
+            <PosterSlot
+              key={meta.id}
+              name={meta.name}
+              poster={meta.poster}
+              testId={`search-card-${kind}-${meta.id}`}
+              watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+              unplayable={marqueeTmdbUnplayable(addons, kind, unplayable, meta.id)}
+              onPress={() => onOpen(meta)}
+            />
+          ))}
         </div>
       ) : null}
 
