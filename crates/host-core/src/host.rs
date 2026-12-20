@@ -1803,14 +1803,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::ClearTmdbKey => {
-                self.secrets
-                    .remove(CredentialKind::TmdbKey)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::ClearTmdbKey)
-            }
             ValidatedAction::SignInStremio(login) => {
                 let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
                 // The password is spent here: it goes to Stremio and is not

@@ -33,11 +33,9 @@ export function blankFeeds(): Record<SearchKind, DiscoverFeed> {
  * Search screens read the blank field the same way.
  */
 
-/** The field's hint, which differs by the arm the Host's credential picks. */
-export function searchPlaceholder(keyed: boolean): string {
-  return keyed
-    ? "Search TMDB for a film or a series"
-    : "Search the Addons' searchable Catalogs";
+/** The field's hint. */
+export function searchPlaceholder(): string {
+  return "Search TMDB for a film or a series";
 }
 
 /** The one line a keyed kind prints when nothing matched the query. */
@@ -63,17 +61,7 @@ export function searchNote(
   }
 }
 
-/** The one line a keyless Search prints while its single ask is out. */
-export const CATALOGS_READING = "Searching every searchable Catalog…";
-
-/** The one line a keyless Search prints when no Catalog can be searched at all. */
-export const NO_SEARCHABLE_CATALOGS =
-  "No Addon offers a Catalog that can be searched.";
-
-/**
- * What one keyless Catalog's own row says where its cards would be. A refusal
- * is the Host's words through `explain`, so it is not here.
- */
+/** What one Catalog's own row says where its cards would be. */
 export function rowNote(row: CatalogRow): string | null {
   if (row.failure) {
     return null;

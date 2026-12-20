@@ -21,7 +21,6 @@ import {
   discoverEmptyCopy,
   discoverGenreOptions,
   discoverGridBody,
-  discoverNoKeyCopy,
   discoverReadOnCopy,
   discoverSortOptions,
   marqueeDiscoverRead,
@@ -51,16 +50,15 @@ import "./browse.css";
 type OpenMenu = "type" | "genre" | "sort" | null;
 
 /**
- * Marquee Discover (`14.jpg`, `14b.jpg`, `15.jpg`):
+ * Marquee Discover (`14.jpg`, `14b.jpg`):
  * - Single-kind Type dropdown (Movies / Series, ADR-0043 §4 amendment to ADR-0036 §1),
  *   per-kind Genre dropdown, and Sort dropdown passed to the `discover` Action.
  * - 7-column infinite-paging Poster grid backed by the Session `FeedStore`;
  *   the filters are the Session's too, so a destination change keeps them.
- * - Empty state when the Host holds no TMDB Credential (`15.jpg`), navigating to Settings.
  */
 export function MarqueeDiscover() {
   const preview = usePreviewData();
-  const { snapshot, session, choose, setBaseIntentHandler } = useShell();
+  const { snapshot, session, setBaseIntentHandler } = useShell();
   const { openTitle, openDiscoveredTitle } = useTitleOpener();
   const look = useLookHints();
   const feeds = useSyncExternalStore(
@@ -68,9 +66,8 @@ export function MarqueeDiscover() {
     session.feeds.getSnapshot,
   );
 
-  const keyed = snapshot?.protection.tmdbHeld ?? false;
   const source: DiscoverSource = preview ? "preview" : "host";
-  const active = preview || keyed;
+  const active = preview || snapshot !== null;
 
   const filters = useSyncExternalStore(
     session.discoverFilters.subscribe,
@@ -223,11 +220,10 @@ export function MarqueeDiscover() {
     );
   };
 
-  const noKey = discoverNoKeyCopy();
   const empty = discoverEmptyCopy(selectedGenre);
   const readOn = discoverReadOnCopy();
   const body = discoverGridBody(feed, state);
-  const subtitle = keyed ? "From TMDB" : preview ? "Preview · Cinemeta" : undefined;
+  const subtitle = preview ? "Preview · Cinemeta" : "From TMDB";
 
   return (
     <section
@@ -245,21 +241,6 @@ export function MarqueeDiscover() {
         <p className="mq-browse-waiting mq-type-caption mq-text-faint" role="status">
           Waiting for the Host…
         </p>
-      ) : null}
-
-      {snapshot !== null && !preview && !keyed ? (
-        <div className="mq-browse-empty-stage" data-testid="discover-no-key">
-          <EmptyState
-            icon="compass"
-            title={noKey.title}
-            body={noKey.body}
-            action={{
-              label: noKey.actionLabel,
-              icon: "settings",
-              onPress: () => choose("settings"),
-            }}
-          />
-        </div>
       ) : null}
 
       {active ? (

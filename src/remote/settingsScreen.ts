@@ -14,6 +14,12 @@ import {
   type SettingsCategory,
   type SettingsCategoryId,
 } from "../core/settingsRegister";
+import {
+  TMDB_GATE_SAVE,
+  TMDB_KEY_FIELD_LABEL,
+  TMDB_KEY_FIELD_PLACEHOLDER,
+  tmdbKeyRequest,
+} from "../core/tmdbGate";
 import type { Action, DeviceSummary } from "../core/wire";
 import type { RemotePayload } from "./levels";
 
@@ -63,10 +69,9 @@ export const SETTINGS_WAITING = "Waiting for the Host…";
 /* ---------------------------------------------------------------- Credentials */
 
 /** The one field the TMDB key is pasted into. */
-export const TMDB_FIELD_LABEL = "TMDB API key or read-access token";
-export const TMDB_FIELD_PLACEHOLDER = "the key TMDB gave you";
-export const TMDB_SAVE = "Save key";
-export const TMDB_CLEAR = "Clear key";
+export const TMDB_FIELD_LABEL = TMDB_KEY_FIELD_LABEL;
+export const TMDB_FIELD_PLACEHOLDER = TMDB_KEY_FIELD_PLACEHOLDER;
+export const TMDB_SAVE = TMDB_GATE_SAVE;
 
 /** The Stremio account's two fields and its two controls. */
 export const STREMIO_EMAIL_LABEL = "Stremio email";
@@ -76,14 +81,7 @@ export const STREMIO_PASSWORD_PLACEHOLDER = "the password Stremio knows";
 export const STREMIO_SIGN_IN = "Sign in";
 export const STREMIO_SIGN_OUT = "Sign out";
 
-/**
- * The Action a Save press asks for, or null where there is nothing to ask: an
- * empty or whitespace field is not a key, and the Host is never sent a guess.
- */
-export function tmdbKeyRequest(draft: string): Action | null {
-  const key = draft.trim();
-  return key === "" ? null : { type: "set_tmdb_key", key };
-}
+export { tmdbKeyRequest };
 
 /**
  * The Action a Sign in press asks for, or null where the pair is not one yet.
@@ -97,17 +95,6 @@ export function signInRequest(email: string, password: string): Action | null {
     return null;
   }
   return { type: "sign_in_stremio", email: address, password };
-}
-
-/** The question a Clear key press pushes; nothing leaves until it is answered. */
-export function clearTmdbLevel(): NewLevel<RemotePayload> {
-  return confirmLevel({
-    id: "confirm-clear-tmdb",
-    title: "Clear the TMDB key?",
-    body: "The Host stops asking TMDB until a key is saved again. Discover and keyed Search say so instead of answering.",
-    confirmLabel: TMDB_CLEAR,
-    action: { type: "clear_tmdb_key" },
-  });
 }
 
 /** The question a Sign out press pushes, in the window's own words. */

@@ -106,7 +106,7 @@ const NOTHING_SAID: Snapshot = {
     },
   ],
   featuredCatalog: null,
-  protection: { backend: "keyring", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],

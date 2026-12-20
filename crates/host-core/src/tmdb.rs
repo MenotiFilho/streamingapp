@@ -56,6 +56,7 @@ use serde_json::{Map, Value};
 
 use crate::addon::{MAX_ITEMS, MAX_STRING_LEN};
 use crate::catalog::MetaPreview;
+use crate::fetcher::FetchError;
 use crate::meta::Video;
 
 /// Where TMDB answers questions at, in the version the marked one.
@@ -510,6 +511,10 @@ impl Credential {
 /// may or may not ride in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TmdbRequest {
+    /// TMDB's configuration: the cheapest answer that needs a credential, which
+    /// is why a key being saved is asked with it — nothing about the answer is
+    /// read, only whether TMDB would give it.
+    Configuration,
     /// The FindTMDB record of an external id: the id is a path component and
     /// say where it came from.
     Find { kind: Kind, imdb: String },
@@ -559,6 +564,7 @@ impl TmdbRequest {
         let mut url = String::new();
         url.push_str(TMDB_ROOT);
         match self {
+            Self::Configuration => url.push_str("/configuration"),
             Self::Find { imdb, .. } => {
                 url.push_str("/find/");
                 url.push_str(&encode(imdb));
@@ -630,6 +636,16 @@ impl TmdbRequest {
         }
         url
     }
+}
+
+/// Whether TMDB's answer to a key's first request says the key is wrong.
+///
+/// Only a `401` does: it is TMDB saying the credential is not one it issued.
+/// Everything else — no answer, a timeout, a `429`, a `5xx` — says nothing
+/// about the key, and a key is not refused for TMDB's trouble or the owner's
+/// network (ADR-0020's amendment, 2026-12-20).
+pub fn key_is_refused(answer: &Result<String, FetchError>) -> bool {
+    matches!(answer, Err(FetchError::Status { status: 401 }))
 }
 
 /// What TMDB says about a series' run, in the three states the Title cache
@@ -1493,6 +1509,49 @@ mod tests {
             "https://api.themoviedb.org/3/tv/1396?append_to_response=season/0,season/1,season/2&api_key=a-key",
             "a season is appended to the details call under its literal `season/N` name, specials included"
         );
+    }
+
+    #[test]
+    fn the_request_a_key_is_checked_with_carries_the_key_in_the_form_it_was_given() {
+        let v3 = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            TmdbRequest::Configuration.url(&token(v3)),
+            format!("{TMDB_ROOT}/configuration?api_key={v3}"),
+            "a v3 key travels as the query item TMDB reads it from"
+        );
+
+        let v4 = "eyJhbGciOiJIUzI1NiJ9.eyJzY29wZSI6InJlYWQifQ.a-signature";
+        let built = TmdbRequest::Configuration.url(&token(v4));
+        assert_eq!(built, format!("{TMDB_ROOT}/configuration"));
+        assert_eq!(
+            token(v4).header(),
+            Some(("Authorization", format!("Bearer {v4}"))),
+            "a v4 token travels in the header, so its URL stays clean of it"
+        );
+    }
+
+    #[test]
+    fn only_a_401_says_the_key_is_wrong() {
+        assert!(key_is_refused(&Err(FetchError::Status { status: 401 })));
+
+        for answer in [
+            Ok("{}".to_owned()),
+            Err(FetchError::Status { status: 500 }),
+            Err(FetchError::Status { status: 503 }),
+            Err(FetchError::Status { status: 429 }),
+            Err(FetchError::Status { status: 404 }),
+            Err(FetchError::Unreachable {
+                detail: "timed out".to_owned(),
+            }),
+            Err(FetchError::Body {
+                detail: "not text".to_owned(),
+            }),
+        ] {
+            assert!(
+                !key_is_refused(&answer),
+                "{answer:?} says nothing about the key, and a key is kept through it"
+            );
+        }
     }
 
     #[test]

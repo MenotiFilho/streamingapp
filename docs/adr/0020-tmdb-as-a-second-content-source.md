@@ -7,6 +7,17 @@
 > `source: TitleSource::Tmdb`), with outside-to-TMDB links persisted in
 > `title_links` and reused by `asks_for` before calling `/external_ids`.
 
+> **Amended 2026-12-20 (#414).** A TMDB key is now required. With no key held,
+> both the window and the Remote open on a gate that asks for one before any
+> destination (on the Remote, after pairing). Saving a key checks it once
+> against TMDB's `/configuration` endpoint outside the change lock, using the
+> same `Fetcher` seam: a `401` refuses the save (`tmdb_key_refused`) and keeps
+> the previous key; any other failure (no answer, timeout, `429`, `5xx`) keeps
+> the new key. Nothing is checked at boot, so a Host with a key held and no
+> network opens as before. `ClearTmdbKey` is removed and Settings offers
+> **Replace key** instead, so a Host is never without a key mid-session; the
+> keyless branches and copy of Discover and Search are withdrawn.
+
 > **Amended 2026-12-20 (#410).** "A Discovered Title no Addon can play is marked
 > twice" is withdrawn: neither the local mark on a Discover card (`discoverPlayable`)
 > nor the mark on open is drawn any more. Every card is pressable, and a Title

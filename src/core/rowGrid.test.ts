@@ -4,11 +4,9 @@ import type { Row } from "./browse";
 import type { CatalogSearchStore } from "./catalogSearch";
 import type { ActionError } from "./errors";
 import type { FeedRow, FeedStore } from "./feedStore";
-import { HOME_RAIL_ITEMS } from "./homeHero";
 import type { HomeStore } from "./homeStore";
 import {
   continueOpening,
-  homeRailItems,
   offersSeeAll,
   rowGridMore,
   rowGridView,
@@ -72,7 +70,7 @@ function row(overrides: Partial<Row> = {}): Row {
 function state(overrides: Partial<RowGridState> = {}): RowGridState {
   return {
     snapshot: SNAPSHOT,
-    home: { rows: [], answered: new Set(), paging: new Set(), paged: new Set() },
+    home: { rows: [], answered: new Set(), paging: new Set(), shown: new Map() },
     feeds: { rows: new Map(), reading: new Set() },
     search: { answers: new Map(), reading: new Set() },
     ...overrides,
@@ -85,21 +83,14 @@ function homeState(held: Row, reading = false): RowGridState {
       rows: [held],
       answered: new Set(),
       paging: new Set(reading ? [`${held.addon}/${held.type}/${held.id}`] : []),
-      paged: new Set(),
+      shown: new Map(),
     },
   });
 }
 
 const HOME: RowGridSource = { kind: "home", rowKey: "cinemeta/movie/top", name: "Popular" };
 
-describe("what a Home row draws", () => {
-  test("stops at twenty until a grid has read a later page, then draws all it holds", () => {
-    const held = row();
-
-    expect(homeRailItems(held, false)).toHaveLength(HOME_RAIL_ITEMS);
-    expect(homeRailItems(held, true)).toHaveLength(30);
-  });
-
+describe("what a Home row offers", () => {
   test("offers See all wherever there is a card", () => {
     expect(offersSeeAll(0)).toBe(false);
     expect(offersSeeAll(1)).toBe(true);

@@ -45,7 +45,7 @@ function nothing(revision: number): Snapshot {
     },
     addons: [],
     featuredCatalog: null,
-    protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+    protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
     continueWatching: [],
     watchProgress: [],
     devices: [],

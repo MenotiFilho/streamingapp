@@ -7,26 +7,25 @@
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
 
-import { feedMore, type DiscoverFeed, type FeedState } from "./discover";
+import type { DiscoverFeed, FeedState } from "./discover";
 import { SEARCH_KINDS, searchReads, type SearchFeedRead, type SearchKind } from "./search";
 import type { CatalogRow } from "./wire";
 
 export type MarqueeSearchPlan = {
   /** Always ask Addons' searchable Catalogs (Host skips disabled Addons). */
   catalogsQuery: string;
-  /** Also ask TMDB Movies and Series when a TMDB Credential is held. */
+  /** Always ask TMDB Movies and Series alongside Addon Catalogs. */
   tmdbFeeds: SearchFeedRead[];
 };
 
 /**
  * Plan what Marquee Search asks for a committed query: Addons' searchable
- * Catalogs always, plus TMDB Movies and Series when `keyed` is true.
+ * Catalogs and TMDB Movies and Series together.
  */
-export function marqueeSearchPlan(keyed: boolean, query: string): MarqueeSearchPlan {
-  const tmdb = searchReads(keyed, query);
+export function marqueeSearchPlan(query: string): MarqueeSearchPlan {
   return {
     catalogsQuery: query,
-    tmdbFeeds: tmdb.arm === "keyed" ? tmdb.feeds : [],
+    tmdbFeeds: searchReads(query),
   };
 }
 
@@ -61,14 +60,6 @@ export function searchCatalogRowTitles(rows: readonly CatalogRow[]): string[] {
       ? `${kindTitle(row.type)} \u00b7 ${row.name}`
       : kindTitle(row.type),
   );
-}
-
-/**
- * Whether a TMDB row offers **Read on**: it has a next page and no failure,
- * which has its own retry. A page that brought nothing readable still pages on.
- */
-export function searchCanReadOn(feed: DiscoverFeed): boolean {
-  return feedMore(feed) && !feed.failure;
 }
 
 /**
@@ -109,16 +100,9 @@ export function searchTmdbRowNote(
 }
 
 /** Initial prompt before a person submits a search query. */
-export function searchPromptCopy(keyed: boolean): { title: string; body: string } {
+export function searchPromptCopy(): { title: string; body: string } {
   return {
     title: "Search for a Title",
-    body: keyed
-      ? "Search your Addons’ Catalogs and TMDB for movies and series."
-      : "Search your Addons’ searchable Catalogs for movies and series.",
+    body: "Search your Addons’ Catalogs and TMDB for movies and series.",
   };
-}
-
-/** Note when no configured enabled Addon offers a searchable Catalog. */
-export function searchNoCatalogsNote(keyed: boolean): string | null {
-  return keyed ? null : "No Addon offers a Catalog that can be searched.";
 }

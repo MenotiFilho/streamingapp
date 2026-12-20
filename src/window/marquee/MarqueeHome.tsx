@@ -11,7 +11,14 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { catalogKey, declaredCatalogs, keyOf, type DeclaredCatalog } from "../../core/browse";
+import {
+  catalogKey,
+  declaredCatalogs,
+  keyOf,
+  pageable,
+  type DeclaredCatalog,
+  type Row,
+} from "../../core/browse";
 import { explain } from "../../core/errors";
 import { addonLabel, featuredRow } from "../../core/home";
 import {
@@ -52,7 +59,8 @@ import {
 import { inputModality, markNavigation } from "../../core/inputModality";
 import { progressOf } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
-import { homeRailItems, offersSeeAll } from "../../core/rowGrid";
+import { offersSeeAll } from "../../core/rowGrid";
+import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
 import { watchedFilmKeysOf } from "../../core/title";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
@@ -71,7 +79,8 @@ import { focusAndReveal } from "../reveal";
 import { Carousel } from "../carousel/Carousel";
 import { useContinueOpener, useRowGridOpener } from "./MarqueeRowGrid";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeScreens";
-import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
+import { MarqueeMoreCard, useMoreFocus } from "./MarqueeMore";
+import { MarqueeSeeAllLink } from "./MarqueeSeeAll";
 import {
   clampRowsScrollTop,
   followingRowsViewportHeight,
@@ -96,7 +105,7 @@ export function MarqueeHome() {
   const openGrid = useRowGridOpener();
   const look = useLookHints();
   const calm = useCalmMotion();
-  const { rows, answered, paged } = useSyncExternalStore(home.subscribe, home.getSnapshot);
+  const { rows, answered, paging, shown } = useSyncExternalStore(home.subscribe, home.getSnapshot);
 
   const root = useRef<HTMLElement | null>(null);
   const rowsScroll = useRef<HTMLDivElement | null>(null);
@@ -501,7 +510,7 @@ export function MarqueeHome() {
     onPointerLeave: () => look.left("pointer"),
   });
 
-  // *See all* is the row's own control: the hero keeps to the row's last card.
+  // *See all* and *More* are the row's own controls: the hero keeps to the row's last card.
   const seeAllFocusProps = (rowId: string, heroTarget: HeroFocusTarget | null) => ({
     onFocus: (event: React.FocusEvent<HTMLElement>) =>
       focusInRow(event.currentTarget, rowId, heroTarget),
@@ -695,16 +704,6 @@ export function MarqueeHome() {
                   </li>
                 );
               })}
-              <li key="see-all" className="mq-home-wide-item">
-                <MarqueeSeeAllCard
-                  {...seeAllFocusProps("home-continue", continueHeroTarget)}
-                  shape="wide"
-                  after={continueWatching.length}
-                  row="Continue watching"
-                  data-testid="see-all-card-continue"
-                  onOpen={openContinueGrid}
-                />
-              </li>
             </Carousel>
           </section>
         ) : null}
@@ -724,84 +723,24 @@ export function MarqueeHome() {
 
         {visibleRows.map((row) => {
           const key = keyOf(row);
-          const isAnswered = answered.has(key);
-          const source = addonLabel(snapshot, row.addon);
-          const items = homeRailItems(row, paged.has(key));
-          const rowRegionId = homeRowRegionId(key);
-          const rowTitle = `${row.name} (${source})`;
-          const lastItem = items.at(-1);
-          const seeAllProps = seeAllFocusProps(
-            rowRegionId,
-            lastItem ? { kind: "catalog", addon: row.addon, meta: lastItem } : null,
-          );
-          const openRow = () => openGrid({ kind: "home", rowKey: key, name: row.name }, row.name);
           return (
-            <section
+            <HomeCatalogRow
               key={key}
-              ref={attachRow(rowRegionId)}
-              className="mq-home-row"
-              data-testid={`home-row-${key}`}
-              data-region={rowRegionId}
-              data-kind="row"
-              data-label={row.name}
-            >
-              <div className="mq-home-row-head">
-                <RowHeader title={row.name} source={source} />
-                {offersSeeAll(items.length) ? (
-                  <MarqueeSeeAllLink
-                    {...seeAllProps}
-                    row={rowTitle}
-                    data-testid={`see-all-link-${key}`}
-                    onOpen={openRow}
-                  />
-                ) : null}
-              </div>
-              {items.length > 0 ? (
-                <Carousel as="ul" className="mq-row-track mq-row-track--poster">
-                  {items.map((meta) => (
-                    <li key={meta.id} className="mq-home-poster-item">
-                      <Poster
-                        {...cardFocusProps(
-                          rowRegionId,
-                          { addon: row.addon, type: meta.type, id: meta.id },
-                          { kind: "catalog", addon: row.addon, meta },
-                        )}
-                        name={meta.name}
-                        poster={meta.poster}
-                        watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                        data-testid={`card-${row.addon}-${meta.id}`}
-                        onClick={() => openTitle(row.addon, meta)}
-                      />
-                    </li>
-                  ))}
-                  <li key="see-all" className="mq-home-poster-item">
-                    <MarqueeSeeAllCard
-                      {...seeAllProps}
-                      shape="poster"
-                      after={items.length}
-                      row={rowTitle}
-                      data-testid={`see-all-card-${key}`}
-                      onOpen={openRow}
-                    />
-                  </li>
-                </Carousel>
-              ) : null}
-              {row.failure ? (
-                <div role="alert" className="mq-row-notice mq-row-notice--danger">
-                  <Icon name="triangle-alert" className="mq-row-notice-icon" />
-                  <div className="mq-row-notice-copy">
-                    <span className="mq-type-label">{`${source} did not answer`}</span>
-                    <span className="mq-type-caption mq-text-faint">{explain(row.failure)}</span>
-                  </div>
-                </div>
-              ) : row.metas.length === 0 ? (
-                <p className="mq-row-status mq-type-caption mq-text-faint">
-                  {isAnswered
-                    ? "The Addon answered with no Titles in this Catalog."
-                    : "Reading Catalog…"}
-                </p>
-              ) : null}
-            </section>
+              row={row}
+              rowKey={key}
+              answered={answered.has(key)}
+              reading={paging.has(key)}
+              shown={shown.get(key) ?? ROW_MORE_STEP}
+              source={addonLabel(snapshot, row.addon)}
+              canPage={pageable(snapshot, row)}
+              attachRow={attachRow}
+              cardFocusProps={cardFocusProps}
+              seeAllFocusProps={seeAllFocusProps}
+              watchedFilmKeys={watchedFilmKeys}
+              openTitle={openTitle}
+              openRow={() => openGrid({ kind: "home", rowKey: key, name: row.name }, row.name)}
+              onMore={(press) => home.more(key, press)}
+            />
           );
         })}
 
@@ -811,6 +750,145 @@ export function MarqueeHome() {
           </p>
         ) : null}
       </motion.div>
+    </section>
+  );
+}
+
+type HomeCatalogRowProps = {
+  row: Row;
+  rowKey: string;
+  answered: boolean;
+  reading: boolean;
+  /** How many cards the row has been asked to show. */
+  shown: number;
+  source: string;
+  canPage: boolean;
+  attachRow: (id: string) => (node: HTMLElement | null) => void;
+  cardFocusProps: (
+    rowId: string,
+    target: LookHintTarget,
+    heroTarget: HeroFocusTarget | null,
+  ) => object;
+  seeAllFocusProps: (
+    rowId: string,
+    heroTarget: HeroFocusTarget | null,
+  ) => { onFocus: (event: React.FocusEvent<HTMLElement>) => void };
+  watchedFilmKeys: ReadonlySet<string>;
+  openTitle: ReturnType<typeof useTitleOpener>["openTitle"];
+  openRow: () => void;
+  onMore: (press: ReturnType<typeof pressMore>) => void;
+};
+
+/**
+ * One Catalog row: its posters, and at its end the *More* card (#412). While
+ * focus is on *More* the hero keeps to the row's last card, as it did for the
+ * *See all* card before it; once the first new card takes focus, the hero
+ * follows that one.
+ */
+function HomeCatalogRow({
+  row,
+  rowKey,
+  answered,
+  reading,
+  shown,
+  source,
+  canPage,
+  attachRow,
+  cardFocusProps,
+  seeAllFocusProps,
+  watchedFilmKeys,
+  openTitle,
+  openRow,
+  onMore,
+}: HomeCatalogRowProps) {
+  const reach = {
+    held: row.metas.length,
+    shown,
+    done: row.done,
+    pageable: canPage,
+    reading,
+    failed: row.failure !== null,
+  };
+  const more = rowMore(reach);
+  const items = row.metas.slice(0, more.visible);
+  const { rowRef, pressed } = useMoreFocus(more);
+  const rowRegionId = homeRowRegionId(rowKey);
+  const rowTitle = `${row.name} (${source})`;
+  const lastItem = items.at(-1);
+  const seeAllProps = seeAllFocusProps(
+    rowRegionId,
+    lastItem ? { kind: "catalog", addon: row.addon, meta: lastItem } : null,
+  );
+  return (
+    <section
+      ref={(node) => {
+        rowRef.current = node;
+        attachRow(rowRegionId)(node);
+      }}
+      className="mq-home-row"
+      data-testid={`home-row-${rowKey}`}
+      data-region={rowRegionId}
+      data-kind="row"
+      data-label={row.name}
+    >
+      <div className="mq-home-row-head">
+        <RowHeader title={row.name} source={source} />
+        {offersSeeAll(items.length) ? (
+          <MarqueeSeeAllLink
+            {...seeAllProps}
+            row={rowTitle}
+            data-testid={`see-all-link-${rowKey}`}
+            onOpen={openRow}
+          />
+        ) : null}
+      </div>
+      {items.length > 0 ? (
+        <Carousel as="ul" className="mq-row-track mq-row-track--poster">
+          {items.map((meta) => (
+            <li key={meta.id} className="mq-home-poster-item">
+              <Poster
+                {...cardFocusProps(
+                  rowRegionId,
+                  { addon: row.addon, type: meta.type, id: meta.id },
+                  { kind: "catalog", addon: row.addon, meta },
+                )}
+                name={meta.name}
+                poster={meta.poster}
+                watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                data-testid={`card-${row.addon}-${meta.id}`}
+                onClick={() => openTitle(row.addon, meta)}
+              />
+            </li>
+          ))}
+          {more.card ? (
+            <li key="more" className="mq-home-poster-item">
+              <MarqueeMoreCard
+                {...seeAllProps}
+                row={rowTitle}
+                card={more.card}
+                data-testid={`more-card-${rowKey}`}
+                onPress={() => {
+                  pressed(more.visible);
+                  onMore(pressMore(reach));
+                }}
+              />
+            </li>
+          ) : null}
+        </Carousel>
+      ) : null}
+      {row.failure ? (
+        <div role="alert" className="mq-row-notice mq-row-notice--danger">
+          <Icon name="triangle-alert" className="mq-row-notice-icon" />
+          <div className="mq-row-notice-copy">
+            <span className="mq-type-label">{`${source} did not answer`}</span>
+            <span className="mq-type-caption mq-text-faint">{explain(row.failure)}</span>
+          </div>
+        </div>
+      ) : row.metas.length === 0 ? (
+        <p className="mq-row-status mq-type-caption mq-text-faint">
+          {answered ? "The Addon answered with no Titles in this Catalog." : "Reading Catalog…"}
+        </p>
+      ) : null}
     </section>
   );
 }

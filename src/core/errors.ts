@@ -70,6 +70,7 @@ export const HOST_ERROR_KINDS = [
   "invalid_discover",
   "invalid_search",
   "no_tmdb_credential",
+  "tmdb_key_refused",
 ] as const;
 
 /**
@@ -268,6 +269,8 @@ export function explain(error: ActionError): string {
       return error.detail ?? "The Host will not search TMDB for that.";
     case "no_tmdb_credential":
       return "This Host holds no TMDB key, so it cannot ask TMDB.";
+    case "tmdb_key_refused":
+      return "TMDB did not accept that key. Check it and try again.";
     case "catalog":
       return `The Host could not read that Addon's catalog${error.detail ? `: ${error.detail}` : ""}.`;
     case "meta":

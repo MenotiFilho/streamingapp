@@ -1,6 +1,6 @@
 /*
- * *See all*: the row head's link, the card that ends a row, and the whole-row
- * grid Level they open (#391).
+ * *See all*: the row head's link and the whole-row grid Level it opens (#391),
+ * and *More*, the card that ends a row (#412).
  *
  * Uses `--mq-*` tokens only; the poster grid and its port are `browse.css`'s.
  */
@@ -17,13 +17,15 @@ html[data-input="navigation"] .mq-see-all-link:not(:focus) {
   pointer-events: none;
 }
 
-.mq-see-all-card {
+.mq-more-card {
   display: flex;
   flex: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--mq-space-1);
+  width: calc(var(--mq-u) * 208);
+  height: calc(var(--mq-u) * 312);
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -42,28 +44,24 @@ html[data-input="navigation"] .mq-see-all-link:not(:focus) {
     box-shadow var(--mq-motion-fade) var(--mq-ease);
 }
 
-.mq-see-all-card[data-shape="poster"] {
-  width: calc(var(--mq-u) * 208);
-  height: calc(var(--mq-u) * 312);
-}
-
-.mq-see-all-card[data-shape="wide"] {
-  width: calc(var(--mq-u) * 400);
-  height: calc(var(--mq-u) * 225);
-}
-
-.mq-see-all-card-icon {
+.mq-more-card-icon {
   width: calc(var(--mq-u) * 32);
   height: calc(var(--mq-u) * 32);
 }
 
-.mq-see-all-card:hover {
+.mq-more-card:hover {
   color: var(--mq-white);
 }
 
+/* A page is on its way: the card stays, quieter, and a press does nothing. */
+.mq-more-card[data-busy] {
+  cursor: progress;
+  opacity: 0.7;
+}
+
 /* A control, not artwork: focus fills it white (`docs/design-system.md` §5). */
-html[data-input="navigation"] .mq-see-all-card:focus,
-.mq-see-all-card:focus-visible {
+html[data-input="navigation"] .mq-more-card:focus,
+.mq-more-card:focus-visible {
   background: var(--mq-white);
   color: var(--mq-ink);
   box-shadow: var(--mq-shadow-focus);

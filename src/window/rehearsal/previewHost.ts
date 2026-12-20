@@ -484,6 +484,13 @@ function idlePlayback(): PlaybackSnapshot {
   };
 }
 
+function rehearsalHoldsTmdbKey(): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
+}
+
 async function buildSnapshot(): Promise<Snapshot> {
   let watchProgress: Snapshot["watchProgress"] = [];
   try {
@@ -525,7 +532,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       TORRENTIO_MANIFEST,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
-    protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
     // move on to.
@@ -898,17 +905,17 @@ async function dispatch(action: Action): Promise<Response> {
       });
     }
     case "set_tmdb_key": {
-      if (!action.key.trim()) {
-        return refuse({ kind: "invalid_tmdb_key", detail: "the key is empty" });
+      const trimmed = action.key.trim();
+      if (!trimmed) {
+        return refuse({ kind: "invalid_tmdb_key", detail: "a key is not empty" });
+      }
+      if (/\s/.test(trimmed)) {
+        return refuse({ kind: "invalid_tmdb_key", detail: "a key carries no spaces" });
       }
       return change((state) => ({
         protection: { ...state.protection, tmdbHeld: true },
       }));
     }
-    case "clear_tmdb_key":
-      return change((state) => ({
-        protection: { ...state.protection, tmdbHeld: false },
-      }));
     case "sign_in_stremio": {
       if (!action.email.trim() || !action.password) {
         return refuse({

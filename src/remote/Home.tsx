@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { catalogKey, declaredCatalogs, keyOf } from "../core/browse";
+import { catalogKey, declaredCatalogs, keyOf, pageable } from "../core/browse";
 import type { Destination } from "../core/destinations";
 import { explain } from "../core/errors";
 import { addonLabel, continueArt, featuredRow } from "../core/home";
@@ -22,7 +22,8 @@ import {
 } from "../core/homeProgramme";
 import { cardName, progressOf } from "../core/library";
 import type { NewLevel } from "../core/navigation";
-import { homeRailItems, offersSeeAll } from "../core/rowGrid";
+import { offersSeeAll } from "../core/rowGrid";
+import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
 import { watchedFilmKeysOf } from "../core/title";
 import type { Session, SessionState } from "../core/session";
 import type { ContinueEntry, MetaPreview } from "../core/wire";
@@ -33,6 +34,7 @@ import { PhoneCardCaption } from "../kit/phone/PhoneCardCaption";
 import { PhoneHero } from "../kit/phone/PhoneHero";
 import { PhoneRowHeader } from "../kit/phone/PhoneRowHeader";
 import { PhoneWideCard } from "../kit/phone/PhoneWideCard";
+import { MoreCard } from "./MoreCard";
 import { PosterSlot } from "./PosterSlot";
 import { continueLevel, rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
 
@@ -47,7 +49,7 @@ const COMPACT_SCROLL_THRESHOLD = 420;
 
 export function Home({ session, state, push, choose }: HomeProps) {
   const snapshot = state.snapshot;
-  const { rows, answered, paged } = useSyncExternalStore(
+  const { rows, answered, paging, shown } = useSyncExternalStore(
     session.home.subscribe,
     session.home.getSnapshot,
   );
@@ -287,7 +289,17 @@ export function Home({ session, state, push, choose }: HomeProps) {
             const rowKey = keyOf(row);
             const failure = row.failure;
             const source = addonLabel(snapshot, row.addon);
-            const items = homeRailItems(row, paged.has(rowKey));
+            const rowTitle = `${row.name} (${source})`;
+            const reach = {
+              held: row.metas.length,
+              shown: shown.get(rowKey) ?? ROW_MORE_STEP,
+              done: row.done,
+              pageable: pageable(snapshot, row),
+              reading: paging.has(rowKey),
+              failed: failure !== null,
+            };
+            const more = rowMore(reach);
+            const items = row.metas.slice(0, more.visible);
             const isAnswered = answered.has(rowKey);
 
             return (
@@ -306,7 +318,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
                             push(
                               rowGridLevel(
                                 { kind: "home", rowKey, name: row.name },
-                                `${row.name} (${source})`,
+                                rowTitle,
                               ),
                             )
                         : undefined
@@ -326,6 +338,14 @@ export function Home({ session, state, push, choose }: HomeProps) {
                         onPress={() => openMeta(row.addon, meta)}
                       />
                     ))}
+                    {more.card ? (
+                      <MoreCard
+                        row={rowTitle}
+                        card={more.card}
+                        testId={`more-card-${rowKey}`}
+                        onPress={() => session.home.more(rowKey, pressMore(reach))}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
 

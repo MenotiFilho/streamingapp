@@ -292,19 +292,6 @@ describe("Marquee Search boundary contracts", () => {
     );
   });
 
-  it("queries only Addons' searchable Catalogs when no TMDB key is held, and renders Host-answered rows verbatim", async () => {
-    const { actions } = renderSearch({ snapshot: snapshotWith(false) });
-
-    fireEvent.change(screen.getByLabelText("Search for a Title"), {
-      target: { value: "hunger games" },
-    });
-    fireEvent.submit(screen.getByRole("search", { name: "Search" }));
-
-    expect(await screen.findByTestId("search-card-cinemeta-tt1392170")).toBeInTheDocument();
-    expect(actions()).toEqual([{ type: "search_catalogs", query: "hunger games" }]);
-    expect(screen.queryByTestId("search-tmdb")).not.toBeInTheDocument();
-  });
-
   it("ignores blank submits and offers retry when search_catalogs or a TMDB row fails", async () => {
     let catalogAttempt = 0;
     const { actions } = renderSearch({
@@ -396,7 +383,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("keeps a failing Catalog on its own row and searches again from it", async () => {
     const { actions } = renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: {
           snapshots: [],
@@ -429,7 +416,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("keeps a refused search's words in the field to correct", async () => {
     renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: null,
         error: { kind: "fetch", detail: "the Addon answered with status 503" },
@@ -469,7 +456,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("titles two Catalogs of one name by their kinds", async () => {
     renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: {
           snapshots: [],
@@ -487,16 +474,18 @@ describe("Marquee Search boundary contracts", () => {
 
     await screen.findByTestId("search-card-cinemeta-tt1392170");
     expect(
-      screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
+      within(screen.getByTestId("search-catalogs"))
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
     ).toEqual(["Movies", "Series"]);
   });
 
-  it("keeps Read on after the posters, mounted while it reads, even past an unreadable page", async () => {
+  it("ends a TMDB row in More, stays busy while reading, ignores a second press, and leaves on an empty page", async () => {
     let release: (outcome: ActionOutcome) => void = () => undefined;
-    const page = (kind: string, metas: MetaPreview[]): ActionOutcome => ({
+    const page = (kind: string, metas: MetaPreview[], sent = metas.length): ActionOutcome => ({
       response: {
         snapshots: [],
-        answer: { search: { type: kind, sent: 20, metas, failure: null } },
+        answer: { search: { type: kind, sent, metas, failure: null } },
       },
       error: null,
     });
@@ -513,6 +502,7 @@ describe("Marquee Search boundary contracts", () => {
         return page(
           action.kind,
           action.kind === "movie" ? [meta("tmdb:70160", "The Hunger Games")] : [],
+          20,
         );
       },
     });
@@ -523,22 +513,19 @@ describe("Marquee Search boundary contracts", () => {
       readLevel(container, {}).elements[`search-row:${row}`]?.map(
         (element) => element.getAttribute("data-testid") ?? element.textContent,
       );
-    expect(order("movie")).toEqual([
-      "search-card-movie-tmdb:70160",
-      "Read on",
-      "see-all-card-movie",
-    ]);
-    // A page with nothing readable still pages on.
-    expect(order("series")).toEqual(["Read on"]);
+    expect(order("movie")).toEqual(["search-card-movie-tmdb:70160", "more-card-movie"]);
+    // An empty row shows no More card.
+    expect(order("series")).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Read on" })).toBeNull();
 
-    const readOn = within(screen.getByTestId("search-row-movie")).getByRole("button", {
-      name: "Read on",
-    });
-    act(() => readOn.focus());
-    fireEvent.click(readOn);
-    expect(readOn).toBeInTheDocument();
-    expect(document.activeElement).toBe(readOn);
-    fireEvent.click(readOn);
+    const more = within(screen.getByTestId("search-row-movie")).getByTestId("more-card-movie");
+    act(() => more.focus());
+    fireEvent.click(more);
+    expect(more).toBeInTheDocument();
+    expect(more).toHaveAttribute("aria-busy", "true");
+    expect(more).toHaveTextContent("Reading…");
+    expect(document.activeElement).toBe(more);
+    fireEvent.click(more);
     expect(
       actions().filter((action) => action.type === "search" && action.page === 2),
     ).toHaveLength(1);
@@ -548,8 +535,15 @@ describe("Marquee Search boundary contracts", () => {
     expect(order("movie")).toEqual([
       "search-card-movie-tmdb:70160",
       "search-card-movie-tmdb:101299",
-      "Read on",
-      "see-all-card-movie",
+      "more-card-movie",
+    ]);
+
+    act(() => more.focus());
+    fireEvent.click(more);
+    await act(async () => release(page("movie", [], 0)));
+    expect(order("movie")).toEqual([
+      "search-card-movie-tmdb:70160",
+      "search-card-movie-tmdb:101299",
     ]);
   });
 });

@@ -135,10 +135,12 @@ pub enum Action {
     ///
     /// A change, though one that touches no store this Snapshot could carry the
     /// value of: the credential lands in the keyring or the fallback file, and
-    /// only where it landed travels outward.
+    /// only where it landed travels outward. A key not held before is first
+    /// asked of TMDB, outside the change lock ([`crate::HostDoor`]), and TMDB's
+    /// `401` refuses it as [`ActionError::TmdbKeyRefused`]. There is no Action
+    /// that takes a key out: a Host is never without one mid-session, and
+    /// Settings replaces it (ADR-0020's amendment, 2026-12-20).
     SetTmdbKey { key: String },
-    /// Carry no TMDB key; the Addons are the Host's only metadata source.
-    ClearTmdbKey,
     /// Sign in to a Stremio account, so Watch progress travels both ways (#30).
     ///
     /// Optional, and off until this is taken. A change: the `authKey` Stremio
@@ -461,7 +463,6 @@ action_spellings! {
     Action::RemoveAddon { .. } => "remove_addon",
     Action::SetAddonEnabled { .. } => "set_addon_enabled",
     Action::SetTmdbKey { .. } => "set_tmdb_key",
-    Action::ClearTmdbKey => "clear_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
     Action::PairDevice { .. } => "pair_device",
@@ -567,7 +568,6 @@ impl Action {
             | Self::RemoveAddon { .. }
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey { .. }
-            | Self::ClearTmdbKey
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -657,7 +657,6 @@ impl Action {
                 let key = TmdbKey::parse(&key)?;
                 Ok(ValidatedAction::SetTmdbKey(key))
             }
-            Action::ClearTmdbKey => Ok(ValidatedAction::ClearTmdbKey),
             Action::SignInStremio { email, password } => Ok(ValidatedAction::SignInStremio(
                 StremioLogin::parse(&email, password.expose())?,
             )),
@@ -959,7 +958,6 @@ pub enum ValidatedAction {
         enabled: bool,
     },
     SetTmdbKey(TmdbKey),
-    ClearTmdbKey,
     SignInStremio(StremioLogin),
     SignOutStremio,
     /// A redeemed pairing code and the name to pair the device under, both judged
@@ -1122,7 +1120,6 @@ impl ValidatedAction {
             | Self::RemoveAddon(_)
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey(_)
-            | Self::ClearTmdbKey
             | Self::SignInStremio(_)
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -1187,7 +1184,6 @@ impl ValidatedAction {
             | Self::RemoveAddon(_)
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey(_)
-            | Self::ClearTmdbKey
             | Self::SignInStremio(_)
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -1315,6 +1311,11 @@ pub enum ActionError {
     /// ADR-0020).
     #[error("this Host holds no TMDB key, so it cannot ask TMDB")]
     NoTmdbCredential,
+    /// TMDB answered a key being saved with `401`: it is not a key TMDB issued.
+    /// Nothing was kept and the key held before stands. The refusal carries no
+    /// part of the key (ADR-0020's amendment, 2026-12-20).
+    #[error("TMDB did not accept that key")]
+    TmdbKeyRefused,
     /// TMDB could not answer a question that only TMDB can: the ask failed, or
     /// the answer could not be read. TMDB is not an Addon, and what was to come
     /// from its record has no other source to fall back to (#75, #76,
@@ -1498,6 +1499,7 @@ impl ActionError {
             Self::InvalidDiscover { .. } => "invalid_discover",
             Self::InvalidSearch { .. } => "invalid_search",
             Self::NoTmdbCredential => "no_tmdb_credential",
+            Self::TmdbKeyRefused => "tmdb_key_refused",
             Self::Tmdb { .. } => "tmdb",
             Self::UnknownTrack { .. } => "unknown_track",
             Self::UnknownChapter { .. } => "unknown_chapter",
@@ -2086,11 +2088,6 @@ mod tests {
             ),
             "a key shaped unlike any TMDB credential is refused before the store hears of it"
         );
-
-        assert_eq!(
-            Action::ClearTmdbKey.validate(),
-            Ok(ValidatedAction::ClearTmdbKey)
-        );
     }
 
     #[test]
@@ -2654,7 +2651,6 @@ mod tests {
         r#"{"type":"remove_addon","id":"community.example"}"#,
         r#"{"type":"set_addon_enabled","addon":"community.example","enabled":false}"#,
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
-        r#"{"type":"clear_tmdb_key"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
         r#"{"type":"sign_out_stremio"}"#,
         r#"{"type":"pair_device","code":"ABCDEF","name":"Phone"}"#,
@@ -2869,6 +2865,7 @@ mod tests {
                 detail: "a page TMDB does not number".to_owned(),
             },
             ActionError::NoTmdbCredential,
+            ActionError::TmdbKeyRefused,
             ActionError::Tmdb {
                 detail: "TMDB answered with status 429".to_owned(),
             },

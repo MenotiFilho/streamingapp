@@ -111,7 +111,7 @@ const SNAPSHOT: Snapshot = {
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "series", id: "top" } },
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -463,7 +463,7 @@ describe("the Marquee journey", () => {
     {
       destination: "Library",
       card: "library-card-tt0903747",
-      protection: { backend: "file", tmdbHeld: false, stremioHeld: true },
+      protection: { backend: "file", tmdbHeld: true, stremioHeld: true },
       opens: {
         type: "open_title",
         addon: "cinemeta",

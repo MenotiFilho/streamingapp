@@ -20,6 +20,12 @@ import {
   settingsLevelName,
   type SettingsCategoryId,
 } from "../../core/settingsRegister";
+import {
+  TMDB_KEY_FIELD_LABEL,
+  TMDB_KEY_FIELD_PLACEHOLDER,
+  tmdbKeyRequest,
+  tmdbSubmitLabel,
+} from "../../core/tmdbGate";
 import type { DeviceSummary } from "../../core/wire";
 import { versionLabel } from "../../kit/AddonRow";
 import { Button } from "../../kit/Button";
@@ -247,7 +253,8 @@ function PreferencesPane({
 }
 
 function CredentialsPane({ showHeading = true }: { showHeading?: boolean }) {
-  const { snapshot, ask, push } = useShell();
+  const { snapshot, ask } = useShell();
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [keyError, setKeyError] = useState<ActionError | null>(null);
   const [keySaved, setKeySaved] = useState(false);
@@ -258,14 +265,20 @@ function CredentialsPane({ showHeading = true }: { showHeading?: boolean }) {
 
   const storeKey = async (event: FormEvent) => {
     event.preventDefault();
-    const key = keyDraft.trim();
-    if (!key || savingKey) {
+    if (savingKey) {
+      return;
+    }
+    const action = tmdbKeyRequest(keyDraft);
+    if (!action) {
+      if (held) {
+        focusAndReveal(keyInputRef.current);
+      }
       return;
     }
     setKeyError(null);
     setKeySaved(false);
     setSavingKey(true);
-    const outcome = await ask({ type: "set_tmdb_key", key });
+    const outcome = await ask(action);
     setSavingKey(false);
     if (outcome.error) {
       setKeyError(outcome.error);
@@ -322,10 +335,11 @@ function CredentialsPane({ showHeading = true }: { showHeading?: boolean }) {
         onSubmit={(event) => void storeKey(event)}
       >
         <TextField
+          ref={keyInputRef}
           id="settings-tmdb-key"
-          label="TMDB API key or read-access token"
+          label={TMDB_KEY_FIELD_LABEL}
           masked
-          placeholder="the key TMDB gave you"
+          placeholder={TMDB_KEY_FIELD_PLACEHOLDER}
           value={keyDraft}
           onChange={setKeyDraft}
           error={keyError ? explain(keyError) : null}
@@ -337,31 +351,8 @@ function CredentialsPane({ showHeading = true }: { showHeading?: boolean }) {
           data-label="TMDB key actions"
         >
           <Button type="submit" kind="primary" size="md" disabled={savingKey}>
-            Save key
+            {tmdbSubmitLabel(held, savingKey)}
           </Button>
-          {held ? (
-            <Button
-              kind="ghost"
-              size="md"
-              icon="trash"
-              className="mq-btn-danger-text"
-              onClick={() =>
-                push(
-                  marqueeConfirmLevel({
-                    id: "confirm-clear-tmdb",
-                    title: "Clear the TMDB key?",
-                    confirmLabel: "Clear key",
-                    danger: true,
-                    action: { type: "clear_tmdb_key" },
-                    onConfirmed: () => setKeySaved(false),
-                    body: "The Host stops asking TMDB until a key is saved again. Discover and keyed Search say so instead of answering.",
-                  }),
-                )
-              }
-            >
-              Clear key
-            </Button>
-          ) : null}
         </div>
         {keySaved && held ? (
           <p className="mq-inline-status" role="status" data-testid="tmdb-key-status">

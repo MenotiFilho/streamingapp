@@ -37,7 +37,7 @@ const CINEMETA: AddonManifest = {
 const WITH_ACCOUNT: Snapshot = {
   ...NOTHING,
   addons: [CINEMETA],
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: true },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: true },
 };
 
 const WITHOUT_ACCOUNT: Snapshot = {

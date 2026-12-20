@@ -1,29 +1,29 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useSyncExternalStore, type FormEvent } from "react";
 
 import { keyOf } from "../core/browse";
-import { blankFeed, feedState } from "../core/discover";
+import { blankFeed, feedMore, feedState } from "../core/discover";
 import { explain } from "../core/errors";
 import { addonLabel } from "../core/home";
 import {
   marqueeSearchPlan,
-  searchCanReadOn,
   searchCatalogRowNote,
   searchCatalogRowTitles,
-  searchNoCatalogsNote,
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../core/marqueeSearch";
 import type { NewLevel } from "../core/navigation";
 import { offersSeeAll } from "../core/rowGrid";
+import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
 import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
+import type { Session, SessionState } from "../core/session";
+import { searchShownKey } from "../core/shownStore";
 import { watchedFilmKeysOf } from "../core/title";
-import { EMPTY_SEARCH_VIEW, type Session, type SessionState } from "../core/session";
 import type { MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
 import { SearchField } from "../kit/SearchField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneRowHeader } from "../kit/phone/PhoneRowHeader";
-import { PhoneButton } from "../kit/phone/controls";
+import { MoreCard } from "./MoreCard";
 import { PosterSlot } from "./PosterSlot";
 import { rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
 
@@ -35,8 +35,6 @@ export type SearchProps = {
 
 export function Search({ session, state, push }: SearchProps) {
   const snapshot = state.snapshot;
-  const credential = snapshot ? snapshot.protection.tmdbHeld : null;
-  const keyed = credential ?? false;
 
   const view = useSyncExternalStore(
     session.searchView.subscribe,
@@ -46,35 +44,28 @@ export function Search({ session, state, push }: SearchProps) {
     session.searchCatalogs.subscribe,
     session.searchCatalogs.getSnapshot,
   );
+  const shownCounts = useSyncExternalStore(
+    session.searchShown.subscribe,
+    session.searchShown.getSnapshot,
+  );
 
   const { draft, query: committed } = view;
   const setDraft = (next: string) => session.searchView.set({ draft: next, query: committed });
 
-  const previous = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (credential === null) {
-      return;
-    }
-    if (previous.current !== null && previous.current !== credential) {
-      session.searchView.set(EMPTY_SEARCH_VIEW);
-    }
-    previous.current = credential;
-  }, [credential, session]);
-
   useEffect(() => {
     if (
       committed === null ||
-      credential === null ||
+      snapshot === null ||
       session.searchView.get().query !== committed
     ) {
       return;
     }
-    const plan = marqueeSearchPlan(credential, committed);
+    const plan = marqueeSearchPlan(committed);
     session.searchCatalogs.search(plan.catalogsQuery);
     for (const feed of plan.tmdbFeeds) {
       session.feeds.read(feed.key, feed.first, feed.next);
     }
-  }, [committed, credential, session]);
+  }, [committed, snapshot, session]);
 
   const watchedFilmKeys = useMemo(
     () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
@@ -99,9 +90,8 @@ export function Search({ session, state, push }: SearchProps) {
   const catalogTitles = searchCatalogRowTitles(catalogRows ?? []);
   const catalogFailure = answer?.failure ?? null;
   const catalogLoading = committed !== null && catalogAnswers.reading.has(committed);
-  const prompt = searchPromptCopy(keyed);
-  const noCatalogs = searchNoCatalogsNote(keyed);
-  const plan = committed !== null ? marqueeSearchPlan(keyed, committed) : null;
+  const prompt = searchPromptCopy();
+  const plan = committed !== null ? marqueeSearchPlan(committed) : null;
 
   return (
     <section
@@ -125,11 +115,7 @@ export function Search({ session, state, push }: SearchProps) {
           >
             <SearchField
               label="Search for a Title"
-              placeholder={
-                keyed
-                  ? "Search movies and series"
-                  : "Search Addons’ searchable Catalogs"
-              }
+              placeholder="Search movies and series"
               value={draft}
               onChange={setDraft}
             />
@@ -162,7 +148,19 @@ export function Search({ session, state, push }: SearchProps) {
                 const rowKey = keyOf(row);
                 const source = addonLabel(snapshot, row.addon);
                 const title = catalogTitles[index] ?? row.name;
+                const rowTitle = `${title} (${source})`;
                 const note = searchCatalogRowNote(row, committed);
+                const shownKey = searchShownKey(committed, rowKey);
+                // An Addon's search has no next page: More only shows what it already sent.
+                const reach = {
+                  held: row.metas.length,
+                  shown: shownCounts.get(shownKey) ?? ROW_MORE_STEP,
+                  done: true,
+                  pageable: false,
+                  reading: false,
+                  failed: false,
+                };
+                const more = rowMore(reach);
                 return (
                   <section
                     key={rowKey}
@@ -184,7 +182,7 @@ export function Search({ session, state, push }: SearchProps) {
                                       rowKey,
                                       title,
                                     },
-                                    `${title} (${source})`,
+                                    rowTitle,
                                   ),
                                 )
                             : undefined
@@ -192,9 +190,9 @@ export function Search({ session, state, push }: SearchProps) {
                       />
                     </div>
 
-                    {row.metas.length > 0 ? (
+                    {more.visible > 0 ? (
                       <div className="mq-remote-track">
-                        {row.metas.map((meta) => (
+                        {row.metas.slice(0, more.visible).map((meta) => (
                           <PosterSlot
                             key={meta.id}
                             name={meta.name}
@@ -204,6 +202,19 @@ export function Search({ session, state, push }: SearchProps) {
                             onPress={() => openTitle(row.addon, meta)}
                           />
                         ))}
+                        {more.card ? (
+                          <MoreCard
+                            row={rowTitle}
+                            card={more.card}
+                            testId={`more-card-${rowKey}`}
+                            onPress={() => {
+                              const press = pressMore(reach);
+                              if (press.kind === "reveal") {
+                                session.searchShown.set(shownKey, press.shown);
+                              }
+                            }}
+                          />
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -222,12 +233,6 @@ export function Search({ session, state, push }: SearchProps) {
                   </section>
                 );
               })}
-
-              {!catalogLoading && !catalogFailure && catalogRows?.length === 0 && noCatalogs ? (
-                <p className="mq-remote-row-note" data-testid="search-no-answer">
-                  {noCatalogs}
-                </p>
-              ) : null}
 
               {plan?.tmdbFeeds.map(({ kind }) => (
                 <TmdbSearchRow
@@ -274,8 +279,18 @@ function TmdbSearchRow({
   const reading = feeds.reading.has(feedKey);
   const phase = feedState(feed, reading);
   const title = kind === "movie" ? "Movies" : "Series";
+  const rowTitle = `${title} (TMDB)`;
   const note = searchTmdbRowNote(feed, phase, kind, query);
-  const canMore = searchCanReadOn(feed);
+  // A TMDB page is the step itself, so every card it holds is drawn.
+  const reach = {
+    held: feed.items.length,
+    shown: null,
+    done: feed.done,
+    pageable: feedMore(feed) || reading,
+    reading,
+    failed: feed.failure !== null,
+  };
+  const more = rowMore(reach);
 
   return (
     <section className="mq-remote-row" data-testid={`remote-search-row-${kind}`}>
@@ -283,7 +298,7 @@ function TmdbSearchRow({
         <PhoneRowHeader
           title={title}
           source="TMDB"
-          onSeeAll={offersSeeAll(feed.items.length) ? () => onSeeAll(`${title} (TMDB)`) : undefined}
+          onSeeAll={offersSeeAll(feed.items.length) ? () => onSeeAll(rowTitle) : undefined}
         />
       </div>
 
@@ -299,18 +314,14 @@ function TmdbSearchRow({
               onPress={() => onOpen(meta)}
             />
           ))}
-        </div>
-      ) : null}
-
-      {canMore ? (
-        <div className="mq-remote-read-on">
-          <PhoneButton
-            kind="secondary"
-            disabled={reading}
-            onClick={() => session.feeds.more(feedKey)}
-          >
-            {reading ? "Reading on…" : "Read on"}
-          </PhoneButton>
+          {more.card ? (
+            <MoreCard
+              row={rowTitle}
+              card={more.card}
+              testId={`more-card-${kind}`}
+              onPress={() => session.feeds.more(feedKey)}
+            />
+          ) : null}
         </div>
       ) : null}
 

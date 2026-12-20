@@ -1,9 +1,8 @@
 /**
- * Pure decisions for Marquee Discover (`14.jpg`, `14b.jpg`, `15.jpg`):
+ * Pure decisions for Marquee Discover (`14.jpg`, `14b.jpg`):
  * single-kind Type picker (ADR-0043 amendment to ADR-0036 §1), per-kind Genre
  * and Sort options passed to `discover` (with live Cinemeta fallback for the
- * plain-Vite rehearsal), filter reconciliation on Type switch, and empty/no-key
- * states.
+ * plain-Vite rehearsal), filter reconciliation on Type switch, and empty states.
  *
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
@@ -226,21 +225,6 @@ export function marqueeDiscoverRead(params: {
     key,
     first: askPage(1),
     next: (row) => askPage(row.page + 1),
-  };
-}
-
-export type DiscoverNoKeyCopy = {
-  title: string;
-  body: string;
-  actionLabel: string;
-};
-
-/** Copy for Discover when the Host holds no TMDB Credential (`15.jpg`). */
-export function discoverNoKeyCopy(): DiscoverNoKeyCopy {
-  return {
-    title: "Discover needs a TMDB key",
-    body: "Add your TMDB key in Settings → Credentials to browse TMDB’s catalogue here.",
-    actionLabel: "Open Settings",
   };
 }
 

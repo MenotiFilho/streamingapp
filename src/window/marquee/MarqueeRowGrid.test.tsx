@@ -142,7 +142,7 @@ const SNAPSHOT: Snapshot = {
   },
   addons: [CINEMETA],
   featuredCatalog: null,
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -277,10 +277,10 @@ describe("a Home Catalog row's See all", () => {
   test("opens the whole row, reads on into it, and Back finds the pages in the row", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
-    const card = await screen.findByTestId(`see-all-card-${ROW}`);
+    const link = await screen.findByTestId(`see-all-link-${ROW}`);
     expect(screen.queryByTestId("card-cinemeta-tt21"), "the row stops at twenty").toBeNull();
 
-    activate(card);
+    activate(link);
 
     expect(await within(grid()).findByTestId("row-grid-card-tt24")).toBeInTheDocument();
     expect(within(grid()).getByRole("heading", { name: "Popular" })).toBeInTheDocument();
@@ -296,7 +296,7 @@ describe("a Home Catalog row's See all", () => {
     await noGrid();
 
     expect(screen.getByTestId("card-cinemeta-tt24")).toBeInTheDocument();
-    await waitFor(() => expect(card).toHaveFocus());
+    await waitFor(() => expect(link).toHaveFocus());
     expect(
       host.sent("browse_catalog").filter((action) => "extra" in action && !action.extra.length),
       "the first page is not asked again",
@@ -306,7 +306,7 @@ describe("a Home Catalog row's See all", () => {
   test("a grid card opens the Title through the row's Addon, and Back returns to it", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
-    activate(await screen.findByTestId(`see-all-card-${ROW}`));
+    activate(await screen.findByTestId(`see-all-link-${ROW}`));
     const card = await within(grid()).findByTestId("row-grid-card-tt23");
 
     activate(card);
@@ -334,10 +334,10 @@ describe("a Home Catalog row's See all", () => {
     await waitFor(() => expect(link).toHaveFocus());
   });
 
-  test("the arrows are offered the card that ends the row, not the head's link", async () => {
+  test("the arrows are offered the More card that ends the row, not the head's link", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
-    await screen.findByTestId(`see-all-card-${ROW}`);
+    await screen.findByTestId(`more-card-${ROW}`);
     act(() => markNavigation());
 
     const offered = readLevel(screen.getByTestId("shell-frame"), {}).elements[
@@ -346,21 +346,22 @@ describe("a Home Catalog row's See all", () => {
 
     expect(offered).toHaveLength(21);
     expect(offered?.[0]).toBe("card-cinemeta-tt0");
-    expect(offered?.at(-1)).toBe(`see-all-card-${ROW}`);
+    expect(offered?.at(-1)).toBe(`more-card-${ROW}`);
   });
 });
 
 describe("Continue watching's See all", () => {
-  test("opens every entry, one whose Addon is gone included", async () => {
+  test("opens every entry, one whose Addon is gone included, with no trailing card", async () => {
     const host = fakeHost({
       ...SNAPSHOT,
       addons: [],
       continueWatching: [entry("tt1"), entry("tt2")],
     });
     render(<MarqueeEntry client={host.client} />);
-    const card = await screen.findByTestId("see-all-card-continue");
+    const link = await screen.findByTestId("see-all-link-continue");
+    expect(screen.queryByTestId("more-card-continue")).toBeNull();
 
-    activate(card);
+    activate(link);
 
     const orphan = await within(grid()).findByTestId("row-grid-resume-tt2");
     expect(orphan).toBeEnabled();
@@ -377,7 +378,7 @@ describe("Continue watching's See all", () => {
     );
     back();
     await noGrid();
-    await waitFor(() => expect(card).toHaveFocus());
+    await waitFor(() => expect(link).toHaveFocus());
   });
 });
 
@@ -386,9 +387,10 @@ describe("a Search row's See all", () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
     await search("title");
-    const card = await screen.findByTestId(`see-all-card-${ROW}`);
+    const link = await screen.findByTestId(`see-all-link-${ROW}`);
+    expect(screen.queryByTestId(`more-card-${ROW}`)).toBeNull();
 
-    activate(card);
+    activate(link);
     activate(await within(grid()).findByTestId("row-grid-card-tt101"));
 
     expect(host.sent("open_title")).toEqual([
@@ -401,7 +403,7 @@ describe("a Search row's See all", () => {
     );
     back();
     await noGrid();
-    await waitFor(() => expect(card).toHaveFocus());
+    await waitFor(() => expect(link).toHaveFocus());
     expect(host.sent("search_catalogs")).toHaveLength(1);
   });
 

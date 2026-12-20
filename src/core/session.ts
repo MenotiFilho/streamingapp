@@ -4,6 +4,7 @@ import { CatalogSearchStore } from "./catalogSearch";
 import { asActionError, type ActionError } from "./errors";
 import { FeedStore } from "./feedStore";
 import { HomeStore } from "./homeStore";
+import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
 import { INITIAL_DISCOVER_FILTERS, type DiscoverFilterState } from "./marqueeDiscover";
@@ -93,6 +94,8 @@ export class Session {
   readonly searchView: Selection<SearchView>;
   /** The keyless Search arm's one answer per query. */
   readonly searchCatalogs: CatalogSearchStore;
+  /** How many cards each Search row draws, kept for Back. */
+  readonly searchShown: ShownStore;
 
   constructor(
     private readonly link: HostLink,
@@ -104,6 +107,7 @@ export class Session {
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
     this.searchView = new Selection<SearchView>(EMPTY_SEARCH_VIEW);
     this.searchCatalogs = new CatalogSearchStore(this.ask);
+    this.searchShown = new ShownStore();
   }
 
   /**

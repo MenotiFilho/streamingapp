@@ -11,7 +11,6 @@ import { NOTHING, PHONE } from "./fakeSocket.testing";
 import {
   bufferAfter,
   bufferRequest,
-  clearTmdbLevel,
   colorRequest,
   featuredRequest,
   LANGUAGE_FOLLOW_LINES,
@@ -84,22 +83,6 @@ describe("the Credentials leaf's forms", () => {
     });
     expect(signInRequest(" ", "hunter2")).toBeNull();
     expect(signInRequest("owner@example.com", "")).toBeNull();
-  });
-
-  test("clearing the key is a question that carries clear_tmdb_key", () => {
-    const level = clearTmdbLevel();
-
-    expect(level.id).toBe("confirm-clear-tmdb");
-    expect(level.name).toBe("Clear the TMDB key?");
-    expect(level.kind).toBe("overlay");
-    expect(level.payload).toMatchObject({
-      kind: "confirm",
-      confirm: {
-        id: "confirm-clear-tmdb",
-        title: "Clear the TMDB key?",
-        action: { type: "clear_tmdb_key" },
-      },
-    });
   });
 
   test("signing out is a question that carries sign_out_stremio", () => {

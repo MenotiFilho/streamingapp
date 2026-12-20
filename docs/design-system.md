@@ -325,12 +325,16 @@ to three genres separated by dots.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
-- **See all card**: the last item of a Home or Search row's track, in the shape
-  of its cards (208×312, or 400×225 in Continue watching): surface-2, radius 16, a
-  caret and **See all**. It is a control, so focus fills it white and it doesn't
-  scale. It is the arrows' and the D-pad's way to the row's grid. When no
-  Continue watching entry is playable it is that row's one stop, and Down from
-  the hero and Up from the first Catalog row go to it.
+- **More card**: the last item of a Home Catalog or Search row's track when more
+  cards remain or a next page can be asked (#412), in the shape of its posters
+  (208×312): surface-2, radius 16, a plus icon and **More**. It is a control, so
+  focus fills it white and it doesn't scale. While a page is on its way it dims,
+  reads *Reading…*, and ignores a second press; after a failure it shows a
+  counter-clockwise arrow and **Try again**, keeping the cards already read. A
+  press adds 20 cards in place — revealing held cards first, then asking the next
+  page — and disappears when nothing is left (Continue watching has no trailing
+  card). **See all** stays in the row header for the pointer and `Tab`.
+  *(Amended 2026-12-20; replaced the duplicate See all card.)*
 
 ### Controls
 
@@ -393,8 +397,8 @@ reveal and the Tab key work as they always did.
   cards with captions for Continue watching), between the full margins, so columns
   are added as the window widens. It opens on its first card, reads the next page
   as the scroll or the focus nears the end, and shares those pages with the row: a
-  Home row draws its first 20 Titles until its grid has read a later page, and all
-  it holds after. A failed page keeps the cards and offers the Addon notice. Back
+  Home row draws the count *More* reached (20 to start), or every card read once
+  its grid reads a later page. A failed page keeps the cards and offers the Addon notice. Back
   returns to the control that opened it.
 - **Addon notice**: a red-tinted row with the warning icon, *X did not answer*,
   the Host's reason verbatim, and Try again.
@@ -501,8 +505,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender, *See all*, whose target is 44px tall and runs into the gutter so the
   head stays 28px. It is on every Home Catalog row, Continue watching and every
   Search row that has at least one card, and its accessible name says the row
-  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it; there
-  is no card at the end of the track on the phone.
+  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it.
+- **More card** ends every Home Catalog or Search row track when more cards
+  remain or a next page can be asked (#413), matching the phone poster size
+  (116×174, radius 12) on surface-2 with a plus icon and **More**. It follows
+  the same rule as the window (`src/core/rowMore.ts`): 20 cards a press,
+  revealing held cards before asking the next page, *Reading…* while busy,
+  **Try again** after a failed page, and no card when nothing is left. Search's
+  TMDB row loses its separate *Read on* button. *(Amended 2026-12-20.)*
 - **The row grid** is a Level over the row's screen, with the level header (Back,
   the row's name, a subtitle of who it is from and the query). Posters sit in the
   same three columns as Discover. Continue watching is one column of wide cards
@@ -515,6 +525,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   has an **Edit** mode with remove (red minus) and drag handles.
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
   cells, the Host's address and Pair.
+- **The TMDB key gate** follows the same quiet, single-panel form in both
+  clients when the Host holds no key (on the Remote, after pairing; never while
+  the first Snapshot is still pending): the mark, *Add your TMDB key*, a short
+  line saying why it is needed, the masked `TextField` (initial focus, keeping
+  the draft on refusal), the primary *Save key* button, the URL to create a key,
+  and the TMDB logo and attribution notice. Back, Escape, and gamepad B do
+  nothing; window chrome (fullscreen, close) stays live on the desktop. All
+  colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Remote devices** is a Settings leaf, not a seventh destination.
 - **The Pairing card** carries a QR code of the page's address, dark on a white
   tile in both clients: the one light surface, because cameras need it.
