@@ -276,7 +276,14 @@ function TmdbKeyGate({ session }: { session: Session }) {
 
       <p className="mq-remote-pairing-footnote">
         {TMDB_GATE_WHERE}{" "}
-        <span className="mq-remote-key-gate-url">{TMDB_KEY_SETTINGS_URL}</span>
+        <a
+          className="mq-remote-key-gate-url"
+          href={TMDB_KEY_SETTINGS_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {TMDB_KEY_SETTINGS_URL}
+        </a>
       </p>
 
       <footer className="mq-remote-key-gate-attribution">
