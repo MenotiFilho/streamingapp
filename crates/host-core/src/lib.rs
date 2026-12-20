@@ -79,6 +79,7 @@ mod tmdb;
 mod torrent;
 mod tracks;
 mod view;
+mod watch_migrate;
 mod wire;
 
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};

@@ -152,16 +152,52 @@ impl HostDoor {
     /// write that moved Continue watching publishes one Snapshot, under the
     /// lock again — the fetch itself never held it (#277).
     pub fn drain(&self) -> Drained {
-        let (jobs, view) = {
+        let (candidates, jobs, view) = {
             let mut host = self.host.lock().expect(POISONED);
             host.begin_drain()
         };
-        if jobs.is_empty() {
+        if candidates.is_empty() && jobs.is_empty() {
             return Drained::nothing();
         }
-        let (ran, changed) = view.drain(jobs);
-        let snapshot = changed.then(|| self.host.lock().expect(POISONED).cache_changed());
+        let resolved_links = !candidates.is_empty();
+        if resolved_links {
+            view.resolve_watch_links(&candidates);
+        }
+        let (ran, jobs_changed) = if jobs.is_empty() {
+            (0, false)
+        } else {
+            view.drain(jobs)
+        };
+        let snapshot = if resolved_links || jobs_changed {
+            let mut host = self.host.lock().expect(POISONED);
+            let migrated_changed = if resolved_links {
+                host.commit_watch_migration()
+            } else {
+                false
+            };
+            (migrated_changed || jobs_changed).then(|| host.cache_changed())
+        } else {
+            None
+        };
         Drained { ran, snapshot }
+    }
+
+    /// Run one Watch progress migration pass off the change lock (#418):
+    /// resolves missing TMDB/ARM links with the lock released, then re-acquires
+    /// the lock to merge against live Watch progress and commit atomically.
+    pub fn migrate_watch(&self) -> Option<Snapshot> {
+        let (candidates, view) = {
+            let mut host = self.host.lock().expect(POISONED);
+            host.take_watch_migration_candidates();
+            let candidates = crate::watch_migrate::candidates(host.state_watch());
+            (candidates, host.view())
+        };
+        if candidates.is_empty() {
+            return None;
+        }
+        view.resolve_watch_links(&candidates);
+        let mut host = self.host.lock().expect(POISONED);
+        host.commit_watch_migration().then(|| host.cache_changed())
     }
 
     /// The state as it stands — what a client that has just connected, or just

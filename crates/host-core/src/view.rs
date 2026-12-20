@@ -1001,6 +1001,68 @@ impl HostView {
         }
     }
 
+    /// Resolve missing TMDB links for legacy Watch progress entries off the
+    /// change lock (ADR-0048, ADR-0049, #418).
+    ///
+    /// Outages and malformed bodies are left unrecorded so a later pass retries
+    /// them; definitive ARM misses are kept for `ARM_MISS_TTL_MILLIS`.
+    pub(crate) fn resolve_watch_links(&self, candidates: &[(String, String)]) {
+        let now = self.clock.now_millis();
+        for (r#type, source_id) in candidates {
+            let Some(kind) = tmdb::Kind::parse(r#type) else {
+                continue;
+            };
+            match OpenIdKind::of(r#type, source_id) {
+                OpenIdKind::Imdb => {
+                    if self.tmdb_link_for(r#type, source_id).is_some() {
+                        continue;
+                    }
+                    if self.tmdb_credential().is_none() {
+                        continue;
+                    }
+                    if let Ok(Some(tmdb_id)) = self.tmdb_find(kind, source_id) {
+                        self.keep_tmdb_link(kind, source_id.clone(), tmdb_id);
+                    }
+                }
+                OpenIdKind::Anime => {
+                    if self.anime_link_for(r#type, source_id).is_some() {
+                        continue;
+                    }
+                    if !self.arm_enabled {
+                        continue;
+                    }
+                    let fresh_miss = self
+                        .arm_misses
+                        .lock()
+                        .expect("the ARM misses are not poisoned")
+                        .is_fresh_miss(r#type, source_id, now);
+                    if fresh_miss {
+                        continue;
+                    }
+                    let Some(anime_id) = arm::AnimeId::parse(source_id) else {
+                        continue;
+                    };
+                    let Ok(body) = self.fetcher.fetch(&anime_id.arm_url()) else {
+                        continue;
+                    };
+                    match arm::read_arm(&body, kind) {
+                        Ok(Some(answer)) => self.keep_arm_answer(kind, source_id, &answer),
+                        Ok(None) => {
+                            self.arm_misses
+                                .lock()
+                                .expect("the ARM misses are not poisoned")
+                                .keep(r#type, source_id, now);
+                        }
+                        Err(_) => {
+                            // Malformed response behaves like an outage: retry later.
+                        }
+                    }
+                }
+                OpenIdKind::Tmdb(_) | OpenIdKind::Other => {}
+            }
+        }
+    }
+
     /// Ask TMDB's `/find` for an IMDb id of `kind`.
     pub(crate) fn tmdb_find(
         &self,

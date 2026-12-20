@@ -69,6 +69,55 @@ fn put_preference(
     written.map(|_| ()).map_err(StoreError::write)
 }
 
+/// Upsert one Watch progress row inside an open transaction.
+fn upsert_watch_progress(
+    transaction: &Transaction<'_>,
+    progress: &WatchProgress,
+) -> Result<(), StoreError> {
+    transaction
+        .execute(
+            "INSERT INTO watch_progress
+                 (video_id, video_type, title_addon, title_id, title_type, title_name,
+                  title_poster, title_background, title_logo, position, duration, watched,
+                  updated_at, stream_addon, binge_group)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             ON CONFLICT(video_id) DO UPDATE SET
+                 video_type       = excluded.video_type,
+                 title_addon      = excluded.title_addon,
+                 title_id         = excluded.title_id,
+                 title_type       = excluded.title_type,
+                 title_name       = excluded.title_name,
+                 title_poster     = excluded.title_poster,
+                 title_background = excluded.title_background,
+                 title_logo       = excluded.title_logo,
+                 position         = excluded.position,
+                 duration         = excluded.duration,
+                 watched          = excluded.watched,
+                 updated_at       = excluded.updated_at,
+                 stream_addon     = excluded.stream_addon,
+                 binge_group      = excluded.binge_group",
+            params![
+                progress.video.id,
+                progress.video.r#type,
+                progress.title.addon().map(|addon| addon.as_str()),
+                progress.title.id(),
+                progress.title.r#type(),
+                progress.title.name(),
+                progress.title.poster(),
+                progress.title.background(),
+                progress.title.logo(),
+                progress.position,
+                progress.duration,
+                i64::from(progress.watched),
+                progress.updated_at,
+                progress.stream_addon.as_ref().map(AddonId::as_str),
+                progress.binge_group,
+            ],
+        )
+        .map(|_| ())
+        .map_err(StoreError::write)
+}
+
 /// A language list as its row holds it: a JSON array of tags, or no row at all
 /// for an empty list, so that "follow the file" is the absence of a choice.
 fn language_list_row(list: &LanguageList) -> Result<Option<String>, StoreError> {
@@ -510,49 +559,31 @@ impl Store for SqliteStore {
     fn write_watch_progress(&self, progress: &WatchProgress) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
+        upsert_watch_progress(&transaction, progress)?;
+        transaction.commit().map_err(StoreError::write)
+    }
 
-        transaction
-            .execute(
-                "INSERT INTO watch_progress
-                     (video_id, video_type, title_addon, title_id, title_type, title_name,
-                      title_poster, title_background, title_logo, position, duration, watched,
-                      updated_at, stream_addon, binge_group)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-                 ON CONFLICT(video_id) DO UPDATE SET
-                     video_type       = excluded.video_type,
-                     title_addon      = excluded.title_addon,
-                     title_id         = excluded.title_id,
-                     title_type       = excluded.title_type,
-                     title_name       = excluded.title_name,
-                     title_poster     = excluded.title_poster,
-                     title_background = excluded.title_background,
-                     title_logo       = excluded.title_logo,
-                     position         = excluded.position,
-                     duration         = excluded.duration,
-                     watched          = excluded.watched,
-                     updated_at       = excluded.updated_at,
-                     stream_addon     = excluded.stream_addon,
-                     binge_group      = excluded.binge_group",
-                params![
-                    progress.video.id,
-                    progress.video.r#type,
-                    progress.title.addon().map(|addon| addon.as_str()),
-                    progress.title.id(),
-                    progress.title.r#type(),
-                    progress.title.name(),
-                    progress.title.poster(),
-                    progress.title.background(),
-                    progress.title.logo(),
-                    progress.position,
-                    progress.duration,
-                    i64::from(progress.watched),
-                    progress.updated_at,
-                    progress.stream_addon.as_ref().map(AddonId::as_str),
-                    progress.binge_group,
-                ],
-            )
-            .map_err(StoreError::write)?;
-
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError> {
+        if remove.is_empty() && write.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.locked()?;
+        let transaction = connection.transaction().map_err(StoreError::write)?;
+        for video in remove {
+            transaction
+                .execute(
+                    "DELETE FROM watch_progress WHERE video_id = ?1 AND video_type = ?2",
+                    params![video.id, video.r#type],
+                )
+                .map_err(StoreError::write)?;
+        }
+        for progress in write {
+            upsert_watch_progress(&transaction, progress)?;
+        }
         transaction.commit().map_err(StoreError::write)
     }
 

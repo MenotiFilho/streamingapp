@@ -577,6 +577,11 @@ impl State {
             .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
     }
 
+    /// Apply a committed Watch progress migration plan (#418).
+    pub(crate) fn apply_watch_migration(&mut self, plan: &crate::watch_migrate::MigrationPlan) {
+        crate::watch_migrate::apply_migration(&mut self.watch, plan);
+    }
+
     /// Put one entry where it belongs: one per Video, and the one just written
     /// leads the row, so "most recent" is the order it is held in.
     fn put_watch(&mut self, entry: WatchProgress) -> WatchProgress {

@@ -109,3 +109,23 @@ through `title_links`, `push_title` skips any id that is not a whole-title
   direct id or `aliases` via one helper (`entryMatchesTitle` /
   `watchedFilmKeysOf`).
 - `ADR-0011`, `ADR-0015`, `ADR-0020`, and `ADR-0044` are amended to point here.
+
+## Amendment 2026-12-20: background Watch progress migration (#418)
+
+Legacy Watch progress entries keyed under `tt...` or anime ids (`kitsu:`,
+`mal:`, `anilist:`, `anidb:`) are migrated to `tmdb:<id>` in the background
+queue (`HostDoor::drain` / `HostDoor::migrate_watch`):
+
+- Link resolution (TMDB `/find`, ARM) runs off the change lock; committing
+  re-reads live Watch progress under the lock so concurrent playback or a
+  Stremio `pull_remote` never loses newer progress or resurrects old ids.
+- Replacement is atomic via `Store::replace_watch_progress` (one SQLite
+  transaction deleting old rows and upserting merged `tmdb:` rows).
+- Colliding entries merge by taking the newest `position` and `updated_at`
+  (falling back to the older `duration` when the newer has none), OR-ing
+  `watched`, and keeping `(stream_addon, binge_group)` paired from the newest
+  entry that has them.
+- Unmappable entries, unknown anime seasons, and outages stay unchanged (with
+  outages retried on the next pass, startup, key save, or enabling ARM).
+- At most one Snapshot is published per migration pass, and only when Continue
+  watching changed.
