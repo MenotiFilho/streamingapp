@@ -289,7 +289,12 @@ impl Host {
             MAX_CACHED_TITLES,
             clock.now_millis(),
         )?));
-        let title_links = Arc::new(Mutex::new(TitleLinks::load(store.clone())?));
+        let mut title_links = TitleLinks::load(store.clone())?;
+        {
+            let loaded = titles.lock().expect("the Title cache is not poisoned");
+            crate::title_link::learn_from_cache(loaded.cached(), &mut title_links);
+        }
+        let title_links = Arc::new(Mutex::new(title_links));
         let state = State::holding(
             store.read_preferences()?,
             store.read_addons()?,
@@ -2688,14 +2693,17 @@ impl Host {
         let now = self.clock.now_millis();
         // Read the Title cache before TMDB so Autoplay and episode steps work
         // from the kept copy, even offline or during a TMDB outage (ADR-0048).
+        // At the end of a cached list (which may be stale), ask TMDB instead of
+        // assuming there is no next episode; if TMDB does not answer, the
+        // cached answer (`None`) stands.
         let cached = self
             .titles
             .lock()
             .expect("the Title cache is not poisoned")
             .for_tmdb(video.id, video.kind, now);
-        if let Some(cached) = cached {
-            if cached.title.videos.iter().any(|held| held.id == id) {
-                return step.neighbour(&cached.title.videos, &id).cloned();
+        if let Some(ref cached) = cached {
+            if let Some(neighbour) = step.neighbour(&cached.title.videos, &id) {
+                return Some(neighbour.clone());
             }
         }
 
@@ -3252,6 +3260,93 @@ mod tests {
             ),
             "ADR-0039: TMDB numbered seasons never step into the specials"
         );
+    }
+
+    #[test]
+    fn tmdb_neighbour_video_asks_tmdb_at_end_of_stale_cache_and_keeps_cached_end_on_failure() {
+        let stale_cached = CachedTitle {
+            title: Title {
+                addon: None,
+                id: "tmdb:1396".to_owned(),
+                key: TitleKey::Tmdb { id: 1396 },
+                r#type: "series".to_owned(),
+                name: "Breaking Bad".to_owned(),
+                poster: None,
+                background: None,
+                logo: None,
+                description: None,
+                release_info: None,
+                runtime: None,
+                imdb_rating: None,
+                genres: Vec::new(),
+                videos: vec![Video {
+                    id: "tmdb:1396:1:1".to_owned(),
+                    name: Some("Pilot".to_owned()),
+                    season: Some(1),
+                    episode: Some(1),
+                    thumbnail: None,
+                    air_date: None,
+                    description: None,
+                }],
+            },
+            read_at: 0,
+            source: crate::TitleSource::Tmdb,
+            status: None,
+            next_episode: None,
+        };
+
+        // 1. At the end of the cached list, TMDB answers with a new episode.
+        let store = Arc::new(InMemoryStore::new().holding_titles(vec![stale_cached.clone()]));
+        let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, TMDB_TV_DETAILS_APPENDED));
+        let mut host = Host::new(
+            store,
+            fetcher.clone(),
+            Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+            Arc::new(FixtureProvider::new()),
+            Arc::new(FixturePlayer::new()),
+            Arc::new(FixtureClock::new()),
+        )
+        .expect("host starts");
+        host.dispatch(action(serde_json::json!({
+            "type": "set_tmdb_key",
+            "key": TMDB_KEY,
+        })))
+        .expect("key sets");
+        let s1e1 = VideoRef::parse("series", "tmdb:1396:1:1").unwrap();
+        let next = host
+            .neighbour_video(EpisodeStep::Next, &s1e1)
+            .expect("asks TMDB at end of stale cache and finds S1E2");
+        assert_eq!(next.id, "tmdb:1396:1:2");
+        assert!(fetcher.asked().contains(&TMDB_TV_1396.to_owned()));
+
+        // 2. At the end of the cached list, TMDB does not answer: cached answer (`None`) stands.
+        let store_down = Arc::new(InMemoryStore::new().holding_titles(vec![stale_cached]));
+        let fetcher_down = Arc::new(
+            FixtureFetcher::new().failing(TMDB_TV_1396, crate::FetchError::Status { status: 503 }),
+        );
+        let mut host_down = Host::new(
+            store_down,
+            fetcher_down.clone(),
+            Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+            Arc::new(FixtureProvider::new()),
+            Arc::new(FixturePlayer::new()),
+            Arc::new(FixtureClock::new()),
+        )
+        .expect("host starts");
+        host_down
+            .dispatch(action(serde_json::json!({
+                "type": "set_tmdb_key",
+                "key": TMDB_KEY,
+            })))
+            .expect("key sets");
+        assert!(
+            matches!(
+                host_down.neighbour_video(EpisodeStep::Next, &s1e1),
+                Err(ActionError::NoNextEpisode { .. })
+            ),
+            "when TMDB cannot answer, the cached end stands"
+        );
+        assert!(fetcher_down.asked().contains(&TMDB_TV_1396.to_owned()));
     }
 
     #[test]

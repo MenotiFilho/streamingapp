@@ -3,7 +3,7 @@
 //! Separated from fetching so every combination of kept link, key presence,
 //! cache state, and Addon state is tested as a table without network I/O.
 
-use crate::meta::TitleKey;
+use crate::meta::{Title, TitleKey, Video};
 use crate::tmdb::{self, TmdbId};
 
 /// What kind of id a Title open asked for.
@@ -151,6 +151,26 @@ pub(crate) fn fallback_key(known_tmdb: Option<TmdbId>, addon_key: TitleKey) -> T
         Some(id) => TitleKey::Tmdb { id: id.0 },
         None => addon_key,
     }
+}
+
+/// Spell each Video that names a season and episode in TMDB's spelling so
+/// Watch progress started from a fallback or legacy copy shares one identity
+/// with the TMDB record. A Video with no season or episode keeps its own id.
+pub(crate) fn respell_videos_for_tmdb(videos: &mut [Video], id: TmdbId) {
+    for video in videos {
+        if let (Some(season), Some(episode)) = (video.season, video.episode) {
+            video.id = tmdb::video_spelling(id, Some((season, episode)));
+        }
+    }
+}
+
+/// Move a fallback or legacy Title onto its TMDB identity (`tmdb:<id>`, no
+/// Addon, and numbered Videos respelled to `tmdb:<id>:<s>:<e>`).
+pub(crate) fn as_tmdb_identity(title: &mut Title, id: TmdbId) {
+    title.key = fallback_key(Some(id), title.key.clone());
+    title.id = tmdb::video_spelling(id, None);
+    title.addon = None;
+    respell_videos_for_tmdb(&mut title.videos, id);
 }
 
 #[cfg(test)]
@@ -398,5 +418,66 @@ mod tests {
             TitleKey::Tmdb { id: 603 }
         );
         assert_eq!(fallback_key(None, addon_key.clone()), addon_key);
+    }
+
+    #[test]
+    fn as_tmdb_identity_respells_numbered_videos_and_leaves_unnumbered_alone() {
+        let addon = AddonId::parse("com.linvo.cinemeta").expect("addon id");
+        let mut title = Title {
+            addon: Some(addon.clone()),
+            id: "tt0903747".to_owned(),
+            key: TitleKey::Addon {
+                addon,
+                id: "tt0903747".to_owned(),
+            },
+            r#type: "series".to_owned(),
+            name: "Breaking Bad".to_owned(),
+            poster: None,
+            background: None,
+            logo: None,
+            description: None,
+            release_info: None,
+            runtime: None,
+            imdb_rating: None,
+            genres: Vec::new(),
+            videos: vec![
+                Video {
+                    id: "tt0903747:1:1".to_owned(),
+                    name: Some("Pilot".to_owned()),
+                    season: Some(1),
+                    episode: Some(1),
+                    thumbnail: None,
+                    air_date: None,
+                    description: None,
+                },
+                Video {
+                    id: "tt0903747:special".to_owned(),
+                    name: Some("Special".to_owned()),
+                    season: Some(0),
+                    episode: None,
+                    thumbnail: None,
+                    air_date: None,
+                    description: None,
+                },
+                Video {
+                    id: "tt0903747:trailer".to_owned(),
+                    name: Some("Trailer".to_owned()),
+                    season: None,
+                    episode: None,
+                    thumbnail: None,
+                    air_date: None,
+                    description: None,
+                },
+            ],
+        };
+
+        as_tmdb_identity(&mut title, TmdbId(1396));
+
+        assert_eq!(title.key, TitleKey::Tmdb { id: 1396 });
+        assert_eq!(title.id, "tmdb:1396");
+        assert_eq!(title.addon, None);
+        assert_eq!(title.videos[0].id, "tmdb:1396:1:1");
+        assert_eq!(title.videos[1].id, "tt0903747:special");
+        assert_eq!(title.videos[2].id, "tt0903747:trailer");
     }
 }

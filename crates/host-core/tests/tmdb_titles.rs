@@ -4,9 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use host_core::{
-    Action, AddonProvider, FetchError, FixtureClock, FixtureFetcher, FixturePlayer, Host,
-    InMemorySecretStore, InMemoryStore, LibraryMeta, Provider, SecretBackend, StremioApi,
-    SyncError, Title, TitleKey, TitleLink, ACTION_VERSION,
+    Action, AddonId, AddonProvider, CachedTitle, FetchError, FixtureClock, FixtureFetcher,
+    FixturePlayer, Host, InMemorySecretStore, InMemoryStore, LibraryMeta, Provider, SecretBackend,
+    StremioApi, SyncError, Title, TitleKey, TitleLink, TitleSource, Video, ACTION_VERSION,
 };
 
 const CINEMETA: &str = "https://v3-cinemeta.strem.io/manifest.json";
@@ -689,4 +689,237 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
         stremio.put_ids.lock().expect("not poisoned").is_empty(),
         "must never write tmdb: id to Stremio account"
     );
+}
+
+#[test]
+fn link_known_tmdb_down_addon_answers_progress_kept_then_tmdb_back_is_one_entry() {
+    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![TitleLink::whole(
+        "series",
+        "tt0903747",
+        host_core::TmdbId(1396),
+    )]));
+    let addon_series_meta = serde_json::json!({
+        "meta": {
+            "id": "tt0903747",
+            "type": "series",
+            "name": "Breaking Bad",
+            "videos": [
+                {
+                    "id": "tt0903747:1:1",
+                    "title": "Pilot",
+                    "season": 1,
+                    "episode": 1
+                },
+                {
+                    "id": "tt0903747:bonus",
+                    "title": "Bonus"
+                }
+            ]
+        }
+    })
+    .to_string();
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(SECOND, second_manifest())
+            .serving(NO_META, no_meta_manifest())
+            .serving(
+                "https://second.example.org/meta/series/tt0903747.json",
+                addon_series_meta,
+            )
+            .serving(
+                "https://second.example.org/stream/series/tt0903747%3A1%3A1.json",
+                r#"{"streams":[]}"#,
+            )
+            .serving(
+                "https://nometa.example.org/stream/series/tmdb%3A1396%3A1%3A1.json",
+                r#"{"streams":[]}"#,
+            )
+            .failing(TMDB_TV_1396, FetchError::Status { status: 503 }),
+    );
+    let mut host = host_over(
+        store.clone(),
+        fetcher.clone(),
+        Arc::new(FixtureClock::new()),
+        Some(TMDB_KEY),
+    );
+    add_addon(&mut host, SECOND);
+    add_addon(&mut host, NO_META);
+
+    // Link known, TMDB down, Addon answers: Title gets TMDB identity and its
+    // numbered Videos are respelled to `tmdb:<id>:<s>:<e>`; unnumbered stay.
+    let fallback = opened(&mut host, open("org.example.second", "series", "tt0903747"));
+    assert_eq!(fallback.key, TitleKey::Tmdb { id: 1396 });
+    assert_eq!(fallback.id, "tmdb:1396");
+    assert_eq!(fallback.addon, None);
+    assert_eq!(fallback.videos.len(), 2);
+    assert_eq!(fallback.videos[0].id, "tmdb:1396:1:1");
+    assert_eq!(fallback.videos[1].id, "tt0903747:bonus");
+
+    // Streams from that fallback Title reach Addons in their declared spellings.
+    host.dispatch(action(serde_json::json!({
+        "type": "find_streams",
+        "video": { "type": "series", "id": &fallback.videos[0].id },
+    })))
+    .expect("find_streams succeeds");
+    assert!(fetcher
+        .asked()
+        .iter()
+        .any(|url| url.ends_with("/stream/series/tt0903747%3A1%3A1.json")));
+    assert!(fetcher
+        .asked()
+        .iter()
+        .any(|url| url.ends_with("/stream/series/tmdb%3A1396%3A1%3A1.json")));
+
+    // Play the fallback episode so progress is kept.
+    host.dispatch(action(serde_json::json!({
+        "type": "play_stream",
+        "video": { "type": "series", "id": &fallback.videos[0].id },
+        "addon": "org.example.nometa",
+        "title": {
+            "addon": null,
+            "id": &fallback.id,
+            "type": "series",
+            "name": "Breaking Bad",
+            "poster": null,
+            "background": null,
+        },
+        "stream": {
+            "name": "1080p",
+            "playback": { "kind": "direct", "url": "https://cdn.example.org/bb-1-1.mkv" }
+        }
+    })))
+    .expect("play starts from fallback");
+    host.dispatch(action(serde_json::json!({ "type": "stop_playback" })))
+        .expect("stop");
+
+    // TMDB comes back: reopen and play the same episode — still one entry.
+    let fetcher_back = Arc::new(
+        FixtureFetcher::new()
+            .serving(TMDB_TV_1396, TMDB_TV_DETAILS_APPENDED)
+            .serving(NO_META, no_meta_manifest()),
+    );
+    let mut host_back = host_over(
+        store,
+        fetcher_back,
+        Arc::new(FixtureClock::new()),
+        Some(TMDB_KEY),
+    );
+    add_addon(&mut host_back, NO_META);
+    let live = opened(
+        &mut host_back,
+        open("org.example.second", "series", "tt0903747"),
+    );
+    assert_eq!(live.id, "tmdb:1396");
+    assert_eq!(live.videos[0].id, "tmdb:1396:1:1");
+    host_back
+        .dispatch(action(serde_json::json!({
+            "type": "play_stream",
+            "video": { "type": "series", "id": &live.videos[0].id },
+            "addon": "org.example.nometa",
+            "title": {
+                "addon": null,
+                "id": &live.id,
+                "type": "series",
+                "name": "Breaking Bad",
+                "poster": null,
+                "background": null,
+            },
+            "stream": {
+                "name": "1080p",
+                "playback": { "kind": "direct", "url": "https://cdn.example.org/bb-1-1.mkv" }
+            }
+        })))
+        .expect("play starts from TMDB record");
+    assert_eq!(
+        host_back.snapshot().watch_progress.len(),
+        1,
+        "fallback and TMDB record share one Watch progress entry"
+    );
+}
+
+#[test]
+fn legacy_tmdb_keyed_cached_copy_learns_link_and_answers_under_tmdb_identity() {
+    let legacy = CachedTitle {
+        title: Title {
+            addon: Some(AddonId::parse("org.example.second").expect("addon id")),
+            id: "tt0903747".to_owned(),
+            key: TitleKey::Tmdb { id: 1396 },
+            r#type: "series".to_owned(),
+            name: "Breaking Bad".to_owned(),
+            poster: None,
+            background: None,
+            logo: None,
+            description: None,
+            release_info: None,
+            runtime: None,
+            imdb_rating: None,
+            genres: Vec::new(),
+            videos: vec![Video {
+                id: "tt0903747:1:1".to_owned(),
+                name: Some("Pilot".to_owned()),
+                season: Some(1),
+                episode: Some(1),
+                thumbnail: None,
+                air_date: None,
+                description: None,
+            }],
+        },
+        read_at: 0,
+        source: TitleSource::Both,
+        status: None,
+        next_episode: None,
+    };
+    let store = Arc::new(InMemoryStore::new().holding_titles(vec![legacy]));
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(SECOND, second_manifest())
+            .serving(
+                "https://second.example.org/stream/series/tt0903747%3A1%3A1.json",
+                r#"{"streams":[]}"#,
+            ),
+    );
+    let mut host = host_over(
+        store.clone(),
+        fetcher.clone(),
+        Arc::new(FixtureClock::new().at(1_000)),
+        Some(TMDB_KEY),
+    );
+
+    // Link was learned on Host load and persisted even with no network.
+    assert_eq!(
+        store.persisted_title_links(),
+        vec![TitleLink::whole(
+            "series",
+            "tt0903747",
+            host_core::TmdbId(1396)
+        )]
+    );
+
+    // Opening while fresh answers under the TMDB identity with Videos respelled.
+    let title = opened(&mut host, open("org.example.second", "series", "tt0903747"));
+    assert_eq!(title.key, TitleKey::Tmdb { id: 1396 });
+    assert_eq!(title.id, "tmdb:1396");
+    assert_eq!(title.addon, None);
+    assert_eq!(title.videos[0].id, "tmdb:1396:1:1");
+    assert!(
+        fetcher.asked().is_empty(),
+        "fresh legacy copy must not hit the network: {:?}",
+        fetcher.asked()
+    );
+
+    // Streams use the learned link without calling /external_ids.
+    add_addon(&mut host, SECOND);
+    host.dispatch(action(serde_json::json!({
+        "type": "find_streams",
+        "video": { "type": "series", "id": &title.videos[0].id },
+    })))
+    .expect("find_streams succeeds");
+    assert!(fetcher
+        .asked()
+        .iter()
+        .any(|url| url.ends_with("/stream/series/tt0903747%3A1%3A1.json")));
+    assert!(!fetcher
+        .asked()
+        .iter()
+        .any(|url| url.contains("/external_ids")));
 }

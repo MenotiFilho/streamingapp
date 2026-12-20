@@ -44,8 +44,8 @@ use crate::stremio::StremioApi;
 use crate::title_cache::{CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource};
 use crate::title_link::{TitleLink, TitleLinks};
 use crate::title_open::{
-    cache_unmapped_fallback, fallback_key, fallback_source, plan_open, CacheState, FallbackSource,
-    OpenIdKind, OpenPlan,
+    as_tmdb_identity, cache_unmapped_fallback, fallback_source, plan_open, CacheState,
+    FallbackSource, OpenIdKind, OpenPlan,
 };
 use crate::tmdb;
 
@@ -327,20 +327,21 @@ impl HostView {
                 let now = self.clock.now_millis();
                 let cached = self.cached_for_tmdb(*id, *kind, now);
                 if let Some(cached) = &cached {
-                    if cached.is_fresh(now) {
-                        return Ok(self.answered(Answer::Title(Box::new(cached.title.clone()))));
+                    if !cached.is_fresh(now) {
+                        // Stale, the same as an Addon's Title: answer the cached
+                        // copy and read it again behind the client (ADR-0038 §2).
+                        self.queue_refresh(
+                            Work::Discovered {
+                                id: *id,
+                                kind: *kind,
+                            },
+                            cached,
+                            revisions,
+                        );
                     }
-                    // Stale, the same as an Addon's Title: answer the cached
-                    // copy and read it again behind the client (ADR-0038 §2).
-                    self.queue_refresh(
-                        Work::Discovered {
-                            id: *id,
-                            kind: *kind,
-                        },
-                        cached,
-                        revisions,
-                    );
-                    return Ok(self.answered(Answer::Title(Box::new(cached.title.clone()))));
+                    let mut title = cached.title.clone();
+                    as_tmdb_identity(&mut title, *id);
+                    return Ok(self.answered(Answer::Title(Box::new(title))));
                 }
 
                 let read = self.read_discovered(*id, *kind, None)?;
@@ -701,12 +702,13 @@ impl HostView {
 
         match plan {
             OpenPlan::ReturnTmdbCached { id, refresh } => {
-                let cached = tmdb_cached.expect("ReturnTmdbCached requires a TMDB cached copy");
+                let mut cached = tmdb_cached.expect("ReturnTmdbCached requires a TMDB cached copy");
                 if refresh {
                     if let Some(kind) = kind {
                         self.queue_refresh(Work::Discovered { id, kind }, &cached, revisions);
                     }
                 }
+                as_tmdb_identity(&mut cached.title, id);
                 Ok(Answer::Title(Box::new(cached.title)))
             }
             OpenPlan::OpenTmdb { id } => {
@@ -886,9 +888,7 @@ impl HostView {
         // Keep the link's TMDB identity when one is known so Watch progress
         // started from a fallback page never creates a second identity.
         if let Some(id) = known_tmdb {
-            title.key = fallback_key(Some(id), title.key);
-            title.id = tmdb::video_spelling(id, None);
-            title.addon = None;
+            as_tmdb_identity(&mut title, id);
         }
         (Some((title, from_addon_meta)), addon_error)
     }

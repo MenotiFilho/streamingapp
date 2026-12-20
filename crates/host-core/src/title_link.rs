@@ -10,8 +10,11 @@
 
 use std::sync::Arc;
 
+use crate::meta::TitleKey;
 use crate::store::{Store, StoreError};
-use crate::tmdb::{is_imdb_id, video_spelling, TmdbId};
+use crate::title_cache::CachedTitle;
+use crate::title_open::OpenIdKind;
+use crate::tmdb::{is_imdb_id, video_spelling, Kind, TmdbId};
 
 /// One kept mapping between an outside id and a TMDB record.
 ///
@@ -163,6 +166,32 @@ pub fn known_aliases(r#type: &str, id: &str, links: &[TitleLink]) -> Vec<String>
     aliases.sort();
     aliases.dedup();
     aliases
+}
+
+/// Learn whole-title links from cached copies written before ADR-0048, which
+/// hold a TMDB key alongside an outside `id` (`tt...`) and source Addon.
+///
+/// Episode ids (`tt...:s:e`), `tmdb:` ids, and entries that already have a
+/// kept link (including season-scoped ones for #417) are skipped.
+pub(crate) fn learn_from_cache(cached: &[CachedTitle], links: &mut TitleLinks) {
+    for held in cached {
+        let TitleKey::Tmdb { id } = held.title.key else {
+            continue;
+        };
+        let Some(tmdb_id) = TmdbId::from_number(id) else {
+            continue;
+        };
+        if Kind::parse(&held.title.r#type).is_none() {
+            continue;
+        }
+        let source_id = held.title.id.as_str();
+        if OpenIdKind::of(&held.title.r#type, source_id) != OpenIdKind::Imdb {
+            continue;
+        }
+        if links.link_for(&held.title.r#type, source_id).is_none() {
+            links.keep(TitleLink::whole(&held.title.r#type, source_id, tmdb_id));
+        }
+    }
 }
 
 #[cfg(test)]
