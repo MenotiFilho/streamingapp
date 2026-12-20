@@ -497,8 +497,8 @@ window, but no pnpm.
 - **CI** runs locally: `scripts/ci.sh <pr>` checks the PR head out into a
   throwaway worktree, runs the suites in the dev image, posts the `verify`
   status, and merges with a merge commit pinned to the verified head. GitHub's
-  runners aren't used and nothing on GitHub enforces the check, so never push to
-  `main` or merge by hand. (`docs/agents/ci.md`)
+  runners aren't used, but `main` is protected and refuses a PR whose `verify`
+  isn't green, so never push to `main` or merge by hand. (`docs/agents/ci.md`)
 - **CD**: for code-changing merges, `scripts/cd.sh` builds the NSIS installer on
   Windows (`streamingapp_0.1.<commit-count>_x64-setup.exe` with
   `libmpv-2.dll`) and publishes a GitHub Release with a `.sha256`.
