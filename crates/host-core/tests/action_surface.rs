@@ -753,6 +753,17 @@ impl Store for CountingStore {
         self.inner.write_watch_progress(progress)
     }
 
+    fn replace_watch_progress(
+        &self,
+        remove: &[host_core::VideoRef],
+        write: &[host_core::WatchProgress],
+    ) -> Result<(), StoreError> {
+        if !remove.is_empty() || !write.is_empty() {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.replace_watch_progress(remove, write)
+    }
+
     fn read_titles(&self) -> Result<Vec<host_core::CachedTitle>, StoreError> {
         self.inner.read_titles()
     }

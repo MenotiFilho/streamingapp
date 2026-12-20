@@ -7,6 +7,7 @@ use crate::device::{Device, DeviceId};
 use crate::meta::TitleKey;
 use crate::preferences::Preferences;
 use crate::progress::WatchProgress;
+use crate::request::VideoRef;
 use crate::title_cache::CachedTitle;
 use crate::title_link::TitleLink;
 
@@ -46,6 +47,17 @@ pub trait Store: Send + Sync + 'static {
     /// One entry at a time because this is the write the Host makes while it
     /// plays: playback moves, and the position written down moves with it (#29).
     fn write_watch_progress(&self, progress: &WatchProgress) -> Result<(), StoreError>;
+
+    /// Atomically remove old Watch progress rows and write replacement rows in
+    /// one transaction.
+    ///
+    /// Used when migrating legacy Watch progress onto `tmdb:<id>`: either every
+    /// old row is gone and every merged row is present, or nothing changes.
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError>;
 
     /// The Titles the Host has read, oldest read first.
     ///
@@ -340,6 +352,33 @@ impl Store for InMemoryStore {
         // entry it replaces goes wherever it was, and the new one leads.
         held.retain(|entry| entry.video != progress.video);
         held.insert(0, progress.clone());
+        Ok(())
+    }
+
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+        if remove.is_empty() && write.is_empty() {
+            return Ok(());
+        }
+
+        let mut held = self
+            .watch
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|entry| !remove.contains(&entry.video));
+        for progress in write {
+            held.retain(|entry| entry.video != progress.video);
+            held.push(progress.clone());
+        }
+        held.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
         Ok(())
     }
 

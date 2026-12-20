@@ -263,3 +263,79 @@ fn a_fresh_database_has_no_library() {
         Vec::new()
     );
 }
+
+#[test]
+fn replace_watch_progress_swaps_old_rows_for_new_rows_atomically() {
+    let store = SqliteStore::open_in_memory().expect("an in-memory store opens");
+    let old = entry("tt0903747:1:1", 300.0, 1_000);
+    let kept = entry("tt0903747:1:2", 400.0, 2_000);
+    store.write_watch_progress(&old).expect("write old");
+    store.write_watch_progress(&kept).expect("write kept");
+
+    let replacement = WatchProgress {
+        video: video("tmdb:1396:1:1"),
+        title: discovered(),
+        position: Some(300.0),
+        duration: Some(2820.0),
+        watched: false,
+        stream_addon: None,
+        binge_group: None,
+        updated_at: 1_000,
+    };
+
+    store
+        .replace_watch_progress(
+            std::slice::from_ref(&old.video),
+            std::slice::from_ref(&replacement),
+        )
+        .expect("replace commits");
+
+    let read = store.read_watch_progress().expect("read back");
+    assert_eq!(read.len(), 2);
+    assert!(!read.iter().any(|e| e.video.id == "tt0903747:1:1"));
+    assert!(read.iter().any(|e| e.video.id == "tt0903747:1:2"));
+    assert!(read.iter().any(|e| e == &replacement));
+}
+
+#[test]
+fn replace_watch_progress_rolls_back_the_delete_when_the_write_fails() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("host.sqlite");
+    let store = SqliteStore::open(&path).expect("open store");
+    let old = entry("tt0903747:1:1", 300.0, 1_000);
+    store.write_watch_progress(&old).expect("write old");
+
+    // Inject a failure between the DELETE and the INSERT inside the transaction.
+    let conn = rusqlite::Connection::open(&path).expect("open raw connection");
+    conn.execute_batch(
+        "CREATE TRIGGER fail_migrated_insert
+         BEFORE INSERT ON watch_progress
+         WHEN NEW.video_id = 'tmdb:1396:1:1'
+         BEGIN
+             SELECT RAISE(ABORT, 'simulated crash between delete and insert');
+         END;",
+    )
+    .expect("create trigger");
+    drop(conn);
+
+    let replacement = WatchProgress {
+        video: video("tmdb:1396:1:1"),
+        title: discovered(),
+        position: Some(300.0),
+        duration: Some(2820.0),
+        watched: false,
+        stream_addon: None,
+        binge_group: None,
+        updated_at: 1_000,
+    };
+
+    let err = store.replace_watch_progress(std::slice::from_ref(&old.video), &[replacement]);
+    assert!(err.is_err(), "the aborted insert fails the transaction");
+
+    let read = store.read_watch_progress().expect("read back");
+    assert_eq!(
+        read,
+        vec![old],
+        "rollback must keep the old row and leave no replacement behind"
+    );
+}
