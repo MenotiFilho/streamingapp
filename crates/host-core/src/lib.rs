@@ -72,6 +72,8 @@ mod stremio;
 mod subtitles;
 mod sync;
 mod title_cache;
+mod title_link;
+mod title_open;
 mod tmdb;
 mod torrent;
 mod tracks;
@@ -137,6 +139,7 @@ pub use secret::{
 };
 pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
 pub use store::{InMemoryStore, Store, StoreError};
+pub use title_link::TitleLink;
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};

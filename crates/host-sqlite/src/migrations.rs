@@ -184,6 +184,20 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 12,
         sql: "ALTER TABLE addons ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;",
     },
+    Migration {
+        // Kept links from outside ids (`tt...`, and later season-scoped anime
+        // ids in #417) to TMDB records (ADR-0048). Indexed by `(type, tmdb_id)`
+        // for reverse lookup (Stream spelling, Snapshot aliases, sync in #416).
+        version: 13,
+        sql: "CREATE TABLE title_links (
+                 type        TEXT NOT NULL,
+                 source_id   TEXT NOT NULL,
+                 tmdb_id     INTEGER NOT NULL,
+                 tmdb_season INTEGER,
+                 PRIMARY KEY (type, source_id)
+             );
+             CREATE INDEX title_links_tmdb ON title_links (type, tmdb_id);",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.
