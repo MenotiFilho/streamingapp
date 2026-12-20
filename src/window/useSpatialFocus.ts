@@ -136,10 +136,13 @@ export function useSpatialFocus({
       revealed.current = null;
       return;
     }
-    if (revealed.current === element) {
+    // A pointer's focus move is not revealed, and what was revealed before it may
+    // have been scrolled away since, so it is forgotten.
+    if (inputModality() !== "navigation") {
+      revealed.current = null;
       return;
     }
-    if (inputModality() !== "navigation") {
+    if (revealed.current === element) {
       return;
     }
     revealed.current = element;

@@ -3,7 +3,7 @@
  * an arrow and the wheel (#411).
  *
  * Every number the track's `scrollLeft` is asked to take is decided here and
- * the DOM half (`useCarousel.ts`) only feeds it measurements and writes the
+ * the DOM half (`Carousel.tsx`) only feeds it measurements and writes the
  * answer. The track keeps its own scroll: `reveal.ts` and the D-pad write the
  * same property, which is why nothing here moves a transform.
  */

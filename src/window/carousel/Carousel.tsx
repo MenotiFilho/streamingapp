@@ -182,7 +182,13 @@ function useCarousel(
 
       let written = from;
       const guards: (keyof WindowEventMap)[] = ["keydown", "wheel", "pointerdown", "focusin"];
-      const onTakenOver = () => stopGlide();
+      // An arrow's own press is not somebody else taking the track: its click
+      // goes on from where this glide is going.
+      const onTakenOver = (event: Event) => {
+        if (!(event.target instanceof Element && event.target.closest(".mq-carousel-arrow"))) {
+          stopGlide();
+        }
+      };
       for (const type of guards) {
         window.addEventListener(type, onTakenOver, { capture: true, passive: true });
       }
@@ -291,6 +297,12 @@ function useCarousel(
 
     function onMove(event: PointerEvent) {
       if (event.pointerId !== pointer) {
+        return;
+      }
+      // Released outside the window before the track held the pointer: the
+      // button is up and its pointerup never came.
+      if (event.buttons === 0) {
+        finish(event);
         return;
       }
       const moved = dragMove(
