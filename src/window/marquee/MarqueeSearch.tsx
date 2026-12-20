@@ -31,6 +31,7 @@ import { SearchField } from "../../kit/SearchField";
 import { useShell } from "../context";
 import { usePreviewData } from "../rehearsal/previewData";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
+import { Carousel } from "../carousel/Carousel";
 import { useRowGridOpener } from "./MarqueeRowGrid";
 import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
@@ -212,7 +213,7 @@ export function MarqueeSearch() {
                         </div>
 
                         {row.metas.length > 0 ? (
-                          <ul className="mq-browse-track mq-browse-track--poster">
+                          <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
                             {row.metas.map((meta) => (
                               <li key={meta.id} className="mq-browse-track-item">
                                 <Poster
@@ -241,7 +242,7 @@ export function MarqueeSearch() {
                                 onOpen={openRow}
                               />
                             </li>
-                          </ul>
+                          </Carousel>
                         ) : null}
 
                         {row.failure ? (
@@ -359,7 +360,7 @@ function TmdbSearchRow({
       </div>
 
       {feed.items.length > 0 || readOn ? (
-        <ul className="mq-browse-track mq-browse-track--poster">
+        <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
           {feed.items.map((meta) => (
             <li key={meta.id} className="mq-browse-track-item">
               <Poster
@@ -402,7 +403,7 @@ function TmdbSearchRow({
               />
             </li>
           ) : null}
-        </ul>
+        </Carousel>
       ) : null}
 
       {feed.failure ? (

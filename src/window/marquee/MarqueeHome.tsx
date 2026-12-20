@@ -67,6 +67,7 @@ import { useShell } from "../context";
 import { firstFocusable } from "../layout";
 import { useLookHints } from "../useLookHints";
 import { focusAndReveal } from "../reveal";
+import { Carousel } from "../carousel/Carousel";
 import { useContinueOpener, useRowGridOpener } from "./MarqueeRowGrid";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeScreens";
 import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
@@ -674,7 +675,7 @@ export function MarqueeHome() {
                 onOpen={openContinueGrid}
               />
             </div>
-            <ul className="mq-row-track mq-row-track--wide">
+            <Carousel as="ul" className="mq-row-track mq-row-track--wide">
               {continueWatching.map((entry) => {
                 const hintTarget: LookHintTarget = {
                   addon: entry.title.addon,
@@ -708,7 +709,7 @@ export function MarqueeHome() {
                   onOpen={openContinueGrid}
                 />
               </li>
-            </ul>
+            </Carousel>
           </section>
         ) : null}
 
@@ -760,7 +761,7 @@ export function MarqueeHome() {
                 ) : null}
               </div>
               {items.length > 0 ? (
-                <ul className="mq-row-track mq-row-track--poster">
+                <Carousel as="ul" className="mq-row-track mq-row-track--poster">
                   {items.map((meta) => (
                     <li key={meta.id} className="mq-home-poster-item">
                       <Poster
@@ -787,7 +788,7 @@ export function MarqueeHome() {
                       onOpen={openRow}
                     />
                   </li>
-                </ul>
+                </Carousel>
               ) : null}
               {row.failure ? (
                 <div role="alert" className="mq-row-notice mq-row-notice--danger">
