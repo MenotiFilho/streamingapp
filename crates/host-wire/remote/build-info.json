@@ -1,5 +1,5 @@
 {
-  "wireVersion": 1,
+  "wireVersion": 2,
   "actions": [
     "set_subtitle_languages",
     "set_audio_languages",
