@@ -165,7 +165,9 @@ function renderHome({
   snapshot = BASE_SNAPSHOT,
   ask = firstPage,
   chosenDestination = true,
+  learned = new Set<string>(),
 }: {
+  learned?: ReadonlySet<string>;
   snapshot?: Snapshot | null;
   ask?: (action: Action) => Promise<ActionOutcome>;
   chosenDestination?: boolean;
@@ -184,7 +186,7 @@ function renderHome({
     destination: "home",
     chosenDestination,
     popover: null,
-    unplayable: new Set<string>(),
+    unplayable: learned,
     pending: new Set<string>(),
     markUnplayable: vi.fn(),
     choose,
@@ -836,6 +838,14 @@ describe("Marquee Home Continue watching, rows, look hints and empty/error state
     fireEvent.click(removedCard);
     expect(pushed).toHaveLength(0);
     expect(take).not.toHaveBeenCalled();
+  });
+
+  it("marks a Catalog Poster the client learned is unplayable, as the See all grid does (ADR-0020)", async () => {
+    renderHome({ learned: new Set(["tt1"]) });
+    await flush();
+
+    expect(screen.getByTestId("card-cinemeta-tt1")).toHaveAccessibleName(/Unplayable/);
+    expect(screen.getByTestId("card-cinemeta-tt3")).not.toHaveAccessibleName(/Unplayable/);
   });
 
   it("opens Continue watching and Catalog cards via open_title or open_discovered_title", async () => {

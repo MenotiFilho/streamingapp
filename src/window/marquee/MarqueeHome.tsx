@@ -53,7 +53,7 @@ import {
 import { inputModality, markNavigation } from "../../core/inputModality";
 import { progressOf, resumable } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
-import { homeRailItems, offersSeeAll } from "../../core/rowGrid";
+import { homeRailItems, offersSeeAll, rowGridUnplayable } from "../../core/rowGrid";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -89,7 +89,8 @@ import {
  * - Catalog Poster rows, plus Host empty and error states.
  */
 export function MarqueeHome() {
-  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler } = useShell();
+  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler, unplayable } =
+    useShell();
   const { openTitle } = useTitleOpener();
   const openEntry = useContinueOpener();
   const openGrid = useRowGridOpener();
@@ -788,6 +789,12 @@ export function MarqueeHome() {
                         name={meta.name}
                         poster={meta.poster}
                         watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                        unplayable={rowGridUnplayable(
+                          { kind: "catalog", addon: row.addon, metas: items },
+                          snapshot,
+                          unplayable,
+                          meta.id,
+                        )}
                         data-testid={`card-${row.addon}-${meta.id}`}
                         onClick={() => openTitle(row.addon, meta)}
                       />
