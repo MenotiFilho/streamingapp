@@ -1,5 +1,11 @@
 # Marquee Host behaviours and protocol decisions
 
+> **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** The
+> refusal of `open_title` against a disabled Addon applies only when there is no
+> kept TMDB link, no TMDB match, no kept copy, and no preview to fall back to.
+> A Title TMDB has (or has a kept copy for) opens regardless of the source
+> Addon's state.
+
 > **Amended 2026-12-20 (#410).** §2's "Continue watching stays listed with a
 > distinct reason" is withdrawn with the mark itself: `UnplayableReason`,
 > `addon_disabled` and `addon_removed` are gone, and a disabled Addon's entries

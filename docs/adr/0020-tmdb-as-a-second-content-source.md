@@ -1,5 +1,12 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** An
+> Addon's Title no longer fetches the Addon's `meta` before TMDB or keeps
+> `addon: Some(...)` / `id: "tt..."` after TMDB answers: every linked Title
+> shares the Discovered Title path (`id: "tmdb:<id>"`, `addon: None`,
+> `source: TitleSource::Tmdb`), with outside-to-TMDB links persisted in
+> `title_links` and reused by `asks_for` before calling `/external_ids`.
+
 > **Amended 2026-12-20 (#410).** "A Discovered Title no Addon can play is marked
 > twice" is withdrawn: neither the local mark on a Discover card (`discoverPlayable`)
 > nor the mark on open is drawn any more. Every card is pressable, and a Title

@@ -1,5 +1,12 @@
 # Opening a Title: a lenient meta answer, Videos as the unit, and no page cache
 
+> **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** A
+> Title's identity is no longer the client's Addon-scoped id: every Title linked
+> to TMDB opens directly from TMDB as `id: "tmdb:<id>"`, `addon: None`, without
+> asking the source Addon first. The Addon's `meta` answer is now the first step
+> of the fallback ladder when TMDB has no record or cannot answer, followed by
+> the kept copy and the Catalog card's preview.
+
 > **Two amendments since this was written.**
 > [ADR-0020](0020-tmdb-as-a-second-content-source.md) makes TMDB the metadata
 > source for every Title on a key-held Host: its record supplies the poster, the
