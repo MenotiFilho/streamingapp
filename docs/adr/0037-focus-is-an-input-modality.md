@@ -230,3 +230,23 @@ did one that appeared while content mounted under a pointer at rest.
   tracked on the page, not by an element over it.
 
 The decision is `railHeldByPointer` in `src/core/homeHero.ts`.
+
+## Amendment (2026-12-20, #411): carousels are pointer manipulation
+
+A sideways track (a Home or Search row, a Title's seasons and episodes) answers
+the mouse directly, and so is pointer modality's:
+
+- A **drag**, a fling, a press of a side **arrow** and a sideways wheel scroll the
+  track. None of them moves focus or paints a ring. A drag takes a press out of
+  `pointerPress`: the click that follows it is swallowed before it reaches a card,
+  so a drag that ends over the card it began on opens nothing.
+- The **arrows** exist only in pointer modality. The first arrow key or pad intent
+  takes them away, because the D-pad and the keys are the way along then. They are
+  never focus stops: out of the Tab order and the focus engine's reach.
+- A glide in progress is the pointer's too. Focus, a key, the wheel or a new
+  press takes the track back and stops it, and `reveal()` keeps writing
+  `scrollLeft` at once.
+- A drag does not open the rail: the rail's hover already ignores a pointer with a
+  button down, and the left arrow sits clear of its 120px strip.
+
+The decisions are `src/window/carousel/carousel.ts`.

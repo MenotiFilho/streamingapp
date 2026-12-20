@@ -190,8 +190,8 @@ expand the nav rail when tabbed into), while text inputs show their caret alone
 and a mouse click paints no focus ring. The player's picture rings just inside
 its edges, and only while the OSD is up. A click, wheel scroll, or mouse move
 returns to pointer modality. Hovering never moves focus, scrolls or swaps the
-hero. It opens the rail only from the rail's own collapsed strip (the 120px
-column), keeps it open while the pointer is over the open panel, and closes it
+hero. The one thing hovering a row does is show its side arrows (§8). It opens
+the rail only from the rail's own collapsed strip (the 120px column), keeps it open while the pointer is over the open panel, and closes it
 when the pointer leaves the panel; a panel drawn under a resting pointer, or a
 pointer over content, never opens it, and hover holds nothing in navigation
 modality. When focus is shown, it follows three
@@ -242,6 +242,10 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
   fills under the name. While a Stream is Stalled the spinner turns.
 - An **Addon row that moves** rides along the list on the panel spring while it is
   in its moving state.
+- A **carousel** that is let go of, or whose arrow is pressed, glides on the panel
+  spring and comes to rest with a card at the leading margin. A glide gives way at
+  once to focus, a key, the wheel or a press. Under reduced motion it does not
+  glide: the track jumps.
 - Progress fills, the volume and the seek bar stay CSS.
 
 **What does not move:** text does not animate in or stagger, the page does not
@@ -344,6 +348,25 @@ to three genres separated by dots.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.
+
+### Carousels
+
+Every sideways track (a Home row, a Search row, a Title's seasons and episodes) is
+a carousel, with the same hands on it. It keeps its own scroll, so the D-pad's
+reveal and the Tab key work as they always did.
+
+- **Drag** with the mouse, with inertia. The track follows the pointer from where
+  it was pressed, a fling carries on, and it comes to rest with a card at the
+  leading margin (or at the end of the track). A press that is mostly up or down
+  is the page's. A drag never opens a card, even one it returns to where it
+  began. A finger keeps the browser's own scrolling.
+- **Arrows** (56, the surface at 88% with a shadow) at both sides while the pointer is over
+  the row, level with the middle of the first card. One screenful a press, on a
+  card. One is gone at the end it points to, both are gone in navigation
+  modality, and neither is a focus stop. The left one sits past the nav rail's
+  120px strip, so reaching it does not open the rail.
+- **Wheel**: a plain vertical wheel scrolls the page. Shift+wheel (as either delta)
+  and a sideways gesture scroll the row.
 
 ### Rows and panels
 

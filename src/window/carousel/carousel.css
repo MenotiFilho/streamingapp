@@ -1,0 +1,73 @@
+/* A sideways track with its arrows (#411). The wrapper only anchors the arrows;
+   the track inside it stays the scroller, because the D-pad's reveal writes
+   its `scrollLeft` too. */
+.mq-carousel {
+  position: relative;
+}
+
+/* A sideways flick must not leave the track for the browser's own back and
+   forward gesture, and a drag must not start a text selection. */
+.mq-carousel-track {
+  overscroll-behavior-x: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mq-carousel-track img {
+  -webkit-user-drag: none;
+}
+
+.mq-carousel[data-dragging],
+.mq-carousel[data-dragging] * {
+  cursor: grabbing !important;
+}
+
+/* Where the arrows sit is measured (`arrowPlacement`): level with the first
+   card, the left one clear of the nav rail's hover strip. */
+.mq-carousel-arrow {
+  position: absolute;
+  z-index: 2;
+  top: var(--carousel-arrow-top, 0);
+  left: var(--carousel-arrow-left, 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--carousel-arrow-size);
+  height: var(--carousel-arrow-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mq-radius-full);
+  background: color-mix(in srgb, var(--mq-surface) 88%, transparent);
+  color: var(--mq-white);
+  box-shadow: var(--mq-shadow-sm);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--mq-motion-fade) var(--mq-ease);
+}
+
+.mq-carousel-arrow[data-direction="end"] {
+  left: var(--carousel-arrow-right, 0);
+}
+
+.mq-carousel-arrow-icon {
+  width: calc(var(--mq-u) * 26);
+  height: calc(var(--mq-u) * 26);
+}
+
+.mq-carousel-arrow[data-direction="start"] .mq-carousel-arrow-icon {
+  transform: scaleX(-1);
+}
+
+/* Over the row only, and not while it is being dragged. */
+.mq-carousel:hover:not([data-dragging]) .mq-carousel-arrow {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mq-carousel-arrow:hover {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+}
