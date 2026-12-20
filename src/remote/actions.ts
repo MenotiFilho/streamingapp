@@ -24,6 +24,7 @@ export const REMOTE_ACTIONS = [
   "set_torrent_cache",
   "set_up_next_playback",
   "set_autoplay",
+  "set_arm_enabled",
   "cancel_autoplay",
   "set_featured_catalog",
   "clear_featured_catalog",

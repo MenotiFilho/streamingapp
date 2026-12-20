@@ -73,6 +73,7 @@ function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): 
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: true,
+      armEnabled: true,
     },
     addons: [CINEMETA],
     featuredCatalog: null,

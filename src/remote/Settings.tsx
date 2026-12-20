@@ -359,14 +359,18 @@ function PreferencesLeaf({
 }) {
   const snapshot = state.snapshot!;
   const entries = preferenceListEntries(snapshot);
-  const [autoplayBusy, setAutoplayBusy] = useState(false);
+  const [busySwitch, setBusySwitch] = useState<"autoplay" | "arm-enabled" | null>(null);
   const [error, setError] = useState<ActionError | null>(null);
 
-  const toggleAutoplay = async (autoplay: boolean) => {
+  const toggleSwitch = async (id: "autoplay" | "arm-enabled", next: boolean) => {
     setError(null);
-    setAutoplayBusy(true);
-    const outcome = await session.ask({ type: "set_autoplay", autoplay });
-    setAutoplayBusy(false);
+    setBusySwitch(id);
+    const outcome = await session.ask(
+      id === "autoplay"
+        ? { type: "set_autoplay", autoplay: next }
+        : { type: "set_arm_enabled", enabled: next },
+    );
+    setBusySwitch(null);
     if (outcome.error) {
       setError(outcome.error);
     }
@@ -383,8 +387,8 @@ function PreferencesLeaf({
                 icon={entry.icon}
                 label={entry.label}
                 checked={entry.checked}
-                disabled={autoplayBusy}
-                onChange={(next) => void toggleAutoplay(next)}
+                disabled={busySwitch === entry.id}
+                onChange={(next) => void toggleSwitch(entry.id, next)}
               />
             </div>
           ) : (

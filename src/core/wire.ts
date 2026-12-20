@@ -79,6 +79,12 @@ export type Snapshot = {
      * (#302, #314). Always a value — on (`true`) is the default.
      */
     autoplay: boolean;
+    /**
+     * Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+     * up through ARM when a Title is opened (ADR-0049). Always a value — on
+     * (`true`) is the default; links already kept still work when off.
+     */
+    armEnabled: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -768,6 +774,9 @@ export type Action =
   // countdown when an episode's Stream ends, or waits until someone asks
   // (#302, #314).
   | { type: "set_autoplay"; autoplay: boolean }
+  // Whether anime ids may be looked up through ARM when opening a Title
+  // (ADR-0049). Links already kept still work when switched off.
+  | { type: "set_arm_enabled"; enabled: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).

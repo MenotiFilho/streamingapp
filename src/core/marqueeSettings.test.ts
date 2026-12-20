@@ -67,6 +67,7 @@ const BASE_SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -105,7 +106,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(featuredCatalogSummary({ ...BASE_SNAPSHOT, featuredCatalog: null })).toBe("None");
   });
 
-  test("builds the eight Preferences rows with Autoplay inline and sub-levels on the rest", () => {
+  test("builds the nine Preferences rows with Autoplay and ARM inline and sub-levels on the rest", () => {
     const entries = preferenceListEntries(BASE_SNAPSHOT);
     expect(entries.map((entry) => entry.id)).toEqual([
       "subtitle-languages",
@@ -116,12 +117,20 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       "featured-catalog",
       "stream-buffer",
       "torrent-cache",
+      "arm-enabled",
     ]);
     expect(entries[3]).toEqual({
       kind: "switch",
       id: "autoplay",
       icon: "skip-forward",
       label: "Autoplay the next episode",
+      checked: true,
+    });
+    expect(entries[8]).toEqual({
+      kind: "switch",
+      id: "arm-enabled",
+      icon: "globe",
+      label: "Link anime through ARM",
       checked: true,
     });
     expect(entries[2]).toMatchObject({
