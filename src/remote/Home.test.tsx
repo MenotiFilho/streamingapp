@@ -150,7 +150,13 @@ describe("Home at hand scale", () => {
     const card = await screen.findByTestId("card-cinemeta-tt1");
     fireEvent.click(card);
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "movie", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "movie",
+        name: "One",
+        preview: expect.objectContaining({ id: "tt1", type: "movie" }),
+      }),
     ]);
 
     expect(host.asked("browse_catalog")).toHaveLength(1);
@@ -161,7 +167,13 @@ describe("Home at hand scale", () => {
     const hero = await screen.findByTestId("remote-home-hero");
     fireEvent.click(within(hero).getByRole("button", { name: "Watch now" }));
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "movie", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "movie",
+        name: "One",
+        preview: expect.objectContaining({ id: "tt1", type: "movie" }),
+      }),
     ]);
 
     cleanup();

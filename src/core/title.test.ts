@@ -5,6 +5,8 @@ import {
   airsNote,
   discoveredKeyOf,
   entryMatchesTitle,
+  isMetaPreview,
+  openTitleAction,
   titleArtOf,
   titleStubOf,
   watchedFilmKeysOf,
@@ -222,5 +224,44 @@ describe("TMDB identity and outside-id aliases", () => {
     expect(keys.has("movie:tmdb:603")).toBe(true);
     expect(keys.has("movie:tt0133093")).toBe(true);
     expect(keys.has("series:tt0133093")).toBe(false);
+  });
+
+  test("openTitleAction includes a MetaPreview and omits sparse previews", () => {
+    const preview: MetaPreview = {
+      id: "tt0133093",
+      type: "movie",
+      name: "The Matrix",
+      poster: "https://images.test/matrix.jpg",
+      posterShape: "poster",
+      background: null,
+      releaseInfo: "1999",
+      imdbRating: "8.7",
+      genres: ["Action"],
+      description: "A computer hacker learns the truth.",
+    };
+    const sparse = {
+      id: "tt0133093",
+      type: "movie",
+      name: "The Matrix",
+      poster: "https://images.test/matrix.jpg",
+    };
+
+    expect(isMetaPreview(preview)).toBe(true);
+    expect(isMetaPreview(sparse)).toBe(false);
+    expect(
+      openTitleAction("cinemeta", { type: "movie", id: "tt0133093" }, preview),
+    ).toEqual({
+      type: "open_title",
+      addon: "cinemeta",
+      title: { type: "movie", id: "tt0133093" },
+      preview,
+    });
+    expect(
+      openTitleAction("cinemeta", { type: "movie", id: "tt0133093" }, sparse),
+    ).toEqual({
+      type: "open_title",
+      addon: "cinemeta",
+      title: { type: "movie", id: "tt0133093" },
+    });
   });
 });

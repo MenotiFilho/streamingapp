@@ -240,6 +240,7 @@ describe("Marquee Library boundary contracts", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "kitsu:123" },
+        preview: expect.objectContaining({ id: "kitsu:123", type: "series" }),
       }),
     );
 
@@ -250,6 +251,7 @@ describe("Marquee Library boundary contracts", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       }),
     );
   });

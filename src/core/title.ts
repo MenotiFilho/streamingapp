@@ -14,7 +14,7 @@
  * person already saw on the card stand in for what the Addon did not repeat.
  */
 
-import type { MetaPreview, ResumeEntry, Title, TitleKey, TitleStub, Video } from "./wire";
+import type { Action, MetaPreview, ResumeEntry, Title, TitleKey, TitleStub, Video } from "./wire";
 
 /** The protocol's type for the episodic kind of Title, the one with seasons. */
 export const SERIES = "series";
@@ -275,6 +275,42 @@ export function watchedFilmKeysOf(
     }
   }
   return set;
+}
+
+/**
+ * Whether a preview carries the full `MetaPreview` shape the Host's
+ * `open_title` Action accepts.
+ */
+export function isMetaPreview(
+  preview: { id: string; type: string; name: string } | null | undefined,
+): preview is MetaPreview {
+  if (!preview) {
+    return false;
+  }
+  return (
+    "poster" in preview &&
+    "posterShape" in preview &&
+    "releaseInfo" in preview &&
+    "imdbRating" in preview &&
+    "genres" in preview &&
+    Array.isArray(preview.genres) &&
+    "description" in preview
+  );
+}
+
+/**
+ * Build the Host's `open_title` Action, carrying the card's `MetaPreview` when
+ * the opener holds one and omitting it otherwise (e.g. Continue watching).
+ */
+export function openTitleAction(
+  addon: string,
+  title: { type: string; id: string },
+  preview?: { id: string; type: string; name: string } | null,
+): Extract<Action, { type: "open_title" }> {
+  if (isMetaPreview(preview)) {
+    return { type: "open_title", addon, title, preview };
+  }
+  return { type: "open_title", addon, title };
 }
 
 /**

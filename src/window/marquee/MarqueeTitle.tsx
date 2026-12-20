@@ -15,6 +15,7 @@ import {
   discoveredKeyOf,
   labelOf,
   nameOf,
+  openTitleAction,
   releaseOf,
   seasonName,
   type OpenablePreview,
@@ -449,11 +450,7 @@ export function useMarqueeTitleOpener() {
   const openTitle = useCallback(
     (addon: string, preview: OpenablePreview) =>
       openWith(
-        {
-          type: "open_title",
-          addon,
-          title: { type: preview.type, id: preview.id },
-        },
+        openTitleAction(addon, { type: preview.type, id: preview.id }, preview),
         preview,
       ),
     [openWith],

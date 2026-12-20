@@ -78,7 +78,7 @@ describe("the account Library's Addon bridge", () => {
     );
   });
 
-  it("carries only the card's identity and art into the Title screen", () => {
+  it("carries the card's MetaPreview fields into the Title screen and open_title", () => {
     expect(
       libraryPreview({
         id: "tt0133093",
@@ -97,6 +97,12 @@ describe("the account Library's Addon bridge", () => {
       type: "movie",
       name: "The Matrix",
       poster: "https://images.test/matrix.jpg",
+      posterShape: "poster",
+      background: null,
+      releaseInfo: null,
+      imdbRating: null,
+      genres: [],
+      description: null,
     });
   });
 

@@ -197,7 +197,12 @@ describe("See all on Home", () => {
     expect(levels()).toBe("row-grid,title");
     await waitFor(() =>
       expect(host.asked("open_title")).toEqual([
-        { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt25" } },
+        {
+          type: "open_title",
+          addon: "cinemeta",
+          title: { type: "movie", id: "tt25" },
+          preview: expect.objectContaining({ id: "tt25", type: "movie" }),
+        },
       ]),
     );
   });
@@ -310,7 +315,12 @@ describe("See all on Search", () => {
     expect(levels()).toBe("row-grid,title");
     await waitFor(() =>
       expect(host.asked("open_title")).toEqual([
-        { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt3" } },
+        {
+          type: "open_title",
+          addon: "cinemeta",
+          title: { type: "movie", id: "tt3" },
+          preview: expect.objectContaining({ id: "tt3", type: "movie" }),
+        },
       ]),
     );
   });
