@@ -45,6 +45,7 @@ use crate::torrent::{
 };
 use crate::tracks::{self, SubtitleChoice};
 use crate::view::{HostView, HostViewShared};
+use crate::watch_migrate;
 
 mod countdown;
 use countdown::CountdownEffect;
@@ -177,6 +178,10 @@ pub struct Host {
     /// Shared with every view, because a stale open is resolved by one and
     /// queued here (ADR-0038 §2, §3).
     background: Arc<Mutex<BackgroundQueue>>,
+    /// Whether a background Watch progress migration pass should run on the
+    /// next drain (#418). Set at startup when legacy candidates exist, and
+    /// again when a TMDB key is saved or ARM linking is switched back on.
+    watch_migration_pending: bool,
     /// When a caught-up Title was last looked for, so the scan that lets a week
     /// pass on an open Host runs at most once a day (#277).
     read_ahead_scanned_at: Option<i64>,
@@ -338,6 +343,7 @@ impl Host {
         // the Player's own defaults and only reach the owner's on the next one
         // (ADR-0026).
         let _ = player.tell(Telling::StreamBuffer(state.preferences().stream_buffer()));
+        let watch_migration_pending = watch_migrate::has_candidates(state.watch());
         let mut host = Self {
             store,
             fetcher,
@@ -368,6 +374,7 @@ impl Host {
             title_links,
             arm_misses,
             background: Arc::new(Mutex::new(BackgroundQueue::default())),
+            watch_migration_pending,
             read_ahead_scanned_at: None,
             autoplay: None,
             unattended: 0,
@@ -810,8 +817,9 @@ impl Host {
             .take()
     }
 
-    /// Prepare one drain: fill the queue with what has come due, and take the
-    /// jobs and the view they resolve over.
+    /// Prepare one drain: take any pending Watch progress migration candidates,
+    /// fill the queue with what has come due, and take the jobs and the view
+    /// they resolve over.
     ///
     /// This is the *one* place the daily caught-up scan is taken, so that every
     /// adapter that drains runs the same policy (ADR-0022's "one policy"): the
@@ -821,9 +829,10 @@ impl Host {
     /// a week can pass while the Host stays open; the scan itself is daily,
     /// which is the shortest rhythm any check runs at (ADR-0038 §5).
     ///
-    /// The jobs are taken under the change lock and run outside it: the caller
-    /// resolves them with the returned view and no lock held (ADR-0022).
-    pub(crate) fn begin_drain(&mut self) -> (Vec<Job>, HostView) {
+    /// The candidates and jobs are taken under the change lock and run outside
+    /// it: the caller resolves them with the returned view and no lock held
+    /// (ADR-0022).
+    pub(crate) fn begin_drain(&mut self) -> (Vec<(String, String)>, Vec<Job>, HostView) {
         let now = self.clock.now_millis();
         if self
             .read_ahead_scanned_at
@@ -833,7 +842,77 @@ impl Host {
             self.read_ahead_scanned_at = Some(now);
         }
 
-        (self.take_jobs(), self.view())
+        let candidates = self.take_watch_migration_candidates();
+        (candidates, self.take_jobs(), self.view())
+    }
+
+    /// The live Watch progress slice (used by `HostDoor::migrate_watch`).
+    pub(crate) fn state_watch(&self) -> &[WatchProgress] {
+        self.state.watch()
+    }
+
+    /// Take the legacy Watch progress candidates when a migration pass is
+    /// pending, clearing the flag so a second drain does not repeat the pass.
+    pub(crate) fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
+        if !self.watch_migration_pending {
+            return Vec::new();
+        }
+        self.watch_migration_pending = false;
+        watch_migrate::candidates(self.state.watch())
+    }
+
+    /// Re-read live Watch progress under the change lock, atomically replace
+    /// migrated rows in the store, and answer whether Continue watching changed.
+    ///
+    /// If the store refuses the transaction, in-memory state is left untouched
+    /// and no Snapshot is owed.
+    pub(crate) fn commit_watch_migration(&mut self) -> bool {
+        let skip = self
+            .state
+            .playback()
+            .chosen()
+            .map(|chosen| &chosen.now_playing.video);
+        let plan = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            watch_migrate::plan_migration(
+                self.state.watch(),
+                links.as_slice(),
+                titles.cached(),
+                skip,
+            )
+        };
+        if plan.is_empty() {
+            return false;
+        }
+        if let Err(error) = self.store.replace_watch_progress(&plan.remove, &plan.write) {
+            tracing::warn!(%error, "could not persist migrated Watch progress; leaving state unchanged");
+            return false;
+        }
+        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let before = crate::progress::continue_watching(self.state.watch(), titles.cached());
+        self.state.apply_watch_migration(&plan);
+        let after = crate::progress::continue_watching(self.state.watch(), titles.cached());
+        before != after
+    }
+
+    /// Run one Watch progress migration pass inline, returning a Snapshot only
+    /// when Continue watching changed (#418).
+    ///
+    /// The windowed Host runs this through [`crate::HostDoor::drain`] or
+    /// [`crate::HostDoor::migrate_watch`] so link lookups happen off the
+    /// change lock; this inline form is for tests and direct callers.
+    pub fn migrate_watch(&mut self) -> Option<Snapshot> {
+        self.watch_migration_pending = false;
+        let candidates = watch_migrate::candidates(self.state.watch());
+        if candidates.is_empty() {
+            return None;
+        }
+        self.view().resolve_watch_links(&candidates);
+        self.commit_watch_migration().then(|| self.cache_changed())
     }
 
     /// Run every background job waiting, a bounded fan-out at a time, and
@@ -842,18 +921,31 @@ impl Host {
     /// The shell's worker thread drains through [`crate::HostDoor::drain`],
     /// which takes its jobs from [`Host::begin_drain`] and runs them with the
     /// change lock released; this inline form exists for tests and for a caller
-    /// that already owns the Host. A read that changed a kept Title publishes
-    /// the Snapshot that moves Continue watching, once for the whole drain
-    /// (#277, ADR-0038 §3).
+    /// that already owns the Host. A read that changed a kept Title — or a
+    /// Watch progress migration that moved Continue watching — publishes the
+    /// Snapshot once for the whole drain (#277, #418, ADR-0038 §3).
     pub fn drain(&mut self) -> Drained {
-        let (jobs, view) = self.begin_drain();
-        if jobs.is_empty() {
+        let (candidates, jobs, view) = self.begin_drain();
+        if candidates.is_empty() && jobs.is_empty() {
             return Drained::nothing();
         }
-        let (ran, changed) = view.drain(jobs);
+        let resolved_links = !candidates.is_empty();
+        if resolved_links {
+            view.resolve_watch_links(&candidates);
+        }
+        let (ran, jobs_changed) = if jobs.is_empty() {
+            (0, false)
+        } else {
+            view.drain(jobs)
+        };
+        let migrated_changed = if resolved_links {
+            self.commit_watch_migration()
+        } else {
+            false
+        };
         Drained {
             ran,
-            snapshot: changed.then(|| self.cache_changed()),
+            snapshot: (migrated_changed || jobs_changed).then(|| self.cache_changed()),
         }
     }
 
@@ -916,6 +1008,10 @@ impl Host {
         };
         let signing_in = matches!(change, Change::SignInStremio { .. });
         let signing_out = matches!(change, Change::SignOutStremio);
+        let retry_watch_migration = matches!(
+            change,
+            Change::SetTmdbKey { .. } | Change::SetArmEnabled(true)
+        );
         let account_changed = matches!(
             change,
             Change::SignInStremio { .. } | Change::SignOutStremio
@@ -953,6 +1049,9 @@ impl Host {
 
         self.state = next;
         self.revision += 1;
+        if retry_watch_migration && watch_migrate::has_candidates(self.state.watch()) {
+            self.watch_migration_pending = true;
+        }
         self.note_idle();
         self.settle_countdown(countdown);
         if account_changed {
