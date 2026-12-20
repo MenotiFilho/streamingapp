@@ -347,10 +347,6 @@ impl State {
                 // the non-secret store is left behind by this.
                 Persist::Nothing
             }
-            Change::ClearTmdbKey => {
-                self.protection.tmdb_held = false;
-                Persist::Nothing
-            }
             Change::SignInStremio { backend } => {
                 self.protection = Protection {
                     backend,
@@ -639,7 +635,6 @@ pub(crate) enum Change {
     SetTmdbKey {
         backend: SecretBackend,
     },
-    ClearTmdbKey,
     /// A Stremio account was signed in to: the `authKey` is in the secret store
     /// and what reaches state is only where that store is.
     SignInStremio {
