@@ -84,6 +84,24 @@ describe("Marquee Library watched & progress marks and empty states", () => {
     const show = entry({ id: "tt0903747", type: "series", position: 1200, duration: 2400 });
 
     expect(libraryEntryWatched(film, [resume()])).toBe(true);
+    expect(
+      libraryEntryWatched(film, [
+        resume({
+          video: { ...resume().video, id: "tmdb:603" },
+          title: { ...resume().title, addon: null, id: "tmdb:603" },
+          aliases: ["tt0133093"],
+        }),
+      ]),
+    ).toBe(true);
+    expect(
+      libraryEntryWatched(film, [
+        resume({
+          video: { ...resume().video, id: "tmdb:603" },
+          title: { ...resume().title, addon: null, id: "tmdb:603", type: "series" },
+          aliases: ["tt0133093"],
+        }),
+      ]),
+    ).toBe(false);
     expect(libraryEntryWatched(show, [resume({ title: { ...resume().title, id: "tt0903747", type: "series" } })])).toBe(
       false,
     );

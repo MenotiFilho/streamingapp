@@ -25,9 +25,11 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use serde_json::{json, Map, Value};
 
+use crate::meta::{self, Video};
 use crate::progress::{finished, WatchProgress};
 use crate::request::VideoRef;
 use crate::stremio::SyncError;
+use crate::tmdb::{self, TmdbId};
 
 /// The most of a decompressed bitfield the Host will read: thirty-two thousand
 /// episodes, which is no series.
@@ -208,12 +210,12 @@ impl RemoteItem {
         Ok(Self { raw })
     }
 
-    /// A library item for a Title the account has never held.
-    fn created(latest: &WatchProgress, now: i64) -> Self {
+    /// A library item for a Title the account has never held, under `id`.
+    fn created_with_id(latest: &WatchProgress, id: &str, now: i64) -> Self {
         let stamp = iso_from_millis(now);
         Self {
             raw: json!({
-                "_id": latest.title.id(),
+                "_id": id,
                 "name": latest.title.name(),
                 "type": latest.title.r#type(),
                 "poster": latest.title.poster().unwrap_or(""),
@@ -353,15 +355,16 @@ impl RemoteItem {
             .expect("the state was just made an object")
     }
 
-    /// Place the account's position at `entry`, as the Host last had it.
-    fn place(&mut self, entry: &WatchProgress) {
+    /// Place the account's position at `entry`, using `video_id` as the
+    /// account's spelling for the Video.
+    fn place_video(&mut self, video_id: &str, entry: &WatchProgress) {
         let key = if self.raw["state"].get("videoId").is_some() {
             "videoId"
         } else {
             "video_id"
         };
         let state = self.state();
-        state.insert(key.to_owned(), json!(entry.video.id));
+        state.insert(key.to_owned(), json!(video_id));
         state.insert(
             "timeOffset".to_owned(),
             json!(entry.position.map_or(0, seconds_to_millis)),
@@ -404,6 +407,111 @@ pub struct Merged {
     pub remote: Option<RemoteItem>,
 }
 
+/// Respell a Title's Videos into the Stremio account's `{imdb}:{s}:{e}` form.
+///
+/// Uses each Video's `(season, episode)` numbers rather than any Addon's id
+/// spelling so a TMDB Title's Video order needs no source Addon. A `tmdb:`
+/// Video with no season/episode numbers is dropped so `tmdb:` never enters a
+/// watched bitfield or its anchor.
+pub(crate) fn respell_order(account_id: &str, videos: &[Video]) -> Vec<String> {
+    videos
+        .iter()
+        .filter_map(|video| match (video.season, video.episode) {
+            (Some(season), Some(episode)) => Some(format!("{account_id}:{season}:{episode}")),
+            _ if !video.id.starts_with("tmdb:") => Some(video.id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Convert a local Video id to the account's spelling (`tt...` or `tt...:s:e`).
+///
+/// Returns `None` if the id cannot be spelled without leaking a `tmdb:` prefix.
+pub(crate) fn to_remote_video(
+    local_title_id: &str,
+    account_id: &str,
+    local_video_id: &str,
+    is_movie: bool,
+) -> Option<String> {
+    if local_title_id
+        .strip_prefix("tmdb:")
+        .and_then(TmdbId::parse)
+        .is_some()
+    {
+        if is_movie {
+            Some(account_id.to_owned())
+        } else {
+            meta::episode_of(local_video_id)
+                .map(|(_, season, episode)| format!("{account_id}:{season}:{episode}"))
+        }
+    } else if local_video_id.starts_with("tmdb:") {
+        None
+    } else {
+        Some(local_video_id.to_owned())
+    }
+}
+
+/// Convert an account Video id (`tt...` or `tt...:s:e`) to the local Title's
+/// spelling (`tmdb:<id>` / `tmdb:<id>:<s>:<e>` for a TMDB Title, or untouched
+/// for an unmapped Title).
+pub(crate) fn to_local_video(
+    local_title_id: &str,
+    remote_video_id: &str,
+    is_movie: bool,
+) -> Option<String> {
+    if let Some(tmdb_id) = local_title_id.strip_prefix("tmdb:").and_then(TmdbId::parse) {
+        if is_movie {
+            Some(tmdb::video_spelling(tmdb_id, None))
+        } else {
+            meta::episode_of(remote_video_id)
+                .map(|(_, season, episode)| tmdb::video_spelling(tmdb_id, Some((season, episode))))
+        }
+    } else {
+        Some(remote_video_id.to_owned())
+    }
+}
+
+/// Whether a library item is safe to write to a Stremio account: never a
+/// `tmdb:` title id, `video_id`, or watched bitfield anchor.
+pub(crate) fn is_account_safe(item: &RemoteItem) -> bool {
+    if item.id().starts_with("tmdb:") {
+        return false;
+    }
+    if item.video_id().is_some_and(|id| id.starts_with("tmdb:")) {
+        return false;
+    }
+    if item
+        .raw
+        .get("state")
+        .and_then(|state| state.get("watched"))
+        .and_then(Value::as_str)
+        .is_some_and(|field| field.starts_with("tmdb:"))
+    {
+        return false;
+    }
+    true
+}
+
+/// Merge one Title's Watch progress with the account's library item for it,
+/// mapping between the Host's Title identity (e.g. `tmdb:1396`) and the
+/// account's IMDb identity (`account_id`, e.g. `tt0903747`).
+///
+/// A non-IMDb `account_id` is refused without writing anything so no `tmdb:` id
+/// can ever reach the account. `order`, when provided, must already be in the
+/// account's spelling (`tt...:s:e`, via [`respell_order`]).
+pub fn merge_for_account(
+    local: &[WatchProgress],
+    remote: Option<&RemoteItem>,
+    order: Option<&[String]>,
+    account_id: &str,
+    now: i64,
+) -> Merged {
+    if !tmdb::is_imdb_id(account_id) {
+        return Merged::default();
+    }
+    merge_inner(local, remote, order, Some(account_id), now)
+}
+
 /// Merge one Title's Watch progress with the account's library item for it.
 ///
 /// - `local` is every entry the Host has in the Title; with none, there is no
@@ -425,75 +533,115 @@ pub fn merge(
     order: Option<&[String]>,
     now: i64,
 ) -> Merged {
+    merge_inner(local, remote, order, None, now)
+}
+
+fn merge_inner(
+    local: &[WatchProgress],
+    remote: Option<&RemoteItem>,
+    order: Option<&[String]>,
+    account_id: Option<&str>,
+    now: i64,
+) -> Merged {
     let Some(latest) = local.iter().max_by_key(|entry| entry.updated_at) else {
         return Merged::default();
     };
+    let local_title_id = latest.title.id();
+    let remote_title_id = account_id.unwrap_or(local_title_id);
+    let movie = latest.title.r#type() == "movie";
+    let map_to_local = |remote_video_id: &str| -> Option<String> {
+        match account_id {
+            Some(_) => to_local_video(local_title_id, remote_video_id, movie),
+            None => Some(remote_video_id.to_owned()),
+        }
+    };
+    let map_to_remote = |local_video_id: &str| -> Option<String> {
+        match account_id {
+            Some(id) => to_remote_video(local_title_id, id, local_video_id, movie),
+            None => Some(local_video_id.to_owned()),
+        }
+    };
+
     let remote_time = remote.and_then(RemoteItem::mtime).unwrap_or(0);
     let mut entries = local.to_vec();
     let mut changed: Vec<usize> = Vec::new();
 
     // The account's position, pulled in where it is newer than the Host's.
-    if let (Some(remote), Some(video_id)) = (remote, remote.and_then(RemoteItem::video_id)) {
-        let held = entries.iter().position(|entry| entry.video.id == video_id);
-        let newer = held.is_none_or(|at| remote_time > entries[at].updated_at);
-        let position = remote.offset_seconds();
-        let duration = remote.duration_seconds();
+    if let (Some(remote), Some(remote_video_id)) = (remote, remote.and_then(RemoteItem::video_id)) {
+        if let Some(video_id) = map_to_local(remote_video_id) {
+            let held = entries.iter().position(|entry| entry.video.id == video_id);
+            let newer = held.is_none_or(|at| remote_time > entries[at].updated_at);
+            let position = remote.offset_seconds();
+            let duration = remote.duration_seconds();
 
-        if newer {
-            match held {
-                Some(at) => {
-                    let entry = &mut entries[at];
-                    if differs(entry.position, position) || differs(entry.duration, duration) {
-                        entry.position = position;
-                        entry.duration = duration.or(entry.duration);
-                        entry.watched |= position
-                            .zip(entry.duration)
-                            .is_some_and(|(at, of)| finished(at, of));
-                        entry.updated_at = remote_time;
-                        changed.push(at);
+            if newer {
+                match held {
+                    Some(at) => {
+                        let entry = &mut entries[at];
+                        if differs(entry.position, position) || differs(entry.duration, duration) {
+                            entry.position = position;
+                            entry.duration = duration.or(entry.duration);
+                            entry.watched |= position
+                                .zip(entry.duration)
+                                .is_some_and(|(at, of)| finished(at, of));
+                            entry.updated_at = remote_time;
+                            changed.push(at);
+                        }
                     }
-                }
-                None => {
-                    if let Ok(video) = VideoRef::parse(&latest.video.r#type, video_id) {
-                        let mut entry = WatchProgress::starting(
-                            video,
-                            latest.title.clone(),
-                            position,
-                            remote_time,
-                        );
-                        entry.duration = duration;
-                        entry.watched = position
-                            .zip(duration)
-                            .is_some_and(|(at, of)| finished(at, of));
-                        entries.push(entry);
-                        changed.push(entries.len() - 1);
+                    None => {
+                        if let Ok(video) = VideoRef::parse(&latest.video.r#type, &video_id) {
+                            let mut entry = WatchProgress::starting(
+                                video,
+                                latest.title.clone(),
+                                position,
+                                remote_time,
+                            );
+                            entry.duration = duration;
+                            entry.watched = position
+                                .zip(duration)
+                                .is_some_and(|(at, of)| finished(at, of));
+                            entries.push(entry);
+                            changed.push(entries.len() - 1);
+                        }
                     }
                 }
             }
         }
     }
 
+    let latest_remote_video = map_to_remote(&latest.video.id);
+    if remote.is_none() && latest_remote_video.is_none() {
+        changed.sort_unstable();
+        changed.dedup();
+        return Merged {
+            local: changed.into_iter().map(|at| entries[at].clone()).collect(),
+            remote: None,
+        };
+    }
+
     let mut item = remote
         .cloned()
-        .unwrap_or_else(|| RemoteItem::created(latest, now));
+        .unwrap_or_else(|| RemoteItem::created_with_id(latest, remote_title_id, now));
     let mut dirty = remote.is_none();
 
     // The Host's most recent position, pushed where it is newer than the
-    // account's. Judged on the entry as it was *before* the pull above: a pull
-    // is for a Video the account wrote later than the Host, and a push is for
-    // one the Host wrote later than the account, so they never name one Video.
-    if latest.updated_at > remote_time {
-        let same = item.video_id() == Some(latest.video.id.as_str())
-            && !differs(item.offset_seconds(), latest.position)
-            && !differs(item.duration_seconds(), latest.duration);
-        if !same {
-            item.place(latest);
-            dirty = true;
+    // account's (or when creating a new item on the account). Judged on the
+    // entry as it was *before* the pull above: a pull is for a Video the
+    // account wrote later than the Host, and a push is for one the Host wrote
+    // later than the account, so they never name one Video.
+    if remote.is_none() || latest.updated_at > remote_time {
+        if let Some(remote_vid) = latest_remote_video.as_deref() {
+            let same = item.video_id() == Some(remote_vid)
+                && !differs(item.offset_seconds(), latest.position)
+                && !differs(item.duration_seconds(), latest.duration);
+            if !same {
+                item.place_video(remote_vid, latest);
+                dirty = true;
+            }
         }
     }
 
     // What is watched: the union, in both directions.
-    let movie = latest.title.r#type() == "movie";
     if movie {
         let watched = entries.iter().any(|entry| entry.watched);
         if item.times_watched() > 0 && !watched {
@@ -511,8 +659,13 @@ pub fn merge(
             .map(|field| field.resolve(order))
             .unwrap_or_else(|| vec![false; order.len()]);
 
-        for (index, video) in order.iter().enumerate() {
-            let held = entries.iter().position(|entry| entry.video.id == *video);
+        for (index, remote_ep_id) in order.iter().enumerate() {
+            let Some(local_ep_id) = map_to_local(remote_ep_id) else {
+                continue;
+            };
+            let held = entries
+                .iter()
+                .position(|entry| entry.video.id == local_ep_id);
             if let Some(at) = held {
                 if on_account[index] && !entries[at].watched {
                     entries[at].watched = true;
@@ -524,11 +677,13 @@ pub fn merge(
         let union: Vec<bool> = order
             .iter()
             .enumerate()
-            .map(|(index, video)| {
+            .map(|(index, remote_ep_id)| {
                 on_account[index]
-                    || entries
-                        .iter()
-                        .any(|entry| entry.video.id == *video && entry.watched)
+                    || map_to_local(remote_ep_id).is_some_and(|local_ep_id| {
+                        entries
+                            .iter()
+                            .any(|entry| entry.video.id == local_ep_id && entry.watched)
+                    })
             })
             .collect();
         if union != on_account {
@@ -543,9 +698,13 @@ pub fn merge(
         item.touch(now);
     }
 
+    let remote_out = dirty
+        .then_some(item)
+        .filter(|candidate| account_id.is_none() || is_account_safe(candidate));
+
     Merged {
         local: changed.into_iter().map(|at| entries[at].clone()).collect(),
-        remote: dirty.then_some(item),
+        remote: remote_out,
     }
 }
 
@@ -1007,5 +1166,187 @@ mod tests {
     fn a_library_item_with_no_id_is_not_one() {
         assert!(RemoteItem::parse(json!({ "name": "x" })).is_err());
         assert!(RemoteItem::parse(json!("x")).is_err());
+    }
+
+    fn tmdb_stub(kind: &str, id: &str) -> TitleStub {
+        TitleStub::parse(&TitleCard {
+            addon: None,
+            id: id.to_owned(),
+            r#type: kind.to_owned(),
+            name: "Breaking Bad".to_owned(),
+            poster: None,
+            background: None,
+            logo: None,
+        })
+        .expect("a TMDB card")
+    }
+
+    fn tmdb_episode(
+        season: u32,
+        number: u32,
+        position: f64,
+        watched: bool,
+        at: i64,
+    ) -> WatchProgress {
+        let id = format!("tmdb:1396:{season}:{number}");
+        WatchProgress {
+            video: VideoRef::parse("series", &id).expect("a TMDB Video"),
+            title: tmdb_stub("series", "tmdb:1396"),
+            position: Some(position),
+            duration: Some(2820.0),
+            watched,
+            stream_addon: None,
+            binge_group: None,
+            updated_at: at,
+        }
+    }
+
+    fn tmdb_movie(position: f64, watched: bool, at: i64) -> WatchProgress {
+        WatchProgress {
+            video: VideoRef::parse("movie", "tmdb:603").expect("a TMDB film"),
+            title: tmdb_stub("movie", "tmdb:603"),
+            position: Some(position),
+            duration: Some(8160.0),
+            watched,
+            stream_addon: None,
+            binge_group: None,
+            updated_at: at,
+        }
+    }
+
+    #[test]
+    fn respell_order_uses_season_and_episode_and_drops_unnumbered_tmdb_videos() {
+        let video = |id: &str, season: Option<u32>, episode: Option<u32>| Video {
+            id: id.to_owned(),
+            name: None,
+            season,
+            episode,
+            thumbnail: None,
+            air_date: None,
+            description: None,
+        };
+        let videos = vec![
+            video("tmdb:1396:1:1", Some(1), Some(1)),
+            video("tmdb:1396:1:2", Some(1), Some(2)),
+            video("tmdb:1396:unnumbered", None, None),
+            video("tmdb:1396:0:1", Some(0), Some(1)),
+        ];
+
+        assert_eq!(
+            respell_order("tt0903747", &videos),
+            vec!["tt0903747:1:1", "tt0903747:1:2", "tt0903747:0:1"]
+        );
+    }
+
+    #[test]
+    fn merge_for_account_maps_tmdb_film_both_directions_under_imdb_id() {
+        let local = [tmdb_movie(300.0, false, 1_000)];
+        let remote = RemoteItem::parse(json!({
+            "_id": "tt0133093", "type": "movie", "_mtime": iso_from_millis(5_000),
+            "state": { "video_id": "tt0133093", "timeOffset": 900_000,
+                       "duration": 8_160_000, "timesWatched": 1 }
+        }))
+        .expect("a library item");
+
+        let pulled = merge_for_account(&local, Some(&remote), None, "tt0133093", 9_000);
+        assert_eq!(pulled.local.len(), 1);
+        assert_eq!(pulled.local[0].video.id, "tmdb:603");
+        assert_eq!(pulled.local[0].title.id(), "tmdb:603");
+        assert_eq!(pulled.local[0].position, Some(900.0));
+        assert!(pulled.local[0].watched);
+        assert_eq!(pulled.remote, None);
+
+        let local_newer = [tmdb_movie(1500.0, true, 8_000)];
+        let pushed = merge_for_account(&local_newer, None, None, "tt0133093", 9_000)
+            .remote
+            .expect("created item");
+        assert_eq!(pushed.id(), "tt0133093");
+        assert_eq!(pushed.video_id(), Some("tt0133093"));
+        assert_eq!(pushed.offset_seconds(), Some(1500.0));
+        assert_eq!(pushed.times_watched(), 1);
+        assert!(is_account_safe(&pushed));
+    }
+
+    #[test]
+    fn merge_for_account_maps_tmdb_series_and_realigns_watched_bitfield() {
+        let tmdb_order: Vec<String> = ["1:1", "1:2", "1:3", "2:1", "0:1"]
+            .iter()
+            .map(|ep| format!("tt0903747:{ep}"))
+            .collect();
+        let cinemeta_order: Vec<String> = ["0:1", "1:1", "1:2", "1:3", "2:1"]
+            .iter()
+            .map(|ep| format!("tt0903747:{ep}"))
+            .collect();
+        let remote_flags = vec![false, true, false, false, false];
+        let remote = RemoteItem::parse(json!({
+            "_id": "tt0903747", "name": "Breaking Bad", "type": "series",
+            "removed": false, "temp": false, "_mtime": iso_from_millis(5_000),
+            "state": {
+                "video_id": "tt0903747:1:2", "timeOffset": 600_000, "duration": 2_820_000,
+                "watched": WatchedField::from_flags(&remote_flags, &cinemeta_order).encode(),
+            }
+        }))
+        .expect("a library item");
+
+        // Local finished 1:3 (newer) and has 1:1 unwatched; remote watched 1:1 and played 1:2.
+        let local = [
+            tmdb_episode(1, 1, 100.0, false, 1_000),
+            tmdb_episode(1, 3, 2810.0, true, 8_000),
+        ];
+
+        let merged =
+            merge_for_account(&local, Some(&remote), Some(&tmdb_order), "tt0903747", 9_000);
+
+        // Remote 1:2 position picked up as tmdb:1396:1:2; remote 1:1 marked watched locally.
+        let pulled_1_1 = merged
+            .local
+            .iter()
+            .find(|entry| entry.video.id == "tmdb:1396:1:1")
+            .expect("1:1 marked watched");
+        assert!(pulled_1_1.watched);
+        let pulled_1_2 = merged
+            .local
+            .iter()
+            .find(|entry| entry.video.id == "tmdb:1396:1:2")
+            .expect("1:2 pulled in as tmdb spelling");
+        assert_eq!(pulled_1_2.position, Some(600.0));
+        assert_eq!(pulled_1_2.title.id(), "tmdb:1396");
+
+        // Pushed item keeps tt0903747, writes tt0903747:1:3, and unions watched bitfield.
+        let pushed = merged.remote.expect("local 1:3 is newer");
+        assert_eq!(pushed.id(), "tt0903747");
+        assert_eq!(pushed.video_id(), Some("tt0903747:1:3"));
+        assert!(is_account_safe(&pushed));
+        let pushed_flags = pushed.watched().expect("a field").resolve(&tmdb_order);
+        assert_eq!(pushed_flags, vec![true, false, true, false, false]);
+    }
+
+    #[test]
+    fn merge_for_account_refuses_non_imdb_ids_and_never_writes_tmdb() {
+        let local = [tmdb_movie(100.0, false, 5_000)];
+        assert_eq!(
+            merge_for_account(&local, None, None, "tmdb:603", 9_000),
+            Merged::default()
+        );
+        assert_eq!(
+            merge_for_account(&local, None, None, "kitsu:12", 9_000),
+            Merged::default()
+        );
+
+        let bad_series_video = WatchProgress {
+            video: VideoRef::parse("series", "tmdb:1396:unnumbered").expect("a Video"),
+            title: tmdb_stub("series", "tmdb:1396"),
+            position: Some(100.0),
+            duration: Some(2820.0),
+            watched: false,
+            stream_addon: None,
+            binge_group: None,
+            updated_at: 5_000,
+        };
+        assert_eq!(
+            merge_for_account(&[bad_series_video], None, None, "tt0903747", 9_000),
+            Merged::default(),
+            "an unspellable tmdb series video id must not create an account item"
+        );
     }
 }
