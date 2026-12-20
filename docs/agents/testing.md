@@ -44,7 +44,7 @@ cutover to Marquee (#365) cleared it, and a later redesign clears it again:
   mounts from a Snapshot, first focus lands, Back restores, and one failure or
   empty path is drawn.
 - **Title and Streams**: facts and Play; Streams grouped by Addon with verbatim
-  badges, filename, warnings and unplayable marks; focus and back restored.
+  badges and filename, every candidate listed and pressable; focus and back restored.
 - **The OSD**: the deep suite, re-pointed.
 - **One journey**: Home → Title → Streams → play → OSD → Stop → Title, with
   focus restored where it was left.

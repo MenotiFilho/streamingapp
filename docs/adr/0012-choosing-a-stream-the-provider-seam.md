@@ -1,5 +1,19 @@
 # Choosing a Stream: the Provider seam, the Addon's own words, and one location
 
+> **Amended 2026-12-20 (#410).** Nothing is marked, hidden or warned about any
+> more. The owner's rule is that a Stream turns out invalid only when it is
+> tried: the list shows every candidate the Addon answered, the Host refuses a
+> bad one on press with `ActionError::Unplayable` and the words saying why, and
+> the list stays as it was. So `warnings` stay on the wire as the Addon's own
+> hints but no client draws them, and the **client-side playability check**
+> (`playableDirectUrl`, the "Not playable" note) is gone. The one rejection
+> below that changed: a single-location object whose shape this Host cannot
+> play — a YouTube id, an external page, a Usenet or archive location — **is now
+> listed** as `Playback::Unsupported { location }` and refused on press, where
+> the text below rejected listing `externalUrl` objects. A candidate with no
+> location, or with several, is still dropped, because there is nothing to name.
+
+
 Ticket #26 ("Choose a Stream") is the third question the Action surface answers,
 after browsing (#23) and opening a Title (#24), and the first whose answer is
 about something that could be *played* rather than looked at. ADR-0010 said a
