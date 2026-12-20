@@ -183,7 +183,7 @@ describe("Search on Remote", () => {
     expect(host.actions).toEqual([]);
   });
 
-  test("queries search_catalogs plus TMDB Movies and Series rows with Read on", async () => {
+  test("queries search_catalogs plus TMDB Movies and Series rows with More", async () => {
     const { host, pushes } = mount({
       snapshot: WITH_KEY,
       respond: (action: Action): Response => {
@@ -230,6 +230,7 @@ describe("Search on Remote", () => {
     expect(await screen.findByTestId("search-card-cinemeta-tt1")).toBeInTheDocument();
     const movieCard = await screen.findByTestId("search-card-movie-tmdb:1");
     expect(await screen.findByTestId("search-card-series-tmdb:s1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Read on" })).toBeNull();
 
     fireEvent.click(movieCard);
     expect(pushes).toEqual([
@@ -237,9 +238,86 @@ describe("Search on Remote", () => {
     ]);
 
     const moviesRow = screen.getByTestId("remote-search-row-movie");
-    fireEvent.click(within(moviesRow).getByRole("button", { name: "Read on" }));
+    fireEvent.click(within(moviesRow).getByTestId("more-card-movie"));
     expect(await screen.findByTestId("search-card-movie-tmdb:2")).toBeInTheDocument();
     expect(host.asked("search")).toHaveLength(3);
+  });
+
+  test("Addon Search row reveals held cards with no Action and drops More when exhausted", async () => {
+    const many = Array.from({ length: 24 }, (_, index) => hit(`tt${index}`, `Matrix ${index}`));
+    const { host } = mount({
+      snapshot: WITH_KEY,
+      respond: (action: Action): Response =>
+        action.type === "search_catalogs"
+          ? { snapshots: [], answer: { catalogs: [catalogRow(many)] } }
+          : { snapshots: [], answer: null },
+    });
+
+    await submitQuery("Matrix");
+    const row = await screen.findByTestId("search-row-cinemeta/movie/top");
+    expect(within(row).getByTestId("search-card-cinemeta-tt19")).toBeInTheDocument();
+    expect(within(row).queryByTestId("search-card-cinemeta-tt20")).toBeNull();
+
+    fireEvent.click(within(row).getByTestId("more-card-cinemeta/movie/top"));
+    expect(host.asked("search_catalogs")).toHaveLength(1);
+    expect(within(row).getByTestId("search-card-cinemeta-tt23")).toBeInTheDocument();
+    expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull();
+  });
+
+  test("TMDB Search row turns Try again on failure and drops More on an empty page", async () => {
+    let releasePage: (value: Response) => void = () => undefined;
+    const { host } = mount({
+      snapshot: WITH_KEY,
+      respond: (action: Action): Response | Promise<Response> => {
+        if (action.type === "search_catalogs") {
+          return { snapshots: [], answer: { catalogs: [] } };
+        }
+        if (action.type === "search" && action.kind === "movie") {
+          if (action.page === 1) {
+            return {
+              snapshots: [],
+              answer: {
+                search: { type: "movie", sent: 1, metas: [hit("tmdb:1", "The Matrix", "movie")], failure: null },
+              },
+            };
+          }
+          return new Promise<Response>((resolve) => {
+            releasePage = resolve;
+          });
+        }
+        return {
+          snapshots: [],
+          answer: { search: { type: "series", sent: 0, metas: [], failure: null } },
+        };
+      },
+    });
+
+    await submitQuery("Matrix");
+    const moviesRow = await screen.findByTestId("remote-search-row-movie");
+    const more = within(moviesRow).getByTestId("more-card-movie");
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(more);
+    expect(host.asked("search").filter((a) => a.kind === "movie" && a.page === 2)).toHaveLength(1);
+
+    await act(async () => {
+      releasePage({
+        snapshots: [],
+        answer: {
+          search: { type: "movie", sent: 0, metas: [], failure: { kind: "tmdb", detail: "503" } },
+        },
+      });
+    });
+    expect(more).toHaveTextContent("Try again");
+
+    fireEvent.click(more);
+    await act(async () => {
+      releasePage({
+        snapshots: [],
+        answer: { search: { type: "movie", sent: 0, metas: [], failure: null } },
+      });
+    });
+    await waitFor(() => expect(within(moviesRow).queryByTestId("more-card-movie")).toBeNull());
   });
 
   test("draws PhoneAddonNotice on catalog failure and retries cleanly on Try again", async () => {
@@ -372,7 +450,7 @@ describe("Search on Remote", () => {
       await screen.findByTestId("search-card-movie-tmdb:1");
 
       const moviesRow = screen.getByTestId("remote-search-row-movie");
-      fireEvent.click(within(moviesRow).getByRole("button", { name: "Read on" }));
+      fireEvent.click(within(moviesRow).getByTestId("more-card-movie"));
       await screen.findByTestId("search-card-movie-tmdb:2");
 
       const moviePage1Asks = host

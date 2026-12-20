@@ -406,5 +406,87 @@ describe("Home at hand scale", () => {
 
     const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
     expect(within(row).getByText("No Titles answered from this Catalog.")).toBeInTheDocument();
+    expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull();
+  });
+
+  test("More reveals held cards with no Action, then pages with skip, turns Try again on failure, and disappears when done", async () => {
+    const PAGEABLE: AddonCatalog = {
+      type: "movie",
+      id: "top",
+      name: "Popular",
+      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 0 }],
+    };
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => meta(`tt${from + index}`, `Title ${from + index}`));
+    let pageCalls = 0;
+    let releasePage: (value: Response) => void = () => undefined;
+    const { host } = mount({
+      snapshot: { ...SNAPSHOT, addons: [{ ...CINEMETA, catalogs: [PAGEABLE] }] },
+      respond: (action: Action) => {
+        if (action.type !== "browse_catalog") {
+          return { snapshots: [], answer: null };
+        }
+        pageCalls += 1;
+        if (pageCalls === 1) {
+          return ok([rowOf(many(0, 25))]);
+        }
+        return new Promise<Response>((resolve) => {
+          releasePage = resolve;
+        });
+      },
+    });
+
+    const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
+    expect(within(row).getByTestId("card-cinemeta-tt19")).toBeInTheDocument();
+    expect(within(row).queryByTestId("card-cinemeta-tt20")).toBeNull();
+
+    // First press reveals the 5 held cards without sending an Action.
+    const more = within(row).getByTestId("more-card-cinemeta/movie/top");
+    fireEvent.click(more);
+    expect(host.asked("browse_catalog")).toHaveLength(1);
+    expect(within(row).getByTestId("card-cinemeta-tt24")).toBeInTheDocument();
+
+    // Second press asks skip=25, stays busy and ignores a duplicate press.
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-busy", "true");
+    expect(more).toHaveTextContent("Reading…");
+    fireEvent.click(more);
+    expect(host.asked("browse_catalog")).toHaveLength(2);
+    expect(host.asked("browse_catalog")[1]).toMatchObject({
+      type: "browse_catalog",
+      extra: [{ name: "skip", value: "25" }],
+    });
+
+    // Fail the page: card becomes Try again and keeps the 25 cards.
+    await act(async () => {
+      releasePage(ok([{ ...rowOf([]), failure: { kind: "fetch", detail: "down" } }]));
+    });
+    expect(more).toHaveTextContent("Try again");
+    expect(within(row).getByTestId("card-cinemeta-tt24")).toBeInTheDocument();
+
+    // Retry returns 3 new cards.
+    fireEvent.click(more);
+    await act(async () => {
+      releasePage(ok([rowOf(many(25, 3))]));
+    });
+    expect(await within(row).findByTestId("card-cinemeta-tt27")).toBeInTheDocument();
+
+    // Next page is empty: More card leaves.
+    fireEvent.click(within(row).getByTestId("more-card-cinemeta/movie/top"));
+    await act(async () => {
+      releasePage(ok([rowOf([], 0)]));
+    });
+    await waitFor(() =>
+      expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull(),
+    );
+  });
+
+  test("a Catalog with no skip and nothing held back draws no More card", async () => {
+    mount({
+      respond: () => ok([rowOf([meta("tt1", "One"), meta("tt2", "Two")])]),
+    });
+
+    const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
+    expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
 
-import { feedMore, type DiscoverFeed, type FeedState } from "./discover";
+import type { DiscoverFeed, FeedState } from "./discover";
 import { SEARCH_KINDS, searchReads, type SearchFeedRead, type SearchKind } from "./search";
 import type { CatalogRow } from "./wire";
 
@@ -60,14 +60,6 @@ export function searchCatalogRowTitles(rows: readonly CatalogRow[]): string[] {
       ? `${kindTitle(row.type)} \u00b7 ${row.name}`
       : kindTitle(row.type),
   );
-}
-
-/**
- * Whether a TMDB row offers **Read on**: it has a next page and no failure,
- * which has its own retry. A page that brought nothing readable still pages on.
- */
-export function searchCanReadOn(feed: DiscoverFeed): boolean {
-  return feedMore(feed) && !feed.failure;
 }
 
 /**

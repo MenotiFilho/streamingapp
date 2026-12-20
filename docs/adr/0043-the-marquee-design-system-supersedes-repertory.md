@@ -159,3 +159,17 @@ reason for the card does not apply to touch.
 
 Rejected: **the card as well**, for the reason above; **a *More* button under the
 grid**, since the grid pages by itself as the end comes into view.
+
+### Rows end in More, 2026-12-20 (#412)
+
+The card that ends a Home or Search row is now **More**, not a second *See all*.
+A press adds twenty cards in place: it first reveals what the Addon already sent
+with no Action, and only then asks the row's next page through the same store and
+Actions the *See all* grid uses. When nothing is left there is no card (Continue
+watching, a keyless Addon search row once shown in full, an exhausted Catalog). A
+failed page turns the card into **Try again** while keeping the cards already
+read. In navigation modality focus lands on the first new card, or on the last
+card when the page comes back empty; a mouse press leaves focus and scroll alone.
+*See all* stays in the row header for the pointer and `Tab`. Search's TMDB row
+loses its separate *Read on* control. One pure decision in `src/core/rowMore.ts`
+drives the rule so the Remote shares it (#413).

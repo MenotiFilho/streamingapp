@@ -3,7 +3,6 @@ import { describe, expect, test } from "vitest";
 import { blankFeed } from "./discover";
 import {
   marqueeSearchPlan,
-  searchCanReadOn,
   searchCatalogRowNote,
   searchCatalogRowTitles,
   searchPromptCopy,
@@ -95,19 +94,5 @@ describe("Marquee Search row titles (render 16)", () => {
         catalogRow({ addon: "other", type: "movie", name: "Popular" }),
       ]),
     ).toEqual(["Movies \u00b7 Popular", "Movies \u00b7 New", "Series", "Movies"]);
-  });
-});
-
-describe("Marquee Search Read on", () => {
-  const read = { ...blankFeed(), page: 1 };
-
-  test("pages on from a page that brought no readable item", () => {
-    expect(searchCanReadOn(read)).toBe(true);
-  });
-
-  test("is not offered before the first page, after the last, or beside a failure", () => {
-    expect(searchCanReadOn(blankFeed())).toBe(false);
-    expect(searchCanReadOn({ ...read, done: true })).toBe(false);
-    expect(searchCanReadOn({ ...read, failure: { kind: "tmdb", detail: "503" } })).toBe(false);
   });
 });

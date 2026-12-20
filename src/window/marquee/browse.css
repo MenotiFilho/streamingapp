@@ -190,11 +190,6 @@
   flex: none;
 }
 
-/* **Read on** ends the track, level with the middle of the posters. */
-.mq-search-read-on {
-  align-self: center;
-}
-
 .mq-search-row-status,
 .mq-search-status {
   margin: var(--mq-space-2) var(--mq-margin-full) 0 var(--mq-margin-rail);

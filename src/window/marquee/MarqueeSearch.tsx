@@ -6,23 +6,23 @@ import {
 } from "react";
 
 import { keyOf } from "../../core/browse";
-import { blankFeed, feedState } from "../../core/discover";
+import { blankFeed, feedMore, feedState } from "../../core/discover";
 import { explain } from "../../core/errors";
 import type { FeedSnapshot } from "../../core/feedStore";
 import { addonLabel } from "../../core/home";
 import {
   marqueeSearchPlan,
-  searchCanReadOn,
   searchCatalogRowNote,
   searchCatalogRowTitles,
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../../core/marqueeSearch";
 import { offersSeeAll } from "../../core/rowGrid";
+import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
 import { queryOf, searchFeedKey, type SearchKind } from "../../core/search";
-import type { MetaPreview } from "../../core/wire";
+import { searchShownKey } from "../../core/shownStore";
+import type { CatalogRow, MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
-import { Button } from "../../kit/Button";
 import { EmptyState } from "../../kit/EmptyState";
 import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
@@ -32,7 +32,8 @@ import { usePreviewData } from "../rehearsal/previewData";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
 import { Carousel } from "../carousel/Carousel";
 import { useRowGridOpener } from "./MarqueeRowGrid";
-import { MarqueeSeeAllCard, MarqueeSeeAllLink } from "./MarqueeSeeAll";
+import { MarqueeMoreCard, useMoreFocus } from "./MarqueeMore";
+import { MarqueeSeeAllLink } from "./MarqueeSeeAll";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
 import "./browse.css";
 
@@ -61,6 +62,11 @@ export function MarqueeSearch() {
   const catalogAnswers = useSyncExternalStore(
     session.searchCatalogs.subscribe,
     session.searchCatalogs.getSnapshot,
+  );
+
+  const shownCounts = useSyncExternalStore(
+    session.searchShown.subscribe,
+    session.searchShown.getSnapshot,
   );
 
   const { draft, query: committed } = view;
@@ -178,84 +184,30 @@ export function MarqueeSearch() {
 
                   {catalogRows?.map((row, index) => {
                     const rowKey = keyOf(row);
-                    const source = addonLabel(snapshot, row.addon);
-                    const note = searchCatalogRowNote(row, committed);
                     const title = catalogTitles[index] ?? row.name;
-                    const rowTitle = `${title} (${source})`;
-                    const openRow = () =>
-                      openGrid(
-                        { kind: "search-catalog", query: committed, rowKey, title },
-                        title,
-                      );
+                    const shownKey = searchShownKey(committed, rowKey);
                     return (
-                      <section
+                      <CatalogSearchRow
                         key={rowKey}
-                        className="mq-search-row"
-                        data-testid={`search-row-${rowKey}`}
-                        data-region={`search-row:${rowKey}`}
-                        data-kind="row"
-                        data-label={rowTitle}
-                      >
-                        <div className="mq-search-row-head">
-                          <RowHeader title={title} source={source} />
-                          {offersSeeAll(row.metas.length) ? (
-                            <MarqueeSeeAllLink
-                              row={rowTitle}
-                              data-testid={`see-all-link-${rowKey}`}
-                              onOpen={openRow}
-                            />
-                          ) : null}
-                        </div>
-
-                        {row.metas.length > 0 ? (
-                          <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
-                            {row.metas.map((meta) => (
-                              <li key={meta.id} className="mq-browse-track-item">
-                                <Poster
-                                  {...lookHintHandlers(look, {
-                                    addon: row.addon,
-                                    type: meta.type,
-                                    id: meta.id,
-                                  })}
-                                  className="mq-browse-card"
-                                  data-testid={`search-card-${row.addon}-${meta.id}`}
-                                  name={meta.name}
-                                  poster={meta.poster}
-                                  watched={watchedFilmKeys.has(
-                                    `${meta.type}:${meta.id}`,
-                                  )}
-                                  onClick={() => openTitle(row.addon, meta)}
-                                />
-                              </li>
-                            ))}
-                            <li key="see-all" className="mq-browse-track-item">
-                              <MarqueeSeeAllCard
-                                shape="poster"
-                                after={row.metas.length}
-                                row={rowTitle}
-                                data-testid={`see-all-card-${rowKey}`}
-                                onOpen={openRow}
-                              />
-                            </li>
-                          </Carousel>
-                        ) : null}
-
-                        {row.failure ? (
-                          <div className="mq-search-row-notice">
-                            <AddonNotice
-                              addon={source}
-                              reason={explain(row.failure)}
-                              pending={catalogLoading}
-                              retryLabel="Search again"
-                              onRetry={() => session.searchCatalogs.retry(committed)}
-                            />
-                          </div>
-                        ) : note ? (
-                          <p className="mq-search-row-status mq-type-caption mq-text-faint">
-                            {note}
-                          </p>
-                        ) : null}
-                      </section>
+                        row={row}
+                        rowKey={rowKey}
+                        title={title}
+                        query={committed}
+                        source={addonLabel(snapshot, row.addon)}
+                        shown={shownCounts.get(shownKey) ?? ROW_MORE_STEP}
+                        pending={catalogLoading}
+                        watchedFilmKeys={watchedFilmKeys}
+                        look={look}
+                        onOpen={(meta) => openTitle(row.addon, meta)}
+                        onRetry={() => session.searchCatalogs.retry(committed)}
+                        onShow={(count) => session.searchShown.set(shownKey, count)}
+                        onSeeAll={() =>
+                          openGrid(
+                            { kind: "search-catalog", query: committed, rowKey, title },
+                            title,
+                          )
+                        }
+                      />
                     );
                   })}
 
@@ -293,6 +245,124 @@ export function MarqueeSearch() {
   );
 }
 
+/** One Addon's Catalog row of a search: it has the one page, shown twenty at a time. */
+function CatalogSearchRow({
+  row,
+  rowKey,
+  title,
+  query,
+  source,
+  shown,
+  pending,
+  watchedFilmKeys,
+  look,
+  onOpen,
+  onRetry,
+  onShow,
+  onSeeAll,
+}: {
+  row: CatalogRow;
+  rowKey: string;
+  title: string;
+  query: string;
+  source: string;
+  shown: number;
+  pending: boolean;
+  watchedFilmKeys: ReadonlySet<string>;
+  look: ReturnType<typeof useLookHints>;
+  onOpen: (meta: MetaPreview) => void;
+  onRetry: () => void;
+  onShow: (count: number) => void;
+  onSeeAll: () => void;
+}) {
+  const note = searchCatalogRowNote(row, query);
+  const rowTitle = `${title} (${source})`;
+  // An Addon's search has no next page: More only shows what it already sent.
+  const reach = {
+    held: row.metas.length,
+    shown,
+    done: true,
+    pageable: false,
+    reading: false,
+    failed: false,
+  };
+  const more = rowMore(reach);
+  const { rowRef, pressed } = useMoreFocus(more);
+  return (
+    <section
+      ref={rowRef}
+      className="mq-search-row"
+      data-testid={`search-row-${rowKey}`}
+      data-region={`search-row:${rowKey}`}
+      data-kind="row"
+      data-label={rowTitle}
+    >
+      <div className="mq-search-row-head">
+        <RowHeader title={title} source={source} />
+        {offersSeeAll(row.metas.length) ? (
+          <MarqueeSeeAllLink
+            row={rowTitle}
+            data-testid={`see-all-link-${rowKey}`}
+            onOpen={onSeeAll}
+          />
+        ) : null}
+      </div>
+
+      {more.visible > 0 ? (
+        <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
+          {row.metas.slice(0, more.visible).map((meta) => (
+            <li key={meta.id} className="mq-browse-track-item">
+              <Poster
+                {...lookHintHandlers(look, {
+                  addon: row.addon,
+                  type: meta.type,
+                  id: meta.id,
+                })}
+                className="mq-browse-card"
+                data-testid={`search-card-${row.addon}-${meta.id}`}
+                name={meta.name}
+                poster={meta.poster}
+                watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
+                onClick={() => onOpen(meta)}
+              />
+            </li>
+          ))}
+          {more.card ? (
+            <li key="more" className="mq-browse-track-item">
+              <MarqueeMoreCard
+                row={rowTitle}
+                card={more.card}
+                data-testid={`more-card-${rowKey}`}
+                onPress={() => {
+                  const press = pressMore(reach);
+                  if (press.kind === "reveal") {
+                    pressed(more.visible);
+                    onShow(press.shown);
+                  }
+                }}
+              />
+            </li>
+          ) : null}
+        </Carousel>
+      ) : null}
+
+      {row.failure ? (
+        <div className="mq-search-row-notice">
+          <AddonNotice
+            addon={source}
+            reason={explain(row.failure)}
+            pending={pending}
+            retryLabel="Search again"
+            onRetry={onRetry}
+          />
+        </div>
+      ) : note ? (
+        <p className="mq-search-row-status mq-type-caption mq-text-faint">{note}</p>
+      ) : null}
+    </section>
+  );
+}
+
 function TmdbSearchRow({
   kind,
   query,
@@ -320,12 +390,23 @@ function TmdbSearchRow({
   const state = feedState(feed, loading);
   const note = searchTmdbRowNote(feed, state, kind, query);
   const title = kind === "movie" ? "Movies" : "Series";
-  const readOn = searchCanReadOn(feed);
   const seeAll = offersSeeAll(feed.items.length);
   const rowTitle = `${title} (TMDB)`;
+  // A TMDB page is the step itself, so every card it holds is drawn.
+  const reach = {
+    held: feed.items.length,
+    shown: null,
+    done: feed.done,
+    pageable: feedMore(feed) || loading,
+    reading: loading,
+    failed: feed.failure !== null,
+  };
+  const more = rowMore(reach);
+  const { rowRef, pressed } = useMoreFocus(more);
 
   return (
     <section
+      ref={rowRef}
       className="mq-search-row"
       data-testid={`search-row-${kind}`}
       data-region={`search-row:${kind}`}
@@ -343,7 +424,7 @@ function TmdbSearchRow({
         ) : null}
       </div>
 
-      {feed.items.length > 0 || readOn ? (
+      {feed.items.length > 0 ? (
         <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
           {feed.items.map((meta) => (
             <li key={meta.id} className="mq-browse-track-item">
@@ -362,28 +443,16 @@ function TmdbSearchRow({
               />
             </li>
           ))}
-          {readOn ? (
-            // After the posters, so the D-pad meets them first; it stays while
-            // reading, so the focus on it has somewhere to be.
-            <li key="read-on" className="mq-browse-track-item mq-search-read-on">
-              <Button
-                kind="ghost"
-                size="md"
-                aria-disabled={loading || undefined}
-                onClick={onMore}
-              >
-                Read on
-              </Button>
-            </li>
-          ) : null}
-          {seeAll ? (
-            <li key="see-all" className="mq-browse-track-item">
-              <MarqueeSeeAllCard
-                shape="poster"
-                after={feed.items.length}
+          {more.card ? (
+            <li key="more" className="mq-browse-track-item">
+              <MarqueeMoreCard
                 row={rowTitle}
-                data-testid={`see-all-card-${kind}`}
-                onOpen={() => onSeeAll(title)}
+                card={more.card}
+                data-testid={`more-card-${kind}`}
+                onPress={() => {
+                  pressed(more.visible);
+                  onMore();
+                }}
               />
             </li>
           ) : null}

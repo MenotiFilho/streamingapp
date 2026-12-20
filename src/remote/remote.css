@@ -823,6 +823,45 @@ body,
   flex: none;
 }
 
+.mq-ph.mq-remote-more-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 116px;
+  height: 174px;
+  border-radius: var(--mq-remote-radius-12);
+  background: var(--mq-surface-2);
+  color: var(--mq-text-muted);
+  font-family: var(--mq-font);
+  font-size: var(--mq-remote-text-caption);
+  font-weight: var(--mq-weight-bold);
+  line-height: 18px;
+  text-align: center;
+}
+
+.mq-remote-more-card-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.mq-ph.mq-remote-more-card:where(:not([aria-disabled="true"])):active {
+  box-shadow: inset 0 0 0 200px var(--mq-press-tab);
+}
+
+.mq-ph.mq-remote-more-card[data-busy] {
+  opacity: 0.7;
+}
+
+html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
+.mq-root .mq-ph.mq-remote-more-card:focus-visible {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  box-shadow: var(--mq-shadow-focus);
+}
+
 .mq-remote-row-note {
   margin: 0;
   padding: 0 16px;
@@ -937,10 +976,6 @@ body,
   display: grid;
   gap: 22px;
   padding: 8px 0 24px;
-}
-
-.mq-remote-read-on {
-  padding: 4px 16px 0;
 }
 
 /* --------------------------------------------------------------------------
