@@ -269,6 +269,10 @@ impl State {
                 self.preferences.set_autoplay(autoplay);
                 Persist::Preferences
             }
+            Change::SetArmEnabled(enabled) => {
+                self.preferences.set_arm_enabled(enabled);
+                Persist::Preferences
+            }
             // The countdown is the Host's own record beside the state, so there
             // is nothing here to move and nothing to keep (ADR-0040).
             Change::CancelAutoplay => Persist::Nothing,
@@ -609,6 +613,8 @@ pub(crate) enum Change {
     /// Whether the Host advances on its own when an episode's Stream ends
     /// (#302, #314).
     SetAutoplay(bool),
+    /// Whether anime ids may be looked up through ARM (ADR-0049).
+    SetArmEnabled(bool),
     /// Stop the running Autoplay countdown. A change so that every client is
     /// told the countdown is over, with nothing of its own in [`State`].
     CancelAutoplay,

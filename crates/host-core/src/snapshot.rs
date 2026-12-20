@@ -174,6 +174,10 @@ pub struct PreferencesSnapshot {
     /// countdown when an episode's Stream ends, or waits until someone asks.
     /// Always a value — on is the default (#302, #314).
     pub autoplay: bool,
+    /// Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+    /// up through ARM when a Title is opened. Always a value — on is the
+    /// default (ADR-0049).
+    pub arm_enabled: bool,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -245,6 +249,7 @@ impl Snapshot {
                 torrent_cache: state.preferences().torrent_cache(),
                 up_next_playback: state.preferences().up_next_playback(),
                 autoplay: state.preferences().autoplay(),
+                arm_enabled: state.preferences().arm_enabled(),
             },
             addons: state
                 .addons()

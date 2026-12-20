@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use host_core::{
-    Addon, AddonId, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest, ManifestUrl,
-    Preferences, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale, TorrentCache,
-    UpNextPlayback,
+    Addon, AddonId, ArmMiss, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest,
+    ManifestUrl, Preferences, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
+    TorrentCache, UpNextPlayback,
 };
 use host_sqlite::SqliteStore;
 use rusqlite::Connection;
@@ -867,4 +867,49 @@ fn enabled_and_disabled_addons_round_trip_with_their_order() {
     assert_eq!(read, vec![first, second]);
     assert!(!read[0].is_enabled());
     assert!(read[1].is_enabled());
+}
+
+#[test]
+fn the_arm_enabled_preference_round_trips_and_defaults_to_on() {
+    let (_directory, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    assert!(store.read_preferences().expect("reads").arm_enabled());
+
+    let mut written = Preferences::new();
+    written.set_arm_enabled(false);
+    store.write_preferences(&written).expect("writes");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).expect("reopens");
+    assert!(!reopened.read_preferences().expect("reads").arm_enabled());
+}
+
+#[test]
+fn arm_misses_round_trip_replace_and_remove() {
+    let (_directory, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    assert!(store.read_arm_misses().expect("reads").is_empty());
+
+    let first = ArmMiss {
+        r#type: "series".to_owned(),
+        source_id: "kitsu:99999".to_owned(),
+        missed_at: 1_000,
+    };
+    store.write_arm_miss(&first).expect("writes");
+
+    let updated = ArmMiss {
+        r#type: "series".to_owned(),
+        source_id: "kitsu:99999".to_owned(),
+        missed_at: 5_000,
+    };
+    store.write_arm_miss(&updated).expect("replaces");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).expect("reopens");
+    assert_eq!(reopened.read_arm_misses().expect("reads"), vec![updated]);
+
+    reopened
+        .remove_arm_miss("series", "kitsu:99999")
+        .expect("removes");
+    assert!(reopened.read_arm_misses().expect("reads").is_empty());
 }

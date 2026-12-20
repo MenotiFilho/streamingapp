@@ -18,6 +18,7 @@ pub struct Preferences {
     torrent_cache: TorrentCache,
     up_next_playback: UpNextPlayback,
     autoplay: bool,
+    arm_enabled: bool,
     featured_catalog: Option<FeaturedCatalog>,
 }
 
@@ -32,6 +33,7 @@ impl Default for Preferences {
             torrent_cache: TorrentCache::default(),
             up_next_playback: UpNextPlayback::default(),
             autoplay: true,
+            arm_enabled: true,
             featured_catalog: None,
         }
     }
@@ -130,6 +132,18 @@ impl Preferences {
         self.autoplay = autoplay;
     }
 
+    /// Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+    /// up through ARM when a Title is opened (ADR-0049). Links already kept
+    /// still work when switched off.
+    pub fn arm_enabled(&self) -> bool {
+        self.arm_enabled
+    }
+
+    /// Set the ARM anime-linking preference.
+    pub fn set_arm_enabled(&mut self, enabled: bool) {
+        self.arm_enabled = enabled;
+    }
+
     /// The one Catalog the owner has marked as the Host's featured feed, where
     /// one is marked: what a client's Home hero is drawn from.
     pub fn featured_catalog(&self) -> Option<&FeaturedCatalog> {
@@ -153,6 +167,7 @@ impl Preferences {
         torrent_cache: TorrentCache,
         up_next_playback: UpNextPlayback,
         autoplay: bool,
+        arm_enabled: bool,
         featured_catalog: Option<FeaturedCatalog>,
     ) -> Self {
         Self {
@@ -164,6 +179,7 @@ impl Preferences {
             torrent_cache,
             up_next_playback,
             autoplay,
+            arm_enabled,
             featured_catalog,
         }
     }
@@ -179,6 +195,7 @@ impl Preferences {
             StreamBuffer::default(),
             TorrentCache::default(),
             UpNextPlayback::default(),
+            true,
             true,
             None,
         )
