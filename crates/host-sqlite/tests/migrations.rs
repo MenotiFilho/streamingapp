@@ -436,3 +436,30 @@ fn a_database_at_the_eleventh_schema_upgrades_existing_addons_as_enabled() {
     assert_eq!(id, "com.linvo.cinemeta");
     assert_eq!(enabled, 1, "existing Addons upgrade as enabled");
 }
+
+#[test]
+fn a_database_at_the_twelfth_schema_upgrades_with_title_links() {
+    let mut connection = connection();
+    migrate(&mut connection, &MIGRATIONS[..12]).expect("the twelfth schema applies");
+    assert_eq!(schema_version(&connection), Ok(12));
+
+    let version = migrate(&mut connection, MIGRATIONS).expect("the database upgrades");
+    assert_eq!(version, latest_version(MIGRATIONS));
+
+    connection
+        .execute(
+            "INSERT INTO title_links (type, source_id, tmdb_id, tmdb_season)
+             VALUES ('movie', 'tt0133093', 603, NULL),
+                    ('series', 'kitsu:12', 1429, 1)",
+            [],
+        )
+        .expect("title_links accepts whole-title and season-scoped links");
+    let count: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM title_links WHERE type = 'series' AND tmdb_id = 1429",
+            [],
+            |row| row.get(0),
+        )
+        .expect("reverse index query works");
+    assert_eq!(count, 1);
+}

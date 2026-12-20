@@ -751,6 +751,9 @@ pub struct TmdbDetails {
     /// the newest season is worth re-reading, never a Video of its own: the
     /// list of Videos is the truth (ADR-0038 §5).
     pub next_episode: Option<NextEpisode>,
+    /// Which IMDb id the record carries (`imdb_id` on a movie, or
+    /// `external_ids.imdb_id` when appended on a series).
+    pub imdb_id: Option<String>,
     /// The record's Videos, where they were read: a series' seasons and
     /// episodes, keyed `tmdb:<id>:<season>:<episode>`. `None` is "not read" —
     /// a film's list, or a series whose season answers were not read — and
@@ -892,8 +895,28 @@ pub fn read_details(body: &str, kind: Kind) -> Result<TmdbDetails, TmdbError> {
             Kind::Tv => record.next_episode(),
             Kind::Movie => None,
         },
+        imdb_id: string(record.object, "imdb_id")
+            .or_else(|| {
+                record
+                    .object
+                    .get("external_ids")
+                    .and_then(Value::as_object)
+                    .and_then(|ext| string(ext, "imdb_id"))
+            })
+            .filter(|imdb| is_imdb_id(imdb)),
         videos: None,
     })
+}
+
+/// Whether `raw` is a whole-title IMDb id (`tt` followed by non-empty ASCII
+/// digits, within [`MAX_STRING_LEN`]).
+pub fn is_imdb_id(raw: &str) -> bool {
+    let Some(digits) = raw.strip_prefix("tt") else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.len() <= MAX_STRING_LEN
+        && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Which IMDb id TMDB keeps for a record, where it keeps one.
@@ -910,10 +933,7 @@ pub fn read_external_ids(body: &str) -> Result<Option<String>, TmdbError> {
         detail: "an external ids answer is a JSON object".to_owned(),
     })?;
 
-    Ok(string(record, "imdb_id").filter(|imdb| {
-        imdb.strip_prefix("tt")
-            .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
-    }))
+    Ok(string(record, "imdb_id").filter(|imdb| is_imdb_id(imdb)))
 }
 
 /// One season's episodes, read from the season object an answer carries.

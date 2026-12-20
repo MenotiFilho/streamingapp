@@ -261,8 +261,8 @@ fn a_mapped_title_is_kept_whole_and_the_second_open_does_not_ask_tmdb_again() {
     );
     assert_eq!(
         store.persisted_titles()[0].source,
-        host_core::TitleSource::Both,
-        "the kept copy is the joined one, so its TMDB half is the terms' to expire"
+        host_core::TitleSource::Tmdb,
+        "TMDB is fetched directly without asking the source Addon (ADR-0048)"
     );
 }
 
@@ -493,13 +493,12 @@ fn a_stale_title_whose_addon_is_gone_is_refetched_from_tmdb() {
 
     assert_eq!(refreshed.key, TitleKey::Tmdb { id: 1396 });
     assert_eq!(
-        refreshed.addon,
-        Some(AddonId::parse("com.linvo.cinemeta").expect("an Addon id")),
-        "TMDB described it, but the Title is still the one the client opened"
+        refreshed.addon, None,
+        "every TMDB-backed Title shares the same no-Addon TMDB identity (ADR-0048)"
     );
     assert_eq!(
-        refreshed.id, "tt0903747",
-        "an Addon's id, kept however the refreshed copy is described"
+        refreshed.id, "tmdb:1396",
+        "a TMDB-backed Title is called by its TMDB id (ADR-0048)"
     );
     assert_eq!(
         refreshed

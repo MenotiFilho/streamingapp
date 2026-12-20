@@ -337,6 +337,32 @@ describe("Marquee hero mode, rotation and following focus", () => {
       preview: featuredMovie,
     });
   });
+
+  it("matches a Catalog card by alias when Continue watching is stored under tmdb:<id>", () => {
+    const featured = meta({ id: "tt0903747", type: "series" });
+    const tmdbEntry = continueEntry({
+      title: {
+        addon: null,
+        id: "tmdb:1396",
+        type: "series",
+        name: "Breaking Bad",
+        poster: null,
+      },
+      video: {
+        id: "tmdb:1396:1:2",
+        name: null,
+        season: 1,
+        episode: 2,
+        thumbnail: null,
+        airDate: null,
+      },
+      aliases: ["tt0903747"],
+    });
+    expect(heroWatchIntent(featured, "cinemeta", [tmdbEntry])).toEqual({
+      kind: "resume",
+      action: { type: "resume", video: { type: "series", id: "tmdb:1396:1:2" } },
+    });
+  });
 });
 
 describe("Home's top row and the Continue watching row's hero (#391)", () => {

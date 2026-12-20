@@ -9,10 +9,11 @@ use crate::preferences::{
     FeaturedCatalog, Language, StreamBuffer, SubtitleColor, SubtitleScale, TorrentCache,
     UpNextPlayback,
 };
-use crate::progress::{ContinueEntry, ResumeEntry, WatchProgress};
+use crate::progress::{ContinueEntry, ResumeEntry};
 use crate::secret::SecretBackend;
 use crate::state::State;
 use crate::title_cache::CachedTitle;
+use crate::title_link::{known_aliases, TitleLink};
 
 /// The Host's state as it travels outward: the only shape state leaves in.
 ///
@@ -207,6 +208,7 @@ impl Snapshot {
     pub(crate) fn build(
         state: &State,
         cached: &[CachedTitle],
+        links: &[TitleLink],
         revision: u64,
         picture: Picture,
         serving: Option<&Serving>,
@@ -214,6 +216,22 @@ impl Snapshot {
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
         playback.autoplay = autoplay;
+        let continue_watching = crate::progress::continue_watching(state.watch(), cached)
+            .into_iter()
+            .map(|mut entry| {
+                entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
+                entry
+            })
+            .collect();
+        let watch_progress = state
+            .watch()
+            .iter()
+            .map(|progress| {
+                let mut entry = progress.resume_entry();
+                entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
+                entry
+            })
+            .collect();
 
         Self {
             revision,
@@ -246,12 +264,8 @@ impl Snapshot {
                 tmdb_held: state.protection().tmdb_held,
                 stremio_held: state.protection().stremio_held,
             },
-            continue_watching: crate::progress::continue_watching(state.watch(), cached),
-            watch_progress: state
-                .watch()
-                .iter()
-                .map(WatchProgress::resume_entry)
-                .collect(),
+            continue_watching,
+            watch_progress,
             devices: state
                 .devices()
                 .iter()

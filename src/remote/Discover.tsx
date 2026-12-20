@@ -26,6 +26,7 @@ import {
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../core/marqueeDiscover";
+import { watchedFilmKeysOf } from "../core/title";
 import type { NewLevel } from "../core/navigation";
 import { useGridEnd } from "../core/react/useGridEnd";
 import type { Session, SessionState } from "../core/session";
@@ -122,15 +123,10 @@ export function Discover({ session, state, push }: DiscoverProps) {
     session.feeds.read(readPlan.key, readPlan.first, readPlan.next);
   }, [filters, readPlan, session]);
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const feed = (readPlan ? feeds.rows.get(readPlan.key) : null) ?? blankFeed();
   const reading = readPlan !== null && feeds.reading.has(readPlan.key);

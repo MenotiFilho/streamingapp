@@ -324,6 +324,7 @@ describe("the Marquee journey", () => {
       type: "open_title",
       addon: "cinemeta",
       title: { type: "series", id: "tt0903747" },
+      preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
     });
     activate(episode);
 
@@ -458,6 +459,7 @@ describe("the Marquee journey", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       },
     },
     {
@@ -468,6 +470,7 @@ describe("the Marquee journey", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       },
     },
   ] as const)(

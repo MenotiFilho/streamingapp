@@ -1052,7 +1052,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
         video: { type: "series", id: "tt11280740:1:1" },
         addon: "torrentio",
         stream: ALT_STREAM,
-        title: expect.objectContaining({ id: "tt11280740", name: "Severance" }),
+        title: expect.objectContaining({ id: "tmdb:95396", name: "Severance" }),
       }),
     );
   });
@@ -1343,7 +1343,7 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
         video: { type: "series", id: "tt11280740:2:4" },
         addon: "torrentio",
         stream: ALT_STREAM,
-        title: expect.objectContaining({ id: "tt11280740", name: "Severance" }),
+        title: expect.objectContaining({ id: "tmdb:95396", name: "Severance" }),
       }),
     );
   });

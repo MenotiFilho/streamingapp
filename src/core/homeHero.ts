@@ -10,6 +10,7 @@
 import { keyOf, type Row } from "./browse";
 import { heroArt, type HeroSlide } from "./home";
 import type { InputModality } from "./inputModality";
+import { entryMatchesTitle } from "./title";
 import type { Action, ContinueEntry, MetaPreview, Snapshot } from "./wire";
 
 /** How many Featured catalog items Marquee's rotating hero cycles through (`01.jpg`). */
@@ -260,9 +261,7 @@ function findMatchingContinueLogo(
   id: string,
   continueWatching: readonly ContinueEntry[],
 ): string | null {
-  const match = continueWatching.find(
-    (entry) => entry.title.type === type && entry.title.id === id,
-  );
+  const match = continueWatching.find((entry) => entryMatchesTitle(entry, type, id));
   return match?.title.logo ?? null;
 }
 
@@ -358,8 +357,7 @@ export function heroWatchIntent(
 ): HeroWatchIntent {
   const match = continueWatching.find(
     (entry) =>
-      entry.title.type === meta.type &&
-      entry.title.id === meta.id &&
+      entryMatchesTitle(entry, meta.type, meta.id) &&
       !entry.watched &&
       entry.position !== null,
   );

@@ -17,6 +17,7 @@ import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
 import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
 import type { Session, SessionState } from "../core/session";
 import { searchShownKey } from "../core/shownStore";
+import { watchedFilmKeysOf } from "../core/title";
 import type { MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
 import { SearchField } from "../kit/SearchField";
@@ -66,15 +67,10 @@ export function Search({ session, state, push }: SearchProps) {
     }
   }, [committed, snapshot, session]);
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

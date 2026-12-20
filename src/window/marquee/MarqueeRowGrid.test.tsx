@@ -312,7 +312,12 @@ describe("a Home Catalog row's See all", () => {
     activate(card);
 
     expect(host.sent("open_title")).toEqual([
-      { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt23" } },
+      {
+        type: "open_title",
+        addon: "cinemeta",
+        title: { type: "movie", id: "tt23" },
+        preview: expect.objectContaining({ id: "tt23", type: "movie" }),
+      },
     ]);
     await titleUp("tt23");
     await backFromTitle("tt23");
@@ -394,7 +399,12 @@ describe("a Search row's See all", () => {
     activate(await within(grid()).findByTestId("row-grid-card-tt101"));
 
     expect(host.sent("open_title")).toEqual([
-      { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt101" } },
+      {
+        type: "open_title",
+        addon: "cinemeta",
+        title: { type: "movie", id: "tt101" },
+        preview: expect.objectContaining({ id: "tt101", type: "movie" }),
+      },
     ]);
     await titleUp("tt101");
     await backFromTitle("tt101");

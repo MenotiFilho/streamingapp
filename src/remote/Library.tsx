@@ -26,7 +26,7 @@ import { TextField } from "../kit/TextField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhonePoster } from "../kit/phone/PhonePoster";
 import { PhoneButton } from "../kit/phone/controls";
-import { titleLevel, type RemotePayload } from "./levels";
+import { titleLevelOf, type RemotePayload } from "./levels";
 import {
   STREMIO_EMAIL_LABEL,
   STREMIO_EMAIL_PLACEHOLDER,
@@ -182,14 +182,7 @@ function LibraryRoom({
                         if (!addon) {
                           return;
                         }
-                        push(
-                          titleLevel({
-                            addon: addon.id,
-                            id: preview.id,
-                            type: preview.type,
-                            name: preview.name,
-                          }),
-                        );
+                        push(titleLevelOf(addon.id, preview));
                       }}
                     />
                     {watched ? (

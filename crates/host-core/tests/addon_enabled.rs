@@ -516,21 +516,35 @@ fn direct_targeting_of_a_disabled_addon_is_refused_without_fetching() {
         Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID
     ));
 
-    // Even a cached Title owned by a disabled Addon is refused cleanly.
+    // An unmapped cached Title still opens from its kept copy without fetching;
+    // a disabled Addon only refuses when there is no TMDB link and no kept copy
+    // to open from (ADR-0048).
     let open = fixture.host.dispatch(action(&serde_json::json!({
         "type": "open_title",
         "addon": ADDON_A_ID,
         "title": { "type": "movie", "id": "tt0133093" },
     })));
+    assert_eq!(
+        open.expect("cached Title still opens while Addon is disabled")
+            .title()
+            .expect("title")
+            .name,
+        "The Matrix"
+    );
+    let uncached = fixture.host.dispatch(action(&serde_json::json!({
+        "type": "open_title",
+        "addon": ADDON_A_ID,
+        "title": { "type": "movie", "id": "tt9999999" },
+    })));
     assert!(matches!(
-        open,
+        uncached,
         Err(ActionError::AddonDisabled { ref id }) if id == ADDON_A_ID
     ));
 
     assert_eq!(
         fixture.fetcher.asked().len(),
         asked_before,
-        "refused browse_catalog and open_title must perform zero fetches"
+        "refused browse_catalog and uncached disabled open_title must perform zero fetches"
     );
 
     // Re-enabling makes both work again.

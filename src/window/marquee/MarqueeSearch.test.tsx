@@ -279,6 +279,7 @@ describe("Marquee Search boundary contracts", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "movie", id: "tt1392170" },
+        preview: expect.objectContaining({ id: "tt1392170", type: "movie" }),
       }),
     );
 

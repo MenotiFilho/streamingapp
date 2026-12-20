@@ -764,6 +764,14 @@ impl Store for CountingStore {
         self.inner.remove_title(key)
     }
 
+    fn read_title_links(&self) -> Result<Vec<host_core::TitleLink>, StoreError> {
+        self.inner.read_title_links()
+    }
+
+    fn write_title_link(&self, link: &host_core::TitleLink) -> Result<(), StoreError> {
+        self.inner.write_title_link(link)
+    }
+
     fn read_devices(&self) -> Result<Vec<host_core::Device>, StoreError> {
         self.inner.read_devices()
     }

@@ -13,8 +13,8 @@ use host_core::{
     Addon, AddonId, CachedTitle, CatalogRef, Device, DeviceId, DeviceName, FeaturedCatalog,
     InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode, Preferences,
     SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale, Title, TitleCard,
-    TitleKey, TitleSource, TitleStub, TokenDigest, TorrentCache, UpNextPlayback, VideoRef,
-    WatchProgress,
+    TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest, TorrentCache, UpNextPlayback,
+    VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, Transaction};
 
@@ -652,6 +652,62 @@ impl Store for SqliteStore {
 
         connection
             .execute("DELETE FROM titles WHERE key = ?1", params![key])
+            .map_err(StoreError::write)?;
+
+        Ok(())
+    }
+
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError> {
+        let connection = self.locked()?;
+        let mut statement = connection
+            .prepare("SELECT type, source_id, tmdb_id, tmdb_season FROM title_links ORDER BY type, source_id")
+            .map_err(StoreError::read)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                ))
+            })
+            .map_err(StoreError::read)?;
+
+        let mut links = Vec::new();
+        for row in rows {
+            let (r#type, source_id, tmdb_id, tmdb_season) = row.map_err(StoreError::read)?;
+            let tmdb_id = u32::try_from(tmdb_id).map_err(|_| StoreError::Read {
+                detail: "a stored title link holds an unusable TMDB id".to_owned(),
+            })?;
+            let tmdb_season = tmdb_season
+                .map(|season| {
+                    u32::try_from(season).map_err(|_| StoreError::Read {
+                        detail: "a stored title link holds an unusable TMDB season".to_owned(),
+                    })
+                })
+                .transpose()?;
+            links.push(TitleLink {
+                r#type,
+                source_id,
+                tmdb_id,
+                tmdb_season,
+            });
+        }
+
+        Ok(links)
+    }
+
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        connection
+            .execute(
+                "INSERT INTO title_links (type, source_id, tmdb_id, tmdb_season)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(type, source_id) DO UPDATE SET
+                     tmdb_id     = excluded.tmdb_id,
+                     tmdb_season = excluded.tmdb_season",
+                params![link.r#type, link.source_id, link.tmdb_id, link.tmdb_season],
+            )
             .map_err(StoreError::write)?;
 
         Ok(())

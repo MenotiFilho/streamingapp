@@ -7,6 +7,7 @@ use crate::meta::TitleKey;
 use crate::preferences::Preferences;
 use crate::progress::WatchProgress;
 use crate::title_cache::CachedTitle;
+use crate::title_link::TitleLink;
 
 /// Where the Host's non-secret state lives between runs.
 ///
@@ -58,6 +59,16 @@ pub trait Store: Send + Sync + 'static {
 
     /// Drop one Title by its identity, as the bound or TMDB's terms require.
     fn remove_title(&self, key: &TitleKey) -> Result<(), StoreError>;
+
+    /// Every kept link between an outside id and a TMDB record.
+    ///
+    /// Read once at startup like Watch progress and the Title cache: lookups
+    /// happen in memory with no disk I/O per open or Snapshot.
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError>;
+
+    /// Persist one link between an outside id and a TMDB record, replacing any
+    /// existing link for the same `(type, source_id)`.
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError>;
 
     /// The devices the Host has paired, in the order they paired.
     ///
@@ -115,6 +126,7 @@ pub struct InMemoryStore {
     addons: Mutex<Vec<Addon>>,
     watch: Mutex<Vec<WatchProgress>>,
     titles: Mutex<Vec<CachedTitle>>,
+    title_links: Mutex<Vec<TitleLink>>,
     devices: Mutex<Vec<Device>>,
     failing_writes: AtomicBool,
 }
@@ -131,6 +143,7 @@ impl InMemoryStore {
             addons: Mutex::new(Vec::new()),
             watch: Mutex::new(Vec::new()),
             titles: Mutex::new(Vec::new()),
+            title_links: Mutex::new(Vec::new()),
             devices: Mutex::new(Vec::new()),
             failing_writes: AtomicBool::new(false),
         }
@@ -160,6 +173,15 @@ impl InMemoryStore {
             .titles
             .lock()
             .expect("the in-memory store is not poisoned") = titles;
+        self
+    }
+
+    /// The same, with the outside-id-to-TMDB links a previous run kept.
+    pub fn holding_title_links(self, links: Vec<TitleLink>) -> Self {
+        *self
+            .title_links
+            .lock()
+            .expect("the in-memory store is not poisoned") = links;
         self
     }
 
@@ -212,6 +234,14 @@ impl InMemoryStore {
             .clone();
         titles.sort_by_key(|title| title.read_at);
         titles
+    }
+
+    /// The same look, at the kept outside-id-to-TMDB links.
+    pub fn persisted_title_links(&self) -> Vec<TitleLink> {
+        self.title_links
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .clone()
     }
 
     /// The same look, at the paired devices.
@@ -315,6 +345,28 @@ impl Store for InMemoryStore {
             .lock()
             .expect("the in-memory store is not poisoned")
             .retain(|title| &title.title.key != key);
+        Ok(())
+    }
+
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError> {
+        Ok(self.persisted_title_links())
+    }
+
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        let mut held = self
+            .title_links
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|existing| {
+            !(existing.r#type == link.r#type && existing.source_id == link.source_id)
+        });
+        held.push(link.clone());
         Ok(())
     }
 

@@ -61,6 +61,7 @@ import { progressOf } from "../../core/library";
 import type { LookHintTarget } from "../../core/lookHint";
 import { offersSeeAll } from "../../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
+import { watchedFilmKeysOf } from "../../core/title";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -468,15 +469,10 @@ export function MarqueeHome() {
     event.stopPropagation();
   };
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   /**
    * Focus arrived on a row's control: under navigation the row comes up and the

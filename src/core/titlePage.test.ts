@@ -135,7 +135,7 @@ describe("what the Title page offers next", () => {
     expect(titleSide(title({ type: "series" }))).toEqual({
       kind: "series-empty",
       kicker: "A series with no episodes",
-      note: "This series' Addon listed no episodes, so there is nothing to ask Streams of.",
+      note: "No episodes are listed for this series yet, so there is nothing to ask Streams of.",
     });
   });
 });
@@ -299,6 +299,29 @@ describe("the Title's main action", () => {
     expect(titleMainAction(SERIES, [entry({ duration: null })], "direct")).toEqual({
       kind: "resume",
       label: "Resume S1E2",
+      action: { type: "resume", video: { type: "series", id: "tt0:1:2" } },
+    });
+  });
+
+  test("opening a TMDB Title finds legacy progress through its aliases", () => {
+    const tmdbSeries = title({
+      addon: null,
+      id: "tmdb:1396",
+      key: { kind: "tmdb", id: 1396 },
+      type: "series",
+    });
+    const legacy = entry({
+      title: {
+        addon: "com.linvo.cinemeta",
+        id: "tt0903747",
+        type: "series",
+        name: "Breaking Bad",
+        poster: null,
+      },
+      aliases: ["tmdb:1396"],
+    });
+    expect(titleMainAction(tmdbSeries, [legacy], "direct")).toMatchObject({
+      kind: "resume",
       action: { type: "resume", video: { type: "series", id: "tt0:1:2" } },
     });
   });

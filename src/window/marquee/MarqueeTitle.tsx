@@ -15,6 +15,7 @@ import {
   discoveredKeyOf,
   labelOf,
   nameOf,
+  openTitleAction,
   releaseOf,
   seasonName,
   type OpenablePreview,
@@ -434,6 +435,11 @@ export function useMarqueeTitleOpener() {
         } else {
           remove(id);
         }
+      } catch (error) {
+        if (!cancelled) {
+          remove(id);
+        }
+        throw error;
       } finally {
         opening.current = false;
       }
@@ -444,11 +450,7 @@ export function useMarqueeTitleOpener() {
   const openTitle = useCallback(
     (addon: string, preview: OpenablePreview) =>
       openWith(
-        {
-          type: "open_title",
-          addon,
-          title: { type: preview.type, id: preview.id },
-        },
+        openTitleAction(addon, { type: preview.type, id: preview.id }, preview),
         preview,
       ),
     [openWith],

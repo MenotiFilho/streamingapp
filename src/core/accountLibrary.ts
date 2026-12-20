@@ -7,9 +7,8 @@
  * the manifest's, and its own id prefixes where it declares any.
  */
 
-import type { AddonManifest, LibraryEntry } from "./wire";
+import type { AddonManifest, LibraryEntry, MetaPreview } from "./wire";
 import type { ActionError } from "./errors";
-import type { OpenablePreview } from "./title";
 
 /**
  * The Addon a Library press asks: the first enabled one whose `meta` resource
@@ -43,13 +42,19 @@ function answersMeta(addon: AddonManifest, entry: Pick<LibraryEntry, "id" | "typ
   );
 }
 
-/** The preview a Library card carries into the Title screen. */
-export function libraryPreview(entry: LibraryEntry): OpenablePreview {
+/** The preview a Library card carries into the Title screen and `open_title`. */
+export function libraryPreview(entry: LibraryEntry): MetaPreview {
   return {
     id: entry.id,
     type: entry.type,
     name: entry.name,
     poster: entry.poster,
+    posterShape: entry.posterShape,
+    background: null,
+    releaseInfo: null,
+    imdbRating: null,
+    genres: [],
+    description: null,
   };
 }
 

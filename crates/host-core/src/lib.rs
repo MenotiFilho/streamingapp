@@ -72,6 +72,8 @@ mod stremio;
 mod subtitles;
 mod sync;
 mod title_cache;
+mod title_link;
+mod title_open;
 mod tmdb;
 mod torrent;
 mod tracks;
@@ -145,6 +147,7 @@ pub use title_cache::{
     CachedTitle, TitleSource, CAUGHT_UP_CHECK_MILLIS, MAX_CACHED_TITLES, OTHER_FRESH_MILLIS,
     RUNNING_FRESH_MILLIS, TMDB_CACHE_CEILING_MILLIS,
 };
+pub use title_link::TitleLink;
 pub use tmdb::{
     video_id, video_spelling, Credential, DiscoverQuery, DiscoverQueryError, ExternalId, Kind,
     NextEpisode, SearchQuery, SearchQueryError, SeriesStatus, TmdbDetails, TmdbError, TmdbId,

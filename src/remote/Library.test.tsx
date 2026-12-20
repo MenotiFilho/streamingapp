@@ -183,6 +183,7 @@ describe("the Library with an account", () => {
         id: "tt0133093",
         type: "movie",
         name: "The Matrix",
+        preview: expect.objectContaining({ id: "tt0133093", type: "movie" }),
       }),
     ]);
     expect(

@@ -10,6 +10,7 @@ import {
   type RowGridSource,
 } from "../../core/rowGrid";
 import { wideCardNote } from "../../core/homeHero";
+import { watchedFilmKeysOf } from "../../core/title";
 import type { ContinueEntry, MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { CardCaption } from "../../kit/CardCaption";
@@ -80,15 +81,10 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
   const more = () =>
     rowGridMore(source, { home, feeds: session.feeds, searchCatalogs: session.searchCatalogs });
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   // The grid opens on its first card rather than on Back.
   const root = useRef<HTMLElement | null>(null);

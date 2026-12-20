@@ -414,6 +414,7 @@ describe("Marquee Home hero rotation and actions", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "movie", id: "tt1" },
+        preview: expect.objectContaining({ id: "tt1", type: "movie" }),
       }),
     );
 

@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::addon::{AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_STRING_LEN};
+use crate::addon::{
+    AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_ITEMS, MAX_STRING_LEN,
+};
+use crate::catalog::MetaPreview;
 use crate::device::{DeviceId, DeviceName, InvalidDeviceId, InvalidDeviceName};
 use crate::meta::TitleKey;
 use crate::pairing::{InvalidPairingCode, PairingCode};
@@ -230,6 +233,10 @@ pub enum Action {
         addon: String,
         /// The Title to open, by the type and id the item carried.
         title: TitleRef,
+        /// Optional card preview the client already holds for fallback when
+        /// TMDB has no record and the source Addon cannot answer (ADR-0048).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<Box<MetaPreview>>,
     },
     /// Open a Discovered Title: one TMDB named before any Addon did.
     ///
@@ -700,10 +707,19 @@ impl Action {
                 })?;
                 Ok(ValidatedAction::Search { query })
             }
-            Action::OpenTitle { addon, title } => {
+            Action::OpenTitle {
+                addon,
+                title,
+                preview,
+            } => {
                 let addon = AddonId::parse(&addon)?;
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
-                Ok(ValidatedAction::OpenTitle { addon, title })
+                let preview = preview.map(|raw| bound_preview(&raw, &title));
+                Ok(ValidatedAction::OpenTitle {
+                    addon,
+                    title,
+                    preview,
+                })
             }
             Action::OpenDiscoveredTitle { key, kind } => {
                 // The kind is judged first: an id names nothing without the
@@ -867,6 +883,37 @@ fn search_query(raw: &str) -> Result<String, ActionError> {
     Ok(query.to_owned())
 }
 
+/// Bound a client-supplied card preview so it cannot rename the opened Title or
+/// carry oversized or control-character strings into the fallback page.
+fn bound_preview(raw: &MetaPreview, title: &TitleRef) -> MetaPreview {
+    let held = |word: &str| -> Option<String> {
+        let trimmed = word.trim();
+        (!trimmed.is_empty()
+            && trimmed.len() <= MAX_STRING_LEN
+            && !trimmed.chars().any(char::is_control))
+        .then(|| trimmed.to_owned())
+    };
+    let opt = |word: Option<&str>| word.and_then(held);
+
+    MetaPreview {
+        id: title.id.clone(),
+        r#type: title.r#type.clone(),
+        name: held(&raw.name).unwrap_or_else(|| title.id.clone()),
+        poster: opt(raw.poster.as_deref()),
+        poster_shape: opt(raw.poster_shape.as_deref()),
+        background: opt(raw.background.as_deref()),
+        release_info: opt(raw.release_info.as_deref()),
+        imdb_rating: opt(raw.imdb_rating.as_deref()),
+        genres: raw
+            .genres
+            .iter()
+            .filter_map(|genre| held(genre))
+            .take(MAX_ITEMS)
+            .collect(),
+        description: opt(raw.description.as_deref()),
+    }
+}
+
 /// An Action that has passed validation, carrying its payload in its domain type.
 ///
 /// Only [`Action::validate`] yields this, and only this reaches the Host's state,
@@ -941,6 +988,7 @@ pub enum ValidatedAction {
     OpenTitle {
         addon: AddonId,
         title: TitleRef,
+        preview: Option<MetaPreview>,
     },
     /// A Discovered Title to open against TMDB: the record, and the kind whose
     /// records its number is in.

@@ -24,6 +24,7 @@ import { cardName, progressOf } from "../core/library";
 import type { NewLevel } from "../core/navigation";
 import { offersSeeAll } from "../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
+import { watchedFilmKeysOf } from "../core/title";
 import type { Session, SessionState } from "../core/session";
 import type { ContinueEntry, MetaPreview } from "../core/wire";
 import { BrandMark } from "../kit/BrandMark";
@@ -133,15 +134,10 @@ export function Home({ session, state, push, choose }: HomeProps) {
   );
   const elapsed = featureProgress(programme);
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const continueWatching = snapshot?.continueWatching ?? [];
   const empty = marqueeHomeEmptyState(snapshot, catalogs.length);
