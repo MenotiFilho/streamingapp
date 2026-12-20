@@ -633,6 +633,7 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
                 "torrentCache": { "megabytes": 2000 },
                 "upNextPlayback": "direct",
                 "autoplay": true,
+                "armEnabled": true,
             },
             "addons": [],
             "featuredCatalog": serde_json::Value::Null,
@@ -770,6 +771,18 @@ impl Store for CountingStore {
 
     fn write_title_link(&self, link: &host_core::TitleLink) -> Result<(), StoreError> {
         self.inner.write_title_link(link)
+    }
+
+    fn read_arm_misses(&self) -> Result<Vec<host_core::ArmMiss>, StoreError> {
+        self.inner.read_arm_misses()
+    }
+
+    fn write_arm_miss(&self, miss: &host_core::ArmMiss) -> Result<(), StoreError> {
+        self.inner.write_arm_miss(miss)
+    }
+
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError> {
+        self.inner.remove_arm_miss(r#type, source_id)
     }
 
     fn read_devices(&self) -> Result<Vec<host_core::Device>, StoreError> {
