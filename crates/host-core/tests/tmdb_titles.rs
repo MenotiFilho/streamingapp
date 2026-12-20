@@ -693,11 +693,13 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_skips_tmdb_ids(
 
 #[test]
 fn link_known_tmdb_down_addon_answers_progress_kept_then_tmdb_back_is_one_entry() {
-    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![TitleLink::whole(
-        "series",
-        "tt0903747",
-        host_core::TmdbId(1396),
-    )]));
+    let store = Arc::new(
+        InMemoryStore::new().holding_title_links(vec![TitleLink::whole(
+            "series",
+            "tt0903747",
+            host_core::TmdbId(1396),
+        )]),
+    );
     let addon_series_meta = serde_json::json!({
         "meta": {
             "id": "tt0903747",

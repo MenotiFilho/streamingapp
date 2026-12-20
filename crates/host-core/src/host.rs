@@ -3297,7 +3297,8 @@ mod tests {
 
         // 1. At the end of the cached list, TMDB answers with a new episode.
         let store = Arc::new(InMemoryStore::new().holding_titles(vec![stale_cached.clone()]));
-        let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, TMDB_TV_DETAILS_APPENDED));
+        let fetcher =
+            Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, TMDB_TV_DETAILS_APPENDED));
         let mut host = Host::new(
             store,
             fetcher.clone(),
