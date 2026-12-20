@@ -322,6 +322,28 @@ describe("the spatial focus reveal", () => {
     expect(track?.scrollLeft, "the return reveals the same control again").toBe(284);
   });
 
+  test("a pointer's focus forgets the guard, so a key back to the card reveals it again", async () => {
+    layOutRow();
+    render(<Harness />);
+
+    const one = document.querySelector<HTMLElement>('[data-testid="one"]');
+    const two = document.querySelector<HTMLElement>('[data-testid="two"]');
+    const track = document.querySelector<HTMLElement>('[data-testid="track"]');
+    await waitFor(() => expect(document.activeElement).toBe(one));
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    await waitFor(() => expect(document.activeElement).toBe(two));
+
+    markPointer();
+    one?.focus();
+    if (track) {
+      track.scrollLeft = 0;
+    }
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+
+    await waitFor(() => expect(document.activeElement).toBe(two));
+    expect(track?.scrollLeft, "the row was scrolled away since the first reveal").toBe(284);
+  });
+
   test("the spine's Right returns to the content control focus came from", async () => {
     layOutSpine();
     render(<SpineHarness />);
