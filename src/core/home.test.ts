@@ -34,7 +34,6 @@ function entry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 8160,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -74,10 +73,11 @@ const EMPTY: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [],
   featuredCatalog: null,
-  protection: { backend: "keyring", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],

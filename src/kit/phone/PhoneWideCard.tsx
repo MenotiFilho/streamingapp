@@ -13,8 +13,6 @@ export type PhoneWideCardProps = {
   progress?: number | null;
   /** Draw the pressed state without a finger on it, for a still of the sheet. */
   pressed?: boolean;
-  /** An unplayable Continue watching entry stays listed and cannot be pressed (ADR-0044 §2). */
-  disabled?: boolean;
   testId?: string;
   onPress: () => void;
 };
@@ -27,7 +25,6 @@ export function PhoneWideCard({
   upNext = false,
   progress,
   pressed = false,
-  disabled = false,
   testId,
   onPress,
 }: PhoneWideCardProps) {
@@ -39,7 +36,6 @@ export function PhoneWideCard({
       data-pressed={pressed || undefined}
       data-testid={testId}
       aria-label={upNext ? `${name}, Up next` : name}
-      disabled={disabled}
       onClick={onPress}
     >
       <span className="mq-ph-card-frame mq-art-frame">

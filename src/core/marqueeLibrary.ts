@@ -7,7 +7,7 @@
  */
 
 import { MOVIE } from "./discover";
-import { SERIES } from "./title";
+import { entryMatchesTitle, SERIES } from "./title";
 import type { LibraryEntry, ResumeEntry } from "./wire";
 
 export type LibraryFilter = "all" | typeof MOVIE | typeof SERIES;
@@ -38,10 +38,7 @@ export function libraryEntryWatched(
     return false;
   }
   return watchProgress.some(
-    (progress) =>
-      progress.watched &&
-      progress.title.type === MOVIE &&
-      progress.title.id === entry.id,
+    (progress) => progress.watched && entryMatchesTitle(progress, MOVIE, entry.id),
   );
 }
 

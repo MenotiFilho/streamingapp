@@ -15,7 +15,6 @@ import {
   streamsSubjectParts,
 } from "../../core/marqueeStreams";
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
-import { unplayableNote } from "../../core/stream";
 import { groupAnswerNote } from "../../core/streamsList";
 import type { OpenablePreview } from "../../core/title";
 import type { AddonStreams, Title, Video } from "../../core/wire";
@@ -30,18 +29,6 @@ import { StreamRow } from "../../kit/StreamRow";
 import { useShell } from "../context";
 import { useStreamChoice } from "../streamChoice";
 import "./title-streams.css";
-
-function applyUnplayableMark(
-  titleId: string,
-  groups: readonly AddonStreams[],
-  markUnplayable: (titleId: string, unplayable: boolean) => void,
-) {
-  if (groups.some((group) => group.streams.length > 0)) {
-    markUnplayable(titleId, false);
-  } else if (groups.every((group) => group.failure === null)) {
-    markUnplayable(titleId, true);
-  }
-}
 
 /**
  * The Marquee Streams level loader: opens immediately over the Title backdrop
@@ -59,7 +46,7 @@ export function MarqueeStreamsLoader({
   video: Video;
   onOpened?: () => void;
 }) {
-  const { ask, pop, markUnplayable } = useShell();
+  const { ask, pop } = useShell();
   const [state, setState] = useState<
     { groups: AddonStreams[] } | { failure: ActionError } | null
   >(null);
@@ -94,13 +81,12 @@ export function MarqueeStreamsLoader({
         return;
       }
       const groups = answeredStreams(response);
-      applyUnplayableMark(title.id, groups, markUnplayable);
       setState({ groups });
     });
     return () => {
       cancelled = true;
     };
-  }, [ask, markUnplayable, reloadCount, title.id, title.type, video.id]);
+  }, [ask, reloadCount, title.id, title.type, video.id]);
 
   const retryAddon = useCallback(
     async (addonId: string) => {
@@ -128,7 +114,6 @@ export function MarqueeStreamsLoader({
                   : group,
               )
             : mergeRetriedAddonGroup(current.groups, addonId, answeredStreams(response));
-          applyUnplayableMark(title.id, nextGroups, markUnplayable);
           return { groups: nextGroups };
         });
       } finally {
@@ -141,7 +126,7 @@ export function MarqueeStreamsLoader({
         }
       }
     },
-    [ask, markUnplayable, retryingAddons, title.id, title.type, video.id],
+    [ask, retryingAddons, title.id, title.type, video.id],
   );
 
   if (!state) {
@@ -216,7 +201,7 @@ export function MarqueeStreamsScreen({
   onOpened?: () => void;
 }) {
   const { snapshot, pop } = useShell();
-  const { chosen, opening, openingStream, choose } = useStreamChoice(
+  const { opening, openingStream, choose } = useStreamChoice(
     title,
     preview,
     video,
@@ -310,26 +295,6 @@ export function MarqueeStreamsScreen({
                           disabled={opening}
                           onPlay={() => void choose(group.addon, stream)}
                         >
-                          {view.warnings.map((warning) => (
-                            <Badge
-                              key={warning.tag}
-                              tone="neutral"
-                              title={warning.note}
-                              aria-label={warning.note}
-                            >
-                              {warning.tag}
-                            </Badge>
-                          ))}
-                          {view.unplayable ? (
-                            <Badge
-                              tone="danger"
-                              title={view.unplayable}
-                              aria-label={view.unplayable}
-                              data-testid="stream-unplayable"
-                            >
-                              Unplayable
-                            </Badge>
-                          ) : null}
                           {isOpening ? (
                             <Badge tone="accent" data-testid="stream-opening">
                               Opening…
@@ -359,11 +324,6 @@ export function MarqueeStreamsScreen({
         })
       )}
 
-      {chosen ? (
-        <p role="status" className="mq-streams-status" data-testid="chosen-stream">
-          {unplayableNote(chosen)}
-        </p>
-      ) : null}
     </MarqueeStreamsShell>
   );
 }

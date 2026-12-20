@@ -9,7 +9,7 @@ use std::sync::Arc;
 use host_core::{
     Action, ActionError, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, Host,
     InMemorySecretStore, InMemoryStore, Observation, Playback, PlaybackState, SecretBackend, Store,
-    Stream, UnplayableReason, ACTION_VERSION,
+    Stream, ACTION_VERSION,
 };
 
 /// The one Addon these tests configure: it answers `meta` and `stream` for a
@@ -45,7 +45,6 @@ fn candidate(url: &str) -> Stream {
         playback: Playback::Direct {
             url: url.to_owned(),
         },
-        warnings: Vec::new(),
         filename: None,
         binge_group: None,
         video_size: None,
@@ -148,8 +147,7 @@ fn play(fixture: &mut Fixture, r#type: &str, video: &str) {
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": EPISODE },
-                "warnings": [],
-            },
+                },
         })))
         .unwrap_or_else(|error| panic!("playing a direct candidate should work: {error}"));
 }
@@ -196,7 +194,6 @@ fn playing_a_video_records_where_it_got_to_and_the_snapshot_carries_it() {
     assert_eq!(entry.position, Some(402.0));
     assert_eq!(entry.duration, Some(2820.0));
     assert!(!entry.watched, "a Stream at 402 seconds is not finished");
-    assert_eq!(entry.unplayable, None);
 }
 
 #[test]
@@ -428,7 +425,7 @@ fn the_previous_episode_is_a_new_entry_and_the_one_left_carries_on() {
 }
 
 #[test]
-fn removing_the_addon_that_supplied_a_title_leaves_a_stub_that_is_still_listed() {
+fn removing_the_addon_that_supplied_a_title_leaves_its_entry_listed_as_it_was() {
     let mut fixture = fixture();
     play(&mut fixture, "series", "tt0903747:1:2");
     watching(&mut fixture, 402.0, 2820.0, 10_000);
@@ -450,22 +447,9 @@ fn removing_the_addon_that_supplied_a_title_leaves_a_stub_that_is_still_listed()
         Some(402.0),
         "the progress it had is not thrown away with the Addon"
     );
-    let unplayable = entry
-        .unplayable
-        .as_ref()
-        .expect("the entry stays, marked unplayable");
-    assert_eq!(unplayable.reason, UnplayableReason::AddonRemoved);
-    assert_eq!(unplayable.addon.as_str(), SERIES_ID);
 
     let card = &published.continue_watching[0];
     assert_eq!(card.video.id, "tt0903747:1:2");
-    assert_eq!(
-        card.unplayable
-            .as_ref()
-            .expect("the card stays, marked unplayable")
-            .reason,
-        UnplayableReason::AddonRemoved
-    );
 }
 
 #[test]
@@ -521,7 +505,7 @@ fn resuming_a_video_the_host_has_no_progress_for_is_refused() {
 }
 
 #[test]
-fn resuming_a_stub_whose_addon_is_gone_is_refused_rather_than_opened() {
+fn resuming_with_no_addon_left_to_ask_is_the_ordinary_refusal() {
     let mut fixture = fixture();
     play(&mut fixture, "series", "tt0903747:1:2");
     watching(&mut fixture, 402.0, 2820.0, 10_000);
@@ -540,7 +524,7 @@ fn resuming_a_stub_whose_addon_is_gone_is_refused_rather_than_opened() {
 
     assert!(
         matches!(refused, Err(ActionError::Unplayable(_))),
-        "the Addon that supplied the Title is gone: {refused:?}"
+        "no Addon is left to offer a Stream: {refused:?}"
     );
     assert_eq!(
         fixture.player.openings().len(),
@@ -577,10 +561,13 @@ fn resuming_asks_the_addons_that_answer_for_the_videos_streams() {
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_FIND_SERIES: &str =
     "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
-/// The one request a series' details and its Videos are read with: the
-/// Addon's episode list names seasons 0, 1 and 2, so those are appended (#270).
+/// The one request a series' details and its Videos are read with: TMDB's
+/// default first batch of seasons 0..19 (ADR-0048 skips the Addon's meta).
 const TMDB_TV_1396: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=season/0,season/1,season/2",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+    "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
+    "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
+    "season/16,season/17,season/18,season/19",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_EXTERNAL_IDS_BB: &str =
@@ -663,8 +650,7 @@ fn play_as(fixture: &mut Fixture, r#type: &str, video: &str, card: serde_json::V
             "stream": {
                 "name": "1080p",
                 "playback": { "kind": "direct", "url": EPISODE },
-                "warnings": [],
-            },
+                },
         })))
         .unwrap_or_else(|error| panic!("playing a direct candidate should work: {error}"));
 }
@@ -742,10 +728,6 @@ fn a_series_played_through_an_addon_card_and_through_discover_is_one_entry() {
         ("tmdb:1396:1:1", Some(SERIES_ID)),
         "the first play's entry was the Addon's card, as told"
     );
-    assert_eq!(
-        unified[0].unplayable, None,
-        "a Title with no Addon behind it has no removal to be marked by"
-    );
 }
 
 #[test]
@@ -778,57 +760,6 @@ fn a_discovered_titles_progress_resumes_through_the_addons_that_answer_by_tt() {
         fixture.player.openings().last().map(|open| open.1),
         Some(Some(402.0)),
         "and it opens where the Host's own record left it"
-    );
-}
-
-#[test]
-fn a_discovered_titles_entry_never_wears_the_addon_removed_mark() {
-    let mut fixture = tmdb_fixture();
-    play_as(
-        &mut fixture,
-        "series",
-        "tmdb:1396:1:2",
-        serde_json::Value::Null,
-    );
-
-    // The Addon is taken away, and the entry stays listed — unmarked, because
-    // there was no Addon behind this Title to lose (ADR-0020).
-    fixture
-        .host
-        .dispatch(action(
-            &serde_json::json!({ "type": "remove_addon", "id": SERIES_ID }),
-        ))
-        .expect("the Addon is removed");
-
-    let published = fixture.host.snapshot().watch_progress;
-    assert_eq!(published.len(), 1);
-    assert_eq!(
-        published[0].unplayable, None,
-        "a Title that never had an Addon cannot have lost one: {published:?}"
-    );
-
-    // And the same Snapshot against an entry that *did* have one marks it, so
-    // the absence above is a decision rather than a missing feature.
-    let mut was_the_addons = tmdb_fixture();
-    play_as(
-        &mut was_the_addons,
-        "series",
-        "tmdb:1396:1:2",
-        serde_json::json!(SERIES_ID),
-    );
-    was_the_addons
-        .host
-        .dispatch(action(
-            &serde_json::json!({ "type": "remove_addon", "id": SERIES_ID }),
-        ))
-        .expect("the Addon is removed");
-    let marked = was_the_addons.host.snapshot().watch_progress;
-    assert!(
-        matches!(
-            &marked[0].unplayable,
-            Some(entry) if entry.reason == UnplayableReason::AddonRemoved
-        ),
-        "an entry whose Addon is gone is still marked: {marked:?}"
     );
 }
 
@@ -866,7 +797,6 @@ fn six_episodes_of_one_series_are_one_continue_watching_entry() {
     assert_eq!(card.title.name(), "Breaking Bad");
     assert_eq!(card.position, Some(600.0));
     assert_eq!(card.duration, Some(2820.0));
-    assert_eq!(card.unplayable, None);
     assert_eq!(
         snapshot.watch_progress.len(),
         6,
@@ -994,7 +924,6 @@ fn finishing_an_episode_moves_the_card_to_its_up_next() {
     assert_eq!(card.position, None, "an Up next with no progress has none");
     assert_eq!(card.duration, None);
     assert!(!card.watched);
-    assert_eq!(card.unplayable, None);
 }
 
 #[test]

@@ -4,8 +4,8 @@ import type { Action } from "./wire";
  * The Action's own shape, with object keys in one order.
  *
  * Two controls that ask for the same thing produce the same key whatever order
- * they built the object in. Arrays keep their order: a Stream's warnings are a
- * list, and two lists in different orders are two different facts (#137).
+ * they built the object in. Arrays keep their order: two lists in different orders
+ * are two different facts (#137).
  */
 export function actionKey(action: Action): string {
   return JSON.stringify(ordered(action));

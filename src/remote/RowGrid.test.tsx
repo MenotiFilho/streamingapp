@@ -72,7 +72,7 @@ const CINEMETA: AddonManifest = {
 const SNAPSHOT: Snapshot = {
   ...NOTHING,
   addons: [CINEMETA],
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
 };
 
 function meta(id: string, name = id): MetaPreview {
@@ -98,14 +98,13 @@ function row(metas: MetaPreview[], sent = metas.length): CatalogRow {
 
 const ok = (rows: CatalogRow[]): Response => ({ snapshots: [], answer: { catalogs: rows } });
 
-const entry = (id: string, unplayable: ContinueEntry["unplayable"] = null): ContinueEntry => ({
+const entry = (id: string): ContinueEntry => ({
   video: { id: `${id}:1:1`, name: "Pilot", season: 1, episode: 1, thumbnail: null, airDate: null },
   title: { addon: "cinemeta", id, type: "series", name: id, poster: null, background: null },
   position: 300,
   duration: 600,
   watched: false,
   upNext: false,
-  unplayable,
 });
 
 /** The room's own rule in miniature: the top level over the destination, Back pops. */
@@ -198,7 +197,12 @@ describe("See all on Home", () => {
     expect(levels()).toBe("row-grid,title");
     await waitFor(() =>
       expect(host.asked("open_title")).toEqual([
-        { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt25" } },
+        {
+          type: "open_title",
+          addon: "cinemeta",
+          title: { type: "movie", id: "tt25" },
+          preview: expect.objectContaining({ id: "tt25", type: "movie" }),
+        },
       ]),
     );
   });
@@ -234,20 +238,20 @@ describe("See all on Home", () => {
     expect(screen.queryByRole("button", { name: /^See all/ })).toBeNull();
   });
 
-  test("Continue watching's grid lists an unplayable entry without a way to press it", async () => {
+  test("Continue watching's grid lists an entry whose Addon is gone, and it can be pressed", async () => {
     const snapshot: Snapshot = {
       ...SNAPSHOT,
       continueWatching: [
         entry("tt1"),
-        entry("tt2", { reason: "addon_disabled", addon: "cinemeta" }),
+        { ...entry("tt2"), title: { ...entry("tt2").title, addon: "gone" } },
       ],
     };
     const host = mount("home", () => ok([row(many(1, 3))]), snapshot);
     fireEvent.click(await screen.findByRole("button", { name: "See all of Continue watching" }));
 
-    const resumable = await screen.findByTestId("row-grid-resume-tt1:1:1");
-    expect(screen.getByTestId("row-grid-resume-tt2:1:1")).toBeDisabled();
-    fireEvent.click(resumable);
+    const first = await screen.findByTestId("row-grid-resume-tt1:1:1");
+    expect(screen.getByTestId("row-grid-resume-tt2:1:1")).toBeEnabled();
+    fireEvent.click(first);
     expect(levels()).toBe("row-grid,title");
     await waitFor(() =>
       expect(host.asked("open_title")).toEqual([
@@ -311,7 +315,12 @@ describe("See all on Search", () => {
     expect(levels()).toBe("row-grid,title");
     await waitFor(() =>
       expect(host.asked("open_title")).toEqual([
-        { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt3" } },
+        {
+          type: "open_title",
+          addon: "cinemeta",
+          title: { type: "movie", id: "tt3" },
+          preview: expect.objectContaining({ id: "tt3", type: "movie" }),
+        },
       ]),
     );
   });

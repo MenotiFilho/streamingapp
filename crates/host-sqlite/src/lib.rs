@@ -10,11 +10,11 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use host_core::{
-    Addon, AddonId, CachedTitle, CatalogRef, Device, DeviceId, DeviceName, FeaturedCatalog,
-    InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode, Preferences,
-    SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale, Title, TitleCard,
-    TitleKey, TitleSource, TitleStub, TokenDigest, TorrentCache, UpNextPlayback, VideoRef,
-    WatchProgress,
+    Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
+    FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode,
+    Preferences, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
+    Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest, TorrentCache,
+    UpNextPlayback, VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, Transaction};
 
@@ -44,6 +44,9 @@ const UP_NEXT_PLAYBACK: &str = "up_next_playback";
 /// The key the Autoplay preference is stored under.
 const AUTOPLAY: &str = "autoplay";
 
+/// The key the ARM anime-linking preference is stored under.
+const ARM_ENABLED: &str = "arm_enabled";
+
 /// The key the Featured catalog preference is stored under.
 const FEATURED_CATALOG: &str = "featured_catalog";
 
@@ -64,6 +67,55 @@ fn put_preference(
     };
 
     written.map(|_| ()).map_err(StoreError::write)
+}
+
+/// Upsert one Watch progress row inside an open transaction.
+fn upsert_watch_progress(
+    transaction: &Transaction<'_>,
+    progress: &WatchProgress,
+) -> Result<(), StoreError> {
+    transaction
+        .execute(
+            "INSERT INTO watch_progress
+                 (video_id, video_type, title_addon, title_id, title_type, title_name,
+                  title_poster, title_background, title_logo, position, duration, watched,
+                  updated_at, stream_addon, binge_group)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             ON CONFLICT(video_id) DO UPDATE SET
+                 video_type       = excluded.video_type,
+                 title_addon      = excluded.title_addon,
+                 title_id         = excluded.title_id,
+                 title_type       = excluded.title_type,
+                 title_name       = excluded.title_name,
+                 title_poster     = excluded.title_poster,
+                 title_background = excluded.title_background,
+                 title_logo       = excluded.title_logo,
+                 position         = excluded.position,
+                 duration         = excluded.duration,
+                 watched          = excluded.watched,
+                 updated_at       = excluded.updated_at,
+                 stream_addon     = excluded.stream_addon,
+                 binge_group      = excluded.binge_group",
+            params![
+                progress.video.id,
+                progress.video.r#type,
+                progress.title.addon().map(|addon| addon.as_str()),
+                progress.title.id(),
+                progress.title.r#type(),
+                progress.title.name(),
+                progress.title.poster(),
+                progress.title.background(),
+                progress.title.logo(),
+                progress.position,
+                progress.duration,
+                i64::from(progress.watched),
+                progress.updated_at,
+                progress.stream_addon.as_ref().map(AddonId::as_str),
+                progress.binge_group,
+            ],
+        )
+        .map(|_| ())
+        .map_err(StoreError::write)
 }
 
 /// A language list as its row holds it: a JSON array of tags, or no row at all
@@ -157,6 +209,7 @@ impl Store for SqliteStore {
         let mut torrent_cache = TorrentCache::default();
         let mut up_next_playback = UpNextPlayback::default();
         let mut autoplay = true;
+        let mut arm_enabled = true;
         let mut featured_catalog = None;
         for row in rows {
             let (key, value) = row.map_err(StoreError::read)?;
@@ -239,6 +292,11 @@ impl Store for SqliteStore {
                         detail: format!("the stored Autoplay is unusable: {error}"),
                     })?;
                 }
+                ARM_ENABLED => {
+                    arm_enabled = value.parse::<bool>().map_err(|error| StoreError::Read {
+                        detail: format!("the stored ARM linking preference is unusable: {error}"),
+                    })?;
+                }
                 // A preference written by a newer Host than this one: leaving it
                 // alone keeps it for the Host that understands it.
                 _ => continue,
@@ -254,6 +312,7 @@ impl Store for SqliteStore {
             torrent_cache,
             up_next_playback,
             autoplay,
+            arm_enabled,
             featured_catalog,
         ))
     }
@@ -305,6 +364,12 @@ impl Store for SqliteStore {
             "false"
         };
         put_preference(&transaction, AUTOPLAY, Some(autoplay))?;
+        let arm_enabled = if preferences.arm_enabled() {
+            "true"
+        } else {
+            "false"
+        };
+        put_preference(&transaction, ARM_ENABLED, Some(arm_enabled))?;
         // The whole pair as one document: an id is only half of what an Addon's
         // Catalog is, and two rows could disagree.
         let featured = match preferences.featured_catalog() {
@@ -494,49 +559,31 @@ impl Store for SqliteStore {
     fn write_watch_progress(&self, progress: &WatchProgress) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
+        upsert_watch_progress(&transaction, progress)?;
+        transaction.commit().map_err(StoreError::write)
+    }
 
-        transaction
-            .execute(
-                "INSERT INTO watch_progress
-                     (video_id, video_type, title_addon, title_id, title_type, title_name,
-                      title_poster, title_background, title_logo, position, duration, watched,
-                      updated_at, stream_addon, binge_group)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-                 ON CONFLICT(video_id) DO UPDATE SET
-                     video_type       = excluded.video_type,
-                     title_addon      = excluded.title_addon,
-                     title_id         = excluded.title_id,
-                     title_type       = excluded.title_type,
-                     title_name       = excluded.title_name,
-                     title_poster     = excluded.title_poster,
-                     title_background = excluded.title_background,
-                     title_logo       = excluded.title_logo,
-                     position         = excluded.position,
-                     duration         = excluded.duration,
-                     watched          = excluded.watched,
-                     updated_at       = excluded.updated_at,
-                     stream_addon     = excluded.stream_addon,
-                     binge_group      = excluded.binge_group",
-                params![
-                    progress.video.id,
-                    progress.video.r#type,
-                    progress.title.addon().map(|addon| addon.as_str()),
-                    progress.title.id(),
-                    progress.title.r#type(),
-                    progress.title.name(),
-                    progress.title.poster(),
-                    progress.title.background(),
-                    progress.title.logo(),
-                    progress.position,
-                    progress.duration,
-                    i64::from(progress.watched),
-                    progress.updated_at,
-                    progress.stream_addon.as_ref().map(AddonId::as_str),
-                    progress.binge_group,
-                ],
-            )
-            .map_err(StoreError::write)?;
-
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError> {
+        if remove.is_empty() && write.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.locked()?;
+        let transaction = connection.transaction().map_err(StoreError::write)?;
+        for video in remove {
+            transaction
+                .execute(
+                    "DELETE FROM watch_progress WHERE video_id = ?1 AND video_type = ?2",
+                    params![video.id, video.r#type],
+                )
+                .map_err(StoreError::write)?;
+        }
+        for progress in write {
+            upsert_watch_progress(&transaction, progress)?;
+        }
         transaction.commit().map_err(StoreError::write)
     }
 
@@ -654,6 +701,109 @@ impl Store for SqliteStore {
             .execute("DELETE FROM titles WHERE key = ?1", params![key])
             .map_err(StoreError::write)?;
 
+        Ok(())
+    }
+
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError> {
+        let connection = self.locked()?;
+        let mut statement = connection
+            .prepare("SELECT type, source_id, tmdb_id, tmdb_season FROM title_links ORDER BY type, source_id")
+            .map_err(StoreError::read)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                ))
+            })
+            .map_err(StoreError::read)?;
+
+        let mut links = Vec::new();
+        for row in rows {
+            let (r#type, source_id, tmdb_id, tmdb_season) = row.map_err(StoreError::read)?;
+            let tmdb_id = u32::try_from(tmdb_id).map_err(|_| StoreError::Read {
+                detail: "a stored title link holds an unusable TMDB id".to_owned(),
+            })?;
+            let tmdb_season = tmdb_season
+                .map(|season| {
+                    u32::try_from(season).map_err(|_| StoreError::Read {
+                        detail: "a stored title link holds an unusable TMDB season".to_owned(),
+                    })
+                })
+                .transpose()?;
+            links.push(TitleLink {
+                r#type,
+                source_id,
+                tmdb_id,
+                tmdb_season,
+            });
+        }
+
+        Ok(links)
+    }
+
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        connection
+            .execute(
+                "INSERT INTO title_links (type, source_id, tmdb_id, tmdb_season)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(type, source_id) DO UPDATE SET
+                     tmdb_id     = excluded.tmdb_id,
+                     tmdb_season = excluded.tmdb_season",
+                params![link.r#type, link.source_id, link.tmdb_id, link.tmdb_season],
+            )
+            .map_err(StoreError::write)?;
+
+        Ok(())
+    }
+
+    fn read_arm_misses(&self) -> Result<Vec<ArmMiss>, StoreError> {
+        let connection = self.locked()?;
+        let mut statement = connection
+            .prepare("SELECT type, source_id, missed_at FROM arm_misses ORDER BY type, source_id")
+            .map_err(StoreError::read)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(ArmMiss {
+                    r#type: row.get::<_, String>(0)?,
+                    source_id: row.get::<_, String>(1)?,
+                    missed_at: row.get::<_, i64>(2)?,
+                })
+            })
+            .map_err(StoreError::read)?;
+
+        let mut misses = Vec::new();
+        for row in rows {
+            misses.push(row.map_err(StoreError::read)?);
+        }
+        Ok(misses)
+    }
+
+    fn write_arm_miss(&self, miss: &ArmMiss) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        connection
+            .execute(
+                "INSERT INTO arm_misses (type, source_id, missed_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(type, source_id) DO UPDATE SET
+                     missed_at = excluded.missed_at",
+                params![miss.r#type, miss.source_id, miss.missed_at],
+            )
+            .map_err(StoreError::write)?;
+        Ok(())
+    }
+
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        connection
+            .execute(
+                "DELETE FROM arm_misses WHERE type = ?1 AND source_id = ?2",
+                params![r#type, source_id],
+            )
+            .map_err(StoreError::write)?;
         Ok(())
     }
 

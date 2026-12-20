@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId, Manifest};
+use crate::arm::ArmMisses;
 use crate::autoplay::{self, Pending};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
@@ -32,10 +33,11 @@ use crate::store::{Store, StoreError};
 use crate::stream::Stream;
 use crate::stremio::StremioApi;
 use crate::subtitles::{missing_languages, Admission, Subtitle, MAX_FALLBACK_SUBTITLES};
-use crate::sync::{merge, Merged, RemoteItem};
+use crate::sync::{is_account_safe, merge_for_account, respell_order, Merged, RemoteItem};
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, MAX_CACHED_TITLES, RUNNING_FRESH_MILLIS,
 };
+use crate::title_link::TitleLinks;
 use crate::tmdb;
 use crate::torrent::{
     FailureKind, InfoHash, NoTorrentEngine, TorrentEngine, TorrentLimits, TorrentPhase,
@@ -43,6 +45,7 @@ use crate::torrent::{
 };
 use crate::tracks::{self, SubtitleChoice};
 use crate::view::{HostView, HostViewShared};
+use crate::watch_migrate;
 
 mod countdown;
 use countdown::CountdownEffect;
@@ -164,11 +167,21 @@ pub struct Host {
     /// store (ADR-0038). Shared with every view: a question reads it before it
     /// fetches, and keeps what it fetches.
     titles: Arc<Mutex<TitleCache>>,
+    /// Kept links between outside ids (`tt...`) and TMDB records, loaded once
+    /// at startup and shared with every view (ADR-0048).
+    title_links: Arc<Mutex<TitleLinks>>,
+    /// Kept confirmed ARM misses, loaded once at startup and shared with every
+    /// view (ADR-0049).
+    arm_misses: Arc<Mutex<ArmMisses>>,
     /// The work waiting to run outside the change lock: a stale Title's
     /// refresh, and a read-ahead of a Title the row or the Library holds.
     /// Shared with every view, because a stale open is resolved by one and
     /// queued here (ADR-0038 §2, §3).
     background: Arc<Mutex<BackgroundQueue>>,
+    /// Whether a background Watch progress migration pass should run on the
+    /// next drain (#418). Set at startup when legacy candidates exist, and
+    /// again when a TMDB key is saved or ARM linking is switched back on.
+    watch_migration_pending: bool,
     /// When a caught-up Title was last looked for, so the scan that lets a week
     /// pass on an open Host runs at most once a day (#277).
     read_ahead_scanned_at: Option<i64>,
@@ -285,6 +298,13 @@ impl Host {
             MAX_CACHED_TITLES,
             clock.now_millis(),
         )?));
+        let mut title_links = TitleLinks::load(store.clone())?;
+        {
+            let loaded = titles.lock().expect("the Title cache is not poisoned");
+            crate::title_link::learn_from_cache(loaded.cached(), &mut title_links);
+        }
+        let title_links = Arc::new(Mutex::new(title_links));
+        let arm_misses = Arc::new(Mutex::new(ArmMisses::load(store.clone())?));
         let state = State::holding(
             store.read_preferences()?,
             store.read_addons()?,
@@ -323,6 +343,7 @@ impl Host {
         // the Player's own defaults and only reach the owner's on the next one
         // (ADR-0026).
         let _ = player.tell(Telling::StreamBuffer(state.preferences().stream_buffer()));
+        let watch_migration_pending = watch_migrate::has_candidates(state.watch());
         let mut host = Self {
             store,
             fetcher,
@@ -350,7 +371,10 @@ impl Host {
             stremio: None,
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
             titles,
+            title_links,
+            arm_misses,
             background: Arc::new(Mutex::new(BackgroundQueue::default())),
+            watch_migration_pending,
             read_ahead_scanned_at: None,
             autoplay: None,
             unattended: 0,
@@ -434,9 +458,14 @@ impl Host {
     /// reconnected, is owed.
     pub fn snapshot(&self) -> Snapshot {
         let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let links = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned");
         Snapshot::build(
             &self.state,
             titles.cached(),
+            links.as_slice(),
             self.revision,
             self.picture,
             self.serving.as_ref(),
@@ -476,6 +505,9 @@ impl Host {
                 library_cache: self.library_cache.clone(),
                 stremio: self.stremio.clone(),
                 titles: self.titles.clone(),
+                title_links: self.title_links.clone(),
+                arm_misses: self.arm_misses.clone(),
+                arm_enabled: self.state.preferences().arm_enabled(),
                 background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
@@ -561,7 +593,8 @@ impl Host {
             if tmdb::Kind::parse(r#type).is_none() {
                 continue;
             }
-            let probe = TitleProbe::new(None, r#type, item.id());
+            let probe_id = self.library_probe_id(r#type, item.id());
+            let probe = TitleProbe::new(None, r#type, &probe_id);
             let cached = {
                 let cache = self.titles.lock().expect("the Title cache is not poisoned");
                 crate::title_cache::newest_matching(cache.cached(), &probe).cloned()
@@ -635,6 +668,16 @@ impl Host {
     /// The whole-Title read a Title is owed: its Addon's `meta` where an Addon
     /// can answer, TMDB's record where it cannot and the Title is TMDB's.
     fn whole_read_work(&self, probe: &TitleProbe, cached: Option<&CachedTitle>) -> Option<Work> {
+        // A kept link wins regardless of the source Addon's state (ADR-0048).
+        let linked = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(&probe.r#type, &probe.id);
+        if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&probe.r#type)) {
+            return Some(Work::Discovered { id, kind });
+        }
+
         // The Addon that supplied the Title is the one to ask, where it is still
         // configured and enabled: it answers the same Title the client would
         // open. A configured Addon switched off by the owner is not contacted
@@ -774,8 +817,9 @@ impl Host {
             .take()
     }
 
-    /// Prepare one drain: fill the queue with what has come due, and take the
-    /// jobs and the view they resolve over.
+    /// Prepare one drain: take any pending Watch progress migration candidates,
+    /// fill the queue with what has come due, and take the jobs and the view
+    /// they resolve over.
     ///
     /// This is the *one* place the daily caught-up scan is taken, so that every
     /// adapter that drains runs the same policy (ADR-0022's "one policy"): the
@@ -785,9 +829,10 @@ impl Host {
     /// a week can pass while the Host stays open; the scan itself is daily,
     /// which is the shortest rhythm any check runs at (ADR-0038 §5).
     ///
-    /// The jobs are taken under the change lock and run outside it: the caller
-    /// resolves them with the returned view and no lock held (ADR-0022).
-    pub(crate) fn begin_drain(&mut self) -> (Vec<Job>, HostView) {
+    /// The candidates and jobs are taken under the change lock and run outside
+    /// it: the caller resolves them with the returned view and no lock held
+    /// (ADR-0022).
+    pub(crate) fn begin_drain(&mut self) -> (Vec<(String, String)>, Vec<Job>, HostView) {
         let now = self.clock.now_millis();
         if self
             .read_ahead_scanned_at
@@ -797,7 +842,77 @@ impl Host {
             self.read_ahead_scanned_at = Some(now);
         }
 
-        (self.take_jobs(), self.view())
+        let candidates = self.take_watch_migration_candidates();
+        (candidates, self.take_jobs(), self.view())
+    }
+
+    /// The live Watch progress slice (used by `HostDoor::migrate_watch`).
+    pub(crate) fn state_watch(&self) -> &[WatchProgress] {
+        self.state.watch()
+    }
+
+    /// Take the legacy Watch progress candidates when a migration pass is
+    /// pending, clearing the flag so a second drain does not repeat the pass.
+    pub(crate) fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
+        if !self.watch_migration_pending {
+            return Vec::new();
+        }
+        self.watch_migration_pending = false;
+        watch_migrate::candidates(self.state.watch())
+    }
+
+    /// Re-read live Watch progress under the change lock, atomically replace
+    /// migrated rows in the store, and answer whether Continue watching changed.
+    ///
+    /// If the store refuses the transaction, in-memory state is left untouched
+    /// and no Snapshot is owed.
+    pub(crate) fn commit_watch_migration(&mut self) -> bool {
+        let skip = self
+            .state
+            .playback()
+            .chosen()
+            .map(|chosen| &chosen.now_playing.video);
+        let plan = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            watch_migrate::plan_migration(
+                self.state.watch(),
+                links.as_slice(),
+                titles.cached(),
+                skip,
+            )
+        };
+        if plan.is_empty() {
+            return false;
+        }
+        if let Err(error) = self.store.replace_watch_progress(&plan.remove, &plan.write) {
+            tracing::warn!(%error, "could not persist migrated Watch progress; leaving state unchanged");
+            return false;
+        }
+        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let before = crate::progress::continue_watching(self.state.watch(), titles.cached());
+        self.state.apply_watch_migration(&plan);
+        let after = crate::progress::continue_watching(self.state.watch(), titles.cached());
+        before != after
+    }
+
+    /// Run one Watch progress migration pass inline, returning a Snapshot only
+    /// when Continue watching changed (#418).
+    ///
+    /// The windowed Host runs this through [`crate::HostDoor::drain`] or
+    /// [`crate::HostDoor::migrate_watch`] so link lookups happen off the
+    /// change lock; this inline form is for tests and direct callers.
+    pub fn migrate_watch(&mut self) -> Option<Snapshot> {
+        self.watch_migration_pending = false;
+        let candidates = watch_migrate::candidates(self.state.watch());
+        if candidates.is_empty() {
+            return None;
+        }
+        self.view().resolve_watch_links(&candidates);
+        self.commit_watch_migration().then(|| self.cache_changed())
     }
 
     /// Run every background job waiting, a bounded fan-out at a time, and
@@ -806,18 +921,31 @@ impl Host {
     /// The shell's worker thread drains through [`crate::HostDoor::drain`],
     /// which takes its jobs from [`Host::begin_drain`] and runs them with the
     /// change lock released; this inline form exists for tests and for a caller
-    /// that already owns the Host. A read that changed a kept Title publishes
-    /// the Snapshot that moves Continue watching, once for the whole drain
-    /// (#277, ADR-0038 §3).
+    /// that already owns the Host. A read that changed a kept Title — or a
+    /// Watch progress migration that moved Continue watching — publishes the
+    /// Snapshot once for the whole drain (#277, #418, ADR-0038 §3).
     pub fn drain(&mut self) -> Drained {
-        let (jobs, view) = self.begin_drain();
-        if jobs.is_empty() {
+        let (candidates, jobs, view) = self.begin_drain();
+        if candidates.is_empty() && jobs.is_empty() {
             return Drained::nothing();
         }
-        let (ran, changed) = view.drain(jobs);
+        let resolved_links = !candidates.is_empty();
+        if resolved_links {
+            view.resolve_watch_links(&candidates);
+        }
+        let (ran, jobs_changed) = if jobs.is_empty() {
+            (0, false)
+        } else {
+            view.drain(jobs)
+        };
+        let migrated_changed = if resolved_links {
+            self.commit_watch_migration()
+        } else {
+            false
+        };
         Drained {
             ran,
-            snapshot: changed.then(|| self.cache_changed()),
+            snapshot: (migrated_changed || jobs_changed).then(|| self.cache_changed()),
         }
     }
 
@@ -873,13 +1001,17 @@ impl Host {
         // The Title a pause or a stop leaves is the one the account is owed: the
         // Stream is still the Host's here, and after a stop it is not.
         let leaving = match &change {
-            Change::SetPaused(true) | Change::Stop => {
-                self.playing_title().map(|title| title.id().to_owned())
-            }
+            Change::SetPaused(true) | Change::Stop => self
+                .playing_title()
+                .map(|title| (title.r#type().to_owned(), title.id().to_owned())),
             _ => None,
         };
         let signing_in = matches!(change, Change::SignInStremio { .. });
         let signing_out = matches!(change, Change::SignOutStremio);
+        let retry_watch_migration = matches!(
+            change,
+            Change::SetTmdbKey { .. } | Change::SetArmEnabled(true)
+        );
         let account_changed = matches!(
             change,
             Change::SignInStremio { .. } | Change::SignOutStremio
@@ -917,6 +1049,9 @@ impl Host {
 
         self.state = next;
         self.revision += 1;
+        if retry_watch_migration && watch_migrate::has_candidates(self.state.watch()) {
+            self.watch_migration_pending = true;
+        }
         self.note_idle();
         self.settle_countdown(countdown);
         if account_changed {
@@ -940,8 +1075,8 @@ impl Host {
         if signing_in {
             self.pull_remote();
         }
-        if let Some(title) = leaving {
-            self.push_title(&title);
+        if let Some((r#type, title)) = leaving {
+            self.push_title(&r#type, &title);
         }
         Ok(Response::changed(vec![self.snapshot()], answer))
     }
@@ -972,21 +1107,19 @@ impl Host {
             return None;
         }
         let items = items?;
+        if !items.is_empty() {
+            self.link_unlinked_tmdb_watch();
+        }
 
         let mut moved = false;
         for raw in &items {
             let Ok(item) = RemoteItem::parse(raw.clone()) else {
                 continue;
             };
-            let known = self
-                .state
-                .watch()
-                .iter()
-                .any(|entry| entry.title.id() == item.id());
-            if !known {
+            let Some(local_id) = self.local_title_for_remote(&item) else {
                 continue;
-            }
-            let merged = self.merged_title(item.id(), Some(&item));
+            };
+            let merged = self.merged_title(item.r#type(), &local_id, item.id(), Some(&item));
             moved |= self.adopt(merged.local);
         }
 
@@ -1023,7 +1156,8 @@ impl Host {
             .filter(|item| !item.removed())
             .filter_map(|item| {
                 let r#type = item.r#type()?;
-                Some(TitleProbe::new(None, r#type, item.id()))
+                let probe_id = self.library_probe_id(r#type, item.id());
+                Some(TitleProbe::new(None, r#type, &probe_id))
             })
             .collect();
 
@@ -1054,7 +1188,8 @@ impl Host {
         let account = self.account().is_some();
         if account {
             if let Some(title) = self.playing_title() {
-                self.push_title(title.id());
+                let (r#type, id) = (title.r#type().to_owned(), title.id().to_owned());
+                self.push_title(&r#type, &id);
             }
         }
 
@@ -1080,39 +1215,164 @@ impl Host {
     /// comes in, and what the Host wrote later goes out. A Stremio that cannot
     /// answer, or refuses the write, is a sync that did not happen — the Host's
     /// own progress is already kept.
-    fn push_title(&mut self, title: &str) {
+    ///
+    /// Account items are keyed by IMDb (`tt...`) ids: a TMDB Title is mapped
+    /// through its kept link (or TMDB `/external_ids`), and a Title with no
+    /// `tt` id is skipped without error so no `tmdb:` id is ever pushed
+    /// (ADR-0016, ADR-0048).
+    fn push_title(&mut self, title_type: &str, title: &str) {
         let Some((stremio, key)) = self.account() else {
             return;
         };
-        let ids = [title.to_owned()];
+        let Some(account_id) = self.account_id_for_title(title_type, title) else {
+            return;
+        };
+        let ids = [account_id.clone()];
         let Ok(items) = stremio.library(&key, Some(&ids)) else {
             return;
         };
         let remote = items
             .into_iter()
             .filter_map(|raw| RemoteItem::parse(raw).ok())
-            .find(|item| item.id() == title);
+            .find(|item| {
+                item.id() == account_id && item.r#type().is_none_or(|r#type| r#type == title_type)
+            });
 
-        let merged = self.merged_title(title, remote.as_ref());
+        let merged = self.merged_title(Some(title_type), title, &account_id, remote.as_ref());
         if self.adopt(merged.local) {
             self.revision += 1;
         }
         if let Some(item) = merged.remote {
-            let _ = stremio.put_library(&key, &[item.into_value()]);
+            if is_account_safe(&item) {
+                let _ = stremio.put_library(&key, &[item.into_value()]);
+            }
         }
+    }
+
+    /// Resolve any unlinked local `tmdb:<id>` Watch progress entries via TMDB
+    /// `/external_ids` before scanning a pulled Stremio library.
+    ///
+    /// Asking once per unlinked local `tmdb:` entry (typically zero or a few)
+    /// keeps the link in `title_links` and avoids asking TMDB `/find` once per
+    /// unrelated item in a large Stremio library.
+    fn link_unlinked_tmdb_watch(&self) {
+        let unlinked: Vec<(tmdb::Kind, tmdb::TmdbId)> = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            let mut pending = Vec::new();
+            for entry in self.state.watch() {
+                let r#type = entry.title.r#type();
+                let Some(kind) = tmdb::Kind::parse(r#type) else {
+                    continue;
+                };
+                let Some(tmdb_id) = entry
+                    .title
+                    .id()
+                    .strip_prefix("tmdb:")
+                    .and_then(tmdb::TmdbId::parse)
+                else {
+                    continue;
+                };
+                if links.imdb_for_tmdb(r#type, tmdb_id).is_none()
+                    && !pending.contains(&(kind, tmdb_id))
+                {
+                    pending.push((kind, tmdb_id));
+                }
+            }
+            pending
+        };
+        if unlinked.is_empty() {
+            return;
+        }
+        let view = self.view();
+        for (kind, tmdb_id) in unlinked {
+            let _ = view.tmdb_imdb(kind, tmdb_id);
+        }
+    }
+
+    /// Resolve the local Title id matching a pulled account item: through a
+    /// kept whole-title link (scoped by `type`) first, then direct id match
+    /// (legacy/unmapped).
+    fn local_title_for_remote(&self, item: &RemoteItem) -> Option<String> {
+        let item_type = item.r#type();
+        let item_id = item.id();
+
+        if let Some(r#type) = item_type {
+            let linked = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned")
+                .tmdb_for(r#type, item_id);
+            if let Some(tmdb_id) = linked {
+                let tmdb_spelling = tmdb::video_spelling(tmdb_id, None);
+                if self.state.watch().iter().any(|entry| {
+                    entry.title.r#type() == r#type && entry.title.id() == tmdb_spelling
+                }) {
+                    return Some(tmdb_spelling);
+                }
+            }
+        }
+
+        if self.state.watch().iter().any(|entry| {
+            entry.title.id() == item_id
+                && item_type.is_none_or(|r#type| entry.title.r#type() == r#type)
+        }) {
+            return Some(item_id.to_owned());
+        }
+
+        None
+    }
+
+    fn library_probe_id(&self, r#type: &str, id: &str) -> String {
+        self.title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(r#type, id)
+            .map(|tmdb_id| tmdb::video_spelling(tmdb_id, None))
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    /// The IMDb (`tt...`) id under which a local Title is held in Stremio, or
+    /// `None` if it has no `tt` id.
+    fn account_id_for_title(&self, title_type: &str, title: &str) -> Option<String> {
+        let exists = self
+            .state
+            .watch()
+            .iter()
+            .any(|entry| entry.title.r#type() == title_type && entry.title.id() == title);
+        if !exists {
+            return None;
+        }
+        if tmdb::is_imdb_id(title) {
+            return Some(title.to_owned());
+        }
+        let tmdb_id = title.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse)?;
+        let kind = tmdb::Kind::parse(title_type)?;
+        self.view().tmdb_imdb(kind, tmdb_id)
     }
 
     /// What merging a Title's entries with the account's item for it decides.
     ///
-    /// The Title's Videos are asked of the Addon that supplied it only when the
-    /// answer can matter — an episode is watched on one side or the other — so a
-    /// merge of plain positions is not a meta fetch per Title.
-    fn merged_title(&self, title: &str, remote: Option<&RemoteItem>) -> Merged {
+    /// The Title's Videos are read only when the answer can matter — an episode
+    /// is watched on one side or the other — so a merge of plain positions is
+    /// not a fetch per Title.
+    fn merged_title(
+        &self,
+        title_type: Option<&str>,
+        title: &str,
+        account_id: &str,
+        remote: Option<&RemoteItem>,
+    ) -> Merged {
         let local: Vec<_> = self
             .state
             .watch()
             .iter()
-            .filter(|entry| entry.title.id() == title)
+            .filter(|entry| {
+                entry.title.id() == title
+                    && title_type.is_none_or(|r#type| entry.title.r#type() == r#type)
+            })
             .cloned()
             .collect();
         let Some(stub) = local.first().map(|entry| entry.title.clone()) else {
@@ -1121,20 +1381,49 @@ impl Host {
 
         let matters = local.iter().any(|entry| entry.watched)
             || remote.is_some_and(|item| item.watched().is_some());
-        let order = matters.then(|| self.videos_of(&stub)).flatten();
+        let order = matters.then(|| self.videos_of(&stub, account_id)).flatten();
 
-        merge(&local, remote, order.as_deref(), self.clock.now_millis())
+        merge_for_account(
+            &local,
+            remote,
+            order.as_deref(),
+            account_id,
+            self.clock.now_millis(),
+        )
     }
 
-    /// The ids of a Title's Videos in its Addon's own order — what places an
-    /// episode in Stremio's watched bitfield — or nothing where the Addon is
-    /// gone or cannot say.
-    fn videos_of(&self, stub: &TitleStub) -> Option<Vec<String>> {
+    /// The ids of a Title's Videos in the account's spelling (`tt...:s:e`) —
+    /// what places an episode in Stremio's watched bitfield.
+    ///
+    /// For a TMDB Title, reads the TMDB Title cache (falling back to
+    /// [`HostView::read_discovered`]) and respells from each Video's
+    /// `(season, episode)`, with or without a source Addon (ADR-0048). For an
+    /// unmapped Title, asks its source Addon's `meta` where configured,
+    /// enabled, and answering.
+    fn videos_of(&self, stub: &TitleStub, account_id: &str) -> Option<Vec<String>> {
         if stub.r#type() == "movie" {
             return None;
         }
-        // A Discovered Title has no Addon to ask: none of its episodes is
-        // ordered by one (ADR-0020). A disabled Addon is not asked either.
+        if let Some(tmdb_id) = stub
+            .id()
+            .strip_prefix("tmdb:")
+            .and_then(tmdb::TmdbId::parse)
+        {
+            let kind = tmdb::Kind::parse(stub.r#type())?;
+            let now = self.clock.now_millis();
+            let view = self.view();
+            let videos = match view.cached_for_tmdb(tmdb_id, kind, now) {
+                Some(held) if !held.title.videos.is_empty() => held.title.videos,
+                _ => {
+                    let read = view.read_discovered(tmdb_id, kind, None).ok()?;
+                    view.keep_title(&read, None, now);
+                    read.title.videos
+                }
+            };
+            let order = respell_order(account_id, &videos);
+            return (!order.is_empty()).then_some(order);
+        }
+
         let addon = self
             .state
             .addon(stub.addon()?)
@@ -1337,7 +1626,8 @@ impl Host {
         // `Ended` (#315).
         if !was_ended && self.state.playback().has_ended() {
             if let Some(title) = self.playing_title() {
-                self.push_title(title.id());
+                let (r#type, id) = (title.r#type().to_owned(), title.id().to_owned());
+                self.push_title(&r#type, &id);
             }
         }
 
@@ -1679,6 +1969,9 @@ impl Host {
                 // ([`Host::commit`]).
                 Resolved::Change(Change::SetAutoplay(autoplay))
             }
+            ValidatedAction::SetArmEnabled(enabled) => {
+                Resolved::Change(Change::SetArmEnabled(enabled))
+            }
             ValidatedAction::CancelAutoplay => {
                 // With nothing counting down there is nothing to say: two
                 // clients pressing Cancel together is harmless.
@@ -1776,14 +2069,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::ClearTmdbKey => {
-                self.secrets
-                    .remove(CredentialKind::TmdbKey)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::ClearTmdbKey)
-            }
             ValidatedAction::SignInStremio(login) => {
                 let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
                 // The password is spent here: it goes to Stremio and is not
@@ -1877,12 +2162,6 @@ impl Host {
             }
             ValidatedAction::PlayUpNext { title } => {
                 let (entry, previous) = self.up_next(&title)?;
-                if let Some(addon) = entry.title.addon() {
-                    self.require_not_disabled(addon)?;
-                }
-                if let Some(stream_addon) = previous.stream_addon.as_ref() {
-                    self.require_not_disabled(stream_addon)?;
-                }
                 let chosen = self.up_next_stream(&entry, &previous)?;
                 Resolved::Change(self.open_stream(Box::new(chosen), Some(entry.title), None)?)
             }
@@ -2411,14 +2690,16 @@ impl Host {
         self.let_go_held_torrent();
         self.autoplay = None;
 
-        let leaving = self.playing_title().map(|title| title.id().to_owned());
+        let leaving = self
+            .playing_title()
+            .map(|title| (title.r#type().to_owned(), title.id().to_owned()));
         let now = self.clock.now_millis();
         if let Some(entry) = self.state.refresh_watch(now, true) {
             let _ = self.store.write_watch_progress(&entry);
         }
         self.state.end_playback_with_failure(sentence);
-        if let Some(title) = leaving {
-            self.push_title(&title);
+        if let Some((r#type, title)) = leaving {
+            self.push_title(&r#type, &title);
         }
 
         // The Stream is gone and so is its torrent: the idle measure must not
@@ -2462,7 +2743,7 @@ impl Host {
         let leaving = (self.state.playback().is_live() || self.state.playback().has_ended())
             .then(|| self.playing_title())
             .flatten()
-            .map(|title| title.id().to_owned());
+            .map(|title| (title.r#type().to_owned(), title.id().to_owned()));
 
         // A torrent is served before the Player is told to open: what the Player
         // is handed is the loopback URL the engine answered with, never the
@@ -2523,8 +2804,8 @@ impl Host {
         // Whatever Stream this replaces, a torrent let go for being idle was the
         // last of it: the one now open is served, or direct, and not released.
         self.released = false;
-        if let Some(title) = leaving {
-            self.push_title(&title);
+        if let Some((r#type, title)) = leaving {
+            self.push_title(&r#type, &title);
         }
         Ok(Change::Play {
             chosen,
@@ -2590,13 +2871,6 @@ impl Host {
             });
         };
         let now = &playing.now_playing;
-        self.require_not_disabled(&now.addon)?;
-        if let Some(title_addon) = self
-            .playing_title()
-            .and_then(|title| title.addon().cloned())
-        {
-            self.require_not_disabled(&title_addon)?;
-        }
         let refused = |detail: String| step.refusal(detail);
 
         let neighbour = self.neighbour_video(step, &now.video)?;
@@ -2678,12 +2952,29 @@ impl Host {
     /// specials (ADR-0020, ADR-0039 §2).
     fn tmdb_neighbour_video(&self, step: EpisodeStep, video: tmdb::TmdbVideo) -> Option<Video> {
         let at = video.at?;
+        let id = tmdb::video_spelling(video.id, Some(at));
+        let now = self.clock.now_millis();
+        // Read the Title cache before TMDB so Autoplay and episode steps work
+        // from the kept copy, even offline or during a TMDB outage (ADR-0048).
+        // At the end of a cached list (which may be stale), ask TMDB instead of
+        // assuming there is no next episode; if TMDB does not answer, the
+        // cached answer (`None`) stands.
+        let cached = self
+            .titles
+            .lock()
+            .expect("the Title cache is not poisoned")
+            .for_tmdb(video.id, video.kind, now);
+        if let Some(ref cached) = cached {
+            if let Some(neighbour) = step.neighbour(&cached.title.videos, &id) {
+                return Some(neighbour.clone());
+            }
+        }
+
         let view = self.view();
         let key = view.tmdb_credential()?;
         let read = view.tmdb_details(video.kind, video.id, &key, &[]).ok()?;
         let videos = view.tmdb_videos(&read, video.id, &key)?;
 
-        let id = tmdb::video_spelling(video.id, Some(at));
         step.neighbour(&videos, &id).cloned()
     }
 
@@ -2692,22 +2983,27 @@ impl Host {
     /// one was named, else that Addon's first playable candidate (ADR-0012,
     /// ADR-0014).
     ///
-    /// A different Addon is not a substitute: continuing a release is
-    /// continuity rather than a second ranking.
+    /// A different Addon is not a substitute for one that is still enabled:
+    /// continuing a release is continuity rather than a second ranking.
     fn stream_by_continuity(
         &self,
         stream_addon: &AddonId,
         binge_group: Option<&str>,
         video: &VideoRef,
     ) -> Result<ChosenStream, String> {
-        let addon = self
+        // An Addon that was removed or switched off since it streamed the
+        // previous Video cannot be continued from, and is not a reason to stop:
+        // the first enabled Addon with a Stream for the Video plays it.
+        let Some(addon) = self
             .state
             .addon(stream_addon)
+            .filter(|addon| addon.is_enabled())
             .cloned()
-            .ok_or_else(|| format!("the Addon {stream_addon} is no longer configured"))?;
-        if !addon.is_enabled() {
-            return Err(format!("the Addon {stream_addon} is disabled"));
-        }
+        else {
+            return self
+                .first_playable(video)
+                .ok_or_else(|| format!("no enabled Addon offers a Stream for {video}"));
+        };
         let requested = self
             .view()
             .ask_of(&addon, STREAM, video)
@@ -2744,9 +3040,7 @@ impl Host {
     fn up_next(&self, title: &TitleRef) -> Result<(ContinueEntry, WatchProgress), ActionError> {
         let cards = {
             let titles = self.titles.lock().expect("the Title cache is not poisoned");
-            crate::progress::continue_watching(self.state.watch(), titles.cached(), |addon| {
-                self.state.addon_unplayable(addon)
-            })
+            crate::progress::continue_watching(self.state.watch(), titles.cached())
         };
 
         let entry = cards
@@ -2812,11 +3106,11 @@ impl Host {
     /// not resume the Video.
     ///
     /// The Host reads its own Watch progress — the client names only the Video —
-    /// asks every configured Addon that answers for its Streams, and takes the
-    /// first candidate it can play. The Addon that supplied the Title has to
-    /// still be configured: an entry whose Addon is gone is a stub the Snapshot
-    /// marks unplayable, and opening it through some other Addon would be a
-    /// different Title wearing its card (#29).
+    /// asks every enabled Addon that answers for its Streams, and takes the
+    /// first candidate it can play. The Addon that supplied the Title is not
+    /// asked for by name: it may have been removed or switched off since, and a
+    /// Video's id is the same wherever it is asked, so whoever has a Stream for
+    /// it plays it, and where none does the refusal is the ordinary one.
     fn resume(
         &self,
         video: &VideoRef,
@@ -2828,26 +3122,6 @@ impl Host {
                 .ok_or_else(|| ActionError::NoProgress {
                     video: video.clone(),
                 })?;
-
-        // An entry with no Addon behind it — a Discovered Title — has no
-        // configured Addon to check and resumes like any other (ADR-0020).
-        if let Some(addon) = entry.title.addon() {
-            match self.state.addon(addon) {
-                Some(configured) if configured.is_enabled() => {}
-                Some(_) => {
-                    return Err(ActionError::AddonDisabled {
-                        id: addon.as_str().to_owned(),
-                    });
-                }
-                None => {
-                    return Err(ActionError::Unplayable(Unplayable {
-                        detail: format!(
-                            "the Addon {addon} that supplied this Title is no longer configured"
-                        ),
-                    }));
-                }
-            }
-        }
 
         let chosen = self.first_playable(video).ok_or_else(|| {
             ActionError::Unplayable(Unplayable {
@@ -2904,17 +3178,6 @@ impl Host {
             .ok_or_else(|| ActionError::UnknownAddon {
                 id: id.as_str().to_owned(),
             })
-    }
-
-    /// Refuse with [`ActionError::AddonDisabled`] when `id` is configured and
-    /// switched off. A missing Addon is left to the caller's own refusal.
-    fn require_not_disabled(&self, id: &AddonId) -> Result<(), ActionError> {
-        if self.state.is_addon_disabled(id) {
-            return Err(ActionError::AddonDisabled {
-                id: id.as_str().to_owned(),
-            });
-        }
-        Ok(())
     }
 }
 
@@ -3069,7 +3332,6 @@ mod tests {
             playback: Playback::Direct {
                 url: url.to_owned(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,
@@ -3085,7 +3347,6 @@ mod tests {
                 file_idx: None,
                 sources: Vec::new(),
             },
-            warnings: Vec::new(),
             filename: None,
             binge_group: binge_group.map(str::to_owned),
             video_size: None,
@@ -3265,6 +3526,94 @@ mod tests {
     }
 
     #[test]
+    fn tmdb_neighbour_video_asks_tmdb_at_end_of_stale_cache_and_keeps_cached_end_on_failure() {
+        let stale_cached = CachedTitle {
+            title: Title {
+                addon: None,
+                id: "tmdb:1396".to_owned(),
+                key: TitleKey::Tmdb { id: 1396 },
+                r#type: "series".to_owned(),
+                name: "Breaking Bad".to_owned(),
+                poster: None,
+                background: None,
+                logo: None,
+                description: None,
+                release_info: None,
+                runtime: None,
+                imdb_rating: None,
+                genres: Vec::new(),
+                videos: vec![Video {
+                    id: "tmdb:1396:1:1".to_owned(),
+                    name: Some("Pilot".to_owned()),
+                    season: Some(1),
+                    episode: Some(1),
+                    thumbnail: None,
+                    air_date: None,
+                    description: None,
+                }],
+            },
+            read_at: 0,
+            source: crate::TitleSource::Tmdb,
+            status: None,
+            next_episode: None,
+        };
+
+        // 1. At the end of the cached list, TMDB answers with a new episode.
+        let store = Arc::new(InMemoryStore::new().holding_titles(vec![stale_cached.clone()]));
+        let fetcher =
+            Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, TMDB_TV_DETAILS_APPENDED));
+        let mut host = Host::new(
+            store,
+            fetcher.clone(),
+            Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+            Arc::new(FixtureProvider::new()),
+            Arc::new(FixturePlayer::new()),
+            Arc::new(FixtureClock::new()),
+        )
+        .expect("host starts");
+        host.dispatch(action(serde_json::json!({
+            "type": "set_tmdb_key",
+            "key": TMDB_KEY,
+        })))
+        .expect("key sets");
+        let s1e1 = VideoRef::parse("series", "tmdb:1396:1:1").unwrap();
+        let next = host
+            .neighbour_video(EpisodeStep::Next, &s1e1)
+            .expect("asks TMDB at end of stale cache and finds S1E2");
+        assert_eq!(next.id, "tmdb:1396:1:2");
+        assert!(fetcher.asked().contains(&TMDB_TV_1396.to_owned()));
+
+        // 2. At the end of the cached list, TMDB does not answer: cached answer (`None`) stands.
+        let store_down = Arc::new(InMemoryStore::new().holding_titles(vec![stale_cached]));
+        let fetcher_down = Arc::new(
+            FixtureFetcher::new().failing(TMDB_TV_1396, crate::FetchError::Status { status: 503 }),
+        );
+        let mut host_down = Host::new(
+            store_down,
+            fetcher_down.clone(),
+            Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+            Arc::new(FixtureProvider::new()),
+            Arc::new(FixturePlayer::new()),
+            Arc::new(FixtureClock::new()),
+        )
+        .expect("host starts");
+        host_down
+            .dispatch(action(serde_json::json!({
+                "type": "set_tmdb_key",
+                "key": TMDB_KEY,
+            })))
+            .expect("key sets");
+        assert!(
+            matches!(
+                host_down.neighbour_video(EpisodeStep::Next, &s1e1),
+                Err(ActionError::NoNextEpisode { .. })
+            ),
+            "when TMDB cannot answer, the cached end stands"
+        );
+        assert!(fetcher_down.asked().contains(&TMDB_TV_1396.to_owned()));
+    }
+
+    #[test]
     fn stream_by_continuity_prefers_same_binge_group_else_first_playable() {
         let grouped_first = "https://stream.example.org/grouped-other.mkv";
         let same_group = "https://stream.example.org/same-group.mkv";
@@ -3317,9 +3666,14 @@ mod tests {
         assert_eq!(no_group.info_hash(), fallback.info_hash());
 
         let unknown_addon = AddonId::parse("org.example.missing").unwrap();
-        assert!(host
+        let continued = host
             .stream_by_continuity(&unknown_addon, Some("the-release"), &target)
-            .is_err());
+            .expect("an Addon that is gone is not continued from: the first enabled one plays");
+        assert_eq!(
+            continued.info_hash(),
+            fallback.info_hash(),
+            "the first enabled Addon's first playable candidate is not binge-group matched"
+        );
     }
 
     #[test]

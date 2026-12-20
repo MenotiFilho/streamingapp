@@ -69,6 +69,17 @@ impl CatalogCache {
             .then(|| cached.kept())
     }
 
+    /// A card's preview already held in a cached catalog page, where one is
+    /// present. Used as the last fallback when opening a Title without hitting
+    /// the network (ADR-0048).
+    pub(crate) fn find_preview(&self, r#type: &str, id: &str) -> Option<MetaPreview> {
+        self.pages
+            .values()
+            .flat_map(|cached| cached.metas.iter())
+            .find(|meta| meta.r#type == r#type && meta.id == id)
+            .cloned()
+    }
+
     /// Keep this page, and what the Addon said about how long it lasts.
     pub(crate) fn keep(
         &mut self,

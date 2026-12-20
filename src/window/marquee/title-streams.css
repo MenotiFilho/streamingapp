@@ -327,12 +327,6 @@
   font-size: var(--mq-text-caption);
 }
 
-.mq-streams-status {
-  margin: calc(var(--mq-u) * 12) 0 0;
-  color: var(--mq-text-muted);
-  font-size: var(--mq-text-caption);
-}
-
 .mq-streams-empty {
   margin: auto 0;
   padding: calc(var(--mq-u) * 32) 0;

@@ -2,11 +2,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::addon::Addon;
+use crate::arm::ArmMiss;
 use crate::device::{Device, DeviceId};
 use crate::meta::TitleKey;
 use crate::preferences::Preferences;
 use crate::progress::WatchProgress;
+use crate::request::VideoRef;
 use crate::title_cache::CachedTitle;
+use crate::title_link::TitleLink;
 
 /// Where the Host's non-secret state lives between runs.
 ///
@@ -45,6 +48,17 @@ pub trait Store: Send + Sync + 'static {
     /// plays: playback moves, and the position written down moves with it (#29).
     fn write_watch_progress(&self, progress: &WatchProgress) -> Result<(), StoreError>;
 
+    /// Atomically remove old Watch progress rows and write replacement rows in
+    /// one transaction.
+    ///
+    /// Used when migrating legacy Watch progress onto `tmdb:<id>`: either every
+    /// old row is gone and every merged row is present, or nothing changes.
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError>;
+
     /// The Titles the Host has read, oldest read first.
     ///
     /// Read once at startup, like Watch progress: the Host holds the cache in
@@ -58,6 +72,25 @@ pub trait Store: Send + Sync + 'static {
 
     /// Drop one Title by its identity, as the bound or TMDB's terms require.
     fn remove_title(&self, key: &TitleKey) -> Result<(), StoreError>;
+
+    /// Every kept link between an outside id and a TMDB record.
+    ///
+    /// Read once at startup like Watch progress and the Title cache: lookups
+    /// happen in memory with no disk I/O per open or Snapshot.
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError>;
+
+    /// Persist one link between an outside id and a TMDB record, replacing any
+    /// existing link for the same `(type, source_id)`.
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError>;
+
+    /// Every kept ARM miss (outside anime id that ARM reported as unmapped).
+    fn read_arm_misses(&self) -> Result<Vec<ArmMiss>, StoreError>;
+
+    /// Persist one ARM miss, replacing any existing entry for `(type, source_id)`.
+    fn write_arm_miss(&self, miss: &ArmMiss) -> Result<(), StoreError>;
+
+    /// Remove a kept ARM miss once ARM returns a hit for `(type, source_id)`.
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError>;
 
     /// The devices the Host has paired, in the order they paired.
     ///
@@ -115,6 +148,8 @@ pub struct InMemoryStore {
     addons: Mutex<Vec<Addon>>,
     watch: Mutex<Vec<WatchProgress>>,
     titles: Mutex<Vec<CachedTitle>>,
+    title_links: Mutex<Vec<TitleLink>>,
+    arm_misses: Mutex<Vec<ArmMiss>>,
     devices: Mutex<Vec<Device>>,
     failing_writes: AtomicBool,
 }
@@ -131,6 +166,8 @@ impl InMemoryStore {
             addons: Mutex::new(Vec::new()),
             watch: Mutex::new(Vec::new()),
             titles: Mutex::new(Vec::new()),
+            title_links: Mutex::new(Vec::new()),
+            arm_misses: Mutex::new(Vec::new()),
             devices: Mutex::new(Vec::new()),
             failing_writes: AtomicBool::new(false),
         }
@@ -160,6 +197,24 @@ impl InMemoryStore {
             .titles
             .lock()
             .expect("the in-memory store is not poisoned") = titles;
+        self
+    }
+
+    /// The same, with the outside-id-to-TMDB links a previous run kept.
+    pub fn holding_title_links(self, links: Vec<TitleLink>) -> Self {
+        *self
+            .title_links
+            .lock()
+            .expect("the in-memory store is not poisoned") = links;
+        self
+    }
+
+    /// The same, with the ARM misses a previous run kept.
+    pub fn holding_arm_misses(self, misses: Vec<ArmMiss>) -> Self {
+        *self
+            .arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned") = misses;
         self
     }
 
@@ -212,6 +267,22 @@ impl InMemoryStore {
             .clone();
         titles.sort_by_key(|title| title.read_at);
         titles
+    }
+
+    /// The same look, at the kept outside-id-to-TMDB links.
+    pub fn persisted_title_links(&self) -> Vec<TitleLink> {
+        self.title_links
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .clone()
+    }
+
+    /// The same look, at the kept ARM misses.
+    pub fn persisted_arm_misses(&self) -> Vec<ArmMiss> {
+        self.arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .clone()
     }
 
     /// The same look, at the paired devices.
@@ -284,6 +355,33 @@ impl Store for InMemoryStore {
         Ok(())
     }
 
+    fn replace_watch_progress(
+        &self,
+        remove: &[VideoRef],
+        write: &[WatchProgress],
+    ) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+        if remove.is_empty() && write.is_empty() {
+            return Ok(());
+        }
+
+        let mut held = self
+            .watch
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|entry| !remove.contains(&entry.video));
+        for progress in write {
+            held.retain(|entry| entry.video != progress.video);
+            held.push(progress.clone());
+        }
+        held.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+        Ok(())
+    }
+
     fn read_titles(&self) -> Result<Vec<CachedTitle>, StoreError> {
         Ok(self.persisted_titles())
     }
@@ -315,6 +413,64 @@ impl Store for InMemoryStore {
             .lock()
             .expect("the in-memory store is not poisoned")
             .retain(|title| &title.title.key != key);
+        Ok(())
+    }
+
+    fn read_title_links(&self) -> Result<Vec<TitleLink>, StoreError> {
+        Ok(self.persisted_title_links())
+    }
+
+    fn write_title_link(&self, link: &TitleLink) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        let mut held = self
+            .title_links
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|existing| {
+            !(existing.r#type == link.r#type && existing.source_id == link.source_id)
+        });
+        held.push(link.clone());
+        Ok(())
+    }
+
+    fn read_arm_misses(&self) -> Result<Vec<ArmMiss>, StoreError> {
+        Ok(self.persisted_arm_misses())
+    }
+
+    fn write_arm_miss(&self, miss: &ArmMiss) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        let mut held = self
+            .arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        held.retain(|existing| {
+            !(existing.r#type == miss.r#type && existing.source_id == miss.source_id)
+        });
+        held.push(miss.clone());
+        Ok(())
+    }
+
+    fn remove_arm_miss(&self, r#type: &str, source_id: &str) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+
+        self.arm_misses
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .retain(|existing| !(existing.r#type == r#type && existing.source_id == source_id));
         Ok(())
     }
 

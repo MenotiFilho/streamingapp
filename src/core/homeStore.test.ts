@@ -441,32 +441,84 @@ describe("the Home store", () => {
     expect(paged.extra).toEqual([{ name: "skip", value: "1" }]);
   });
 
-  test("a Row counts as paged only once a later page has added Titles to it", async () => {
-    const host = fakeAsk();
-    const store = new HomeStore(host.ask);
+  describe("how far a Row is shown (#412)", () => {
     const key = "one/movie/top";
-    store.sync([catalog("one", "top")], null);
-    await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), [meta("tt1")])));
-    expect(store.getSnapshot().paged.has(key), "a first page is not a later one").toBe(false);
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => meta(`tt${from + index}`));
 
-    store.page(key);
-    await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), [meta("tt2")])));
-    expect(store.getSnapshot().paged.has(key)).toBe(true);
+    async function started(first = 100) {
+      const host = fakeAsk();
+      const store = new HomeStore(host.ask);
+      store.sync([catalog("one", "top")], null);
+      await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), many(0, first))));
+      return { host, store };
+    }
 
-    // A Catalog that left and came back is a new Row, read from its first page.
-    store.sync([], null);
-    expect(store.getSnapshot().paged.has(key)).toBe(false);
-  });
+    test("a reveal moves the count and asks nothing", async () => {
+      const { host, store } = await started();
+      store.more(key, { kind: "reveal", shown: 40 });
+      expect(store.getSnapshot().shown.get(key)).toBe(40);
+      expect(host.calls).toHaveLength(1);
+    });
 
-  test("a later page with nothing new leaves the Row unpaged", async () => {
-    const host = fakeAsk();
-    const store = new HomeStore(host.ask);
-    store.sync([catalog("one", "top")], null);
-    await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), [meta("tt1")])));
+    test("a More page keeps the count it aimed for, however many cards the page held", async () => {
+      const { host, store } = await started(20);
+      store.more(key, { kind: "page", shown: 40 });
+      expect(store.getSnapshot().paging.has(key)).toBe(true);
+      await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), many(20, 100))));
+      expect(store.getSnapshot().shown.get(key)).toBe(40);
+      expect(store.getSnapshot().rows[0]?.metas).toHaveLength(120);
+    });
 
-    store.page("one/movie/top");
-    await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), [meta("tt1")])));
+    test("a page the grid read is shown by the row in full", async () => {
+      const { host, store } = await started(20);
+      store.page(key);
+      await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), many(20, 100))));
+      expect(store.getSnapshot().shown.get(key)).toBe(120);
+    });
 
-    expect(store.getSnapshot().paged.size).toBe(0);
+    test("a second press while the page is on its way asks nothing more", async () => {
+      const { host, store } = await started(20);
+      store.more(key, { kind: "page", shown: 40 });
+      store.more(key, { kind: "page", shown: 60 });
+      expect(host.calls).toHaveLength(2);
+    });
+
+    test("a Catalog that leaves Home forgets its count", async () => {
+      const { store } = await started();
+      store.more(key, { kind: "reveal", shown: 60 });
+      store.sync([], null);
+      expect(store.getSnapshot().shown.has(key)).toBe(false);
+    });
+
+    test("a failed page does not move shown and keeps its target on retry without duplicates", async () => {
+      const host = fakeAsk();
+      const store = new HomeStore(host.ask);
+      store.sync([catalog("one", "top")], null);
+      await settle(gateAt(host, 0), answered(rowFor(callAt(host, 0), many(0, 30))));
+      store.more(key, { kind: "reveal", shown: 30 });
+      store.more(key, { kind: "page", shown: 50 });
+      await settle(gateAt(host, 1), {
+        response: null,
+        error: { kind: "fetch", detail: "down" },
+      });
+      expect(store.getSnapshot().rows[0]?.failure).not.toBeNull();
+      expect(store.getSnapshot().shown.get(key)).toBe(30);
+      store.enter();
+      // The failed ask was a page, so the same page is asked again with the same target.
+      expect(asked(callAt(host, 2))).toBe(key);
+      await settle(gateAt(host, 2), answered(rowFor(callAt(host, 2), many(25, 40))));
+      const held = store.getSnapshot().rows[0]?.metas ?? [];
+      expect(new Set(held.map((item) => item.id)).size).toBe(held.length);
+      expect(store.getSnapshot().shown.get(key)).toBe(50);
+    });
+
+    test("an empty page does not move shown past what the row holds", async () => {
+      const { host, store } = await started(20);
+      store.more(key, { kind: "page", shown: 40 });
+      await settle(gateAt(host, 1), answered(rowFor(callAt(host, 1), [])));
+      expect(store.getSnapshot().rows[0]?.done).toBe(true);
+      expect(store.getSnapshot().shown.get(key)).toBeUndefined();
+    });
   });
 });

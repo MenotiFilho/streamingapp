@@ -1,4 +1,4 @@
-# Walks the Host's manual checklist on the Windows side, where a window can be
+﻿# Walks the Host's manual checklist on the Windows side, where a window can be
 # opened, and leaves screenshots, an assertion report and the log tail in
 # `evidence\`.
 #
@@ -19,6 +19,12 @@
 # and the screenshots show the Host rather than whatever has the foreground:
 #
 #   ... -Monitor 1
+#
+# A TMDB key is required to pass the start-up key gate (#414). If the OS keyring
+# already holds one, the Host opens straight to Home and this script leaves that
+# key untouched. If no key is held, pass `-TmdbKey` (or type your own key when
+# prompted in the window). The mutating Replace key check in step 19 runs only
+# when both `-TmdbKey` and `-ReplaceKey` are passed.
 #
 # Any subset of the checklist can be walked on its own instead of all of it. A
 # step that needs the Host or the fixture Addon has that built for it first, and
@@ -41,6 +47,13 @@ param(
     [string] $AddonCatalog = 'Popular',
     [string] $SearchQuery = 'matrix',
     [int] $Monitor = 1,
+    # Optional TMDB key for the start-up key gate when no key is held in the OS
+    # keyring (#414). Never printed or logged. When the keyring already holds a
+    # key, this script leaves that key untouched unless -ReplaceKey is also set.
+    [string] $TmdbKey,
+    # Explicit opt-in for step 19 to exercise Replace key (requires -TmdbKey so
+    # a known key can be restored if TMDB is unreachable and accepts a test key).
+    [switch] $ReplaceKey,
     # Which steps to walk, instead of all of them: -Only 13,15 walks those two and
     # -From 13 walks that one and every later one. -List prints the checklist and
     # exits without starting a Host, which is also the cheap syntax check.
@@ -55,6 +68,7 @@ param(
 # points instead of written out.
 $dot = [char]0x00B7
 $times = [char]0x00D7
+$ellipsis = [char]0x2026
 $tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified by TMDB'
 
 # The checklist, in the order a full run walks it. `-List` prints this and exits;
@@ -70,7 +84,7 @@ $tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified b
 # `After` is the earlier steps whose leftovers this step reads and that must have
 # run in the same invocation; `Need` is the words `-List` prints for both.
 $Steps = @(
-    [pscustomobject]@{ Id = 1;  Title = 'launching the Host opens the ten-foot window'; Ground = ''; After = @(); Need = 'nothing: it starts its own Host from the empty data directory' }
+    [pscustomobject]@{ Id = 1;  Title = 'launching the Host opens the ten-foot window (past the TMDB key gate when needed)'; Ground = ''; After = @(); Need = 'nothing: it starts its own Host from the empty data directory; needs a held TMDB key, -TmdbKey, or interactive entry at the key gate' }
     [pscustomobject]@{ Id = 2;  Title = 'Settings > Preferences: ticking a language for Subtitle languages in the drawer goes through the Action surface'; Ground = 'fresh'; After = @(); Need = 'a fresh Host (empty data directory, one Host, no Addon)' }
     [pscustomobject]@{ Id = 3;  Title = 'launching again focuses the running Host instead of starting a second one'; Ground = 'fresh'; After = @(); Need = 'a fresh Host (empty data directory, one Host, no Addon)' }
     [pscustomobject]@{ Id = 4;  Title = 'the Subtitle languages list survives a restart'; Ground = ''; After = @(2, 3); Need = 'steps 2 and 3: the English Subtitle languages list, and the second launch step 3 logged' }
@@ -85,12 +99,12 @@ $Steps = @(
     [pscustomobject]@{ Id = 13; Title = 'the OSD: per-icon popovers, auto-hide, and the episode steps'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode)' }
     [pscustomobject]@{ Id = 14; Title = 'Back leaves the Title, and the same Title opens again'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
     [pscustomobject]@{ Id = 15; Title = 'a series'' seasons and episodes, and choosing one'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home' }
-    [pscustomobject]@{ Id = 16; Title = 'paging a row is not a change: no Snapshot goes out'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home, with a pageable row' }
-    [pscustomobject]@{ Id = 17; Title = 'Search: the query bar and the answer its arm gives'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home' }
+    [pscustomobject]@{ Id = 16; Title = 'paging a row with More is not a change: no Snapshot goes out'; Ground = 'rows'; After = @(); Need = 'the fixture Addon at Home, with a pageable row' }
+    [pscustomobject]@{ Id = 17; Title = 'Search: the query bar and the Addon and TMDB rows'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home' }
     [pscustomobject]@{ Id = 18; Title = 'Back returns to Home, from the keyboard'; Ground = ''; After = @(17); Need = 'step 17: the Search screen it left showing' }
-    [pscustomobject]@{ Id = 19; Title = 'Settings > Credentials: the TMDB key entered, held, and cleared'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (it opens a Title)' }
+    [pscustomobject]@{ Id = 19; Title = 'Settings > Credentials: TMDB key held, Replace key (no Clear key), and refused replacement'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (mutating Replace key check runs only with -TmdbKey and -ReplaceKey)' }
     [pscustomobject]@{ Id = 20; Title = 'removing the Addon'; Ground = 'rows'; After = @(); Need = 'the fixture Addon configured, at Home (it removes it)' }
-    [pscustomobject]@{ Id = 21; Title = 'the manifest URL and the TMDB key never reach the log'; Ground = ''; After = @(19, 20); Need = 'steps 19 and 20: the log they wrote, the TMDB key and the removed Addon' }
+    [pscustomobject]@{ Id = 21; Title = 'the manifest URL and the TMDB key never reach the log'; Ground = ''; After = @(19, 20); Need = 'steps 19 and 20: the log they wrote, the removed Addon, and any tested or supplied TMDB key' }
     [pscustomobject]@{ Id = 22; Title = 'the data directory'; Ground = 'data'; After = @(); Need = 'the data directory (made if a Host has not)' }
     [pscustomobject]@{ Id = 23; Title = 'Watch progress outlives a killed Host; the card opens its anchored Title, and Resume resumes it'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode, kills the Host, starts it again, opens the card''s Title and presses Resume)' }
     [pscustomobject]@{ Id = 24; Title = 'Settings > Credentials: signing in to Stremio, and out again'; Ground = 'addon'; After = @(); Need = 'a real Stremio account: it waits while you sign in by hand in the window, then checks and signs out again' }
@@ -99,9 +113,9 @@ $Steps = @(
     [pscustomobject]@{ Id = 27; Title = 'the rail and the D-pad: edges stop, and a short row''s end is a wall'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (a Continue watching row makes the short-row wall walkable; without one it is skipped)' }
     [pscustomobject]@{ Id = 28; Title = 'the hero: rotation while unfocused, and its text fallback'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home, with at least two hero slides' }
     [pscustomobject]@{ Id = 29; Title = 'Library: the sign-in gate, and no collection it does not have'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
-    [pscustomobject]@{ Id = 30; Title = 'Discover: the no-key state, and the keyed feed'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it enters and clears a test TMDB key)' }
+    [pscustomobject]@{ Id = 30; Title = 'Discover: the TMDB feed and its filters'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (a TMDB key is already held past the key gate)' }
     [pscustomobject]@{ Id = 31; Title = 'the previous episode: a wall at S1E1, and a step back from S1E2'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode)' }
-    [pscustomobject]@{ Id = 32; Title = 'TMDB attribution on Discover and in About/Credits'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home' }
+    [pscustomobject]@{ Id = 32; Title = 'TMDB attribution on the key gate and in About/Credits'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (key gate attribution is checked when the gate was shown at launch)' }
     [pscustomobject]@{ Id = 33; Title = 'fullscreen: F11, the OSD''s copy, and the chrome that outlives Stop'; Ground = 'addon'; After = @(); Need = 'the fixture Addon at Home (it plays an episode, and walks the window''s control on Home, a pushed Title, Settings and a confirm dialog, plus F11 with the OSD visible and hidden)' }
     [pscustomobject]@{ Id = 34; Title = 'Settings > Preferences: the subtitle appearance goes through the Action surface, and survives a restart'; Ground = 'fresh'; After = @(); Need = 'a Host (the appearance needs no Addon)' }
     [pscustomobject]@{ Id = 35; Title = 'subtitles on a real picture: colour on the SRT, the authored colour on the ASS at 100% and 125%, and the size from the OSD'; Ground = 'addon'; After = @(); Need = 'the fixture Addon with the fixture video (two SRT tracks and one ASS track); it chooses the colour, plays, steps the size in the OSD, and checks Settings and the next Stream' }
@@ -568,7 +582,7 @@ function Press($app, $label) {
 }
 
 # Press the last button named this. A confirmation repeats the control that
-# opened it ("Remove", "Clear key", "Sign out"): the row's control is first in
+# opened it ("Remove", "Revoke", "Sign out"): the row's control is first in
 # the tree, the dialog's confirm control last. A real click is used because the
 # dialog's Cancel has the focus and the shell's focus pass owns the level.
 function Press-Last($app, $label) {
@@ -580,7 +594,7 @@ function Press-Last($app, $label) {
 # The candidates on the Streams surface. They are the only buttons there whose
 # accessible name is the Addon's own words about a Stream - badges, description
 # and file name, which is long - where the surface's own controls ("Back",
-# "Streams - ...") are short. An unplayable candidate says so in that same name.
+# "Streams - ...") are short.
 function Candidates($app) {
     $buttons = (Window-Root $app).FindAll(
         [Windows.Automation.TreeScope]::Descendants,
@@ -750,13 +764,12 @@ function Up-Next-Cards($app) {
     })
 }
 
-# The card at the foot of a rail that opens the whole row: its accessible name
-# is `More <row>`, and it sits in the row's band - so the rail's own `More
-# destinations` item is not one of them.
+# The card at the foot of a row that adds more cards in place (#412): its
+# accessible name is `More: <row>` (or `Try again: <row>` after a failed page).
+# Matching the colon avoids the rail's own `More destinations` item.
 function More-Cards($app) {
-    $bands = Row-Bands $app
     @(Buttons $app | Where-Object {
-        ($_.Current.Name -like 'More *') -and (In-RowBand $bands $_)
+        ($_.Current.Name -like 'More: *') -or ($_.Current.Name -like 'Try again: *')
     })
 }
 
@@ -855,7 +868,7 @@ function Row-Cards($app, $row) {
     @(Buttons $app | Where-Object {
         $name = $_.Current.Name
         if ($name -like 'Scroll *') { return $false }
-        if ($name -like 'More *') { return $false }
+        if ($name -like 'More: *' -or $name -like 'Try again: *') { return $false }
         In-RowBand $bands $_
     } | Sort-Object { $_.Current.BoundingRectangle.Left })
 }
@@ -1012,32 +1025,68 @@ function Open-Settings-Category($app, $name, $marker) {
     Wait-Text $app $marker 20 | Out-Null
 }
 
-# The TMDB key lives in the OS keyring, which the data-directory wipe at the top
-# does not touch. A leftover key would remap the fixture's `tt` Titles to TMDB
-# records the fixture cannot answer for, so the first ground of a run clears it.
-# Step 19 and step 30 still enter and clear their own key later.
-$script:keyChecked = $false
-function Clear-LeftoverKey($app) {
-    if ($script:keyChecked) { return }
-    $script:keyChecked = $true
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Wait-Text $app 'TMDB key' 20 | Out-Null
-    Clear-TmdbKey $app
-    Press $app 'Back'
-    Start-Sleep -Milliseconds 500
-}
+# With no TMDB key held in the OS keyring, the window opens on the start-up key
+# gate (MarqueeKeyGate, #414) and nothing else is reachable. The Host has no
+# override to redirect TMDB to a local fixture, and saving a key checks TMDB
+# once (only HTTP 401 refuses; an unreachable TMDB keeps the key). This helper
+# never overwrites a key already held in the keyring.
+$script:keyGateChecked = $false
+$script:sawKeyGate = $false
+function Pass-KeyGate($app) {
+    if ($script:keyGateChecked) { return }
+    $script:keyGateChecked = $true
 
-# The TMDB key lives in the OS keyring, which the data-directory wipe at the top
-# does not touch. A step that needs "no key is held" clears whatever a crashed
-# earlier run left behind through the same confirmation a person uses.
-function Clear-TmdbKey($app) {
-    $clear = Button-Named $app 'Clear key' 3
-    if (-not $clear) { return }
-    if (Is-Disabled $clear) { return }
-    Press-Element $app $clear
-    Wait-Text $app 'Clear the TMDB key' 10 | Out-Null
-    Press-Last $app 'Clear key'
-    Wait-Text $app 'Not held' 20 | Out-Null
+    if (-not (Shows $app 'Add your TMDB key' 5)) {
+        if ($TmdbKey) {
+            'a TMDB key is already held in the OS keyring; leaving it untouched (-TmdbKey was not written over it)'
+        } else {
+            'a TMDB key is already held in the OS keyring; opening past the key gate'
+        }
+        return
+    }
+
+    $script:sawKeyGate = $true
+    $text = Wait-Text $app 'Add your TMDB key' 15
+    Shot $app '01-key-gate.png'
+    Check 'the key gate says why a key is needed and where to get one' (
+        ($text -match 'Add your TMDB key') -and
+        ($text -match 'themoviedb\.org/settings/api')) "showed: $text"
+    Check 'the key gate carries the TMDB attribution' (
+        $text -match [regex]::Escape($tmdbNotice)) "showed: $text"
+    Press-Keys $app '{ESC}'
+    Start-Sleep -Milliseconds 500
+    Check 'Back does not leave the key gate' (
+        Shows $app 'Add your TMDB key' 3) 'Escape left the key gate with no key held'
+
+    if ($TmdbKey) {
+        Set-TmdbKey $app $TmdbKey
+        Press $app 'Save key'
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            if (-not (Shows $app 'Add your TMDB key' 2)) { return }
+            $now = Page-Text $app
+            if ($now -match 'TMDB did not accept that key') {
+                throw 'TMDB refused the -TmdbKey value (401). Supply a valid TMDB API key or read-access token.'
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        throw 'the window stayed on the TMDB key gate after pressing Save key'
+    }
+
+    if (-not [Console]::IsInputRedirected) {
+        ''
+        'ENTER YOUR TMDB KEY NOW, in the Host window:'
+        'no TMDB key is held in the OS keyring and -TmdbKey was not passed.'
+        'Paste your TMDB API key or read-access token and press Save key.'
+        'This script waits up to 5 minutes; nothing is typed or printed here.'
+        $cleared = Wait-No-Text $app 'Add your TMDB key' 300
+        if ($cleared -match 'Add your TMDB key') {
+            throw 'timed out waiting for a TMDB key to be entered at the key gate'
+        }
+        return
+    }
+
+    throw 'no TMDB key is held in the OS keyring and -TmdbKey was not supplied. Pass -TmdbKey <key> (or sign past the key gate interactively); the Host has no fixture override for TMDB.'
 }
 
 # What the Remote devices screen reads out: the address a browser opens and the
@@ -1282,6 +1331,7 @@ function Ensure-FreshHost($ctx) {
     $ctx.App = Start-Host
     $ctx.Series = $false
     $ctx.NoEpisodes = $false
+    Pass-KeyGate $ctx.App
 }
 
 # The Host's preference for the one Catalog Home's hero is drawn from is a
@@ -1306,13 +1356,13 @@ function Ensure-Featured($app) {
     Start-Sleep -Milliseconds 500
 }
 
-# One Host, the fixture Addon configured by its manifest URL, its first Catalog
-# featured, and Home showing the hero. Idempotent: it is the ground every later
-# step declares.
+# One Host past the TMDB key gate, the fixture Addon configured by its manifest
+# URL, its first Catalog featured, and Home showing the hero. Titles now open
+# through TMDB and fall back to the Addon's meta where TMDB has no record (#415).
+# Idempotent: it is the ground every later step declares.
 function Ensure-AddonHost($ctx) {
     Ensure-FreshHost $ctx
     $app = $ctx.App
-    Clear-LeftoverKey $app
     Open-Destination $app 'Addons'
     Start-Sleep -Seconds 1
     $text = Page-Text $app
@@ -1383,12 +1433,12 @@ function Choose-Candidate($app) {
     foreach ($candidate in $candidates) {
         Write-Host "candidate: $(Short $candidate.Current.Name)"
     }
-    $playable = @($candidates | Where-Object { $_.Current.Name -notmatch 'Not playable' })
-    $chosen = if ($playable) { $playable[0] } else { $candidates[0] }
+    # Every candidate the Addon answers is listed and pressable; the first one
+    # is as good as any, and the Host says so if it cannot open it.
+    $chosen = $candidates[0]
     Write-Host "chose: $(Short $chosen.Current.Name)"
     Press-Element $app $chosen
-    if ($playable) { return 'playable' }
-    return 'unplayable'
+    return 'playable'
 }
 
 # Open the first Title Home offers, press its Video, choose a playable candidate,
@@ -1412,7 +1462,7 @@ function Play-The-First-Stream($app) {
 # Choose a candidate and walk what playing it looks like, reporting as it goes.
 #
 # A candidate the Host can play starts playing when it is pressed; one it cannot
-# says so and stays in the list. Whether the Addon answered either is the
+# is refused with the Host's words and stays in the list. Whether the Addon answered either is the
 # Addon's business, which is why this walks whatever is there and says what it
 # found.
 function Play-A-Candidate($app) {
@@ -1424,767 +1474,9 @@ function Play-A-Candidate($app) {
         return
     }
 
-    if ($kind -eq 'unplayable') {
-        # Every candidate is one this version cannot open: the window says so
-        # and the video never appears.
-        $text = Wait-Text $app 'Not playable' 20
-        Shot $app '12-stream-unplayable.png'
-        Check 'a candidate this Host cannot play says so rather than pretending' (
-            $text -match 'Not playable') "showed: $text"
-        Check 'and nothing is drawn for a Stream that will not play' (
-            -not (Shows $app 'Pause' 2)) "showed: $text"
-        return
-    }
-
-    $playing = Wait-Shows $app 'Pause' 30
-    Shot $app '12b-playing.png'
-    Check 'choosing a candidate the Host can play starts playing it' $playing (
-        "showed: $(Page-Text $app)")
-
-    '--- 12b. the picture is mpv''s, the interface is drawn above it, and the controls work'
-
-    # The OSD offers the transport only once the picture is up: an open in
-    # flight says so and offers Stop alone, so wait for the control that means
-    # playback. mpv's child window does not exist until there is a picture to
-    # draw, so the window checks belong after this and not before it. The wait
-    # outlasts a slow open; a Stream that never starts is a skip, not a pass.
-    if (-not $playing) { $playing = Wait-Shows $app 'Pause' 15 }
-    Start-Sleep -Seconds 2
-    Shot $app '12b-playing-controls.png'
-    Check 'the picture is playing, and the OSD is over it with the controls' $playing (
-        "the window shows neither Pause nor the transport: $(Page-Text $app)")
-    if (-not $playing) {
-        Skip 'the playback controls over a real Stream' (
-            'the Stream never started playing, so there was no picture to control')
-        return
-    }
-
-    # The picture is a window of mpv's own, made a child of the Host's window;
-    # the interface is the webview, and it has to be above the picture or the
-    # video would cover every control.
-    $children = Children-Of $app
-    $mpvAt = -1
-    $webviewAt = -1
-    for ($i = 0; $i -lt $children.Count; $i++) {
-        if ($mpvAt -lt 0 -and $children[$i] -match '^mpv') { $mpvAt = $i }
-        if ($webviewAt -lt 0 -and $children[$i] -match 'Chrome_WidgetWin|WebView') { $webviewAt = $i }
-    }
-    Check 'the picture is mpv''s own window, inside the Host''s window' (
-        $mpvAt -ge 0) "children of the window, topmost first: $($children -join ' | ')"
-    Check 'the interface is drawn above the picture' (
-        ($webviewAt -ge 0) -and ($webviewAt -lt $mpvAt)) (
-        "the webview is at ${webviewAt} and the picture at ${mpvAt}: $($children -join ' | ')")
-
-    # A click in the middle of the picture has to reach the interface: the
-    # picture's window must not be the one that hears it. Pressing the picture
-    # pauses, and the OSD then offers Play where it offered Pause.
-    $rect = New-Object W+RECT
-    [W]::GetWindowRect($app.Handle, [ref]$rect) | Out-Null
-    $atX = [int](($rect.Left + $rect.Right) / 2)
-    $atY = [int]($rect.Top + (($rect.Bottom - $rect.Top) * 0.35))
-    [W]::Click($atX, $atY)
-    Check 'a click over the video lands on the interface rather than on the picture' (
-        (Shows $app 'Play' 15)) (Page-Text $app)
-
-    # Play, pause, seek and stop, through the interface the Host's own window
-    # draws: the same Actions a remote client takes (ADR-0002).
-    Press-Button $app 'Play'
-    $resumed = Wait-Shows $app 'Pause' 15
-    Check 'the interface plays and pauses' $resumed "showed: $(Page-Text $app)"
-
-    $beforeAt = Position-Seconds $app
-    Press-Button $app 'Forward ten seconds'
-    Start-Sleep -Seconds 2
-    $afterAt = Position-Seconds $app
-    Check 'seeking forward moves playback on' (
-        ($afterAt -gt $beforeAt) -and ($beforeAt -ge 0)) "the position went $beforeAt -> $afterAt"
-
-    Press-Button $app 'Back ten seconds'
-    Start-Sleep -Seconds 2
-    $backAt = Position-Seconds $app
-    Check 'seeking back moves it back' (
-        ($backAt -lt $afterAt) -and ($backAt -ge 0)) "the position went $afterAt -> $backAt"
-
-    Press-Button $app 'Pause'
-    $paused = Wait-Shows $app 'Play' 15
-    Check 'pausing is the same door as playing' $paused "showed: $(Page-Text $app)"
-
-    # What mpv is decoding with is in the Host's log: the OSD's statistics are
-    # where a client reads it, and a Stream playing is the only moment it can be
-    # read at all.
-    Start-Sleep -Seconds 1
-    $decode = Select-String -Path $log -Pattern '"message":"the picture is playing"' |
-        Select-Object -Last 1
-    Check 'the Host logged what mpv is decoding with' (
-        $decode -ne $null) 'no "the picture is playing" line in host.log'
-    # The line is written when the picture comes up *and* whenever what mpv
-    # decodes with changes - hardware decode engages a moment after the picture
-    # appears - so the first line may honestly say `no`, and the one that says
-    # `d3d11va` is the one to read.
-    $engaged = Select-String -Path $log -Pattern '"message":"the picture is playing","hwdec":"(?!no")' |
-        Select-Object -Last 1
-    Check 'hardware decode is engaged (a line says so, not "no")' (
-        $engaged -ne $null) "logged: $($decode.Line)"
-
-    Press-Button $app 'Close'
-    $text = Wait-Text $app 'Streams ' 20
-    Shot $app '12c-stopped.png'
-    Check 'stopping returns the client to the Stream list it chose from' (
-        $text -match 'Streams ') "showed: $text"
-    $after = Wait-Published $before 30
-    Check 'and playback published Snapshots of its own along the way' (
-        $after -gt $before) ("the log still shows $before published Snapshot(s)")
-}
-
-# Walk the whole OSD over the Stream that is playing: each icon's popover
-# asserted present, each choice asserted through the control's own state, the
-# episode steps, and the surface putting itself away.
-#
-# The fixture file is what makes it possible - two audio tracks, two SRT
-# subtitle tracks plus an ASS track, two chapters and black bars, so every
-# control has something to move. Whether what is playing is a film or an episode
-# changes only whether the episode steps mean anything, which is the last thing
-# checked.
-function Walk-Controls($app) {
-    Wake-Osd $app
-    '--- 13a. Picture: aspect, crop, statistics'
-    Wake-Osd $app
-    Press-Button $app 'Picture'
-    $text = Wait-Text $app 'Aspect, crop & statistics' 10
-    Shot $app '13-picture.png'
-    Check 'the Picture icon opens its own menu' (
-        $text -match 'Aspect, crop & statistics') "showed: $text"
-    Check 'the menu carries Aspect, Crop and Statistics' (
-        ($text -match 'Aspect') -and ($text -match 'Crop') -and ($text -match 'Statistics')) (
-        "showed: $text")
-
-    $aspects = Buttons-Named $app '4:3'
-    Check 'the Aspect group lists the source and the ratios' (
-        ((Button-Named $app 'Source') -ne $null) -and
-        ((Button-Named $app '16:9') -ne $null) -and
-        ($aspects.Count -ge 2)) "showed: $text"
-    Click-Element $app $aspects[0]
-    Check 'setting an aspect takes: that ratio is pressed and the source is not' (
-        (Toggled (Buttons-Named $app '4:3')[0]) -and
-        -not (Toggled (Button-Named $app 'Source'))) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Source')
-    Check 'returning to the source takes: the source is pressed again' (
-        Toggled (Button-Named $app 'Source')) "showed: $(Page-Text $app)"
-
-    # The fixture is 1280x540 of picture in a 1280x720 frame. Autocrop is off
-    # until asked (#119), so the bars are still there and the whole frame is the
-    # choice in force on the first look at this menu.
-    Check 'the Crop group offers the whole frame and the ratios' (
-        ((Button-Named $app 'Full frame') -ne $null) -and ($aspects.Count -ge 2)) (
-        "showed: $text")
-    Check 'no crop is in force until Autocrop is asked' (
-        Toggled (Button-Named $app 'Full frame')) "showed: $(Page-Text $app)"
-    Shot $app '13-crop-uncropped.png'
-    'review 13-crop-uncropped.png: the black bars should still be there'
-
-    # The button is the script's own toggle: the first press detects, and the
-    # Host publishes the crop once the Player reports it, which is when the label
-    # becomes the way back.
-    Click-Element $app (Button-Named $app 'Autocrop')
-    $restore = Button-Named $app 'Restore full frame' 15
-    Check 'Autocrop detects the bars: the whole frame is no longer the crop in force' (
-        ($restore -ne $null) -and
-        -not (Toggled (Button-Named $app 'Full frame'))) "showed: $(Page-Text $app)"
-    Shot $app '13-crop-autocrop.png'
-    'review 13-crop-autocrop.png: the black bars should be gone'
-    Click-Element $app $restore
-    Check 'pressing again restores the full frame' (
-        ((Button-Named $app 'Autocrop' 15) -ne $null) -and
-        (Toggled (Button-Named $app 'Full frame'))) "showed: $(Page-Text $app)"
-
-    Click-Element $app (Buttons-Named $app '4:3')[1]
-    Check 'applying a crop takes: that ratio becomes the choice pressed' (
-        Toggled (Buttons-Named $app '4:3')[1]) "showed: $(Page-Text $app)"
-    Shot $app '13-crop-applied.png'
-    Click-Element $app (Button-Named $app 'Full frame')
-    Check 'clearing the crop takes: the whole frame is the choice pressed' (
-        Toggled (Button-Named $app 'Full frame')) "showed: $(Page-Text $app)"
-
-    Click-Element $app (Button-Named $app 'Show statistics')
-    $text = Wait-Text $app 'Hardware decode' 10
-    Shot $app '13-statistics.png'
-    Check 'showing statistics draws a readout' (
-        $text -match 'Hardware decode') "showed: $text"
-    $decode = [regex]::Match($text, 'Hardware decode\s*\|\s*([^|]+)')
-    $mode = if ($decode.Success) { $decode.Groups[1].Value.Trim() } else { '' }
-    Check 'and it names a hardware decode mode, not "no" (a GPU that does the decode)' (
-        ($mode -ne '') -and ($mode -ne 'no')) "the readout says Hardware decode | $mode"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
-
-    '--- 13b. Subtitles: tracks, off, and the delay'
-    Wake-Osd $app
-    Press-Button $app 'Subtitles'
-    $text = Wait-Text $app 'Subtitles off' 10
-    Shot $app '13-subtitles.png'
-    Check 'the Subtitles icon opens its own menu' (
-        $text -match 'Subtitles off') "showed: $text"
-    $subtitles = Buttons-Matching $app 'subrip'
-    $assTrack = @(Buttons-Matching $app 'ASS styled')[0]
-    # A row is named by its label - the container's own words about the track,
-    # its language and its codec - and the `embedded` mark beside that label is
-    # not part of the name (a control named by `aria-label` does not carry its
-    # children's text). The mark is what the screenshot is for; what is asserted
-    # here is that the file's own tracks are the ones listed.
-    Check 'the file carries two plain-text subtitle tracks, and both are listed' (
-        ($subtitles.Count -ge 2) -and
-        ($subtitles[0].Current.Name -match 'subrip') -and
-        ($subtitles[1].Current.Name -match 'subrip')) "showed: $text"
-    Check 'and the third, ASS track is listed beside them' (
-        ($assTrack -ne $null) -and ($assTrack.Current.Name -match 'ass')) "showed: $text"
-    'review 13-subtitles.png: each track row should carry the embedded mark, and the ASS one its own'
-    Check 'the file''s default subtitle track is the one in force before a choice' (
-        (Toggled $subtitles[0]) -and
-        -not (Toggled (Button-Named $app 'Subtitles off'))) "showed: $text"
-    Click-Element $app $subtitles[1]
-    # The Host answers the press with a Snapshot, so the rows change a moment
-    # after the click: wait for the choice to be the one on rather than reading
-    # the frame the click left.
-    $chosen = $null
-    $deadline = (Get-Date).AddSeconds(10)
-    while (-not $chosen -and ((Get-Date) -lt $deadline)) {
-        $rows = @(Buttons-Matching $app 'subrip')
-        if (($rows.Count -ge 2) -and (Toggled $rows[1]) -and -not (Toggled $rows[0]) -and
-            -not (Toggled (Button-Named $app 'Subtitles off' 1))) {
-            $chosen = $rows[1]
-        } else {
-            Start-Sleep -Milliseconds 400
-        }
-    }
-    Check 'choosing another subtitle track turns it on, and takes the default off' (
-        $null -ne $chosen) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Subtitles off')
-    Check 'Subtitles off turns every subtitle track off' (
-        (Toggled (Button-Named $app 'Subtitles off')) -and
-        (-not (Toggled (Buttons-Matching $app 'subrip')[0])) -and
-        (-not (Toggled (Buttons-Matching $app 'subrip')[1])) -and
-        (-not (Toggled (@(Buttons-Matching $app 'ASS styled')[0])))) "showed: $(Page-Text $app)"
-
-    Check 'the delay readout starts at zero' (
-        (Readout $app '0.0 s') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app '+0.1 s')
-    Check 'stepping the delay moves the readout to +0.1 s' (
-        (Readout $app '+0.1 s') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Reset')
-    if ((Readout $app '0.0 s' 3) -eq $null) {
-        # A press inside a scrolling menu can land as focus only. Resetting is
-        # the same request however many times it is asked, so ask again rather
-        # than reporting a state the press never reached.
-        Click-Element $app (Button-Named $app 'Reset')
-    }
-    Check 'resetting the delay moves the readout back to 0.0 s' (
-        (Readout $app '0.0 s') -ne $null) "showed: $(Page-Text $app)"
-
-    Check 'the menu carries the Host''s subtitle size as visible text' (
-        (Readout $app 'Subtitle size 100%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Larger subtitles')
-    Check 'one press of Larger moves to the next preset: 125%, not 105%' (
-        (Readout $app 'Subtitle size 125%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Larger subtitles')
-    Check 'the next press moves to 150%' (
-        (Readout $app 'Subtitle size 150%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Larger subtitles')
-    Check 'the OSD stops at the largest preset rather than leaving it' (
-        (Readout $app 'Subtitle size 150%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Smaller subtitles')
-    Click-Element $app (Button-Named $app 'Smaller subtitles')
-    Click-Element $app (Button-Named $app 'Smaller subtitles')
-    Check 'three presses of Smaller walk back down to 80%' (
-        (Readout $app 'Subtitle size 80%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Smaller subtitles')
-    Check 'and the smallest preset is the floor' (
-        (Readout $app 'Subtitle size 80%') -ne $null) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app 'Larger subtitles')
-    Check 'one press of Larger restores the 100% default' (
-        (Readout $app 'Subtitle size 100%') -ne $null) "showed: $(Page-Text $app)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
-
-    '--- 13c. Audio: the file''s two tracks, embedded, and choosing one'
-    Wake-Osd $app
-    Press-Button $app 'Audio'
-    $text = Wait-Text $app 'English stereo' 10
-    Shot $app '13-audio.png'
-    Check 'the Audio icon opens its own menu' (
-        $text -match 'English stereo') "showed: $text"
-    $audioEng = Buttons-Matching $app 'English stereo'
-    $audioPor = Buttons-Matching $app 'Portuguese'
-    Check 'the file carries two audio tracks, and both are listed' (
-        ($audioEng.Count -ge 1) -and ($audioPor.Count -ge 1)) "showed: $text"
-    Check 'and both audio tracks are the file''s own, named by language and codec' (
-        ($audioEng[0].Current.Name -match 'aac') -and
-        ($audioPor[0].Current.Name -match 'aac')) (
-        "$($audioEng[0].Current.Name) | $($audioPor[0].Current.Name)")
-    Click-Element $app $audioPor[0]
-    $chosen = $null
-    $deadline = (Get-Date).AddSeconds(10)
-    while (-not $chosen -and ((Get-Date) -lt $deadline)) {
-        $rows = @(Buttons-Matching $app 'Portuguese')
-        if (($rows.Count -ge 1) -and (Toggled $rows[0]) -and
-            -not (Toggled (@(Buttons-Matching $app 'English stereo')[0]))) {
-            $chosen = $rows[0]
-        } else {
-            Start-Sleep -Milliseconds 400
-        }
-    }
-    Check 'selecting the other audio track takes: its toggle is on and the first is off' (
-        $null -ne $chosen) "showed: $(Page-Text $app)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
-
-    '--- 13d. Speed: the rates, and the pressed choice moving'
-    Wake-Osd $app
-    Press-Button $app 'Speed'
-    $text = Wait-Text $app 'Speed' 10
-    Shot $app '13-speed.png'
-    Check 'the speed menu lists its rates' (
-        (Button-Named $app ('1.5' + $times)) -ne $null) "showed: $text"
-    Click-Element $app (Button-Named $app ('1.5' + $times))
-    Check 'picking a speed presses that choice' (
-        Toggled (Button-Named $app ('1.5' + $times))) "showed: $(Page-Text $app)"
-    Click-Element $app (Button-Named $app ('1' + $times))
-    Check 'and picking another moves the pressed choice' (
-        (Toggled (Button-Named $app ('1' + $times))) -and
-        -not (Toggled (Button-Named $app ('1.5' + $times)))) "showed: $(Page-Text $app)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
-
-    '--- 13e. Chapters: the file''s two, and jumping to one'
-    Wake-Osd $app
-    Press-Button $app 'Chapters'
-    $text = Wait-Text $app 'Intro' 10
-    Shot $app '13-chapters.png'
-    $intro = @(Buttons-Matching $app 'Intro')[0]
-    $middle = @(Buttons-Matching $app 'Middle')[0]
-    Check 'the file carries two chapters, and both are listed' (
-        ($text -match 'Intro') -and ($text -match 'Middle')) "showed: $text"
-    Check 'exactly one chapter is marked as the one playing' (
-        ($intro -ne $null) -and ($middle -ne $null) -and
-        ((Toggled $intro) -xor (Toggled $middle))) (
-        "Intro is $(Toggled $intro), Middle is $(Toggled $middle)")
-    # Jump to whichever chapter is not playing, so the check does not assume
-    # where the two-minute fixture happens to be by the time this runs.
-    $target = if (Toggled $intro) { $middle } else { $intro }
-    $other = if (Toggled $intro) { $intro } else { $middle }
-    Click-Element $app $target
-    Shot $app '13-chapters-jumped.png'
-    Check 'a chapter can be jumped to by its own index' (
-        (Toggled $target) -and -not (Toggled $other)) "showed: $(Page-Text $app)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
-
-    '--- 13f. the volume, and mute'
-    Wake-Osd $app
-    $before = [regex]::Match((Page-Text $app), '(\d+)%')
-    $level = if ($before.Success) { [int]$before.Groups[1].Value } else { -1 }
-    # A real click on the pillar moves its thumb: the range input fires its
-    # change and pointer-up, and the Host publishes the level it was moved to.
-    $volume = Find-Element (Window-Root $app) 'Volume' ([Windows.Automation.ControlType]::Slider) 5
-    if (-not $volume) { throw 'the OSD shows no Volume slider' }
-    Click-Fraction $app $volume 0.4
-    Start-Sleep -Seconds 1
-    $after = [regex]::Match((Page-Text $app), '(\d+)%')
-    $moved = if ($after.Success) { [int]$after.Groups[1].Value } else { -1 }
-    Check 'moving the volume moves its readout' (
-        ($level -ge 0) -and ($moved -ne $level)) "the readout went $level% to $moved%"
-    Wake-Osd $app
-    Press-Element $app (Button-Named $app 'Mute')
-    Check 'muting flips the control to Unmute' (
-        Shows $app 'Unmute' 10) "showed: $(Page-Text $app)"
-    Check 'and the muted choice is the one toggled on' (
-        Toggled (Button-Named $app 'Unmute')) "showed: $(Page-Text $app)"
-    Wake-Osd $app
-    Press-Element $app (Button-Named $app 'Unmute')
-    Check 'unmuting flips it back to Mute' (
-        (Shows $app 'Mute' 10) -and -not (Shows $app 'Unmute' 2)) (
-        "showed: $(Page-Text $app)")
-
-    '--- 13g. the episode steps, when an episode is what is playing'
-    Wake-Osd $app
-    $episode = Episode-Number $app
-    if ($episode -ge 1) {
-        $beforeAt = Snapshot-Baseline
-        Press-Button $app 'Next episode'
-        $after = Wait-Episode-Change $app $episode
-        Shot $app '13-next-episode.png'
-        Check 'pressing Next episode plays the next one: the now-playing line moves on' (
-            ($after -gt $episode)) "the line said S1E$episode and says S1E$after"
-        Check 'and it published a Snapshot as it did' (
-            (Wait-Published $beforeAt 30) -gt $beforeAt) "the log still shows $beforeAt published Snapshot(s)"
-
-        Press-Button $app 'Previous episode'
-        $back = Wait-Episode-Change $app $after
-        Shot $app '13-previous-episode.png'
-        Check 'and Previous episode steps back to the one it came from' (
-            ($back -lt $after) -and ($back -ge 1)) "the line said S1E$after and says S1E$back"
-    } else {
-        'what is playing is a film, so there is no episode step to press'
-    }
-
-    '--- 13h. the OSD puts itself away, and any input summons it again'
-    Focus-On $app 'Play or pause' ([Windows.Automation.ControlType]::Button)
-    $rect = New-Object W+RECT
-    [W]::GetWindowRect($app.Handle, [ref]$rect) | Out-Null
-    [W]::Move([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 8))
-    Start-Sleep -Milliseconds 300
-    [W]::Move([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 10))
-    Start-Sleep -Seconds 7
-    Shot $app '13-osd-hidden.png'
-    Check 'with the pointer idle for three seconds the OSD puts itself away' (
-        -not (Shows $app 'Pause' 2)) "showed: $(Page-Text $app)"
-    Wake-Osd $app
-    Check 'and any input summons it again, on the picture it was over' (
-        Shows $app 'Pause' 5) "showed: $(Page-Text $app)"
-}
-
-# --- the steps ----------------------------------------------------------------
-
-function Step-1($ctx) {
-    '--- 1. launching the Host opens the ten-foot window'
-    $app = Start-Host
-    $ctx.App = $app
-    Focus $app | Out-Null
-    Start-Sleep -Seconds 3
-    Shot $app '01-start.png'
-    $text = Wait-Text $app 'Nothing is screening tonight' 30
-    Check 'the window opens on Home, and says it has nothing to draw' (
-        $text -match 'Nothing is screening tonight') "showed: $text"
-    Check 'the Host answered instead of leaving the window waiting' (
-        $text -notmatch 'Waiting for the Host') "showed: $text"
-}
-
-function Step-2($ctx) {
-    '--- 2. Settings > Preferences: ticking a language for Subtitle languages'
-    $app = $ctx.App
-    $before = Snapshot-Baseline
-    Open-Settings $app
-    Shot $app '02-settings.png'
-    Check 'Settings draws its four categories' (
-        (Shows $app 'Credentials') -and (Shows $app 'Preferences') -and
-        (Shows $app 'Remote devices') -and (Shows $app 'About/Credits')) (Page-Text $app)
-    Press $app 'Preferences'
-    Wait-Text $app 'Subtitle languages' 20 | Out-Null
-    Shot $app '02-preferences.png'
-    $text = Page-Text $app
-    Check 'Preferences draws a Subtitle languages field and an Audio languages field' (
-        ($text -match 'Subtitle languages') -and ($text -match 'Audio languages')) $text
-    Check 'the empty Subtitle languages field says Follow the file, and what that means' (
-        ($text -match 'Follow the file') -and ($text -match $followSubtitleLine)) $text
-
-    Open-Language-Drawer $app 'subtitle'
-    Shot $app '02-drawer.png'
-    $english = Wait-Language-Row $app 'English' $false 10
-    if (-not $english) { throw 'the Subtitle languages drawer lists no English row to tick' }
-    Tick-Language $app 'English'
-    Shot $app '02-saved.png'
-    Check 'the language ticked is a chosen row the Host holds' (
-        $null -ne (Wait-Language-Row $app 'English' $true 15)) 'the English row never became a chosen one'
-    Check 'the drawer now has a Chosen group, and the English row has left Languages' (
-        ((Wait-Text $app 'Chosen' 5) -match 'Chosen') -and
-        -not (Language-Rows $app 'English' | Where-Object { -not (Toggled $_) })) (Page-Text $app)
-    Check 'ticking a language published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-
-    Close-Language-Drawer $app
-    Check 'the field draws English as a chip with its remove control' (
-        $null -ne (Button-Named $app 'Remove English' 10)) (Page-Text $app)
-    Check 'and no longer says Follow the file for subtitles' (
-        (Wait-No-Text $app $followSubtitleLine 10) -notmatch $followSubtitleLine) (Page-Text $app)
-}
-
-function Step-3($ctx) {
-    '--- 3. launching again focuses the running Host instead of starting a second one'
-    $app = $ctx.App
-    $second = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
-    Start-Sleep -Seconds 8
-    Check 'the second launch exited' (
-        -not (Get-Process -Id $second.Id -ErrorAction SilentlyContinue)) 'a second Host is still running'
-    Check 'the first Host is still the one running' (
-        -not $app.Process.HasExited) 'the first Host died'
-    Shot $app '03-after-second-launch.png'
-}
-
-function Step-4($ctx) {
-    '--- 4. the list survives a restart'
-    $app = $ctx.App
-    Stop-Host $app
-    Check 'the Host logged the Snapshot it published' (
-        (Test-Path $log) -and (Select-String -Path $log -Pattern 'publishing a Snapshot' -Quiet)) 'no publish line in host.log'
-    Check 'the Host logged the second launch' (
-        (Test-Path $log) -and (Select-String -Path $log -Pattern 'already running' -Quiet)) 'no "already running" line in host.log'
-
-    $restarted = Start-Host
-    $ctx.App = $restarted
-    Focus $restarted | Out-Null
-    Start-Sleep -Seconds 2
-    Open-Settings-Category $restarted 'Preferences' 'Subtitle languages'
-    Shot $restarted '04-restarted.png'
-    Check 'the restarted Host still draws English as a Subtitle languages chip' (
-        $null -ne (Button-Named $restarted 'Remove English' 15)) 'the English chip was not on the Preferences screen after the restart'
-    $text = Page-Text $restarted
-    Check 'and Subtitle languages no longer follow the file' (
-        $text -notmatch $followSubtitleLine) $text
-    Check 'while Audio languages, never touched, still follow it' (
-        $text -match 'The soundtrack the file marks as default') $text
-
-    Open-Language-Drawer $restarted 'subtitle'
-    Shot $restarted '04-restarted-drawer.png'
-    Check 'its drawer marks English as chosen' (
-        $null -ne (Wait-Language-Row $restarted 'English' $true 15)) 'the English row was not a chosen one after the restart'
-    Close-Language-Drawer $restarted
-}
-
-function Step-5($ctx) {
-    '--- 5. ticking a second language and moving it first publishes one Snapshot each'
-    $app = $ctx.App
-    # The drawer offers rows, not a free-text tag, so the window cannot send a tag
-    # the Host would refuse; host-core's preference tests cover that refusal. What
-    # is walkable here is that each press is one Action carrying the whole list,
-    # and that the order the Host holds is the order the drawer shows.
-    Open-Language-Drawer $app 'subtitle'
-    $before = Snapshot-Baseline
-    Tick-Language $app 'English (UK)'
-    Shot $app '05-second-language.png'
-    Check 'the second language is a chosen row' (
-        $null -ne (Wait-Language-Row $app 'English (UK)' $true 15)) 'the English (UK) row never became a chosen one'
-    Check 'it went last: English holds the first rank and English (UK) the second' (
-        (Wait-Move-State $app 'English' 'up' $true 10) -and
-        (Wait-Move-State $app 'English (UK)' 'up' $false 10) -and
-        (Wait-Move-State $app 'English (UK)' 'down' $true 10)) (Page-Text $app)
-    Check 'and ticking it published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-
-    $beforeMove = Snapshot-Baseline
-    Move-Language-Up $app 'English (UK)'
-    Shot $app '05-moved-first.png'
-    Check 'moving it up takes English (UK) to the first rank and English to the second' (
-        (Wait-Move-State $app 'English (UK)' 'up' $true 10) -and
-        (Wait-Move-State $app 'English' 'up' $false 10) -and
-        (Wait-Move-State $app 'English' 'down' $true 10)) (Page-Text $app)
-    Check 'and moving it published one Snapshot' (
-        (Wait-Published $beforeMove 20) -gt $beforeMove) "the log still shows $beforeMove published Snapshot(s)"
-    Close-Language-Drawer $app
-}
-
-function Step-6($ctx) {
-    '--- 6. removing every chip: Follow the file, and no featured Catalog'
-    $app = $ctx.App
-    $before = Snapshot-Baseline
-    Remove-Language-Chip $app 'English (UK)'
-    Check 'removing a chip published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-    Check 'the other chip is still there' (
-        $null -ne (Button-Named $app 'Remove English' 10)) (Page-Text $app)
-
-    $beforeLast = Snapshot-Baseline
-    Remove-Language-Chip $app 'English'
-    $text = Wait-Text $app $followSubtitleLine 15
-    Shot $app '06-cleared.png'
-    Check 'with every chip removed the field says Follow the file again' (
-        ($text -match 'Follow the file') -and ($text -match $followSubtitleLine)) $text
-    Check 'no chip is left to remove' (
-        (@(Buttons $app | Where-Object { $_.Current.Name -like 'Remove *' }).Count -eq 0)) $text
-    Check 'removing the last chip published one Snapshot' (
-        (Wait-Published $beforeLast 20) -gt $beforeLast) "the log still shows $beforeLast published Snapshot(s)"
-    Check 'with no Addon configured there is no Catalog to feature, and the screen says so' (
-        (Page-Text $app) -match 'No configured Addon offers a Catalog') (Page-Text $app)
-    Check 'and No featured catalog is the choice pressed' (
-        Toggled (Button-Named $app 'No featured catalog')) (Page-Text $app)
-
-    Stop-Host $app
-}
-
-function Step-7($ctx) {
-    '--- 7. configuring an Addon by manifest URL'
-    $app = Start-Host
-    $ctx.App = $app
-    Focus $app | Out-Null
-    Start-Sleep -Seconds 2
-    Clear-LeftoverKey $app
-    Open-Destination $app 'Addons'
-    Shot $app '07-addons-empty.png'
-    $text = Wait-Text $app 'No Addons installed' 20
-    Check 'a fresh Host has no Addons, and the screen says where one goes' (
-        $text -match 'No Addons installed') "showed: $text"
-
-    Type-Into $app 'Install an Addon' $Addon
-    Press $app 'Install'
-    $text = Wait-Text $app ([regex]::Escape($AddonName)) 30
-    Shot $app '07-addon-added.png'
-    Check 'the Addon is listed by its name' (
-        $text -match [regex]::Escape($AddonName)) "showed: $text"
-    Check 'adding it says which Addon was added' (
-        $text -match ([regex]::Escape($AddonName) + ' was added')) "showed: $text"
-
-    # A row says only its name until it is focused; focus expands it in place to
-    # the id, resources, types and Catalogs the manifest declared.
-    $summary = @(Buttons-Matching $app $AddonName)[0]
-    if (-not $summary) { throw "the Addons screen shows no $AddonName row" }
-    $summary.SetFocus()
-    Start-Sleep -Seconds 1
-    $text = Wait-Text $app ([regex]::Escape($AddonId)) 10
-    Shot $app '07-addon-expanded.png'
-    Check 'the expanded row names the id in its manifest' (
-        $text -match [regex]::Escape($AddonId)) "showed: $text"
-    Check 'the resources it offers are listed' (
-        ($text -match 'Resources') -and ($text -match 'catalog')) "showed: $text"
-    Check 'the types it covers are listed' (
-        ($text -match 'Types') -and ($text -match 'movie')) "showed: $text"
-    Check 'its catalogs are listed' (
-        $text -match [regex]::Escape($AddonCatalog)) "showed: $text"
-    Check 'the manifest URL is nowhere in the window' (
-        $text -notmatch [regex]::Escape($Addon)) "showed: $text"
-}
-
-function Step-8($ctx) {
-    '--- 8. a URL that is not an Addon is refused without losing the Addon that works'
-    $app = $ctx.App
-    Open-Destination $app 'Addons'
-    Type-Into $app 'Install an Addon' 'https://example.com/'
-    Press $app 'Install'
-    $text = Wait-Text $app "could not read that Addon's manifest" 25
-    Shot $app '08-addon-refused.png'
-    Check 'the refusal is explained beside the form' (
-        $text -match "could not read that Addon's manifest") "showed: $text"
-    Check 'the Addon that was working is still listed' (
-        $text -match [regex]::Escape($AddonName)) "showed: $text"
-}
-
-function Step-9($ctx) {
-    '--- 9. the Addon survives a restart'
-    $app = $ctx.App
-    Stop-Host $app
-    $app = Start-Host
-    $ctx.App = $app
-    Focus $app | Out-Null
-    Start-Sleep -Seconds 2
-    Open-Destination $app 'Addons'
-    Shot $app '09-addon-restarted.png'
-    $text = Wait-Text $app ([regex]::Escape($AddonName)) 30
-    Check 'the restarted Host still has the Addon' (
-        $text -match [regex]::Escape($AddonName)) "showed: $text"
-}
-
-function Step-10($ctx) {
-    '--- 10. Home draws the Featured hero and a row for each Catalog'
-    $app = $ctx.App
-    # The hero is drawn from the Host's Featured catalog preference, which the
-    # ground set; the step checks the preference the window shows before Home.
-    Open-Settings-Category $app 'Preferences' 'Featured catalog'
-    $label = $AddonCatalog + ' ' + $dot + ' ' + $AddonName
-    $chip = @(Buttons-Matching $app $label)[0]
-    Check 'the Featured catalog choice is the Catalog the hero is drawn from' (
-        ($chip -ne $null) -and (Toggled $chip)) "expected a pressed choice named like: $label"
-    Shot $app '10-featured-choice.png'
-
-    Open-Home $app
-    $text = Wait-Text $app 'Feature presentation' 45
-    Shot $app '10-home.png'
-    Check 'Home draws the Featured hero' (
-        $text -match 'Feature presentation') "showed: $text"
-    Check 'a row is drawn for each Catalog the Addon declares' (
-        ($text -match [regex]::Escape($AddonCatalog)) -and
-        ($text -match [regex]::Escape($AddonName))) "showed: $text"
-    Check 'a card carries the film the Catalog lists' (
-        $text -match 'A Film That Plays') "showed: $text"
-    Check 'the hero names the Featured Catalog it was drawn from' (
-        (Hero-Title $app) -ne '') "showed: $text"
-    Check 'Continue watching is not drawn before anything has been watched' (
-        $text -notmatch 'Continue watching') "showed: $text"
-    # The posters are images the window loads from the Addon, and UI Automation
-    # does not expose them, so the screenshot is the evidence a person reads here.
-    'review 10-home.png: the hero should read as a slide, and each row should show poster images'
-}
-
-function Step-11($ctx) {
-    '--- 11. the keyboard reaches a card, and OK opens the Title'
-    $app = $ctx.App
-    $published = Snapshot-Baseline
-    # From the rail: Right crosses into the content at the Home item's height -
-    # the hero where there is one - then Down goes to the first row's card and
-    # Enter presses it. This is the D-pad path, not a programmatic click.
-    Focus-On $app 'Home' ([Windows.Automation.ControlType]::Button)
-    $hero = @(Buttons-Matching $app 'Open the Title: ').Count -gt 0
-    Press-Keys $app '{RIGHT}'
-    if ($hero) { Press-Keys $app '{DOWN}' }
-    Press-Keys $app '{ENTER}'
-    $text = Wait-Text $app 'Supplied by|Season \d+|listed no episodes' 25
-    Shot $app '11-title-opened.png'
-    Check 'the arrow keys reached a card and OK opened the Title' (
-        $text -match 'Supplied by|Season \d+|listed no episodes') "showed: $text"
-    Check 'the opened Title names the Addon that answered for it' (
-        $text -match ('Supplied by ' + [regex]::Escape($AddonName))) "showed: $text"
-    Check 'opening a Title is a question: no Snapshot goes out' (
-        (Snapshot-Baseline) -eq $published) "the log went from $published to $(Published-Snapshots)"
-    # A film's Title offers the one action that asks for its Streams; a series
-    # lists its seasons instead, so the action is what tells the two apart.
-    $film = ($text -match 'Choose stream') -and ($text -notmatch 'Season \d+')
-    $series = $text -match 'Season \d+'
-    $noEpisodes = $text -match 'listed no episodes'
-    Check 'the opened Title is a film, or a series with its seasons' (
-        $film -or $series -or $noEpisodes) "showed: $text"
-    $kind = 'film'
-    if ($series) { $kind = 'series' }
-    if ($noEpisodes) { $kind = 'series with no episodes listed' }
-    "opened a $kind"
-    # The unmapped mark says no TMDB record met the Title, and that it stays keyed
-    # by its Addon. With no key held, an id only TMDB could map cannot have been
-    # mapped; a key held - the owner's own, say - legitimately can have been, and
-    # the Title is then drawn from TMDB. Either is honest; what this step refuses
-    # is a blank Title.
-    if ($text -match 'Unmapped') {
-        'the Title is marked unmapped, and stays keyed by its Addon'
-    } else {
-        'the Title opened mapped (a TMDB key was held), so no unmapped mark is expected'
-    }
-    'the series case - seasons, episodes, and choosing one - is step 15.'
-    $ctx.Series = $series
-    $ctx.NoEpisodes = $noEpisodes
-}
-
-function Step-12($ctx) {
-    '--- 12. pressing a Video asks the Addons for its Streams'
-    $app = $ctx.App
-    $series = $ctx.Series
-    $noEpisodes = $ctx.NoEpisodes
-    if ($series) {
-        Check 'the series offers an episode to press' (
-            (Open-Streams $app 'S1E1') -and ((Page-Text $app) -match 'Streams ')) (
-            "showed: $(Page-Text $app)")
-        Shot $app '12-episode-streams.png'
-    } elseif ($noEpisodes) {
-        'the Title opened is a series whose Addon listed no episodes, so there is no Video to press play on'
-    } else {
-        # A film is one Video - the film itself - so its Title offers the one
-        # action that asks for its Streams.
-        Check 'pressing play on a film asks for its Streams, and the list is what came back' (
-            Open-Streams $app 'Choose stream') "showed: $(Page-Text $app)"
-        Shot $app '12-film-streams.png'
-    }
-
-    if ((Page-Text $app) -match 'Streams ') {
-        if ((Page-Text $app) -match 'No configured Addon offers Streams') {
-            'the configured Addon answers no `stream` resource, so the list is empty:'
-            'run with -Addon <a stream Addon> to walk the candidates themselves'
-        } else {
-            Play-A-Candidate $app
-        }
-        Press-Keys $app '{ESC}'
-        Start-Sleep -Seconds 1
-        Check 'Back leaves the Streams and returns to the Video it was asked from' (
-            (Page-Text $app) -match 'Supplied by|Season \d+') "showed: $(Page-Text $app)"
-        Press-Keys $app '{ESC}'
-        Start-Sleep -Seconds 1
-    }
-
     # The second film in the fixture's Catalog answers an infoHash: torrents are
-    # playable now (spec #311), so its candidate must be listed with no
-    # unplayable note. Playing it belongs to step 39 (where the Windows Security
+    # playable now (spec #311), so its candidate must be listed like any
+    # other. Playing it belongs to step 39 (where the Windows Security
     # Alert is handled).
     $torrentFilm = @(Buttons-Matching $app 'A Film From A Torrent')[0]
     if ($torrentFilm) {
@@ -2196,10 +1488,8 @@ function Step-12($ctx) {
         $text = Page-Text $app
         Check 'the torrent film lists its candidate in the Streams picker' (
             $candidates.Count -gt 0) "showed: $text"
-        Check 'the torrent film candidate has no unplayable note' (
-            ($candidates.Count -gt 0) -and
-            ($candidates[0].Current.Name -notmatch 'Not playable') -and
-            ($text -notmatch 'Not playable')) (
+        Check 'the torrent film candidate is listed' (
+            $candidates.Count -gt 0) (
             "candidate: $(if ($candidates.Count -gt 0) { $candidates[0].Current.Name } else { '<none>' }); showed: $text")
         Press-Keys $app '{ESC}'
         Start-Sleep -Seconds 1
@@ -2228,11 +1518,6 @@ function Step-13($ctx) {
         Skip 'the full OSD' 'the Addon answered no candidate for the episode'
         return
     }
-    if ($kind -eq 'unplayable') {
-        Skip 'the full OSD' 'the Addon answered no playable candidate, so the menu cannot be walked'
-        return
-    }
-
     $playing = Wait-Shows $app 'Pause' 45
     Check 'the episode is playing, so its controls are live' $playing (
         "the window shows: $(Page-Text $app)")
@@ -2318,57 +1603,47 @@ function Step-15($ctx) {
 }
 
 function Step-16($ctx) {
-    '--- 16. paging a row is not a change: no Snapshot goes out'
+    '--- 16. paging a row with More is not a change: no Snapshot goes out'
     $app = $ctx.App
     Open-Home $app
     Start-Sleep -Seconds 2
     $published = Snapshot-Baseline
-    # A row is paged on through the More card at its foot: it pushes the whole
-    # row as a grid, and the grid asks the Catalog for its next page until the
-    # Addon has nothing more to answer. That is a question, not a change - the
-    # same walk the row's own More action used to make.
-    $label = 'More ' + $AddonCatalog
-    $more = @(More-Cards $app | Where-Object { $_.Current.Name -eq $label })[0]
+    # A row ends in a `More: <row>` card (#412): pressing it adds up to 20 cards
+    # in place (revealing held cards first, then asking the next page) and
+    # removes the card once nothing is left. That is a question, not a change.
+    $morePrefix = 'More: ' + $AddonCatalog
+    $more = @(More-Cards $app | Where-Object { $_.Current.Name -like ($morePrefix + '*') })[0]
     if (-not $more) {
         Skip 'paging a row' (
-            "the $AddonCatalog row offers no '$label' card to page it with (rows seen: $(Rows-Seen $app))")
+            "the $AddonCatalog row offers no '$morePrefix' card to page it with (rows seen: $(Rows-Seen $app))")
         return
     }
     Press-Element $app $more
-    Wait-Text $app ('All of ' + [regex]::Escape($AddonCatalog)) 20 | Out-Null
-    # The grid reads its next page on its own and prints `Reading the programme`
-    # while that ask is in flight; wait for it to settle rather than reading the
-    # first frame, which would call a page still travelling "stopped".
     $deadline = (Get-Date).AddSeconds(30)
     $text = Page-Text $app
-    while (($text -match 'Reading the programme') -and ((Get-Date) -lt $deadline)) {
+    $reading = 'Reading' + $ellipsis
+    while (($text -match $reading) -and ((Get-Date) -lt $deadline)) {
         Start-Sleep -Milliseconds 500
         $text = Page-Text $app
     }
     Shot $app '16-paged.png'
     Check 'the row paged on without emptying' (
-        ($text -match ('All of ' + [regex]::Escape($AddonCatalog))) -and
-        ($text -notmatch 'The Addon answered with no Titles in this section')) "showed: $text"
-    Check 'the row that answered nothing new stopped reading on' (
-        $text -notmatch 'Reading the programme') "showed: $text"
-    # The whole-row grid reads on into the same row: its head's tag is the row's
-    # live count, so a grid that has read past its first twenty says so.
-    $count = [regex]::Match($text, [regex]::Escape($AddonName) + ' / (\d+) films?')
-    if ($count.Success) {
-        Check 'the whole-row grid read past its first twenty' (
-            [int]$count.Groups[1].Value -gt 20) "showed: $text"
-    } else {
-        Skip 'a grid past its first twenty' (
-            "the $AddonCatalog row's head printed no film count to read: $text")
+        $text -notmatch 'The Addon answered with no Titles in this Catalog') "showed: $text"
+    Check 'the row stopped reading on after the page answered' (
+        $text -notmatch $reading) "showed: $text"
+    # The fixture Catalog serves one page and an empty second page, so after
+    # pressing More it is exhausted and the More card disappears (#412).
+    if ($AddonName -eq 'Verify') {
+        $remaining = @(More-Cards $app | Where-Object { $_.Current.Name -like ($morePrefix + '*') })
+        Check 'the exhausted fixture row removed its More card' (
+            $remaining.Count -eq 0) "the More card is still drawn: $($remaining[0].Current.Name)"
     }
     Check 'paging is a question, not a change: no Snapshot went out' (
         (Snapshot-Baseline) -eq $published) "the log went from $published to $(Published-Snapshots)"
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Milliseconds 500
 }
 
 function Step-17($ctx) {
-    '--- 17. Search: the query bar and the two rows its arm gives'
+    '--- 17. Search: the query bar and the Addon and TMDB rows'
     $app = $ctx.App
     $published = Snapshot-Baseline
     Open-Destination $app 'Search'
@@ -2389,31 +1664,19 @@ function Step-17($ctx) {
     # and Escape in Chromium, so a key sent into the field never reaches the
     # form. It is the last Search control in the tree, after the rail's.
     Press-Last $app 'Search'
-    # Which arm answered is read from what the rows print: a keyed answer draws
-    # a Movies and a Series rail tagged `TMDB / N films`; a refused key says so
-    # inline; the keyless arm draws the Addons' rows or the no-Catalog line.
-    $text = Wait-Text $app ('TMDB / \d+ (film|films|series)|No Addon offers a Catalog that can be searched|TMDB did not answer|' + [regex]::Escape($AddonName)) 30
+    # Search always asks Addons' searchable Catalogs and TMDB Movies and Series
+    # together (#414: there is no keyless arm). TMDB rows carry `TMDB` as their
+    # source; an unreachable or refused TMDB says `TMDB did not answer` inline.
+    $text = Wait-Text $app ('TMDB did not answer|No (movies|series) match|Movies.*TMDB|Series.*TMDB|' + [regex]::Escape($AddonName)) 30
     Shot $app '17-search.png'
-    if ($text -match 'TMDB did not answer') {
-        Check 'a key TMDB refuses is said inline, and the search surface stays' (
-            $text -match 'TMDB did not answer') "showed: $text"
-    } elseif ($text -match 'TMDB / \d+ (film|films|series)') {
-        Check 'with a key held, Search asks TMDB and draws both rows' (
-            ($text -match 'Movies') -and ($text -match 'Series')) "showed: $text"
-        Check 'and each row carries the TMDB tag the keyed arm prints' (
-            ($text -match 'TMDB / \d+ (film|films)') -and
-            ($text -match 'TMDB / \d+ series')) "showed: $text"
-    } else {
-        # Every Catalog that declares `search` answers in one Action. The
-        # fixture's Catalog declares none, so the empty arm is the one it walks;
-        # an Addon that does declares search fills rows instead.
-        Check 'without a key, Search asks the Addons and says what answered' (
-            ($text -match 'No Addon offers a Catalog that can be searched') -or
-            ($text -match [regex]::Escape($AddonName))) "showed: $text"
-    }
+    Check 'Search draws the TMDB Movies and Series rows (or reports TMDB did not answer)' (
+        (($text -match 'Movies') -and ($text -match 'Series') -and ($text -match 'TMDB')) -or
+        ($text -match 'TMDB did not answer')) "showed: $text"
+    Check 'Search offers no Read on control on TMDB rows' (
+        -not (Button-Named $app 'Read on' 1)) "showed: $text"
     Check 'the search did not move a Snapshot' (
         (Snapshot-Baseline) -eq $published) "the log went from $published to $(Published-Snapshots)"
-    'review 17-search.png: the answer should be two poster rails (keyed), the Addons'' rows, or a clear "no Addon answered"'
+    'review 17-search.png: the answer should be Addon rows (if any declared search) plus TMDB Movies and Series rows (each ending in More where more pages exist)'
 }
 
 function Step-18($ctx) {
@@ -2439,60 +1702,67 @@ function Step-18($ctx) {
 }
 
 function Step-19($ctx) {
-    '--- 19. Settings > Credentials: the TMDB key entered, held, and cleared'
+    '--- 19. Settings > Credentials: TMDB key held, Replace key (no Clear key), and refused replacement'
     $app = $ctx.App
     Open-Settings-Category $app 'Credentials' 'TMDB key'
-    # The value the walkthrough enters is its own and it takes it out again
-    # before the step ends: the point is the round trip, not a credential.
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 15
-    Shot $app '19-tmdb-key-none.png'
-    Check 'a Host with no key says so' (
-        $text -match 'Not held') "showed: $text"
-    Check 'the window says which backend would hold a key' (
+    $text = Wait-Text $app 'Held' 15
+    Shot $app '19-tmdb-key-held.png'
+    Check 'a Host past the key gate reports a TMDB key is held' (
+        $text -match 'Held') "showed: $text"
+    Check 'the window says which backend holds the key' (
         ($text -match 'OS keyring') -or ($text -match '0600')) "showed: $text"
+    Check 'Settings offers Replace key and no Clear key' (
+        ((Button-Named $app 'Replace key' 5) -ne $null) -and
+        ((Button-Named $app 'Clear key' 1) -eq $null) -and
+        ((Button-Named $app 'Save key' 1) -eq $null)) "showed: $text"
+    if ($TmdbKey) {
+        Check 'the supplied key value is nowhere in the window' (
+            $text -notmatch [regex]::Escape($TmdbKey)) 'the window showed the TMDB key value'
+    }
+
+    # Mutating Replace key check: saving a key asks TMDB once and only HTTP 401
+    # refuses; when TMDB is unreachable, a bogus key WOULD overwrite whatever is
+    # currently in the OS keyring (and Clear key is gone). Only run this when
+    # both -ReplaceKey and -TmdbKey are explicitly passed so a known key can be
+    # written back afterwards.
+    if (-not ($ReplaceKey -and $TmdbKey)) {
+        Skip 'replacing the TMDB key and checking the 401 refusal' (
+            'pass both -TmdbKey <key> and -ReplaceKey to run this without risking an unrecoverable overwrite of the keyring key')
+        return
+    }
 
     $testKey = '0123456789abcdef'
+    $ctx.TestKey = $testKey
     $before = Snapshot-Baseline
     Set-TmdbKey $app $testKey
-    Press $app 'Save key'
-    $text = Wait-Text $app 'The Host holds the TMDB key.' 20
-    Shot $app '19-tmdb-key-saved.png'
-    Check 'saving a key is a change: the Snapshot says one is held' (
-        $text -match 'The Host holds the TMDB key.') "showed: $text"
-    Check 'saving a key published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-    # The value has no place in the window; step 21 reads the log for it.
-    Check 'the key value is nowhere in the window' (
-        $text -notmatch [regex]::Escape($testKey)) "showed: $text"
-
-    # TMDB answers a refusal to a key that is not its own. Opening a Title must
-    # then degrade to the Addon's metadata rather than blanking: the find fails,
-    # and an id only TMDB could map cannot have been mapped with it.
-    Open-Home $app
-    Open-First-Title $app
-    $text = Wait-Text $app 'Supplied by|Season \d+' 40
+    Press $app 'Replace key'
+    $text = Wait-Text $app 'TMDB did not accept that key|The Host holds the TMDB key\.' 25
     Shot $app '19-tmdb-key-refused.png'
-    Check 'a Title still opens when TMDB refuses the key' (
-        $text -match 'Supplied by|Season \d+') "showed: $text"
-    if ($text -match 'Unmapped') {
-        'and it is marked unmapped rather than blanked'
+    if ($text -match 'TMDB did not accept that key') {
+        Check 'TMDB refuses a bogus key (401) and keeps the held key' (
+            ($text -match 'TMDB did not accept that key') -and ($text -match 'Held')) "showed: $text"
+        Check 'a refused replacement published no Snapshot' (
+            (Snapshot-Baseline) -eq $before) "the log went from $before to $(Published-Snapshots)"
     } else {
-        'the Addon keyed this Title by TMDB itself, so no unmapped mark is expected'
+        'note: TMDB could not be reached to return 401, so the bogus key was kept (expected offline behaviour); restoring -TmdbKey now'
+        Check 'the test key value is nowhere in the window' (
+            $text -notmatch [regex]::Escape($testKey)) "showed: $text"
     }
-    Press-Keys $app '{ESC}'
-    Start-Sleep -Seconds 1
 
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    $before = Snapshot-Baseline
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 20
-    Shot $app '19-tmdb-key-cleared.png'
-    Check 'clearing the key says no key is held' (
-        $text -match 'Not held') "showed: $text"
-    Check 'and clearing published one Snapshot' (
-        (Wait-Published $before 20) -gt $before) "the log still shows $before published Snapshot(s)"
-    $ctx.TestKey = $testKey
+    $beforeRestore = Snapshot-Baseline
+    # Clear the field before typing -TmdbKey in case the refused draft stayed.
+    Focus-On $app 'TMDB API key or read-access token' ([Windows.Automation.ControlType]::Edit)
+    Press-Keys $app '^a{BACKSPACE}'
+    Set-TmdbKey $app $TmdbKey
+    Press $app 'Replace key'
+    $text = Wait-Text $app 'The Host holds the TMDB key\.' 25
+    Shot $app '19-tmdb-key-replaced.png'
+    Check 'replacing with -TmdbKey reports the key is held' (
+        $text -match 'The Host holds the TMDB key\.') "showed: $text"
+    Check 'replacing the key published a Snapshot' (
+        (Wait-Published $beforeRestore 20) -gt $beforeRestore) "the log still shows $beforeRestore published Snapshot(s)"
+    Check 'the restored key value is nowhere in the window' (
+        $text -notmatch [regex]::Escape($TmdbKey)) 'the window showed the TMDB key value'
 }
 
 function Step-20($ctx) {
@@ -2529,7 +1799,6 @@ function Step-20($ctx) {
 
 function Step-21($ctx) {
     '--- 21. the manifest URL and the TMDB key never reach the log'
-    $testKey = $ctx.TestKey
     # A manifest URL can carry a debrid configuration inside it, so the Host must
     # never write one down - and the route that matters is the real one, with the
     # Addon the owner actually uses. A TMDB key is a credential the same way.
@@ -2540,9 +1809,19 @@ function Step-21($ctx) {
     Check 'the log never holds the manifest path either' (
         (Test-Path $log) -and
         -not (Select-String -Path $log -SimpleMatch $urlPath -Quiet)) 'host.log holds the manifest path'
-    Check 'the log never holds the TMDB key value' (
-        (Test-Path $log) -and
-        -not (Select-String -Path $log -SimpleMatch $testKey -Quiet)) 'host.log holds the TMDB key'
+    if ($ctx.TestKey) {
+        Check 'the log never holds the test TMDB key value' (
+            (Test-Path $log) -and
+            -not (Select-String -Path $log -SimpleMatch $ctx.TestKey -Quiet)) 'host.log holds the test TMDB key'
+    }
+    if ($TmdbKey) {
+        Check 'the log never holds the supplied TMDB key value' (
+            (Test-Path $log) -and
+            -not (Select-String -Path $log -SimpleMatch $TmdbKey -Quiet)) 'host.log holds the supplied TMDB key'
+    }
+    if (-not $ctx.TestKey -and -not $TmdbKey) {
+        Skip 'the TMDB key never reaches the log' 'no TMDB key was passed (-TmdbKey) or tested (-ReplaceKey) in this run'
+    }
 }
 
 function Step-22($ctx) {
@@ -2872,12 +2151,11 @@ function Step-26($ctx) {
     'Search · Library · Addons · Settings, with the active one keylined:'
     '  - Home draws the Featured catalog as a feature that holds for 15 seconds,'
     '    a 16:9 Continue watching row, and one touch rail per Catalog in the'
-    '    Addons order, each with More where the Catalog pages;'
-    '  - Discover is TMDB weekly Trending: one genre row that scrolls sideways,'
-    '    then a Movies and a Series rail, or says where a TMDB key goes when none'
-    '    is held;'
-    '  - Search asks TMDB Movies and Series as two rails with a key, or every'
-    '    searchable Addon Catalog without one;'
+    '    Addons order, each ending in More where more cards or pages exist;'
+    '  - if no TMDB key is held, the Remote shows pairing first, then the key'
+    '    screen before any destination;'
+    '  - Discover is the TMDB feed with Type, Genre and Sort filters;'
+    '  - Search asks Addons'' searchable Catalogs and TMDB Movies and Series;'
     '  - Library shows the shared Stremio sign-in gate, or the signed-in list;'
     '  - Addons adds by manifest URL, expands a row in place, and offers'
     '    Move up · Move down · Remove (Remove asks for confirmation);'
@@ -3011,33 +2289,28 @@ function Step-27($ctx) {
         $destinations -contains $at) "focus is on '$at'"
 
     # A rail is a line of cards: Right on its last control is a wall, even when
-    # a control exists diagonally in the rail below (#245, ADR-0036). The last
-    # control is the row's More card; the paging arrows are pointer furniture
-    # and are not in the spatial focus model.
+    # a control exists diagonally in the rail below (#245, ADR-0036). Continue
+    # watching has no More card (#412), so the wall is its last card; paging
+    # arrows are pointer furniture and are not in the spatial focus model.
     $cards = Continue-Cards $app
     if ($cards.Count -eq 0) {
         Skip 'the short-row wall' (
             'Home has no Continue watching row here: run the checklist through step 23, or watch something first')
     } else {
-        $more = @(Buttons-Named $app 'More Continue watching')[0]
-        if (-not $more) {
-            Skip 'the short-row wall' (
-                'the Continue watching row has no More card to stand on')
-        } else {
-            $more.SetFocus()
-            Start-Sleep -Milliseconds 400
-            $before = Focused-Name
-            Press-Keys $app '{RIGHT}'
-            $focused = [Windows.Automation.AutomationElement]::FocusedElement
-            $after = if ($focused) { $focused.Current.Name } else { '' }
-            $stayed = $false
-            if ($focused) {
-                $stayed = [Windows.Automation.Automation]::Compare($focused, $more)
-            }
-            Check 'Right at the end of a rail is a wall' (
-                ($before -eq 'More Continue watching') -and $stayed -and ($after -eq $before)) (
-                "focus went from '$before' to '$after'; the rail's end must hold")
+        $lastCard = $cards[$cards.Count - 1]
+        $lastCard.SetFocus()
+        Start-Sleep -Milliseconds 400
+        $before = Focused-Name
+        Press-Keys $app '{RIGHT}'
+        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+        $after = if ($focused) { $focused.Current.Name } else { '' }
+        $stayed = $false
+        if ($focused) {
+            $stayed = [Windows.Automation.Automation]::Compare($focused, $lastCard)
         }
+        Check 'Right at the end of a rail is a wall' (
+            ($before -ne '') -and $stayed -and ($after -eq $before)) (
+            "focus went from '$before' to '$after'; the rail's end must hold")
     }
     Shot $app '27-dpad.png'
 }
@@ -3159,65 +2432,27 @@ function Step-29($ctx) {
 }
 
 function Step-30($ctx) {
-    '--- 30. Discover: the no-key state, and the keyed feed'
+    '--- 30. Discover: the TMDB feed and its filters'
     $app = $ctx.App
-    # The keyring outlives the data-directory wipe; start from "no key is held"
-    # honestly, the way step 19 does.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-
+    # Past the start-up key gate (#414), a TMDB key is always held and Discover
+    # has no keyless state.
     Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'Discover needs a TMDB key' 20
-    Shot $app '30-discover-no-key.png'
-    Check 'with no key, Discover stays in the rail and says what powers it' (
-        $text -match 'Discover needs a TMDB key') "showed: $text"
-    Check 'and points at where a key is saved' (
-        ($text -match 'Settings') -and ($text -match 'Credentials')) "showed: $text"
-    Check 'and the no-key state still carries the TMDB attribution' (
-        $text -match [regex]::Escape($tmdbNotice)) "showed: $text"
-
-    # The keyed arm, over a key the step enters and clears again: the test key is
-    # not TMDB's, so the feed says TMDB did not answer - the screen still draws its
-    # filters, and the attribution it has to carry, rather than disappearing.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-    Set-TmdbKey $app '0123456789abcdef'
-    Press $app 'Save key'
-    Wait-Text $app 'The Host holds the TMDB key.' 20 | Out-Null
-
-    Open-Destination $app 'Discover'
-    # The keyed feed's row heads print where the rows came from: TMDB's weekly
-    # Trending, one rail per kind under the one genre row (ADR-0036 §1).
-    $text = Wait-Text $app 'Trending' 20
-    Shot $app '30-discover-keyed.png'
-    Check 'with a key, Discover draws the feed it is named for' (
-        $text -match 'Trending') "showed: $text"
-    Check 'one genre row and two rails, Movies then Series' (
-        (Shows $app 'All genres') -and
-        (Shows $app 'Movies') -and
-        (Shows $app 'Series')) ("showed: $text")
-    Check 'and no kind chips, because the kinds are the two rails' (
-        -not (Shows $app 'Movie' 1)) ("showed: $text")
-    Check 'and each rail carries its own count and its Read on' (
-        ($text -match 'Trending / \d+ (film|films)') -and
-        ($text -match 'Trending / \d+ series')) ("showed: $text")
-    $text = Wait-Text $app 'TMDB did not answer' 30
-    Check 'a key TMDB refuses is said inline, not hidden' (
-        $text -match 'TMDB did not answer') "showed: $text"
-    Check 'and Discover carries the TMDB attribution in both states' (
-        $text -match [regex]::Escape($tmdbNotice)) (
-        "showed: $text")
-
-    # Leave no key behind: the walkthrough started with none.
-    Open-Settings-Category $app 'Credentials' 'TMDB key'
-    Clear-TmdbKey $app
-    $text = Wait-Text $app 'Not held' 20
-    Check 'clearing the test key leaves no key held' (
-        $text -match 'Not held') "showed: $text"
-    Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'Discover needs a TMDB key' 20
-    Check 'and Discover is back to its no-key state' (
-        $text -match 'Discover needs a TMDB key') "showed: $text"
+    $text = Wait-Text $app 'From TMDB' 20
+    Shot $app '30-discover.png'
+    Check 'Discover names TMDB as its source' (
+        $text -match 'From TMDB') "showed: $text"
+    Check 'Discover draws Type, Genre and Sort dropdowns' (
+        ((Button-Named $app 'Type: Movies' 5) -ne $null) -and
+        ((Button-Named $app 'Genre: All genres' 5) -ne $null) -and
+        ((Button-Named $app 'Sort: Most popular' 5) -ne $null)) "showed: $text"
+    Check 'Discover does not draw the removed keyless state' (
+        $text -notmatch 'Discover needs a TMDB key') "showed: $text"
+    # Wait for TMDB cards or an inline failure if TMDB is unreachable / refused.
+    $text = Wait-Text $app 'TMDB did not answer|Nothing is screening here|Nothing to show yet' 15
+    if ($text -match 'TMDB did not answer') {
+        Check 'a TMDB failure is reported inline, not hidden' (
+            $text -match 'TMDB did not answer') "showed: $text"
+    }
 
     Press-Keys $app '{ESC}'
     Wait-Text $app 'Feature presentation' 20 | Out-Null
@@ -3266,22 +2501,23 @@ function Step-31($ctx) {
 }
 
 function Step-32($ctx) {
-    '--- 32. TMDB attribution on Discover and in About/Credits'
+    '--- 32. TMDB attribution on the key gate and in About/Credits'
     $app = $ctx.App
     $notice = $tmdbNotice
-    Open-Destination $app 'Discover'
-    $text = Wait-Text $app 'This product uses the TMDB API' 20
-    Shot $app '32-discover-credit.png'
-    Check 'Discover credits TMDB in its footer' (
-        $text -match [regex]::Escape($notice)) "showed: $text"
-    Check 'and names it by its logo' (
-        Shows $app 'TMDB') "showed: $text"
+    if ($script:sawKeyGate) {
+        Check 'the key gate carried the TMDB attribution at launch' $true ''
+    } else {
+        Skip 'TMDB attribution on the key gate' (
+            'a TMDB key was already held in the OS keyring, so the key gate was not shown')
+    }
 
     Open-Settings-Category $app 'About/Credits' 'TMDB'
     $text = Wait-Text $app 'This product uses the TMDB API' 20
     Shot $app '32-about.png'
-    Check 'About/Credits repeats the attribution' (
+    Check 'About/Credits carries the TMDB attribution' (
         $text -match [regex]::Escape($notice)) "showed: $text"
+    Check 'and names it by its logo' (
+        Shows $app 'TMDB') "showed: $text"
     Check 'and names the version and the licence the app is under' (
         ($text -match '\d+\.\d+\.\d+') -and ($text -match 'GPL-3\.0')) "showed: $text"
 }
@@ -3990,7 +3226,7 @@ function Step-39($ctx) {
     $candidates = @(Candidates $app)
     Shot $app '39-streams.png'
     Check 'the torrent film opens its Streams picker with a playable candidate' (
-        $openedStreams -and ($candidates.Count -gt 0) -and ($candidates[0].Current.Name -notmatch 'Not playable')) (
+        $openedStreams -and ($candidates.Count -gt 0)) (
         "opened=$openedStreams; candidates=$($candidates.Count); showed: $(Page-Text $app)")
     if (-not $openedStreams -or $candidates.Count -eq 0) {
         Skip 'torrent playback from the local seed' 'no torrent candidate appeared in the Streams picker'

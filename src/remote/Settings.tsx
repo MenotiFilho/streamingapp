@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { version as packageVersion } from "../../package.json";
 import tmdbLogo from "../assets/tmdb-logo.svg";
@@ -54,6 +54,7 @@ import {
   unknownColorLabel,
   type SettingsCategoryId,
 } from "../core/settingsRegister";
+import { tmdbKeyRequest, tmdbSubmitLabel } from "../core/tmdbGate";
 import type { Action } from "../core/wire";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
@@ -76,17 +77,13 @@ import {
   STREMIO_PASSWORD_PLACEHOLDER,
   STREMIO_SIGN_IN,
   STREMIO_SIGN_OUT,
-  TMDB_CLEAR,
   TMDB_FIELD_LABEL,
   TMDB_FIELD_PLACEHOLDER,
-  TMDB_SAVE,
-  clearTmdbLevel,
   revokeLevel,
   settingsCategoryOf,
   settingsLevel,
   signInRequest,
   signOutLevel,
-  tmdbKeyRequest,
 } from "./settingsScreen";
 
 export type SettingsProps = {
@@ -218,6 +215,7 @@ function CredentialsLeaf({
   const snapshot = state.snapshot!;
   const ledger = protectionLedger(snapshot.protection);
 
+  const tmdbInputRef = useRef<HTMLInputElement | null>(null);
   const [tmdbDraft, setTmdbDraft] = useState("");
   const [tmdbError, setTmdbError] = useState<ActionError | null>(null);
   const [tmdbBusy, setTmdbBusy] = useState(false);
@@ -229,8 +227,14 @@ function CredentialsLeaf({
 
   const saveTmdb = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (tmdbBusy) {
+      return;
+    }
     const action = tmdbKeyRequest(tmdbDraft);
-    if (!action || tmdbBusy) {
+    if (!action) {
+      if (snapshot.protection.tmdbHeld) {
+        tmdbInputRef.current?.focus();
+      }
       return;
     }
     setTmdbError(null);
@@ -283,6 +287,7 @@ function CredentialsLeaf({
       <GroupLabel>TMDB</GroupLabel>
       <form className="mq-remote-settings-group" onSubmit={saveTmdb}>
         <TextField
+          ref={tmdbInputRef}
           label={TMDB_FIELD_LABEL}
           placeholder={TMDB_FIELD_PLACEHOLDER}
           masked
@@ -293,17 +298,8 @@ function CredentialsLeaf({
         />
         <div className="mq-remote-action-row">
           <PhoneButton type="submit" kind="primary" disabled={tmdbBusy}>
-            {tmdbBusy ? "Saving…" : TMDB_SAVE}
+            {tmdbSubmitLabel(snapshot.protection.tmdbHeld, tmdbBusy)}
           </PhoneButton>
-          {snapshot.protection.tmdbHeld ? (
-            <PhoneButton
-              kind="secondary"
-              disabled={tmdbBusy}
-              onClick={() => push(clearTmdbLevel())}
-            >
-              {TMDB_CLEAR}
-            </PhoneButton>
-          ) : null}
         </div>
       </form>
 
@@ -363,14 +359,18 @@ function PreferencesLeaf({
 }) {
   const snapshot = state.snapshot!;
   const entries = preferenceListEntries(snapshot);
-  const [autoplayBusy, setAutoplayBusy] = useState(false);
+  const [busySwitch, setBusySwitch] = useState<"autoplay" | "arm-enabled" | null>(null);
   const [error, setError] = useState<ActionError | null>(null);
 
-  const toggleAutoplay = async (autoplay: boolean) => {
+  const toggleSwitch = async (id: "autoplay" | "arm-enabled", next: boolean) => {
     setError(null);
-    setAutoplayBusy(true);
-    const outcome = await session.ask({ type: "set_autoplay", autoplay });
-    setAutoplayBusy(false);
+    setBusySwitch(id);
+    const outcome = await session.ask(
+      id === "autoplay"
+        ? { type: "set_autoplay", autoplay: next }
+        : { type: "set_arm_enabled", enabled: next },
+    );
+    setBusySwitch(null);
     if (outcome.error) {
       setError(outcome.error);
     }
@@ -387,8 +387,8 @@ function PreferencesLeaf({
                 icon={entry.icon}
                 label={entry.label}
                 checked={entry.checked}
-                disabled={autoplayBusy}
-                onChange={(next) => void toggleAutoplay(next)}
+                disabled={busySwitch === entry.id}
+                onChange={(next) => void toggleSwitch(entry.id, next)}
               />
             </div>
           ) : (

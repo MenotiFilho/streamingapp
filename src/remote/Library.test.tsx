@@ -37,7 +37,7 @@ const CINEMETA: AddonManifest = {
 const WITH_ACCOUNT: Snapshot = {
   ...NOTHING,
   addons: [CINEMETA],
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: true },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: true },
 };
 
 const WITHOUT_ACCOUNT: Snapshot = {
@@ -183,6 +183,7 @@ describe("the Library with an account", () => {
         id: "tt0133093",
         type: "movie",
         name: "The Matrix",
+        preview: expect.objectContaining({ id: "tt0133093", type: "movie" }),
       }),
     ]);
     expect(
@@ -192,16 +193,15 @@ describe("the Library with an account", () => {
     ).toBe(false);
   });
 
-  test("an entry no Addon answers keeps its picture and mark, and presses nothing", async () => {
+  test("an entry is drawn enabled and pressable, whatever the Addons say of it", async () => {
     const { pushes } = mount({
-      snapshot: { ...WITH_ACCOUNT, addons: [] },
       respond: () => account([entry()]),
     });
 
     const card = await screen.findByTestId("library-card-tt0133093");
-    expect(card).toBeDisabled();
+    expect(card).toBeEnabled();
     fireEvent.click(card);
-    expect(pushes).toEqual([]);
+    expect(pushes).toHaveLength(1);
   });
 
   test("an expired session draws the Host's words and inline Stremio re-sign-in form", async () => {

@@ -17,18 +17,16 @@ import { explain } from "../core/errors";
 import { gridPaging, type PageState } from "../core/gridPaging";
 import {
   DISCOVER_TYPES,
-  INITIAL_DISCOVER_FILTERS,
   discoverEmptyCopy,
   discoverGenreOptions,
   discoverGridBody,
-  discoverNoKeyCopy,
   discoverReadOnCopy,
   discoverSortOptions,
   marqueeDiscoverRead,
-  marqueeTmdbUnplayable,
   reconcileDiscoverFilters,
   type DiscoverSortKey,
 } from "../core/marqueeDiscover";
+import { watchedFilmKeysOf } from "../core/title";
 import type { NewLevel } from "../core/navigation";
 import { useGridEnd } from "../core/react/useGridEnd";
 import type { Session, SessionState } from "../core/session";
@@ -45,10 +43,9 @@ export type DiscoverProps = {
   session: Session;
   state: SessionState;
   push: (level: NewLevel<RemotePayload>) => string;
-  openSettings?: () => void;
 };
 
-export function Discover({ session, state, push, openSettings }: DiscoverProps) {
+export function Discover({ session, state, push }: DiscoverProps) {
   const snapshot = state.snapshot;
   const feeds = useSyncExternalStore(
     session.feeds.subscribe,
@@ -59,7 +56,6 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
     session.discoverFilters.get,
   );
 
-  const keyed = snapshot?.protection.tmdbHeld ?? false;
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
 
@@ -108,7 +104,7 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
 
   const readPlan = useMemo(
     () =>
-      keyed
+      snapshot !== null
         ? marqueeDiscoverRead({
             source: "host",
             kind: filters.kind,
@@ -117,19 +113,8 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
             previewAddonId: "",
           })
         : null,
-    [filters.kind, keyed, selectedGenre, selectedSort],
+    [filters.kind, selectedGenre, selectedSort, snapshot],
   );
-
-  const hadKey = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (snapshot === null) {
-      return;
-    }
-    if (hadKey.current === false && keyed) {
-      session.discoverFilters.set(INITIAL_DISCOVER_FILTERS);
-    }
-    hadKey.current = keyed;
-  }, [keyed, session, snapshot]);
 
   useEffect(() => {
     if (!readPlan || session.discoverFilters.get() !== filters) {
@@ -138,15 +123,10 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
     session.feeds.read(readPlan.key, readPlan.first, readPlan.next);
   }, [filters, readPlan, session]);
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   const feed = (readPlan ? feeds.rows.get(readPlan.key) : null) ?? blankFeed();
   const reading = readPlan !== null && feeds.reading.has(readPlan.key);
@@ -201,7 +181,6 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
     push(titleLevelOf(null, meta));
   };
 
-  const noKeyCopy = discoverNoKeyCopy();
   const emptyCopy = discoverEmptyCopy(selectedGenre);
   const readOnCopy = discoverReadOnCopy();
 
@@ -214,7 +193,7 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
       <header className="mq-remote-large-head">
         <div className="mq-remote-large-head-titles">
           <h1 className="mq-remote-large-title">Discover</h1>
-          {keyed ? <p className="mq-remote-large-subtitle">From TMDB</p> : null}
+          {snapshot !== null ? <p className="mq-remote-large-subtitle">From TMDB</p> : null}
         </div>
       </header>
 
@@ -222,19 +201,6 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
         <p className="mq-remote-waiting" role="status">
           Waiting for the Host…
         </p>
-      ) : !keyed ? (
-        <div data-testid="discover-no-key">
-          <EmptyState
-            icon="compass"
-            title={noKeyCopy.title}
-            body={noKeyCopy.body}
-            action={
-              openSettings
-                ? { label: "Open Settings", onPress: openSettings }
-                : undefined
-            }
-          />
-        </div>
       ) : (
         <>
           <div className="mq-remote-filters" ref={filtersRef} data-testid="discover-filters">
@@ -276,9 +242,6 @@ export function Discover({ session, state, push, openSettings }: DiscoverProps) 
             emptyCopy={emptyCopy}
             readOnCopy={readOnCopy}
             watchedFilmKeys={watchedFilmKeys}
-            unplayable={state.unplayable}
-            addons={snapshot.addons}
-            kind={filters.kind}
             onOpen={openMeta}
             onRetry={() => {
               if (readPlan !== null) {
@@ -306,9 +269,6 @@ function DiscoverGridBodyView({
   emptyCopy,
   readOnCopy,
   watchedFilmKeys,
-  unplayable,
-  addons,
-  kind,
   onOpen,
   onRetry,
   onReadOn,
@@ -321,9 +281,6 @@ function DiscoverGridBodyView({
   emptyCopy: { title: string; body: string };
   readOnCopy: { title: string; body: string; actionLabel: string };
   watchedFilmKeys: ReadonlySet<string>;
-  unplayable: ReadonlySet<string>;
-  addons: Parameters<typeof marqueeTmdbUnplayable>[0];
-  kind: DiscoverKind;
   onOpen: (meta: MetaPreview) => void;
   onRetry: () => void;
   onReadOn: () => void;
@@ -364,7 +321,6 @@ function DiscoverGridBodyView({
               poster={meta.poster}
               testId={`discover-card-${meta.id}`}
               watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-              unplayable={marqueeTmdbUnplayable(addons, kind, unplayable, meta.id)}
               gridCard
               onPress={() => onOpen(meta)}
             />

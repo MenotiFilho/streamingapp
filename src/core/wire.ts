@@ -4,7 +4,7 @@ import type { ActionError } from "./errors";
  * The version of the Action wire form this client speaks.
  * Mirrors `ACTION_VERSION` in `host-core`.
  */
-export const ACTION_VERSION = 1;
+export const ACTION_VERSION = 2;
 
 /**
  * The event the Host publishes Snapshots on. Mirrors `SNAPSHOT_EVENT` in
@@ -79,6 +79,12 @@ export type Snapshot = {
      * (#302, #314). Always a value — on (`true`) is the default.
      */
     autoplay: boolean;
+    /**
+     * Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+     * up through ARM when a Title is opened (ADR-0049). Always a value — on
+     * (`true`) is the default; links already kept still work when off.
+     */
+    armEnabled: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -94,8 +100,7 @@ export type Snapshot = {
    * Continue watching: one entry per Title the Host has Watch progress in, the
    * Title's card — the Video it played last, or that Video's Up next once it is
    * finished — most recently played first, the row every client draws (#273,
-   * #274). An entry whose Addon is gone stays listed, marked unplayable, rather
-   * than vanishing.
+   * #274). An entry whose Addon is gone stays listed, drawn like any other.
    */
   continueWatching: ContinueEntry[];
   /**
@@ -563,7 +568,7 @@ export type Video = {
   /**
    * The calendar day the episode aired, as `YYYY-MM-DD`, where the Host knows
    * one. An announced episode's day is in the future, and a Title screen marks
-   * it "Airs 12 Nov" without making it unplayable (#269).
+   * it "Airs 12 Nov" without hiding or disabling it (#269).
    */
   airDate: string | null;
   /** The episode's synopsis, where the Addon or TMDB gave one (ADR-0044 §6). */
@@ -627,21 +632,11 @@ export type TitleStub = {
   logo?: string | null;
 };
 
-/** Why a library entry is not one the Host will play. Mirrors `UnplayableReason`. */
-export type UnplayableReason = "addon_removed" | "addon_disabled";
-
-/** Why a library entry cannot be played now. Mirrors `UnplayableEntry` in `host-core`. */
-export type UnplayableEntry = {
-  reason: UnplayableReason;
-  /** The Addon that is no longer configured or is switched off. */
-  addon: string;
-};
-
 /**
  * One Video with Watch progress, as every client is told it (#29). Mirrors
  * `ResumeEntry` in `host-core`: the Video, enough of its Title to draw a card,
- * where it was left, and whether it can be played now. One entry per Video; the
- * Continue watching row is `ContinueEntry` below.
+ * and where it was left. One entry per Video; the Continue watching row is
+ * `ContinueEntry` below.
  */
 export type ResumeEntry = {
   video: Video;
@@ -649,16 +644,16 @@ export type ResumeEntry = {
   position: number | null;
   duration: number | null;
   watched: boolean;
-  unplayable: UnplayableEntry | null;
+  /** Other whole-title ids linked to this entry's Title (ADR-0048). */
+  aliases?: string[];
 };
 
 /**
  * One Title on Continue watching, as every client is told it (#273, #274).
  * Mirrors `ContinueEntry` in `host-core`: one entry per Title, carrying the
  * Title's card — the Video it played last, or that Video's Up next once it is
- * finished — where that Video was left, and whether it can be played now. The
- * clients draw this list and never derive cards from per-Video Watch progress
- * themselves.
+ * finished — and where that Video was left. The clients draw this list and
+ * never derive cards from per-Video Watch progress themselves.
  */
 export type ContinueEntry = {
   video: Video;
@@ -672,7 +667,8 @@ export type ContinueEntry = {
    * watched, and it is the Video a Title opened from this card is anchored on.
    */
   upNext: boolean;
-  unplayable: UnplayableEntry | null;
+  /** Other whole-title ids linked to this entry's Title (ADR-0048). */
+  aliases?: string[];
 };
 
 /**
@@ -681,17 +677,14 @@ export type ContinueEntry = {
  * `infoHash`, or a `magnet:` in its `url` — which the Torrent engine serves as
  * a loopback URL before mpv opens it. `infoHash` is 40 lowercase hex
  * characters, `fileIdx` the Addon's file of the torrent (`null` when it names
- * none), and `sources` its `tracker:` and `dht:` entries, verbatim.
+ * none), and `sources` its `tracker:` and `dht:` entries, verbatim. A Stream the
+ * Addon locates some other way — `ytId`, `externalUrl`, `nzbUrl`, an archive
+ * list — is `unsupported`: listed like any other, and refused when pressed.
  */
 export type Playback =
   | { kind: "direct"; url: string }
-  | { kind: "torrent"; infoHash: string; fileIdx: number | null; sources: string[] };
-
-/**
- * What the Addon's hints say about playing a Stream. Mirrors `Warning` in
- * `host-core`: surfaced beside the candidate, never acted on.
- */
-export type StreamWarning = "not_web_ready" | "p2p" | "proxy_headers";
+  | { kind: "torrent"; infoHash: string; fileIdx: number | null; sources: string[] }
+  | { kind: "unsupported"; location: string };
 
 /**
  * One candidate a Provider returned for a Video. Mirrors `Stream` in `host-core`:
@@ -705,7 +698,6 @@ export type Stream = {
   name: string | null;
   description: string | null;
   playback: Playback;
-  warnings: StreamWarning[];
   filename: string | null;
   bingeGroup: string | null;
   videoSize?: number;
@@ -782,6 +774,9 @@ export type Action =
   // countdown when an episode's Stream ends, or waits until someone asks
   // (#302, #314).
   | { type: "set_autoplay"; autoplay: boolean }
+  // Whether anime ids may be looked up through ARM when opening a Title
+  // (ADR-0049). Links already kept still work when switched off.
+  | { type: "set_arm_enabled"; enabled: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).
@@ -802,7 +797,6 @@ export type Action =
   // Switch a configured Addon on or off without removing it (ADR-0044 §2).
   | { type: "set_addon_enabled"; addon: string; enabled: boolean }
   | { type: "set_tmdb_key"; key: string }
-  | { type: "clear_tmdb_key" }
   // The Stremio account link (#30): optional, and off until an account is signed
   // in. The Host exchanges the password once for an `authKey` it keeps in the
   // secret store — the password is sent and never held, and no part of either
@@ -835,6 +829,8 @@ export type Action =
       type: "open_title";
       addon: string;
       title: { type: string; id: string };
+      /** Optional card preview for fallback when TMDB and Addon cannot answer. */
+      preview?: MetaPreview;
     }
   // A Discovered Title: one TMDB named before any Addon did, opened against
   // TMDB itself rather than through an Addon (ADR-0020). The key says TMDB's

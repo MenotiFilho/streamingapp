@@ -108,10 +108,11 @@ const SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "series", id: "top" } },
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -162,7 +163,6 @@ const STREAM: Stream = {
   name: "Torrentio\n4k HDR",
   description: "Breaking Bad S01E01 2160p BluRay",
   playback: { kind: "direct", url: "https://stream.example.org/bb-s1e1.mkv" },
-  warnings: [],
   filename: "Breaking.Bad.S01E01.2160p.mkv",
   bingeGroup: null,
 };
@@ -325,6 +325,7 @@ describe("the Marquee journey", () => {
       type: "open_title",
       addon: "cinemeta",
       title: { type: "series", id: "tt0903747" },
+      preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
     });
     activate(episode);
 
@@ -459,16 +460,18 @@ describe("the Marquee journey", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       },
     },
     {
       destination: "Library",
       card: "library-card-tt0903747",
-      protection: { backend: "file", tmdbHeld: false, stremioHeld: true },
+      protection: { backend: "file", tmdbHeld: true, stremioHeld: true },
       opens: {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       },
     },
   ] as const)(

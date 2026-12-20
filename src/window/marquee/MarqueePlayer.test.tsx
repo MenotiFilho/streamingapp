@@ -80,6 +80,7 @@ const NOTHING_SAID: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [
     {
@@ -106,7 +107,7 @@ const NOTHING_SAID: Snapshot = {
     },
   ],
   featuredCatalog: null,
-  protection: { backend: "keyring", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -118,7 +119,6 @@ const PLAYING_STREAM: Stream = {
   name: "Torrentio\n4K\nDOLBY VISION\nATMOS",
   description: "Severance.S02E03.2160p.ATVP.mkv\n👤 214 💾 8.4 GB ⚙️ ThePirateBay",
   playback: { kind: "torrent", infoHash: "a".repeat(40), fileIdx: 0, sources: [] },
-  warnings: [],
   filename: "Severance.S02E03.2160p.ATVP.mkv",
   bingeGroup: "torrentio|4k",
 };
@@ -127,7 +127,6 @@ const ALT_STREAM: Stream = {
   name: "Torrentio\n4K",
   description: "Severance.S02E03.2160p.WEB.h265-ETHEL\n👤 97 💾 6.1 GB ⚙️ 1337x",
   playback: { kind: "torrent", infoHash: "b".repeat(40), fileIdx: 0, sources: [] },
-  warnings: [],
   filename: "Severance.S02E03.2160p.WEB.h265-ETHEL",
   bingeGroup: "torrentio|ethel",
 };
@@ -247,7 +246,6 @@ function seriesResume(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
     position: 1072,
     duration: 2913,
     watched: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -919,7 +917,6 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
                       name: "Comet\n1080p",
                       description: "Severance.S02E03.1080p.WEB.mkv",
                       playback: { kind: "direct", url: "https://cdn.test/video.mkv" },
-                      warnings: [],
                       filename: "Severance.S02E03.1080p.WEB.mkv",
                       bingeGroup: null,
                     },
@@ -1056,7 +1053,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
         video: { type: "series", id: "tt11280740:1:1" },
         addon: "torrentio",
         stream: ALT_STREAM,
-        title: expect.objectContaining({ id: "tt11280740", name: "Severance" }),
+        title: expect.objectContaining({ id: "tmdb:95396", name: "Severance" }),
       }),
     );
   });
@@ -1347,7 +1344,7 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
         video: { type: "series", id: "tt11280740:2:4" },
         addon: "torrentio",
         stream: ALT_STREAM,
-        title: expect.objectContaining({ id: "tt11280740", name: "Severance" }),
+        title: expect.objectContaining({ id: "tmdb:95396", name: "Severance" }),
       }),
     );
   });

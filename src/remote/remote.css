@@ -252,6 +252,24 @@ body,
   color: var(--mq-text-faint);
 }
 
+.mq-remote-key-gate-body {
+  display: grid;
+  gap: 14px;
+}
+
+.mq-remote-key-gate-url {
+  color: var(--mq-text-muted);
+  user-select: text;
+}
+
+.mq-remote-key-gate-attribution {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--mq-line);
+}
+
 /* --------------------------------------------------------------------------
  * Shared screen headers (`P7`, `P9`, `P10`, `P11`)
  * -------------------------------------------------------------------------- */
@@ -675,7 +693,7 @@ body,
 }
 
 /* --------------------------------------------------------------------------
- * Poster overlays (Watched / Unplayable marks cleanly composing PhonePoster)
+ * Poster overlays (the Watched mark cleanly composing PhonePoster)
  * -------------------------------------------------------------------------- */
 
 .mq-remote-poster-slot {
@@ -692,10 +710,6 @@ body,
   width: 100%;
   height: auto;
   aspect-ratio: 2 / 3;
-}
-
-.mq-remote-poster-slot[data-unplayable="true"] .mq-ph-card-frame {
-  opacity: 0.45;
 }
 
 .mq-remote-poster-badge {
@@ -809,8 +823,43 @@ body,
   flex: none;
 }
 
-.mq-remote-wide-slot[data-unplayable="true"] .mq-ph-card-frame {
-  opacity: 0.45;
+.mq-ph.mq-remote-more-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 116px;
+  height: 174px;
+  border-radius: var(--mq-remote-radius-12);
+  background: var(--mq-surface-2);
+  color: var(--mq-text-muted);
+  font-family: var(--mq-font);
+  font-size: var(--mq-remote-text-caption);
+  font-weight: var(--mq-weight-bold);
+  line-height: 18px;
+  text-align: center;
+}
+
+.mq-remote-more-card-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.mq-ph.mq-remote-more-card:where(:not([aria-disabled="true"])):active {
+  box-shadow: inset 0 0 0 200px var(--mq-press-tab);
+}
+
+.mq-ph.mq-remote-more-card[data-busy] {
+  opacity: 0.7;
+}
+
+html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
+.mq-root .mq-ph.mq-remote-more-card:focus-visible {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  box-shadow: var(--mq-shadow-focus);
 }
 
 .mq-remote-row-note {
@@ -927,10 +976,6 @@ body,
   display: grid;
   gap: 22px;
   padding: 8px 0 24px;
-}
-
-.mq-remote-read-on {
-  padding: 4px 16px 0;
 }
 
 /* --------------------------------------------------------------------------

@@ -1,13 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { episodesOf, firstPlayableStream, seriesAction, seriesRef } from "./episodes";
+import { episodesOf, seriesAction, seriesRef } from "./episodes";
 import type {
-  AddonStreams,
   NowPlaying,
   PlaybackSnapshot,
   ResumeEntry,
   Snapshot,
-  Stream,
   Title,
   Video,
 } from "./wire";
@@ -50,10 +48,11 @@ function snapshot(entries: ResumeEntry[]): Snapshot {
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: true,
+      armEnabled: true,
     },
     addons: [],
     featuredCatalog: null,
-    protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+    protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
     continueWatching: [],
     watchProgress: entries,
     devices: [],
@@ -95,7 +94,6 @@ function entry(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
     position: 0,
     duration: null,
     watched: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -295,69 +293,5 @@ describe("the episodes of a Title", () => {
 
   test("a film lists no episodes", () => {
     expect(episodesOf(title({ type: "movie" }))).toEqual([]);
-  });
-});
-
-describe("the first Stream an Episodes press can play", () => {
-  test("a torrent is a candidate like any other, taken in the Addon's order", () => {
-    const torrent: Stream = {
-      name: "torrent",
-      description: null,
-      playback: { kind: "torrent", infoHash: "c12fe1c06bba254a9dc9f519b335aa7c1367a88a", fileIdx: null, sources: [] },
-      warnings: ["p2p"],
-      filename: null,
-      bingeGroup: null,
-    };
-    const groups: AddonStreams[] = [{ addon: "first", failure: null, streams: [torrent] }];
-
-    expect(firstPlayableStream(groups)).toEqual({ addon: "first", stream: torrent });
-  });
-
-  test("skips a candidate this Host cannot open and names the Addon that offered it", () => {
-    const groups: AddonStreams[] = [
-      {
-        addon: "first",
-        failure: null,
-        streams: [
-          { name: "ftp", description: null, playback: { kind: "direct", url: "ftp://example.test/film.mkv" }, warnings: [], filename: null, bingeGroup: null },
-          { name: "direct", description: null, playback: { kind: "direct", url: "https://x" }, warnings: [], filename: null, bingeGroup: null },
-        ],
-      },
-    ];
-
-    expect(firstPlayableStream(groups)).toEqual({
-      addon: "first",
-      stream: groups[0]!.streams[1],
-    });
-  });
-
-  test("the Addons are read in the configured order, each group taking its first playable", () => {
-    const groups: AddonStreams[] = [
-      {
-        addon: "first",
-        failure: null,
-        streams: [{ name: "ftp", description: null, playback: { kind: "direct", url: "ftp://example.test/film.mkv" }, warnings: [], filename: null, bingeGroup: null }],
-      },
-      {
-        addon: "second",
-        failure: null,
-        streams: [{ name: "direct", description: null, playback: { kind: "direct", url: "https://y" }, warnings: [], filename: null, bingeGroup: null }],
-      },
-    ];
-
-    expect(firstPlayableStream(groups)).toEqual({ addon: "second", stream: groups[1]!.streams[0] });
-  });
-
-  test("no playable candidate is null", () => {
-    expect(
-      firstPlayableStream([
-        {
-          addon: "only",
-          failure: null,
-          streams: [{ name: "ftp", description: null, playback: { kind: "direct", url: "ftp://example.test/film.mkv" }, warnings: [], filename: null, bingeGroup: null }],
-        },
-      ]),
-    ).toBeNull();
-    expect(firstPlayableStream([])).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { CatalogSearchStore } from "./catalogSearch";
 import { asActionError, type ActionError } from "./errors";
 import { FeedStore } from "./feedStore";
 import { HomeStore } from "./homeStore";
+import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
 import { INITIAL_DISCOVER_FILTERS, type DiscoverFilterState } from "./marqueeDiscover";
@@ -13,9 +14,8 @@ import type { Action, Response, Snapshot, Title } from "./wire";
 /**
  * What one client holds about the Host (ADR-0035 §1).
  *
- * The Snapshot and when it arrived, the one alert a refused Action raised, the
- * Titles this client learned are unplayable, and the Actions whose answers are
- * still on their way. It is the Session's own state: the Host publishes none of
+ * The Snapshot and when it arrived, the one alert a refused Action raised, and
+ * the Actions whose answers are still on their way. It is the Session's own state: the Host publishes none of
  * it, and a second client over the same Host holds its own.
  */
 export type SessionState = {
@@ -25,8 +25,6 @@ export type SessionState = {
   receivedAt: number;
   /** Why the last Action this client took was refused, where one was. */
   error: ActionError | null;
-  /** Titles this client has learned are unplayable, by the id their card carries. */
-  unplayable: ReadonlySet<string>;
   /** The keys of the Actions whose answers are still on their way. */
   pending: ReadonlySet<string>;
 };
@@ -63,7 +61,6 @@ export class Session {
     snapshot: null,
     receivedAt: 0,
     error: null,
-    unplayable: new Set(),
     pending: new Set(),
   };
   private readonly listeners = new Set<() => void>();
@@ -97,6 +94,8 @@ export class Session {
   readonly searchView: Selection<SearchView>;
   /** The keyless Search arm's one answer per query. */
   readonly searchCatalogs: CatalogSearchStore;
+  /** How many cards each Search row draws, kept for Back. */
+  readonly searchShown: ShownStore;
 
   constructor(
     private readonly link: HostLink,
@@ -108,6 +107,7 @@ export class Session {
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
     this.searchView = new Selection<SearchView>(EMPTY_SEARCH_VIEW);
     this.searchCatalogs = new CatalogSearchStore(this.ask);
+    this.searchShown = new ShownStore();
   }
 
   /**
@@ -232,24 +232,6 @@ export class Session {
    */
   hint = (action: Action): void => {
     void this.link.dispatch(action).catch(() => undefined);
-  };
-
-  /**
-   * Remember what this client learned about a Title's playability. The set is
-   * only copied when a mark actually changes, so a screen reading it re-renders
-   * only for a fact that moved.
-   */
-  markUnplayable = (id: string, unplayable: boolean): void => {
-    if (this.current.unplayable.has(id) === unplayable) {
-      return;
-    }
-    const next = new Set(this.current.unplayable);
-    if (unplayable) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-    this.publish({ ...this.current, unplayable: next });
   };
 
   /** A Snapshot from either the subscription or the first read, kept if it is news. */

@@ -78,38 +78,35 @@ describe("the Cinemeta translation", () => {
         fileIdx: 2,
         sources: ["tracker:http://a.example/ann", "dht:c3da9a3dc2ce14d0d4fc0e87d1b2023502f8dcd6"],
       },
-      warnings: ["p2p"],
       filename: "The.Shawshank.Redemption.1994.2160p.mkv",
       bingeGroup: "torrentio|4k|BluRay|x265",
     });
   });
 
-  it("warns of peers on every torrent, whether or not the Addon's hint says so", () => {
-    const hash = "c3da9a3dc2ce14d0d4fc0e87d1b2023502f8dcd6";
-
-    expect(previewStream({ infoHash: hash })?.warnings).toEqual(["p2p"]);
-    expect(
-      previewStream({ infoHash: hash, behaviorHints: { p2p: false, notWebReady: true } })?.warnings,
-    ).toEqual(["not_web_ready", "p2p"]);
-    expect(previewStream({ url: "https://stream.example.org/x.mkv" })?.warnings).toEqual([]);
-  });
-
-  it("keeps a direct candidate's warnings in the Host's order and drops a locationless one", () => {
+  it("drops a locationless candidate and keeps no hint but the ones the Host reads", () => {
     expect(
       previewStream({
         url: "https://stream.example.org/x.mkv",
         description: "The Matrix 1999 1080p",
-        behaviorHints: {
-          notWebReady: true,
-          p2p: true,
-          proxyHeaders: { request: { "User-Agent": "Stremio" } },
-        },
+        behaviorHints: { filename: "x.mkv", bingeGroup: "g" },
       }),
     ).toMatchObject({
       playback: { kind: "direct", url: "https://stream.example.org/x.mkv" },
-      warnings: ["not_web_ready", "p2p", "proxy_headers"],
+      filename: "x.mkv",
+      bingeGroup: "g",
     });
     expect(previewStream({ name: "no bytes here" })).toBeNull();
+  });
+
+  it("lists a candidate whose location this Host cannot open, as the Host does", () => {
+    expect(previewStream({ name: "Watch on Netflix", externalUrl: "https://netflix.example/1" })).toMatchObject({
+      name: "Watch on Netflix",
+      playback: { kind: "unsupported", location: "externalUrl" },
+    });
+    expect(previewStream({ ytId: "dQw4w9WgXcQ" })?.playback).toEqual({
+      kind: "unsupported",
+      location: "ytId",
+    });
   });
 
   it("builds sample progress only for films that say how long they are", () => {
@@ -120,7 +117,6 @@ describe("the Cinemeta translation", () => {
     expect(entries[0]?.video.id).toBe("tt14173636");
     expect(entries[0]?.duration).toBe(6420);
     expect(entries[0]?.position).toBeGreaterThan(0);
-    expect(entries[0]?.unplayable).toBeNull();
     expect(entries[1]?.duration).toBe(5400);
   });
 });
@@ -163,7 +159,6 @@ describe("the Player OSD rehearsal", () => {
     position: 900,
     duration: 6420,
     watched: false,
-    unplayable: null,
   };
 
   const nowPlaying: NowPlaying = {

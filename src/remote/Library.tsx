@@ -26,7 +26,7 @@ import { TextField } from "../kit/TextField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhonePoster } from "../kit/phone/PhonePoster";
 import { PhoneButton } from "../kit/phone/controls";
-import { titleLevel, type RemotePayload } from "./levels";
+import { titleLevelOf, type RemotePayload } from "./levels";
 import {
   STREMIO_EMAIL_LABEL,
   STREMIO_EMAIL_PLACEHOLDER,
@@ -164,7 +164,6 @@ function LibraryRoom({
             <div className="mq-remote-grid" data-testid="library-grid">
               {filtered.map((entry) => {
                 const addon = libraryAddon(addons, entry);
-                const unplayable = !addon || state.unplayable.has(entry.id);
                 const watched = libraryEntryWatched(entry, watchProgress);
                 const progress = libraryEntryProgress(entry, watched);
                 const preview = libraryPreview(entry);
@@ -173,33 +172,20 @@ function LibraryRoom({
                     key={`${entry.type}/${entry.id}`}
                     className="mq-remote-poster-slot"
                     data-watched={watched || undefined}
-                    data-unplayable={unplayable || undefined}
                   >
                     <PhonePoster
                       name={entry.name}
                       poster={entry.poster}
                       progress={progress}
-                      disabled={!addon}
                       testId={`library-card-${entry.id}`}
                       onPress={() => {
                         if (!addon) {
                           return;
                         }
-                        push(
-                          titleLevel({
-                            addon: addon.id,
-                            id: preview.id,
-                            type: preview.type,
-                            name: preview.name,
-                          }),
-                        );
+                        push(titleLevelOf(addon.id, preview));
                       }}
                     />
-                    {unplayable ? (
-                      <span className="mq-remote-poster-badge" aria-hidden="true">
-                        Unplayable
-                      </span>
-                    ) : watched ? (
+                    {watched ? (
                       <span
                         className="mq-remote-poster-badge"
                         data-tone="accent"

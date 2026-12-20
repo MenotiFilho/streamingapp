@@ -35,19 +35,14 @@ describe("the query a submit asks", () => {
 });
 
 /**
- * The one decision both Search screens read (#248, S1): with a key both kinds
- * are asked for page 1; without one the Addons' searchable Catalogs are asked
- * once, as a single query.
+ * The one decision both Search screens read (#248, S1): both TMDB kinds are
+ * asked for page 1 under their own keys.
  */
 describe("what a Search screen reads", () => {
-  test("a keyed query reads both kinds' first pages, under their own keys", () => {
-    const read = searchReads(true, "dune");
+  test("a query reads both kinds' first pages, under their own keys", () => {
+    const feeds = searchReads("dune");
 
-    expect(read.arm).toBe("keyed");
-    if (read.arm !== "keyed") {
-      return;
-    }
-    expect(read.feeds).toEqual([
+    expect(feeds).toEqual([
       {
         kind: "movie",
         key: searchFeedKey("dune", "movie"),
@@ -61,15 +56,11 @@ describe("what a Search screen reads", () => {
         next: expect.any(Function),
       },
     ]);
-    expect(read.feeds[0]?.next({ page: 1 })).toEqual({
+    expect(feeds[0]?.next({ page: 1 })).toEqual({
       type: "search",
       query: "dune",
       kind: "movie",
       page: 2,
     });
-  });
-
-  test("without a key the query is the one search_catalogs ask", () => {
-    expect(searchReads(false, "dune")).toEqual({ arm: "catalogs", query: "dune" });
   });
 });

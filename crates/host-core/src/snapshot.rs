@@ -13,6 +13,7 @@ use crate::progress::{ContinueEntry, ResumeEntry};
 use crate::secret::SecretBackend;
 use crate::state::State;
 use crate::title_cache::CachedTitle;
+use crate::title_link::{known_aliases, TitleLink};
 
 /// The Host's state as it travels outward: the only shape state leaves in.
 ///
@@ -173,6 +174,10 @@ pub struct PreferencesSnapshot {
     /// countdown when an episode's Stream ends, or waits until someone asks.
     /// Always a value — on is the default (#302, #314).
     pub autoplay: bool,
+    /// Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+    /// up through ARM when a Title is opened. Always a value — on is the
+    /// default (ADR-0049).
+    pub arm_enabled: bool,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -207,6 +212,7 @@ impl Snapshot {
     pub(crate) fn build(
         state: &State,
         cached: &[CachedTitle],
+        links: &[TitleLink],
         revision: u64,
         picture: Picture,
         serving: Option<&Serving>,
@@ -214,6 +220,22 @@ impl Snapshot {
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
         playback.autoplay = autoplay;
+        let continue_watching = crate::progress::continue_watching(state.watch(), cached)
+            .into_iter()
+            .map(|mut entry| {
+                entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
+                entry
+            })
+            .collect();
+        let watch_progress = state
+            .watch()
+            .iter()
+            .map(|progress| {
+                let mut entry = progress.resume_entry();
+                entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
+                entry
+            })
+            .collect();
 
         Self {
             revision,
@@ -227,6 +249,7 @@ impl Snapshot {
                 torrent_cache: state.preferences().torrent_cache(),
                 up_next_playback: state.preferences().up_next_playback(),
                 autoplay: state.preferences().autoplay(),
+                arm_enabled: state.preferences().arm_enabled(),
             },
             addons: state
                 .addons()
@@ -246,22 +269,8 @@ impl Snapshot {
                 tmdb_held: state.protection().tmdb_held,
                 stremio_held: state.protection().stremio_held,
             },
-            continue_watching: crate::progress::continue_watching(state.watch(), cached, |addon| {
-                state.addon_unplayable(addon)
-            }),
-            watch_progress: state
-                .watch()
-                .iter()
-                .map(|entry| {
-                    // A Title with no Addon behind it is never marked: there is
-                    // no removal or disable to judge (ADR-0020, ADR-0044 §2).
-                    let reason = entry
-                        .title
-                        .addon()
-                        .and_then(|addon| state.addon_unplayable(addon));
-                    entry.resume_entry(reason)
-                })
-                .collect(),
+            continue_watching,
+            watch_progress,
             devices: state
                 .devices()
                 .iter()

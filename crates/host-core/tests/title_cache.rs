@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, AddonId, AddonProvider, Answer, CachedTitle, FixtureClock, FixtureFetcher,
-    FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore, Provider,
-    SecretBackend, Store, Title, TitleCard, TitleKey, TitleSource, TitleStub, VideoRef,
-    WatchProgress, ACTION_VERSION, MAX_CACHED_TITLES,
+    Action, AddonId, AddonProvider, Answer, CachedTitle, CredentialKind, FixtureClock,
+    FixtureFetcher, FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
+    Provider, SecretBackend, SecretStore, Store, Title, TitleCard, TitleKey, TitleSource,
+    TitleStub, VideoRef, WatchProgress, ACTION_VERSION, MAX_CACHED_TITLES,
 };
 use serde_json::{json, Value};
 
@@ -108,11 +108,6 @@ fn set_tmdb_key(host: &mut Host) {
         .expect("entering a TMDB key should work");
 }
 
-fn clear_tmdb_key(host: &mut Host) {
-    host.dispatch(action(&json!({ "type": "clear_tmdb_key" })))
-        .expect("clearing a TMDB key should work");
-}
-
 fn remove_addon(host: &mut Host, id: &str) {
     host.dispatch(action(&json!({ "type": "remove_addon", "id": id })))
         .unwrap_or_else(|error| panic!("removing {id} should work: {error}"));
@@ -129,10 +124,22 @@ fn host_over(
     clock: Arc<FixtureClock>,
     key: bool,
 ) -> Host {
+    host_keeping(store, fetcher, clock, key, secrets())
+}
+
+/// The same Host, over a secret store the test can reach into: a key that goes
+/// missing from it is what a Host without one looks like mid-session.
+fn host_keeping(
+    store: Arc<InMemoryStore>,
+    fetcher: Arc<FixtureFetcher>,
+    clock: Arc<FixtureClock>,
+    key: bool,
+    secrets: Arc<InMemorySecretStore>,
+) -> Host {
     let mut host = Host::new(
         store as Arc<dyn Store>,
         fetcher.clone(),
-        secrets(),
+        secrets,
         provider(&fetcher),
         Arc::new(FixturePlayer::new()),
         clock,
@@ -254,8 +261,8 @@ fn a_mapped_title_is_kept_whole_and_the_second_open_does_not_ask_tmdb_again() {
     );
     assert_eq!(
         store.persisted_titles()[0].source,
-        host_core::TitleSource::Both,
-        "the kept copy is the joined one, so its TMDB half is the terms' to expire"
+        host_core::TitleSource::Tmdb,
+        "TMDB is fetched directly without asking the source Addon (ADR-0048)"
     );
 }
 
@@ -428,7 +435,7 @@ fn removing_a_titles_addon_keeps_its_copy_until_it_goes_stale() {
 }
 
 #[test]
-fn removing_the_tmdb_key_keeps_a_discovered_title_until_it_goes_stale() {
+fn a_missing_tmdb_key_keeps_a_discovered_title_until_it_goes_stale() {
     let store = Arc::new(InMemoryStore::new());
     let fetcher = Arc::new(
         FixtureFetcher::new()
@@ -436,10 +443,13 @@ fn removing_the_tmdb_key_keeps_a_discovered_title_until_it_goes_stale() {
             .serving(TMDB_MOVIE_603, TMDB_MOVIE_DETAILS),
     );
     let clock = clock();
-    let mut host = host_over(store, fetcher.clone(), clock.clone(), true);
+    let secrets = secrets();
+    let mut host = host_keeping(store, fetcher.clone(), clock.clone(), true, secrets.clone());
     opened(&mut host, open_discovered(603, "movie"));
 
-    clear_tmdb_key(&mut host);
+    secrets
+        .remove(CredentialKind::TmdbKey)
+        .expect("the key goes missing from the store");
     let asked = fetcher.asked().len();
     let kept = opened(&mut host, open_discovered(603, "movie"));
     assert_eq!(kept.name, "The Matrix");
@@ -483,13 +493,12 @@ fn a_stale_title_whose_addon_is_gone_is_refetched_from_tmdb() {
 
     assert_eq!(refreshed.key, TitleKey::Tmdb { id: 1396 });
     assert_eq!(
-        refreshed.addon,
-        Some(AddonId::parse("com.linvo.cinemeta").expect("an Addon id")),
-        "TMDB described it, but the Title is still the one the client opened"
+        refreshed.addon, None,
+        "every TMDB-backed Title shares the same no-Addon TMDB identity (ADR-0048)"
     );
     assert_eq!(
-        refreshed.id, "tt0903747",
-        "an Addon's id, kept however the refreshed copy is described"
+        refreshed.id, "tmdb:1396",
+        "a TMDB-backed Title is called by its TMDB id (ADR-0048)"
     );
     assert_eq!(
         refreshed

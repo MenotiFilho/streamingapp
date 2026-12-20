@@ -143,9 +143,9 @@ you signed in.
 - **The phone can't reach the address.** Make sure the phone is on the same
   network as the computer, and that Windows Firewall allows streamingapp on
   private networks.
-- **A stream won't play.** Some sources are marked as unplayable. They need a
-  torrent client, which streamingapp doesn't include. Pick another one from the
-  list, ideally from a debrid service or a direct link.
+- **A stream won't play.** Every source an addon offers is listed. When the Host
+  cannot open one, it says why and the list stays as it was; pick another from
+  it, ideally one from a debrid service or a direct link.
 - **Nothing on Home.** You haven't added an addon yet, or the addon isn't
   answering. The row says which.
 

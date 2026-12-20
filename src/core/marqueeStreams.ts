@@ -7,7 +7,7 @@
  * re-ranking), and per-Addon Try again state merging.
  */
 
-import { badgeLines, playabilityNote, streamName, warningNote } from "./stream";
+import { badgeLines, streamName } from "./stream";
 import { NO_CANDIDATES } from "./streamsList";
 import { isSeries, labelOf, nameOf, releaseOf, seasonName, type OpenablePreview } from "./title";
 import type {
@@ -15,7 +15,6 @@ import type {
   AddonStreams,
   PlaybackSnapshot,
   Stream,
-  StreamWarning,
   Title,
   Video,
 } from "./wire";
@@ -162,11 +161,6 @@ export function streamsSubjectParts(
   };
 }
 
-export type StreamWarningBadge = {
-  tag: string;
-  note: string;
-};
-
 export type StreamRowView = {
   name: string;
   tier: string | null;
@@ -174,20 +168,7 @@ export type StreamRowView = {
   size: string | null;
   source: string | null;
   marks: string[];
-  warnings: StreamWarningBadge[];
-  unplayable: string | null;
 };
-
-function warningTag(warning: StreamWarning): string {
-  switch (warning) {
-    case "not_web_ready":
-      return "Not web-ready";
-    case "p2p":
-      return "P2P";
-    case "proxy_headers":
-      return "Proxy headers";
-  }
-}
 
 const UHD_TOKEN = /\b(4k|2160p|uhd)\b/i;
 const HD_TOKEN = /\b(1080p|720p|480p|360p)\b/i;
@@ -263,11 +244,6 @@ export function streamRowView(stream: Stream): StreamRowView {
     size,
     source,
     marks: badges,
-    warnings: stream.warnings.map((warning) => ({
-      tag: warningTag(warning),
-      note: warningNote(warning),
-    })),
-    unplayable: playabilityNote(stream.playback),
   };
 }
 

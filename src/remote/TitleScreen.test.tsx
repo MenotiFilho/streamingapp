@@ -431,7 +431,6 @@ describe("Answered Title view at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: false,
-      unplayable: null,
     };
     const host = new FakeHost(
       { ...SNAPSHOT, continueWatching: [entry] },
@@ -491,7 +490,6 @@ describe("Answered Title view at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: false,
-      unplayable: null,
     };
     const host = new FakeHost(
       { ...SNAPSHOT, continueWatching: [entry] },
@@ -587,7 +585,6 @@ describe("Answered Title view at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: false,
-      unplayable: null,
     };
     const { host } = mountStack(answering(SERIES), undefined, {
       ...SNAPSHOT,
@@ -618,7 +615,6 @@ describe("Answered Title view at hand scale", () => {
       duration: null,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
     const { host } = mountStack(answering(SERIES), undefined, {
       ...SNAPSHOT,
@@ -650,7 +646,6 @@ describe("Answered Title view at hand scale", () => {
       duration: null,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
     const { host } = mountStack(answering(SERIES), undefined, {
       ...SNAPSHOT,
@@ -681,7 +676,6 @@ describe("Answered Title view at hand scale", () => {
       duration: null,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
     const { host } = mountStack(
       (action) =>
@@ -717,7 +711,6 @@ describe("Answered Title view at hand scale", () => {
       duration: null,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
     let release!: (answer: Response) => void;
     const held = new Promise<Response>((resolve) => {

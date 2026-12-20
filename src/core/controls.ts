@@ -381,6 +381,17 @@ export function autoplayOn(snapshot: Pick<Snapshot, "preferences"> | null): bool
   return snapshot?.preferences.autoplay ?? AUTOPLAY_DEFAULT;
 }
 
+/** The ARM anime-linking switch label, shared across both clients (ADR-0049). */
+export const ARM_SWITCH_LABEL = "Link anime through ARM";
+
+/** Default for `PreferencesSnapshot.armEnabled` before a Snapshot arrives. */
+export const ARM_ENABLED_DEFAULT = true;
+
+/** Whether ARM anime linking is on, as the Host last published it. */
+export function armEnabled(snapshot: Pick<Snapshot, "preferences"> | null): boolean {
+  return snapshot?.preferences.armEnabled ?? ARM_ENABLED_DEFAULT;
+}
+
 /** One chip of a Settings row: what it says, whether it is the held value, what pressing it sends. */
 export type PreferenceChoice = {
   /** Stable within its row; a drawing may build its own test id from it. */

@@ -96,6 +96,7 @@ const BASE_SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -127,9 +128,7 @@ function harness(snapshot: Snapshot | null = BASE_SNAPSHOT) {
     destination: "settings",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -192,9 +191,7 @@ function SettingsFrameHarness({
     destination,
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: (next) => {
       setDestination(next === "home" ? "home" : "settings");
       setLevels([]);
@@ -265,6 +262,19 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
 
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_autoplay", autoplay: false }),
+    );
+  });
+
+  test("inline ARM switch in Preferences dispatches set_arm_enabled", async () => {
+    const { value, ask } = harness();
+    render(withShell(value, <MarqueeSettings />));
+
+    const toggle = screen.getByRole("switch", { name: "Link anime through ARM" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(actions(ask)).toContainEqual({ type: "set_arm_enabled", enabled: false }),
     );
   });
 
@@ -672,7 +682,7 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     const input = screen.getByLabelText("TMDB API key or read-access token");
 
     fireEvent.change(input, { target: { value: "short" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
 
     expect(await screen.findByText(/The Host will not keep that TMDB key/)).toBeInTheDocument();
     expect(input).toHaveValue("short");
@@ -691,32 +701,31 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(screen.queryByTestId("no-devices")).not.toBeInTheDocument();
   });
 
-  test("Credentials saves and clears TMDB key (behind Confirm) and handles Stremio sign-in and sign-out", async () => {
-    const { value, pushed, ask, pop } = harness();
+  test("Credentials replaces TMDB key with no Clear key action and handles Stremio sign-in and sign-out", async () => {
+    const { value, ask } = harness();
     render(withShell(value, <MarqueeSettings />));
     fireEvent.click(screen.getByRole("button", { name: "Credentials" }));
 
     expect(screen.getByTestId("protection-backend")).toHaveTextContent("OS keyring");
     expect(screen.getByTestId("protection-tmdb")).toHaveTextContent("Held");
     expect(screen.getByTestId("protection-stremio")).toHaveTextContent("Not signed in");
+    expect(screen.queryByRole("button", { name: "Clear key" })).not.toBeInTheDocument();
 
     const tmdbInput = screen.getByLabelText("TMDB API key or read-access token");
     fireEvent.change(tmdbInput, { target: { value: "  tmdb-secret  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_tmdb_key", key: "tmdb-secret" }),
     );
     expect(tmdbInput).toHaveValue("");
     expect(await screen.findByTestId("tmdb-key-status")).toBeInTheDocument();
 
-    // Clear key goes through Confirm with initial focus on Cancel.
-    fireEvent.click(screen.getByRole("button", { name: "Clear key" }));
-    const clearConfirm = render(withShell(value, pushed.at(-1)!.payload.render()));
-    expect(within(clearConfirm.container).getByRole("button", { name: "Cancel" })).toHaveFocus();
-    fireEvent.click(within(clearConfirm.container).getByRole("button", { name: "Clear key" }));
-    await waitFor(() => expect(actions(ask)).toContainEqual({ type: "clear_tmdb_key" }));
-    expect(pop).toHaveBeenCalled();
-    clearConfirm.unmount();
+    // A refused key keeps the draft and leaves the previously held key intact.
+    ask.mockImplementationOnce(async () => refusal({ kind: "tmdb_key_refused" }));
+    fireEvent.change(tmdbInput, { target: { value: "bad-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("TMDB did not accept that key");
+    expect(tmdbInput).toHaveValue("bad-key");
 
     // Signed-out Stremio form signs in; refused login shows inline error.
     ask.mockImplementationOnce(async () =>

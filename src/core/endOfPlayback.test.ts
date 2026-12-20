@@ -85,6 +85,7 @@ function snapshot(
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: options.autoplayPreference ?? true,
+      armEnabled: true,
     },
     watchProgress: [],
     continueWatching: options.continueWatching ?? [],
@@ -106,7 +107,6 @@ function continueEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: null,
     watched: false,
     upNext: true,
-    unplayable: null,
     ...overrides,
   };
 }

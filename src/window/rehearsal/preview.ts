@@ -15,7 +15,6 @@ import type {
   PlaybackSnapshot,
   ResumeEntry,
   Stream,
-  StreamWarning,
   Track,
 } from "../../core/wire";
 
@@ -123,12 +122,12 @@ export type PreviewStream = {
   description?: string;
   url?: string;
   infoHash?: string;
+  ytId?: string;
+  externalUrl?: string;
+  nzbUrl?: string;
   fileIdx?: number;
   sources?: string[];
   behaviorHints?: {
-    notWebReady?: boolean;
-    p2p?: boolean;
-    proxyHeaders?: unknown;
     filename?: string;
     bingeGroup?: string;
     videoSize?: number;
@@ -136,28 +135,10 @@ export type PreviewStream = {
 };
 
 /**
- * A candidate's warnings, in the Host's own order and vocabulary (ADR-0009):
- * its hints', and `p2p` on every torrent whatever the hint says, as the Host
- * does.
- */
-function warningsOf(hints: PreviewStream["behaviorHints"], torrent: boolean): StreamWarning[] {
-  const warnings: StreamWarning[] = [];
-  if (hints?.notWebReady === true) {
-    warnings.push("not_web_ready");
-  }
-  if (torrent || hints?.p2p === true) {
-    warnings.push("p2p");
-  }
-  if (hints?.proxyHeaders && typeof hints.proxyHeaders === "object") {
-    warnings.push("proxy_headers");
-  }
-  return warnings;
-}
-
-/**
  * One Addon candidate as the Host would carry it: the Addon's words verbatim,
- * where its bytes are, the hints it declares, and the filename and binge group.
- * An object with no playable location is dropped, the way the Host drops one.
+ * where its bytes are, and the filename and binge group.
+ * A location this Host cannot open is listed as `unsupported`, as the Host lists
+ * it; an object with no location at all is dropped, the way the Host drops one.
  */
 export function previewStream(raw: PreviewStream): Stream | null {
   const name = raw.name?.trim() || null;
@@ -166,14 +147,12 @@ export function previewStream(raw: PreviewStream): Stream | null {
   const bingeGroup = raw.behaviorHints?.bingeGroup?.trim() || null;
   const bytes = raw.behaviorHints?.videoSize;
   const videoSize = Number.isSafeInteger(bytes) && (bytes ?? 0) > 0 ? { videoSize: bytes } : {};
-  const warnings = warningsOf(raw.behaviorHints, !raw.url?.trim() && Boolean(raw.infoHash?.trim()));
 
   if (raw.url?.trim()) {
     return {
       name,
       description,
       playback: { kind: "direct", url: raw.url.trim() },
-      warnings,
       filename,
       bingeGroup,
       ...videoSize,
@@ -191,7 +170,17 @@ export function previewStream(raw: PreviewStream): Stream | null {
           ? raw.sources.filter((source) => typeof source === "string" && source.length > 0)
           : [],
       },
-      warnings,
+      filename,
+      bingeGroup,
+      ...videoSize,
+    };
+  }
+  const location = UNSUPPORTED_LOCATIONS.find((field) => raw[field]?.trim());
+  if (location) {
+    return {
+      name,
+      description,
+      playback: { kind: "unsupported", location },
       filename,
       bingeGroup,
       ...videoSize,
@@ -199,6 +188,9 @@ export function previewStream(raw: PreviewStream): Stream | null {
   }
   return null;
 }
+
+/** The single locations this Host has no way to open. */
+const UNSUPPORTED_LOCATIONS = ["ytId", "externalUrl", "nzbUrl"] as const;
 
 const SAMPLE_POSITIONS = [0.36, 0.61, 0.18, 0.74] as const;
 
@@ -238,7 +230,6 @@ export function sampleResumeEntries(
       position,
       duration,
       watched: false,
-      unplayable: null,
     });
   }
   return entries;

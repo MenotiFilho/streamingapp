@@ -10,8 +10,6 @@ import {
   heroModeForFocus,
   heroRotatesInMode,
   continueRowHeroTarget,
-  continueRowLanding,
-  linedUpAbove,
   homeRowRegionId,
   topHomeRowId,
   heroTransitionOnFocus,
@@ -67,7 +65,6 @@ function continueEntry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
     duration: 3360,
     watched: false,
     upNext: false,
-    unplayable: null,
     ...overrides,
   };
 }
@@ -107,10 +104,11 @@ const SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [],
   featuredCatalog: null,
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -326,30 +324,51 @@ describe("Marquee hero mode, rotation and following focus", () => {
     expect(display?.poster).toBeNull();
   });
 
-  it("resumes on Watch now when a resumable Continue watching entry exists, else opens Title", () => {
+  it("resumes on Watch now when the Title has Continue watching progress, else opens Title", () => {
     const featuredMovie = meta({ id: "tt3582092", type: "series" });
     expect(heroWatchIntent(featuredMovie, "cinemeta", [continueEntry()])).toEqual({
       kind: "resume",
       action: { type: "resume", video: { type: "series", id: "tt3582092:2:4" } },
     });
 
-    const unplayableEntry = continueEntry({
-      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
-    });
-    expect(heroWatchIntent(featuredMovie, "cinemeta", [unplayableEntry])).toEqual({
+    const notStarted = continueEntry({ position: null });
+    expect(heroWatchIntent(featuredMovie, "cinemeta", [notStarted])).toEqual({
       kind: "open_title",
       addon: "cinemeta",
       preview: featuredMovie,
     });
   });
+
+  it("matches a Catalog card by alias when Continue watching is stored under tmdb:<id>", () => {
+    const featured = meta({ id: "tt0903747", type: "series" });
+    const tmdbEntry = continueEntry({
+      title: {
+        addon: null,
+        id: "tmdb:1396",
+        type: "series",
+        name: "Breaking Bad",
+        poster: null,
+      },
+      video: {
+        id: "tmdb:1396:1:2",
+        name: null,
+        season: 1,
+        episode: 2,
+        thumbnail: null,
+        airDate: null,
+      },
+      aliases: ["tt0903747"],
+    });
+    expect(heroWatchIntent(featured, "cinemeta", [tmdbEntry])).toEqual({
+      kind: "resume",
+      action: { type: "resume", video: { type: "series", id: "tmdb:1396:1:2" } },
+    });
+  });
 });
 
 describe("Home's top row and the Continue watching row's hero (#391)", () => {
-  const unplayable = (id: string) =>
-    continueEntry({
-      video: { ...continueEntry().video, id },
-      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
-    });
+  const entry = (id: string) =>
+    continueEntry({ video: { ...continueEntry().video, id } });
   const row = (id: string, metas: MetaPreview[]): Row => ({
     addon: "cinemeta",
     type: "movie",
@@ -362,8 +381,8 @@ describe("Home's top row and the Continue watching row's hero (#391)", () => {
   });
   const rows = [row("silent", []), row("top", [meta()])];
 
-  it("is Continue watching whenever it lists an entry, playable or not", () => {
-    for (const continueWatching of [[continueEntry()], [unplayable("a"), unplayable("b")]]) {
+  it("is Continue watching whenever it lists an entry", () => {
+    for (const continueWatching of [[continueEntry()], [entry("a"), entry("b")]]) {
       expect(topHomeRowId({ continueWatching, rows })).toBe("home-continue");
     }
   });
@@ -373,65 +392,9 @@ describe("Home's top row and the Continue watching row's hero (#391)", () => {
     expect(topHomeRowId({ continueWatching: [], rows: [row("silent", [])] })).toBeNull();
   });
 
-  it("shows the last playable entry behind the row's See all", () => {
-    const playable = continueEntry();
-    expect(continueRowHeroTarget([playable, unplayable("b")])).toEqual({
-      kind: "continue",
-      entry: playable,
-    });
-  });
-
-  describe("where a move into Continue watching lands (#391, #403)", () => {
-    const top = homeRowRegionId("cinemeta/movie/top");
-    const playable = continueEntry({ video: { ...continueEntry().video, id: "p" } });
-    const land = (
-      intent: "up" | "down" | "left",
-      activeRowId: string | null,
-      continueWatching: ContinueEntry[],
-      linedUp = false,
-    ) => continueRowLanding({ intent, activeRowId, continueWatching, rows, linedUp });
-
-    it("names See all when no entry is playable, from the hero and from the first Catalog row", () => {
-      const none = [unplayable("a")];
-      expect(land("down", "home-hero", none)).toEqual({ kind: "see-all" });
-      expect(land("up", top, none)).toEqual({ kind: "see-all" });
-      expect(land("down", top, none)).toBeNull();
-      expect(land("up", "home-continue", none)).toBeNull();
-      expect(land("left", "home-hero", none)).toBeNull();
-      expect(land("down", null, none)).toBeNull();
-    });
-
-    it("names the first playable entry when the leading ones are unplayable", () => {
-      const row = [unplayable("a"), unplayable("b"), playable, continueEntry()];
-      expect(land("down", "home-hero", row)).toEqual({ kind: "entry", entry: playable });
-      expect(land("up", top, row)).toEqual({ kind: "entry", entry: playable });
-    });
-
-    it("leaves Down to the engine when the first entry is playable", () => {
-      expect(land("down", "home-hero", [playable, unplayable("b")])).toBeNull();
-    });
-
-    it("leaves Up to the engine when a card lines up above, or every entry is playable", () => {
-      const row = [unplayable("a"), playable];
-      expect(land("up", top, row, true)).toBeNull();
-      expect(land("up", top, [playable, continueEntry()])).toBeNull();
-    });
-
-    it("leaves the arrows alone with no Continue watching row", () => {
-      expect(land("down", "home-hero", [])).toBeNull();
-    });
-
-    it("lines a span up with a card under its middle", () => {
-      const cards = [{ x: 200, w: 100 }, { x: 320, w: 100 }];
-      expect(linedUpAbove({ x: 150, w: 100 }, cards)).toBe(true);
-      expect(linedUpAbove({ x: 20, w: 100 }, cards)).toBe(false);
-      expect(linedUpAbove({ x: 20, w: 100 }, [])).toBe(false);
-    });
-  });
-
-  it("shows the last entry when none is playable, and nothing for an empty row", () => {
-    const last = unplayable("b");
-    expect(continueRowHeroTarget([unplayable("a"), last])).toEqual({
+  it("shows the row's last entry behind its See all, and nothing for an empty row", () => {
+    const last = entry("b");
+    expect(continueRowHeroTarget([entry("a"), last])).toEqual({
       kind: "continue",
       entry: last,
     });
@@ -440,7 +403,7 @@ describe("Home's top row and the Continue watching row's hero (#391)", () => {
 });
 
 describe("Continue watching captions and empty states (ADR-0044 §2)", () => {
-  it("formats episode + remaining time, Up next, and both unplayable reasons", () => {
+  it("formats episode + remaining time and Up next", () => {
     expect(wideCardNote(continueEntry({ position: 2400, duration: 3360 }))).toBe(
       "S2 E4 · 16 min left",
     );
@@ -463,21 +426,6 @@ describe("Continue watching captions and empty states (ADR-0044 §2)", () => {
         }),
       ),
     ).toBe("S1 E5 · Up next");
-    expect(
-      wideCardNote(
-        continueEntry({
-          unplayable: { reason: "addon_disabled", addon: "cinemeta" },
-        }),
-      ),
-    ).toBe("S2 E4 · Unplayable · Addon disabled");
-    expect(
-      wideCardNote(
-        continueEntry({
-          video: { id: "tt9", name: null, season: null, episode: null, thumbnail: null, airDate: null },
-          unplayable: { reason: "addon_removed", addon: "cinemeta" },
-        }),
-      ),
-    ).toBe("Unplayable · Addon removed");
   });
 
   it("names why Home has no rows and offers Addons as the one way out", () => {

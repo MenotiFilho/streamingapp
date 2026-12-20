@@ -26,7 +26,7 @@
 //!     Arc::new(FixturePlayer::new()),
 //!     Arc::new(FixtureClock::new()),
 //! )?;
-//! let action = Action::parse(r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR"]}}"#)?;
+//! let action = Action::parse(r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR"]}}"#)?;
 //! let response = host.dispatch(action)?;
 //!
 //! let published = &response.snapshots[0];
@@ -37,6 +37,7 @@
 
 mod action;
 mod addon;
+mod arm;
 mod autoplay;
 mod background;
 mod cache;
@@ -72,10 +73,13 @@ mod stremio;
 mod subtitles;
 mod sync;
 mod title_cache;
+mod title_link;
+mod title_open;
 mod tmdb;
 mod torrent;
 mod tracks;
 mod view;
+mod watch_migrate;
 mod wire;
 
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};
@@ -84,6 +88,7 @@ pub use addon::{
     Manifest, ManifestError, ManifestUrl, Resource, MAX_ITEMS, MAX_MANIFEST_BYTES, MAX_STRING_LEN,
     MAX_URL_LEN,
 };
+pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
 pub use background::{FixtureRevisions, RevisionSink};
 pub use catalog::{CacheHints, CatalogError, CatalogRow, MetaPreview, Page, MAX_CATALOG_BYTES};
@@ -120,8 +125,8 @@ pub use preview::{
     PREVIEW_BITRATE_GRACE_MS, PREVIEW_BUCKET_SECONDS, PREVIEW_CACHE_FRAMES, PREVIEW_CEILING_BPS,
 };
 pub use progress::{
-    continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, UnplayableEntry,
-    UnplayableReason, WatchProgress, FINISHED_TAIL, PROGRESS_EVERY,
+    continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
+    FINISHED_TAIL, PROGRESS_EVERY,
 };
 pub use provider::{AddonProvider, FixtureProvider, Provider};
 pub use request::{
@@ -137,7 +142,7 @@ pub use secret::{
 };
 pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
 pub use store::{InMemoryStore, Store, StoreError};
-pub use stream::{AddonStreams, Playback, Stream, StreamError, Warning, MAX_STREAM_BYTES};
+pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};
@@ -145,6 +150,7 @@ pub use title_cache::{
     CachedTitle, TitleSource, CAUGHT_UP_CHECK_MILLIS, MAX_CACHED_TITLES, OTHER_FRESH_MILLIS,
     RUNNING_FRESH_MILLIS, TMDB_CACHE_CEILING_MILLIS,
 };
+pub use title_link::TitleLink;
 pub use tmdb::{
     video_id, video_spelling, Credential, DiscoverQuery, DiscoverQueryError, ExternalId, Kind,
     NextEpisode, SearchQuery, SearchQueryError, SeriesStatus, TmdbDetails, TmdbError, TmdbId,

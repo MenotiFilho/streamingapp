@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import type { AddonManifest, DiscoverRow, MetaPreview } from "./wire";
+import type { DiscoverRow, MetaPreview } from "./wire";
 import {
   ALL_GENRES,
   blankFeed,
@@ -8,7 +8,6 @@ import {
   DISCOVER_ROWS,
   discoverAsk,
   discoverNoCounterpart,
-  discoverPlayable,
   discoverReads,
   feedWith,
   genreFilterFor,
@@ -40,21 +39,6 @@ function row(
   failure: DiscoverRow["failure"] = null,
 ): DiscoverRow {
   return { type: "movie", sent, metas, failure };
-}
-
-function addon(overrides: Partial<AddonManifest> = {}): AddonManifest {
-  return {
-    id: "com.example.test",
-    name: "Test",
-    version: "1.0.0",
-    resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
-    types: ["movie", "series"],
-    catalogs: [],
-    idPrefixes: [],
-    behaviorHints: { configurable: false, configurationRequired: false },
-    enabled: true,
-    ...overrides,
-  };
 }
 
 describe("Discover's genres", () => {
@@ -330,111 +314,5 @@ describe("a Discover feed", () => {
       failure: null,
       done: false,
     });
-  });
-});
-
-describe("whether a Discovered Title could ever be played", () => {
-  test("an Addon whose stream resource declares tmdb: could answer", () => {
-    expect(
-      discoverPlayable(
-        [addon({ resources: [{ name: "stream", types: ["movie"], idPrefixes: ["tmdb:"] }] })],
-        MOVIE,
-      ),
-    ).toBe(true);
-  });
-
-  test("an Addon whose stream resource declares tt could answer through the id bridge", () => {
-    expect(discoverPlayable([addon()], MOVIE)).toBe(true);
-    expect(discoverPlayable([addon()], SERIES)).toBe(true);
-  });
-
-  test("a resource with no prefixes of its own falls back to the manifest's", () => {
-    expect(
-      discoverPlayable(
-        [
-          addon({
-            resources: [{ name: "stream", types: ["movie"], idPrefixes: null }],
-            idPrefixes: ["tt"],
-          }),
-        ],
-        MOVIE,
-      ),
-    ).toBe(true);
-  });
-
-  test("an empty resource prefix list overrides the manifest, as the Host reads it", () => {
-    expect(
-      discoverPlayable(
-        [
-          addon({
-            resources: [{ name: "stream", types: ["movie"], idPrefixes: [] }],
-            idPrefixes: ["tt"],
-          }),
-        ],
-        MOVIE,
-      ),
-    ).toBe(false);
-  });
-
-  test("a stream resource that does not cover the kind could not answer it", () => {
-    expect(
-      discoverPlayable(
-        [addon({ resources: [{ name: "stream", types: ["series"], idPrefixes: ["tt"] }] })],
-        MOVIE,
-      ),
-    ).toBe(false);
-    expect(
-      discoverPlayable(
-        [addon({ resources: [{ name: "stream", types: ["series"], idPrefixes: ["tt"] }] })],
-        SERIES,
-      ),
-    ).toBe(true);
-  });
-
-  test("an Addon with no stream resource, or with only other prefixes, could never answer", () => {
-    expect(
-      discoverPlayable(
-        [addon({ resources: [{ name: "meta", types: ["movie"], idPrefixes: ["tt"] }] })],
-        MOVIE,
-      ),
-    ).toBe(false);
-    expect(
-      discoverPlayable(
-        [addon({ resources: [{ name: "stream", types: ["movie"], idPrefixes: ["kitsu"] }] })],
-        MOVIE,
-      ),
-    ).toBe(false);
-    expect(discoverPlayable([], MOVIE)).toBe(false);
-  });
-
-  test("a disabled stream Addon is skipped", () => {
-    expect(
-      discoverPlayable(
-        [
-          addon({
-            enabled: false,
-            resources: [{ name: "stream", types: ["movie"], idPrefixes: ["tt"] }],
-          }),
-        ],
-        MOVIE,
-      ),
-    ).toBe(false);
-    expect(
-      discoverPlayable(
-        [
-          addon({
-            id: "org.example.off",
-            enabled: false,
-            resources: [{ name: "stream", types: ["movie"], idPrefixes: ["tt"] }],
-          }),
-          addon({
-            id: "org.example.on",
-            enabled: true,
-            resources: [{ name: "stream", types: ["movie"], idPrefixes: ["tt"] }],
-          }),
-        ],
-        MOVIE,
-      ),
-    ).toBe(true);
   });
 });

@@ -2,8 +2,8 @@
  * The Continue watching row: the pure decisions a library card is drawn from.
  *
  * The Host decides what is on the row — one entry per Title, the Video it played
- * last, where that was left, and whether the Addon that supplied its Title is
- * still configured — and this module only says how those facts read (ADR-0002).
+ * last, and where that was left — and this module only says how those facts
+ * read (ADR-0002).
  * A press opens the Title it names (#275); resuming is that screen's main
  * control. Nothing here holds state: what a card shows is the Snapshot the Host
  * published.
@@ -26,15 +26,6 @@ export function progressOf(entry: ContinueEntry): number | null {
 }
 
 /**
- * Whether the Host will play this entry again. A stub whose Addon is gone is
- * listed and marked, not hidden — that is what "a mark, not a hiding" means
- * (CONTEXT.md) — but it is not a card a person can press.
- */
-export function resumable(entry: ContinueEntry): boolean {
-  return entry.unplayable === null;
-}
-
-/**
  * What a library card is called: the Title's name, and the episode beside it
  * where the Video is one. A film is named by its Title alone.
  */
@@ -47,19 +38,9 @@ export function cardName(entry: ContinueEntry): string {
  * How much of the Video is left, as a person reads it: `42:10 left`, or
  * `Watched`, or where the Video is with no length to measure against. An Up next
  * that has not been started says what it is — `Up next · S1E4` — because there
- * is no progress to report yet. The unplayable case says why instead, because
- * that is the fact that matters for that card.
+ * is no progress to report yet.
  */
 export function cardNote(entry: ContinueEntry): string {
-  if (entry.unplayable) {
-    if (entry.unplayable.reason === "addon_removed") {
-      return `Unplayable — the Addon ${entry.unplayable.addon} that supplied this Title is gone.`;
-    }
-    if (entry.unplayable.reason === "addon_disabled") {
-      return `Unplayable — the Addon ${entry.unplayable.addon} that supplied this Title is disabled.`;
-    }
-    return "Unplayable.";
-  }
   if (entry.upNext && entry.position === null) {
     const label = labelOf(entry.video);
     return label ? `Up next · ${label}` : "Up next";

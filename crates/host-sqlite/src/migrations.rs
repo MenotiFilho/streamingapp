@@ -42,7 +42,7 @@ pub const MIGRATIONS: &[Migration] = &[
         // Watch progress, one row per Video (#29). The Video is keyed by the id
         // it is indexed by, and the Title it belongs to is carried beside it as
         // the card the library draws — the Addon that supplied it included,
-        // because a removed Addon is what marks a row unplayable. `updated_at`
+        // which is the first one asked for the Title when it is opened. `updated_at`
         // is milliseconds since the epoch: it orders the library, and it is what
         // a later merge resolves two writes by. `position` and `duration` are
         // deliberately nullable — a Stream that has only just opened has neither.
@@ -183,6 +183,32 @@ pub const MIGRATIONS: &[Migration] = &[
         // step upgrades as enabled (`1`).
         version: 12,
         sql: "ALTER TABLE addons ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;",
+    },
+    Migration {
+        // Kept links from outside ids (`tt...`, and later season-scoped anime
+        // ids in #417) to TMDB records (ADR-0048). Indexed by `(type, tmdb_id)`
+        // for reverse lookup (Stream spelling, Snapshot aliases, sync in #416).
+        version: 13,
+        sql: "CREATE TABLE title_links (
+                 type        TEXT NOT NULL,
+                 source_id   TEXT NOT NULL,
+                 tmdb_id     INTEGER NOT NULL,
+                 tmdb_season INTEGER,
+                 PRIMARY KEY (type, source_id)
+             );
+             CREATE INDEX title_links_tmdb ON title_links (type, tmdb_id);",
+    },
+    Migration {
+        // Confirmed ARM misses (ADR-0049, #417), kept with the timestamp they
+        // were recorded at so unmapped anime ids are not re-asked within the
+        // TTL. Outages are never stored here.
+        version: 14,
+        sql: "CREATE TABLE arm_misses (
+                 type      TEXT NOT NULL,
+                 source_id TEXT NOT NULL,
+                 missed_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, source_id)
+             );",
     },
 ];
 

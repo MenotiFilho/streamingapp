@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, Buffered, CredentialKind, FixtureClock, FixtureFetcher, FixturePlayer,
-    FixtureProvider, FixtureStremio, Host, InMemorySecretStore, InMemoryStore, Observation,
-    Playback, PlaybackState, RemoteItem, SecretBackend, Store, Stream, WatchedField,
-    ACTION_VERSION,
+    Action, ActionError, Buffered, CachedTitle, CredentialKind, FixtureClock, FixtureFetcher,
+    FixturePlayer, FixtureProvider, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
+    Observation, Playback, PlaybackState, RemoteItem, SecretBackend, Store, Stream, Title,
+    TitleKey, TitleLink, TitleSource, Video, WatchedField, ACTION_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -75,7 +75,6 @@ fn fixture(stremio: FixtureStremio, at: i64) -> Fixture {
                 playback: Playback::Direct {
                     url: EPISODE.to_owned(),
                 },
-                warnings: Vec::new(),
                 filename: None,
                 binge_group: None,
                 video_size: None,
@@ -121,7 +120,7 @@ fn play(fixture: &mut Fixture, video: &str) {
             "title": { "addon": SERIES_ID, "id": "tt0903747", "type": "series",
                        "name": "Breaking Bad", "poster": null },
             "stream": { "name": "1080p",
-                        "playback": { "kind": "direct", "url": EPISODE }, "warnings": [] },
+                        "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing");
 }
@@ -421,7 +420,7 @@ fn play_movie(fixture: &mut Fixture, id: &str, name: &str) {
             "title": { "addon": SERIES_ID, "id": id, "type": "movie",
                        "name": name, "poster": null },
             "stream": { "name": "1080p",
-                        "playback": { "kind": "direct", "url": EPISODE }, "warnings": [] },
+                        "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing movie");
 }
@@ -691,5 +690,568 @@ fn a_stremio_that_errors_leaves_ended_tick_and_play_replacement_succeeding() {
             .as_ref()
             .map(|playing| playing.video.id.as_str()),
         Some("tt0903747:1:2")
+    );
+}
+
+// --- TMDB identity sync (#416, ADR-0048) -------------------------------------
+
+const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
+const TMDB_EXTERNAL_IDS_MOVIE: &str =
+    "https://api.themoviedb.org/3/movie/603/external_ids?api_key=0123456789abcdef0123456789abcdef";
+const TMDB_EXTERNAL_IDS_SERIES: &str =
+    "https://api.themoviedb.org/3/tv/1396/external_ids?api_key=0123456789abcdef0123456789abcdef";
+const TMDB_EXTERNAL_IDS_MOVIE_BODY: &str = include_str!("fixtures/tmdb-external-ids-matrix.json");
+const TMDB_EXTERNAL_IDS_SERIES_BODY: &str = include_str!("fixtures/tmdb-external-ids-bb.json");
+
+fn tmdb_order() -> Vec<String> {
+    ["1:1", "1:2", "1:3", "2:1", "0:1"]
+        .iter()
+        .map(|n| format!("tt0903747:{n}"))
+        .collect()
+}
+
+fn cached_tmdb_series() -> CachedTitle {
+    let ep = |season: u32, episode: u32, name: &str| Video {
+        id: format!("tmdb:1396:{season}:{episode}"),
+        name: Some(name.to_owned()),
+        season: Some(season),
+        episode: Some(episode),
+        thumbnail: None,
+        air_date: None,
+        description: None,
+    };
+    CachedTitle {
+        title: Title {
+            addon: None,
+            id: "tmdb:1396".to_owned(),
+            key: TitleKey::Tmdb { id: 1396 },
+            r#type: "series".to_owned(),
+            name: "Breaking Bad".to_owned(),
+            poster: None,
+            background: None,
+            logo: None,
+            description: None,
+            release_info: None,
+            runtime: None,
+            imdb_rating: None,
+            genres: Vec::new(),
+            videos: vec![
+                ep(1, 1, "Pilot"),
+                ep(1, 2, "Cat's in the Bag..."),
+                ep(1, 3, "...And the Bag's in the River"),
+                ep(2, 1, "Seven Thirty-Seven"),
+                ep(0, 1, "Good Cop / Bad Cop"),
+            ],
+        },
+        read_at: NEWER,
+        source: TitleSource::Tmdb,
+        status: None,
+        next_episode: None,
+    }
+}
+
+fn assert_no_tmdb_written(stremio: &FixtureStremio) {
+    for raw in stremio.stored() {
+        let id = raw.get("_id").and_then(Value::as_str).unwrap_or_default();
+        assert!(
+            !id.starts_with("tmdb:"),
+            "must never write tmdb: _id to Stremio account: {raw}"
+        );
+        if let Some(state) = raw.get("state") {
+            for field in ["video_id", "videoId", "watched"] {
+                if let Some(value) = state.get(field).and_then(Value::as_str) {
+                    assert!(
+                        !value.starts_with("tmdb:"),
+                        "must never write tmdb: {field} to Stremio account: {raw}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn tmdb_host(
+    store: Arc<InMemoryStore>,
+    fetcher: Arc<FixtureFetcher>,
+    stremio: Arc<FixtureStremio>,
+    at: i64,
+) -> (Host, Arc<FixturePlayer>, Arc<FixtureClock>) {
+    let player = Arc::new(FixturePlayer::new());
+    let clock = Arc::new(FixtureClock::new().at(at));
+    let secrets = Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring));
+    let host = Host::new(
+        store,
+        fetcher,
+        secrets,
+        Arc::new(FixtureProvider::new()),
+        player.clone(),
+        clock.clone(),
+    )
+    .expect("a Host starts")
+    .with_stremio(stremio);
+    (host, player, clock)
+}
+
+fn play_tmdb_movie(host: &mut Host) {
+    host.dispatch(action(&json!({
+        "type": "play_stream",
+        "video": { "type": "movie", "id": "tmdb:603" },
+        "addon": SERIES_ID,
+        "title": { "addon": null, "id": "tmdb:603", "type": "movie",
+                   "name": "The Matrix", "poster": null },
+        "stream": { "name": "1080p",
+                    "playback": { "kind": "direct", "url": EPISODE } },
+    })))
+    .expect("playing tmdb movie");
+}
+
+fn play_tmdb_episode(host: &mut Host, video: &str) {
+    host.dispatch(action(&json!({
+        "type": "play_stream",
+        "video": { "type": "series", "id": video },
+        "addon": SERIES_ID,
+        "title": { "addon": null, "id": "tmdb:1396", "type": "series",
+                   "name": "Breaking Bad", "poster": null },
+        "stream": { "name": "1080p",
+                    "playback": { "kind": "direct", "url": EPISODE } },
+    })))
+    .expect("playing tmdb episode");
+}
+
+fn sign_in_host(host: &mut Host) {
+    host.dispatch(action(&json!({
+        "type": "sign_in_stremio", "email": "me@example.org", "password": "hunter2"
+    })))
+    .expect("signing in");
+}
+
+#[test]
+fn tmdb_film_syncs_both_directions_under_imdb_id_with_no_source_addon() {
+    let remote_movie = json!({
+        "_id": "tt0133093", "name": "The Matrix", "type": "movie",
+        "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+        "state": { "video_id": "tt0133093", "timeOffset": 900_000,
+                   "duration": 8_160_000, "timesWatched": 1 }
+    });
+    let stremio = Arc::new(account().holding(vec![remote_movie]));
+    let store = Arc::new(
+        InMemoryStore::new().holding_title_links(vec![TitleLink::whole(
+            "movie",
+            "tt0133093",
+            host_core::TmdbId(603),
+        )]),
+    );
+    let fetcher = Arc::new(FixtureFetcher::new());
+    let (mut host, player, clock) = tmdb_host(store, fetcher, stremio.clone(), OLDER);
+
+    // No Addon configured at all.
+    play_tmdb_movie(&mut host);
+    player.now_reporting(Observation::playing(300.0, 8160.0));
+    clock.set(OLDER + 10);
+    host.sample().expect("watch progress recorded");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping");
+
+    // Pull: remote tt0133093 (newer) merges into local tmdb:603.
+    sign_in_host(&mut host);
+    let entry = host
+        .snapshot()
+        .watch_progress
+        .into_iter()
+        .find(|e| e.title.id() == "tmdb:603")
+        .expect("tmdb:603 entry");
+    assert_eq!(entry.position, Some(900.0));
+    assert!(entry.watched);
+
+    // Push: local tmdb:603 (newer) writes back to tt0133093, never tmdb:603.
+    clock.set(NEWER);
+    play_tmdb_movie(&mut host);
+    player.now_reporting(Observation::playing(2400.0, 8160.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("watch progress recorded");
+    host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+        .expect("pausing pushes");
+
+    let items = stremio.stored();
+    assert_eq!(
+        items.len(),
+        1,
+        "must update tt0133093 in place, not add tmdb:603"
+    );
+    let pushed = RemoteItem::parse(items[0].clone()).expect("a library item");
+    assert_eq!(pushed.id(), "tt0133093");
+    assert_eq!(pushed.video_id(), Some("tt0133093"));
+    assert_eq!(pushed.offset_seconds(), Some(2400.0));
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
+    let remote_item = remote("tt0903747:1:2", 600_000, &[1]); // 1:1 watched in Cinemeta order
+    let stremio = Arc::new(account().holding(vec![remote_item]));
+    let store = Arc::new(
+        InMemoryStore::new()
+            .holding_title_links(vec![TitleLink::whole(
+                "series",
+                "tt0903747",
+                host_core::TmdbId(1396),
+            )])
+            .holding_titles(vec![cached_tmdb_series()]),
+    );
+    let fetcher = Arc::new(FixtureFetcher::new());
+    let (mut host, player, clock) = tmdb_host(store, fetcher.clone(), stremio.clone(), OLDER);
+
+    // Local has 1:1 unwatched at 100s; no source Addon is configured.
+    play_tmdb_episode(&mut host, "tmdb:1396:1:1");
+    player.now_reporting(Observation::playing(100.0, 2820.0));
+    clock.set(OLDER + 10);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping");
+
+    // Pull: remote 1:1 watched marks tmdb:1396:1:1 watched, remote 1:2 lands as tmdb:1396:1:2.
+    sign_in_host(&mut host);
+    let snap = host.snapshot();
+    let ep1 = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.video.id == "tmdb:1396:1:1")
+        .expect("1:1 entry");
+    assert!(ep1.watched, "account watched 1:1");
+    let ep2 = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.video.id == "tmdb:1396:1:2")
+        .expect("1:2 entry pulled as tmdb spelling");
+    assert_eq!(ep2.position, Some(600.0));
+    assert_eq!(ep2.title.id(), "tmdb:1396");
+    assert_eq!(
+        snap.continue_watching.len(),
+        1,
+        "one Continue watching card under tmdb:1396"
+    );
+    assert_eq!(snap.continue_watching[0].video.id, "tmdb:1396:1:2");
+
+    // Push: finish 1:3 locally (newer). Account item keeps tt0903747, writes
+    // tt0903747:1:3, and unions watched bitfield using TMDB Videos respelled.
+    clock.set(NEWER);
+    play_tmdb_episode(&mut host, "tmdb:1396:1:3");
+    player.now_reporting(Observation::playing(2810.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping pushes");
+
+    let items = stremio.stored();
+    assert_eq!(items.len(), 1);
+    let pushed = RemoteItem::parse(items[0].clone()).expect("a library item");
+    assert_eq!(pushed.id(), "tt0903747");
+    assert_eq!(pushed.video_id(), Some("tt0903747:1:3"));
+    let flags = pushed.watched().expect("a bitfield").resolve(&tmdb_order());
+    assert_eq!(flags, vec![true, false, true, false, false]);
+    assert!(
+        fetcher.asked().is_empty(),
+        "cached TMDB Videos and kept link required zero network calls: {:?}",
+        fetcher.asked()
+    );
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn unlinked_pulled_item_links_via_external_ids_without_querying_unrelated_library_items() {
+    let remote_movie = json!({
+        "_id": "tt0133093", "name": "The Matrix", "type": "movie",
+        "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+        "state": { "video_id": "tt0133093", "timeOffset": 1_200_000,
+                   "duration": 8_160_000, "timesWatched": 0 }
+    });
+    let unrelated = |id: &str| {
+        json!({
+            "_id": id, "name": format!("Other {id}"), "type": "movie",
+            "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+            "state": { "video_id": id, "timeOffset": 50_000,
+                       "duration": 5_000_000, "timesWatched": 0 }
+        })
+    };
+    let stremio = Arc::new(account().holding(vec![
+        unrelated("tt0000001"),
+        unrelated("tt0000002"),
+        unrelated("tt0000003"),
+        remote_movie,
+        unrelated("tt0000004"),
+    ]));
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new().serving(TMDB_EXTERNAL_IDS_MOVIE, TMDB_EXTERNAL_IDS_MOVIE_BODY),
+    );
+    let (mut host, player, clock) =
+        tmdb_host(store.clone(), fetcher.clone(), stremio.clone(), OLDER);
+    host.dispatch(action(&json!({ "type": "set_tmdb_key", "key": TMDB_KEY })))
+        .expect("key set");
+
+    play_tmdb_movie(&mut host);
+    player.now_reporting(Observation::playing(100.0, 8160.0));
+    clock.set(OLDER + 10);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping");
+
+    sign_in_host(&mut host);
+
+    let entry = host
+        .snapshot()
+        .watch_progress
+        .into_iter()
+        .find(|e| e.title.id() == "tmdb:603")
+        .expect("tmdb:603 entry");
+    assert_eq!(entry.position, Some(1200.0));
+    assert_eq!(store.persisted_title_links().len(), 1);
+    assert_eq!(store.persisted_title_links()[0].source_id, "tt0133093");
+    assert_eq!(store.persisted_title_links()[0].tmdb_id, 603);
+    assert_eq!(
+        fetcher.asked(),
+        vec![TMDB_EXTERNAL_IDS_MOVIE.to_owned()],
+        "must resolve only the one unlinked local TMDB entry, never per remote library item"
+    );
+
+    // Second pull reuses the kept link with no second TMDB call.
+    host.pull_remote();
+    assert_eq!(fetcher.asked().len(), 1);
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn movie_and_series_sharing_a_tmdb_number_sync_independently() {
+    // TMDB movie and TV namespaces overlap (e.g. movie 1396 vs TV 1396).
+    let remote_movie = json!({
+        "_id": "tt0099999", "name": "Movie 1396", "type": "movie",
+        "removed": false, "temp": false, "_mtime": REMOTE_ISO,
+        "state": { "video_id": "tt0099999", "timeOffset": 400_000,
+                   "duration": 6_000_000, "timesWatched": 0 }
+    });
+    let remote_series = remote("tt0903747:1:1", 900_000, &[]);
+    let stremio = Arc::new(account().holding(vec![remote_movie, remote_series]));
+    let store = Arc::new(InMemoryStore::new().holding_title_links(vec![
+        TitleLink::whole("movie", "tt0099999", host_core::TmdbId(1396)),
+        TitleLink::whole("series", "tt0903747", host_core::TmdbId(1396)),
+    ]));
+    let (mut host, player, clock) = tmdb_host(
+        store,
+        Arc::new(FixtureFetcher::new()),
+        stremio.clone(),
+        OLDER,
+    );
+
+    // Play movie tmdb:1396, then series tmdb:1396:1:1.
+    host.dispatch(action(&json!({
+        "type": "play_stream",
+        "video": { "type": "movie", "id": "tmdb:1396" },
+        "addon": SERIES_ID,
+        "title": { "addon": null, "id": "tmdb:1396", "type": "movie",
+                   "name": "Movie 1396", "poster": null },
+        "stream": { "name": "1080p",
+                    "playback": { "kind": "direct", "url": EPISODE } },
+    })))
+    .expect("movie plays");
+    player.now_reporting(Observation::playing(100.0, 6000.0));
+    clock.set(OLDER + 10);
+    host.sample().expect("movie progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("movie stops");
+
+    play_tmdb_episode(&mut host, "tmdb:1396:1:1");
+    player.now_reporting(Observation::playing(200.0, 2820.0));
+    clock.set(OLDER + 20);
+    host.sample().expect("series progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("series stops");
+
+    // Pull merges each into its own type without cross-contamination.
+    sign_in_host(&mut host);
+    let snap = host.snapshot();
+    let movie = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.title.r#type() == "movie" && e.title.id() == "tmdb:1396")
+        .expect("movie entry");
+    let series = snap
+        .watch_progress
+        .iter()
+        .find(|e| e.title.r#type() == "series" && e.title.id() == "tmdb:1396")
+        .expect("series entry");
+    assert_eq!(movie.position, Some(400.0));
+    assert_eq!(series.position, Some(900.0));
+
+    // Push series tmdb:1396 writes only to tt0903747, never tt0099999.
+    clock.set(NEWER);
+    play_tmdb_episode(&mut host, "tmdb:1396:1:1");
+    player.now_reporting(Observation::playing(1500.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("series progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("series stops and pushes");
+
+    let stored = stremio.stored();
+    let series_remote = RemoteItem::parse(
+        stored
+            .iter()
+            .find(|v| v["_id"] == "tt0903747")
+            .cloned()
+            .expect("tt0903747"),
+    )
+    .unwrap();
+    let movie_remote = RemoteItem::parse(
+        stored
+            .iter()
+            .find(|v| v["_id"] == "tt0099999")
+            .cloned()
+            .expect("tt0099999"),
+    )
+    .unwrap();
+    assert_eq!(series_remote.offset_seconds(), Some(1500.0));
+    assert_eq!(movie_remote.offset_seconds(), Some(400.0));
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn tmdb_title_with_no_imdb_id_is_not_pushed_and_never_errors() {
+    let stremio = Arc::new(account());
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new().serving(TMDB_EXTERNAL_IDS_MOVIE, r#"{"id":603,"imdb_id":null}"#),
+    );
+    let (mut host, player, clock) = tmdb_host(store, fetcher, stremio.clone(), NEWER);
+    host.dispatch(action(&json!({ "type": "set_tmdb_key", "key": TMDB_KEY })))
+        .expect("key set");
+    sign_in_host(&mut host);
+
+    play_tmdb_movie(&mut host);
+    player.now_reporting(Observation::playing(500.0, 8160.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+        .expect("pausing does not error when no tt id exists");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping does not error when no tt id exists");
+    host.shutdown();
+
+    assert!(stremio.stored().is_empty(), "nothing pushed with no tt id");
+    assert_no_tmdb_written(&stremio);
+}
+
+#[test]
+fn push_learns_imdb_id_from_external_ids_and_never_writes_tmdb_id() {
+    let stremio = Arc::new(account());
+    let store = Arc::new(InMemoryStore::new().holding_titles(vec![cached_tmdb_series()]));
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(TMDB_EXTERNAL_IDS_MOVIE, TMDB_EXTERNAL_IDS_MOVIE_BODY)
+            .serving(TMDB_EXTERNAL_IDS_SERIES, TMDB_EXTERNAL_IDS_SERIES_BODY),
+    );
+    let (mut host, player, clock) = tmdb_host(store, fetcher, stremio.clone(), NEWER);
+    host.dispatch(action(&json!({ "type": "set_tmdb_key", "key": TMDB_KEY })))
+        .expect("key set");
+    sign_in_host(&mut host);
+
+    // Push film (learns tt0133093 from /external_ids).
+    play_tmdb_movie(&mut host);
+    player.now_reporting(Observation::playing(420.0, 8160.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping pushes film");
+
+    // Push series (learns tt0903747 from /external_ids).
+    play_tmdb_episode(&mut host, "tmdb:1396:1:2");
+    player.now_reporting(Observation::playing(2810.0, 2820.0));
+    clock.set(NEWER + 20);
+    host.sample().expect("progress");
+    host.dispatch(action(&json!({ "type": "stop_playback" })))
+        .expect("stopping pushes series");
+
+    let stored = stremio.stored();
+    assert_eq!(stored.len(), 2);
+    let film = RemoteItem::parse(
+        stored
+            .iter()
+            .find(|item| item["_id"] == "tt0133093")
+            .cloned()
+            .expect("film stored under tt0133093"),
+    )
+    .expect("valid item");
+    assert_eq!(film.video_id(), Some("tt0133093"));
+    assert_eq!(film.offset_seconds(), Some(420.0));
+    assert_no_tmdb_written(&stremio);
+
+    let series = RemoteItem::parse(
+        stored
+            .into_iter()
+            .find(|item| item["_id"] == "tt0903747")
+            .expect("series stored under tt0903747"),
+    )
+    .expect("valid item");
+    assert_eq!(series.video_id(), Some("tt0903747:1:2"));
+    assert_eq!(
+        series.watched().expect("bitfield").resolve(&tmdb_order()),
+        vec![false, true, false, false, false]
+    );
+}
+
+#[test]
+fn library_item_with_kept_link_protects_tmdb_cached_copy_from_eviction() {
+    let other_titles: Vec<CachedTitle> = (0..host_core::MAX_CACHED_TITLES)
+        .map(|i| CachedTitle {
+            title: Title {
+                addon: None,
+                id: format!("tmdb:{}", 10_000 + i),
+                key: TitleKey::Tmdb {
+                    id: 10_000 + i as u32,
+                },
+                r#type: "movie".to_owned(),
+                name: format!("Other {i}"),
+                poster: None,
+                background: None,
+                logo: None,
+                description: None,
+                release_info: None,
+                runtime: None,
+                imdb_rating: None,
+                genres: Vec::new(),
+                videos: Vec::new(),
+            },
+            read_at: OLDER + i as i64,
+            source: TitleSource::Tmdb,
+            status: None,
+            next_episode: None,
+        })
+        .collect();
+    let mut titles = vec![cached_tmdb_series()];
+    titles[0].read_at = OLDER - 10; // oldest entry
+    titles.extend(other_titles);
+
+    let store = Arc::new(
+        InMemoryStore::new()
+            .holding_title_links(vec![TitleLink::whole(
+                "series",
+                "tt0903747",
+                host_core::TmdbId(1396),
+            )])
+            .holding_titles(titles),
+    );
+    let stremio = Arc::new(account().holding(vec![remote("tt0903747:1:1", 0, &[1])]));
+    let (mut host, _, _) = tmdb_host(
+        store.clone(),
+        Arc::new(FixtureFetcher::new()),
+        stremio,
+        NEWER,
+    );
+
+    sign_in_host(&mut host);
+
+    let kept = store.persisted_titles();
+    assert!(
+        kept.iter()
+            .any(|c| c.title.key == TitleKey::Tmdb { id: 1396 }),
+        "Library item tt0903747 must protect linked tmdb:1396 cache entry"
     );
 }

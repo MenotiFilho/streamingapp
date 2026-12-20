@@ -1,5 +1,29 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** An
+> Addon's Title no longer fetches the Addon's `meta` before TMDB or keeps
+> `addon: Some(...)` / `id: "tt..."` after TMDB answers: every linked Title
+> shares the Discovered Title path (`id: "tmdb:<id>"`, `addon: None`,
+> `source: TitleSource::Tmdb`), with outside-to-TMDB links persisted in
+> `title_links` and reused by `asks_for` before calling `/external_ids`.
+
+> **Amended 2026-12-20 (#414).** A TMDB key is now required. With no key held,
+> both the window and the Remote open on a gate that asks for one before any
+> destination (on the Remote, after pairing). Saving a key checks it once
+> against TMDB's `/configuration` endpoint outside the change lock, using the
+> same `Fetcher` seam: a `401` refuses the save (`tmdb_key_refused`) and keeps
+> the previous key; any other failure (no answer, timeout, `429`, `5xx`) keeps
+> the new key. Nothing is checked at boot, so a Host with a key held and no
+> network opens as before. `ClearTmdbKey` is removed and Settings offers
+> **Replace key** instead, so a Host is never without a key mid-session; the
+> keyless branches and copy of Discover and Search are withdrawn.
+
+> **Amended 2026-12-20 (#410).** "A Discovered Title no Addon can play is marked
+> twice" is withdrawn: neither the local mark on a Discover card (`discoverPlayable`)
+> nor the mark on open is drawn any more. Every card is pressable, and a Title
+> nothing answers for shows the ordinary empty Streams answer.
+
+
 > **A second consumer since this was written.** Ticket #64 made **Search**
 > TMDB's whenever a credential is held: the Search screen asks the new
 > `Action::Search` against TMDB (`/search/movie` + `/search/tv`, one row per

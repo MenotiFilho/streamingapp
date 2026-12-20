@@ -9,9 +9,8 @@
 
 import { keyOf, type Row } from "./browse";
 import { heroArt, type HeroSlide } from "./home";
-import type { Intent } from "./input";
 import type { InputModality } from "./inputModality";
-import { resumable } from "./library";
+import { entryMatchesTitle } from "./title";
 import type { Action, ContinueEntry, MetaPreview, Snapshot } from "./wire";
 
 /** How many Featured catalog items Marquee's rotating hero cycles through (`01.jpg`). */
@@ -204,8 +203,7 @@ export function homeRowRegionId(rowKey: string): string {
 
 /**
  * The topmost row of Home that holds a focusable card. Continue watching is one
- * whenever it lists an entry: its *See all* card ends the track, though none of
- * its entries may be playable (#391). A Catalog row is one once it has cards.
+ * whenever it lists an entry; a Catalog row is one once it has cards.
  */
 export function topHomeRowId(state: {
   continueWatching: readonly ContinueEntry[];
@@ -218,75 +216,12 @@ export function topHomeRowId(state: {
   return row ? homeRowRegionId(keyOf(row)) : null;
 }
 
-/**
- * What the hero follows from the Continue watching row's *See all*: the row's
- * last playable entry, or its last entry when none is playable.
- */
+/** What the hero follows from the Continue watching row's *See all*: the row's last entry. */
 export function continueRowHeroTarget(
   continueWatching: readonly ContinueEntry[],
 ): HeroFocusTarget | null {
-  const entry = continueWatching.filter(resumable).at(-1) ?? continueWatching.at(-1);
+  const entry = continueWatching.at(-1);
   return entry ? { kind: "continue", entry } : null;
-}
-
-/** Where a move into Continue watching lands: a playable entry, or the row's *See all* card. */
-export type ContinueRowLanding =
-  | { kind: "entry"; entry: ContinueEntry }
-  | { kind: "see-all" };
-
-/**
- * Whether a horizontal span has a card of the row above it under its middle: the
- * card the focus engine would take for an Up from it.
- */
-export function linedUpAbove(
-  from: { x: number; w: number },
-  cards: readonly { x: number; w: number }[],
-): boolean {
-  const middle = from.x + from.w / 2;
-  return cards.some((card) => middle >= card.x && middle <= card.x + card.w);
-}
-
-/**
- * Where a move into the Continue watching row lands when Home has to carry it
- * out itself, or null to leave it to the focus engine (#391, #403). Disabled
- * (unplayable) cards keep their columns but are no focus target, so a row whose
- * leading entries are unplayable is passed by: the engine finds nothing under
- * the origin. Home names the card instead, the first playable entry, or the
- * row's *See all* card when none is playable.
- *
- * - Down from the hero, unless the first entry is playable and geometry reaches it.
- * - Up from the first Catalog row, unless a card lines up above the origin
- *   (`linedUp`) or every entry is playable.
- */
-export function continueRowLanding(state: {
-  intent: Intent;
-  activeRowId: string | null;
-  continueWatching: readonly ContinueEntry[];
-  rows: readonly Row[];
-  /** Whether an enabled card of the row lines up above the focused card (Up only). */
-  linedUp?: boolean;
-}): ContinueRowLanding | null {
-  const { intent, activeRowId, continueWatching, rows, linedUp = false } = state;
-  const first = continueWatching[0];
-  if (activeRowId === null || !first) {
-    return null;
-  }
-  const playable = continueWatching.find(resumable);
-  const landing: ContinueRowLanding = playable
-    ? { kind: "entry", entry: playable }
-    : { kind: "see-all" };
-  if (intent === "down") {
-    return activeRowId === "home-hero" && !resumable(first) ? landing : null;
-  }
-  if (
-    intent === "up" &&
-    activeRowId === topHomeRowId({ continueWatching: [], rows }) &&
-    !continueWatching.every(resumable) &&
-    !linedUp
-  ) {
-    return landing;
-  }
-  return null;
 }
 
 /**
@@ -326,9 +261,7 @@ function findMatchingContinueLogo(
   id: string,
   continueWatching: readonly ContinueEntry[],
 ): string | null {
-  const match = continueWatching.find(
-    (entry) => entry.title.type === type && entry.title.id === id,
-  );
+  const match = continueWatching.find((entry) => entryMatchesTitle(entry, type, id));
   return match?.title.logo ?? null;
 }
 
@@ -410,7 +343,7 @@ export function heroDisplayFor(params: {
 
 /**
  * What pressing **Watch now** on the rotating hero asks of the Host:
- * resume directly when the Title has a resumable Watch-progress entry, else
+ * resume directly when the Title has a Watch-progress entry, else
  * open its Title so Streams can be chosen.
  */
 export type HeroWatchIntent =
@@ -424,9 +357,7 @@ export function heroWatchIntent(
 ): HeroWatchIntent {
   const match = continueWatching.find(
     (entry) =>
-      entry.title.type === meta.type &&
-      entry.title.id === meta.id &&
-      resumable(entry) &&
+      entryMatchesTitle(entry, meta.type, meta.id) &&
       !entry.watched &&
       entry.position !== null,
   );
@@ -473,19 +404,10 @@ function episodeTagOf(entry: ContinueEntry): string | null {
 
 /**
  * The secondary line under a Continue watching WideCard (`01.jpg`):
- * `S2 E3 · 31 min left`, `1 h 51 min left`, `S1 E5 · Up next`, or the
- * unplayable cause when its Addon is disabled or removed (ADR-0044 §2).
+ * `S2 E3 · 31 min left`, `1 h 51 min left`, or `S1 E5 · Up next`.
  */
 export function wideCardNote(entry: ContinueEntry): string {
   const episode = episodeTagOf(entry);
-
-  if (entry.unplayable) {
-    const why =
-      entry.unplayable.reason === "addon_disabled"
-        ? "Unplayable · Addon disabled"
-        : "Unplayable · Addon removed";
-    return episode ? `${episode} · ${why}` : why;
-  }
 
   let status: string;
   if (entry.upNext && entry.position === null) {

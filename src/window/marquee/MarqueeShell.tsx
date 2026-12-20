@@ -13,12 +13,14 @@ import type { HostLink } from "../../core/link";
 import { closingAfter, pictureBehind, requestsStop } from "../../core/playback";
 import { useNavigation } from "../../core/react/useNavigation";
 import { useSession } from "../../core/react/useSession";
+import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
 import type { Destination, ShellLevel, WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
 import { MarqueeDock, dockedTransport } from "./MarqueeDock";
 import { MarqueeFrame } from "./MarqueeFrame";
+import { MarqueeKeyGate } from "./MarqueeKeyGate";
 import { MarqueePlayer } from "./MarqueePlayer";
 import { MarqueeDestinationScreen, marqueeTitleLevelOf } from "./MarqueeScreens";
 
@@ -32,8 +34,8 @@ const PLAYER_LEVEL = "player";
 export function MarqueeShell({ client }: { client?: HostLink }) {
   const link = useMemo(() => client ?? new TauriLink(), [client]);
   const { session, state } = useSession(link);
-  const { snapshot, error, unplayable, pending } = state;
-  const { ask, take: takeAction, markUnplayable, home, hint } = session;
+  const { snapshot, error, pending } = state;
+  const { ask, take: takeAction, home, hint } = session;
   const nav = useNavigation<WindowPayload>();
   const [closing, setClosing] = useState(false);
   const [chosenDestination, setChosenDestination] = useState(false);
@@ -250,7 +252,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       destination: nav.destination,
       chosenDestination,
       popover,
-      unplayable,
       pending,
       choose,
       push,
@@ -261,7 +262,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       ask,
       take: takeWithStop,
       hint,
-      markUnplayable,
       home,
       setIntentHandler,
       setBaseIntentHandler,
@@ -273,7 +273,6 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       nav.destination,
       chosenDestination,
       popover,
-      unplayable,
       pending,
       choose,
       push,
@@ -284,24 +283,29 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       ask,
       takeWithStop,
       hint,
-      markUnplayable,
       home,
       setIntentHandler,
       setBaseIntentHandler,
     ],
   );
 
+  const gate = tmdbGate(snapshot);
+
   return (
     <ShellContext.Provider value={value}>
-      <MarqueeFrame
-        destination={nav.destination}
-        onChooseDestination={choose}
-        levels={nav.levels}
-        onBack={back}
-        onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
-        screen={<MarqueeDestinationScreen destination={nav.destination} />}
-        dock={docked ? <MarqueeDock /> : null}
-      />
+      {gate === "gate" ? (
+        <MarqueeKeyGate />
+      ) : (
+        <MarqueeFrame
+          destination={nav.destination}
+          onChooseDestination={choose}
+          levels={nav.levels}
+          onBack={back}
+          onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
+          screen={<MarqueeDestinationScreen destination={nav.destination} />}
+          dock={docked ? <MarqueeDock /> : null}
+        />
+      )}
 
       <div className="mq-alert-stack">
         {error ? (

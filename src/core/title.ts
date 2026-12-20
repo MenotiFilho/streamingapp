@@ -14,7 +14,7 @@
  * person already saw on the card stand in for what the Addon did not repeat.
  */
 
-import type { MetaPreview, Title, TitleKey, TitleStub, Video } from "./wire";
+import type { Action, MetaPreview, ResumeEntry, Title, TitleKey, TitleStub, Video } from "./wire";
 
 /** The protocol's type for the episodic kind of Title, the one with seasons. */
 export const SERIES = "series";
@@ -242,6 +242,78 @@ export function discoveredKeyOf(
 }
 
 /**
+ * Whether a Watch progress or Continue watching entry names `(type, id)`, either
+ * directly or through one of the outside-id aliases the Host published from its
+ * kept links (ADR-0048).
+ */
+export function entryMatchesTitle(
+  entry: { title: { type: string; id: string }; aliases?: readonly string[] },
+  type: string,
+  id: string,
+): boolean {
+  return (
+    entry.title.type === type &&
+    (entry.title.id === id || (entry.aliases?.includes(id) ?? false))
+  );
+}
+
+/**
+ * The set of `"movie:<id>"` keys for films marked watched in Watch progress,
+ * including every outside-id alias so Catalog cards carrying `tt...` show the
+ * Watched mark for progress stored under `tmdb:<id>` (ADR-0048).
+ */
+export function watchedFilmKeysOf(
+  watchProgress: readonly ResumeEntry[],
+): Set<string> {
+  const set = new Set<string>();
+  for (const entry of watchProgress) {
+    if (entry.watched && entry.title.type === "movie") {
+      set.add(`${entry.title.type}:${entry.title.id}`);
+      for (const alias of entry.aliases ?? []) {
+        set.add(`${entry.title.type}:${alias}`);
+      }
+    }
+  }
+  return set;
+}
+
+/**
+ * Whether a preview carries the full `MetaPreview` shape the Host's
+ * `open_title` Action accepts.
+ */
+export function isMetaPreview(
+  preview: { id: string; type: string; name: string } | null | undefined,
+): preview is MetaPreview {
+  if (!preview) {
+    return false;
+  }
+  return (
+    "poster" in preview &&
+    "posterShape" in preview &&
+    "releaseInfo" in preview &&
+    "imdbRating" in preview &&
+    "genres" in preview &&
+    Array.isArray(preview.genres) &&
+    "description" in preview
+  );
+}
+
+/**
+ * Build the Host's `open_title` Action, carrying the card's `MetaPreview` when
+ * the opener holds one and omitting it otherwise (e.g. Continue watching).
+ */
+export function openTitleAction(
+  addon: string,
+  title: { type: string; id: string },
+  preview?: { id: string; type: string; name: string } | null,
+): Extract<Action, { type: "open_title" }> {
+  if (isMetaPreview(preview)) {
+    return { type: "open_title", addon, title, preview };
+  }
+  return { type: "open_title", addon, title };
+}
+
+/**
  * The least of a Title the Host is told when a Stream is chosen (#29).
  *
  * The client has the Title open — it is the client's own (ADR-0005) — so it
@@ -253,10 +325,12 @@ export function discoveredKeyOf(
 export function titleStubOf(title: Title, preview?: TitlePreview | null): TitleStub {
   const art = titleArtOf(title, preview);
   const background = art.kind === "background" ? art.src : null;
+  const id = title.key.kind === "tmdb" ? tmdbFilmId(title.key.id) : title.id;
+  const addon = title.key.kind === "tmdb" ? null : title.addon;
 
   return {
-    addon: title.addon,
-    id: title.id,
+    addon,
+    id,
     type: title.type,
     name: nameOf(title, preview),
     poster: posterOf(title, preview),

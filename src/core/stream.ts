@@ -8,11 +8,12 @@
  * it), so nothing here re-words or re-orders a Stream: what a person configured
  * their Addon to say is what the list shows.
  *
- * Choosing a candidate this Host can open plays it (#27); one it cannot stays in
- * the list, marked, so the list is what exists rather than only what will work.
+ * Choosing a candidate asks the Host to play it (#27). Every candidate is listed
+ * and every one can be pressed: whether the Host will open it is the Host's
+ * decision, and a candidate it refuses says why and stays in the list.
  */
 
-import type { Action, Playback, Stream, StreamWarning, Title, Video } from "./wire";
+import type { Action, Stream, Title, Video } from "./wire";
 import {
   isSeries,
   labelOf,
@@ -99,83 +100,10 @@ export function playStreamAction(
 }
 
 /**
- * The longest URL the Host will take from a Stream: the same `MAX_STRING_LEN`
- * bound `StreamUrl::parse` applies. A debrid URL carries the owner's
- * configuration and runs past 2 KiB, so the bound is the Stream's own words,
- * not a manifest's (#249).
- */
-const MAX_STREAM_URL_LEN = 4096;
-
-/**
- * Whether a direct Stream's URL is one the Host will open: `StreamUrl::parse`
- * accepts only `http` and `https` addresses with a host, within the length
- * bound and free of control characters. The list marks a candidate this says no
- * to before the press, rather than letting the Host refuse it after (ADR-0009,
- * #249).
- */
-function playableDirectUrl(raw: string): boolean {
-  // The Host's bound is in bytes (Rust's `str::len`), not UTF-16 units.
-  const bytes = new TextEncoder().encode(raw).length;
-  if (bytes === 0 || bytes > MAX_STREAM_URL_LEN) {
-    return false;
-  }
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
-    return false;
-  }
-  try {
-    const url = new URL(raw);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.host.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * What the list says about playing a candidate: nothing for a URL the Host can
- * open or a torrent it serves, and the reason for a direct Stream it cannot. A
- * candidate is never hidden for being unplayable — it is listed and marked, and
- * pressing it says so rather than pretending to play.
- */
-export function playabilityNote(playback: Playback): string | null {
-  switch (playback.kind) {
-    case "direct":
-      return playableDirectUrl(playback.url)
-        ? null
-        : "Not playable — a direct Stream must be an http(s) address.";
-    case "torrent":
-      // The Host serves it through its Torrent engine at the press; a Host
-      // without one refuses then, in the engine's own words (ADR-0042).
-      return null;
-  }
-}
-
-/** What a hint says, in a person's words. */
-export function warningNote(warning: StreamWarning): string {
-  switch (warning) {
-    case "not_web_ready":
-      return "Not web-ready — the Addon says this URL is not fit for a browser.";
-    case "p2p":
-      return "Peer-to-peer — this Stream comes from peers.";
-    case "proxy_headers":
-      return "Wants request headers, which the Host does not send yet.";
-  }
-}
-
-/**
  * How a candidate is named in a sentence: the first of its badge lines, its
  * filename, or the least that says which one it is.
  */
 export function streamName(stream: Stream): string {
   const [first] = badgeLines(stream);
   return first ?? stream.filename ?? "this Stream";
-}
-
-/**
- * What the window says about a candidate it will not play: the Addon's own name
- * for it, and why it stays in the list. A candidate the Host can open never
- * reaches this — pressing it plays it.
- */
-export function unplayableNote(stream: Stream): string {
-  const why = playabilityNote(stream.playback);
-  return why === null ? streamName(stream) : `${streamName(stream)} — ${why}`;
 }

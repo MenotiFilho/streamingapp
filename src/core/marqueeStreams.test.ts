@@ -48,7 +48,6 @@ const STREAM_4K: Stream = {
     fileIdx: 0,
     sources: [],
   },
-  warnings: ["p2p"],
   filename: "Severance.S02E03.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.H.265",
   bingeGroup: "torrentio|4k",
 };
@@ -57,7 +56,6 @@ const STREAM_HD: Stream = {
   name: "Comet\n1080p",
   description: "Severance S02E03 Who Is Alive 1080p HEVC x265\n💾 1.8 GB 🌐 Comet · direct",
   playback: { kind: "direct", url: "https://comet.example/stream.mkv" },
-  warnings: [],
   filename: null,
   bingeGroup: null,
 };
@@ -176,8 +174,6 @@ describe("streamRowView", () => {
       size: "8.4 GB",
       source: "ThePirateBay",
       marks: ["Torrentio", "4k DV | Atmos"],
-      warnings: [{ tag: "P2P", note: "Peer-to-peer — this Stream comes from peers." }],
-      unplayable: null,
     });
 
     expect(streamRowView(STREAM_HD)).toEqual({
@@ -187,8 +183,6 @@ describe("streamRowView", () => {
       size: "1.8 GB",
       source: "Comet · direct",
       marks: ["Comet", "1080p"],
-      warnings: [],
-      unplayable: null,
     });
   });
 
@@ -226,14 +220,6 @@ describe("streamRowView", () => {
     expect(streamRowView({ ...silent, videoSize: 1454085325 }).size).toBe("1.35 GB");
     expect(streamRowView({ ...silent, videoSize: 734003200 }).size).toBe("700 MB");
     expect(streamRowView(silent).size).toBeNull();
-  });
-
-  it("marks unplayable direct URLs using playabilityNote", () => {
-    const unplayable: Stream = {
-      ...STREAM_HD,
-      playback: { kind: "direct", url: "ftp://example.test/file.mkv" },
-    };
-    expect(streamRowView(unplayable).unplayable).toContain("Not playable");
   });
 });
 

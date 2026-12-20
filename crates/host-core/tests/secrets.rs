@@ -98,45 +98,6 @@ fn entering_a_key_stores_it_through_the_secret_store_and_says_so() {
 }
 
 #[test]
-fn clearing_the_key_takes_it_out_the_same_way_it_went_in() {
-    let secrets = secrets();
-    let mut host = host_over(secrets.clone());
-    host.dispatch(action(
-        &serde_json::json!({ "type": "set_tmdb_key", "key": "0123456789abcdef" }),
-    ))
-    .expect("entering a TMDB key should work");
-
-    let published = host
-        .dispatch(action(&serde_json::json!({ "type": "clear_tmdb_key" })))
-        .expect("clearing a TMDB key should work")
-        .snapshots;
-
-    assert!(
-        !secrets.holds(CredentialKind::TmdbKey),
-        "taken out is taken out: nothing of the credential stays in the store"
-    );
-    assert!(!published[0].protection.tmdb_held);
-}
-
-#[test]
-fn clearing_a_key_that_was_never_there_is_not_an_error() {
-    let secrets = secrets();
-    let mut host = host_over(secrets.clone());
-    let before = host.snapshot();
-
-    let published = host
-        .dispatch(action(&serde_json::json!({ "type": "clear_tmdb_key" })))
-        .expect("clearing nothing should do nothing loudly")
-        .snapshots;
-
-    assert_eq!(
-        published[0].protection.tmdb_held, before.protection.tmdb_held,
-        "the end state of nothing held is nothing held"
-    );
-    assert!(!secrets.holds(CredentialKind::TmdbKey));
-}
-
-#[test]
 fn a_key_shaped_unlike_any_credential_is_refused_before_the_store_hears_of_it() {
     let secrets = secrets();
     let mut host = host_over(secrets.clone());
@@ -244,13 +205,15 @@ fn the_store_answers_its_backend_when_the_host_loads_its_state() {
     let mut host = host_over(secrets);
     let before = host.snapshot();
 
-    host.dispatch(action(&serde_json::json!({ "type": "clear_tmdb_key" })))
-        .expect("a clear is a change to what is held, not to where it lives");
+    host.dispatch(action(
+        &serde_json::json!({ "type": "set_tmdb_key", "key": "0123456789abcdef" }),
+    ))
+    .expect("a key going in is a change to what is held, not to where it lives");
 
     assert_eq!(
         host.snapshot().protection.backend,
         before.protection.backend,
-        "the backend is what the store is made of, and a key going in or out does not change it"
+        "the backend is what the store is made of, and a key going in does not change it"
     );
     assert_eq!(
         host.snapshot().protection.backend,

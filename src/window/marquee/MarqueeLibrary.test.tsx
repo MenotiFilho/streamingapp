@@ -73,10 +73,11 @@ function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): 
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: true,
+      armEnabled: true,
     },
     addons: [CINEMETA],
     featuredCatalog: null,
-    protection: { backend: "file", tmdbHeld: false, stremioHeld },
+    protection: { backend: "file", tmdbHeld: true, stremioHeld },
     continueWatching: [],
     watchProgress: [],
     devices: [],
@@ -128,9 +129,7 @@ function renderLibrary({
     destination: "library",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set(),
     pending: new Set(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -186,7 +185,7 @@ describe("Marquee Library boundary contracts", () => {
     );
   });
 
-  it("filters All / Movies / Series, keeps unopenable entries disabled, and opens playable Titles", async () => {
+  it("filters All / Movies / Series, and opens every Title, asking the first enabled Addon where none answers", async () => {
     const entries = [
       libraryEntry({
         id: "tt0903747",
@@ -203,7 +202,7 @@ describe("Marquee Library boundary contracts", () => {
       }),
       libraryEntry({
         id: "kitsu:123",
-        name: "Unopenable Anime",
+        name: "Unanswered Anime",
         type: "series",
       }),
     ];
@@ -231,12 +230,20 @@ describe("Marquee Library boundary contracts", () => {
     expect(screen.getByTestId("library-card-tt0903747")).toBeInTheDocument();
     expect(screen.queryByTestId("library-card-tt0133093")).not.toBeInTheDocument();
 
-    // Unopenable card is disabled and sends nothing.
-    const unopenable = screen.getByTestId("library-card-kitsu:123");
-    expect(unopenable).toBeDisabled();
-    expect(unopenable).toHaveAccessibleName("Unopenable Anime, Unplayable");
-    fireEvent.click(unopenable);
-    expect(take).not.toHaveBeenCalled();
+    // A card no Addon's meta answers is drawn like the rest and asks the first
+    // enabled Addon: what comes back, or the refusal, is what the press shows.
+    const unanswered = screen.getByTestId("library-card-kitsu:123");
+    expect(unanswered).toBeEnabled();
+    expect(unanswered).toHaveAccessibleName("Unanswered Anime");
+    fireEvent.click(unanswered);
+    await waitFor(() =>
+      expect(take).toHaveBeenCalledWith({
+        type: "open_title",
+        addon: "cinemeta",
+        title: { type: "series", id: "kitsu:123" },
+        preview: expect.objectContaining({ id: "kitsu:123", type: "series" }),
+      }),
+    );
 
     // Playable card opens Title via the Addon answering its meta.
     fireEvent.click(screen.getByTestId("library-card-tt0903747"));
@@ -245,6 +252,7 @@ describe("Marquee Library boundary contracts", () => {
         type: "open_title",
         addon: "cinemeta",
         title: { type: "series", id: "tt0903747" },
+        preview: expect.objectContaining({ id: "tt0903747", type: "series" }),
       }),
     );
   });

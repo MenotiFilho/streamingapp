@@ -66,6 +66,27 @@ describe("what a card asks the Host", () => {
     });
   });
 
+  test("an Addon's card with a MetaPreview carries preview on open_title", () => {
+    const preview = {
+      id: "tt1",
+      type: "movie",
+      name: "One",
+      poster: null,
+      posterShape: "poster",
+      background: null,
+      releaseInfo: "2020",
+      imdbRating: "7.5",
+      genres: ["Drama"],
+      description: "A movie.",
+    };
+    expect(titleOpenAction({ ...ADDON_CARD, preview })).toEqual({
+      type: "open_title",
+      addon: "cinemeta",
+      title: { type: "movie", id: "tt1" },
+      preview,
+    });
+  });
+
   test("a Discovered card asks open_discovered_title with the core's TMDB key", () => {
     expect(titleOpenAction(DISCOVERED_CARD)).toEqual({
       type: "open_discovered_title",

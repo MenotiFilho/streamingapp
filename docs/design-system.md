@@ -190,8 +190,8 @@ expand the nav rail when tabbed into), while text inputs show their caret alone
 and a mouse click paints no focus ring. The player's picture rings just inside
 its edges, and only while the OSD is up. A click, wheel scroll, or mouse move
 returns to pointer modality. Hovering never moves focus, scrolls or swaps the
-hero. It opens the rail only from the rail's own collapsed strip (the 120px
-column), keeps it open while the pointer is over the open panel, and closes it
+hero. The one thing hovering a row does is show its side arrows (§8). It opens
+the rail only from the rail's own collapsed strip (the 120px column), keeps it open while the pointer is over the open panel, and closes it
 when the pointer leaves the panel; a panel drawn under a resting pointer, or a
 pointer over content, never opens it, and hover holds nothing in navigation
 modality. When focus is shown, it follows three
@@ -242,6 +242,10 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
   fills under the name. While a Stream is Stalled the spinner turns.
 - An **Addon row that moves** rides along the list on the panel spring while it is
   in its moving state.
+- A **carousel** that is let go of, or whose arrow is pressed, glides on the panel
+  spring and comes to rest with a card at the leading margin. A glide gives way at
+  once to focus, a key, the wheel or a press. Under reduced motion it does not
+  glide: the track jumps.
 - Progress fills, the volume and the seek bar stay CSS.
 
 **What does not move:** text does not animate in or stagger, the page does not
@@ -321,12 +325,16 @@ to three genres separated by dots.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
-- **See all card**: the last item of a Home or Search row's track, in the shape
-  of its cards (208×312, or 400×225 in Continue watching): surface-2, radius 16, a
-  caret and **See all**. It is a control, so focus fills it white and it doesn't
-  scale. It is the arrows' and the D-pad's way to the row's grid. When no
-  Continue watching entry is playable it is that row's one stop, and Down from
-  the hero and Up from the first Catalog row go to it.
+- **More card**: the last item of a Home Catalog or Search row's track when more
+  cards remain or a next page can be asked (#412), in the shape of its posters
+  (208×312): surface-2, radius 16, a plus icon and **More**. It is a control, so
+  focus fills it white and it doesn't scale. While a page is on its way it dims,
+  reads *Reading…*, and ignores a second press; after a failure it shows a
+  counter-clockwise arrow and **Try again**, keeping the cards already read. A
+  press adds 20 cards in place — revealing held cards first, then asking the next
+  page — and disappears when nothing is left (Continue watching has no trailing
+  card). **See all** stays in the row header for the pointer and `Tab`.
+  *(Amended 2026-12-20; replaced the duplicate See all card.)*
 
 ### Controls
 
@@ -344,6 +352,25 @@ to three genres separated by dots.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.
+
+### Carousels
+
+Every sideways track (a Home row, a Search row, a Title's seasons and episodes) is
+a carousel, with the same hands on it. It keeps its own scroll, so the D-pad's
+reveal and the Tab key work as they always did.
+
+- **Drag** with the mouse, with inertia. The track follows the pointer from where
+  it was pressed, a fling carries on, and it comes to rest with a card at the
+  leading margin (or at the end of the track). A press that is mostly up or down
+  is the page's. A drag never opens a card, even one it returns to where it
+  began. A finger keeps the browser's own scrolling.
+- **Arrows** (56, the surface at 88% with a shadow) at both sides while the pointer is over
+  the row, level with the middle of the first card. One screenful a press, on a
+  card. One is gone at the end it points to, both are gone in navigation
+  modality, and neither is a focus stop. The left one sits past the nav rail's
+  120px strip, so reaching it does not open the rail.
+- **Wheel**: a plain vertical wheel scrolls the page. Shift+wheel (as either delta)
+  and a sideways gesture scroll the row.
 
 ### Rows and panels
 
@@ -370,8 +397,8 @@ to three genres separated by dots.
   cards with captions for Continue watching), between the full margins, so columns
   are added as the window widens. It opens on its first card, reads the next page
   as the scroll or the focus nears the end, and shares those pages with the row: a
-  Home row draws its first 20 Titles until its grid has read a later page, and all
-  it holds after. A failed page keeps the cards and offers the Addon notice. Back
+  Home row draws the count *More* reached (20 to start), or every card read once
+  its grid reads a later page. A failed page keeps the cards and offers the Addon notice. Back
   returns to the control that opened it.
 - **Addon notice**: a red-tinted row with the warning icon, *X did not answer*,
   the Host's reason verbatim, and Try again.
@@ -478,13 +505,19 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender, *See all*, whose target is 44px tall and runs into the gutter so the
   head stays 28px. It is on every Home Catalog row, Continue watching and every
   Search row that has at least one card, and its accessible name says the row
-  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it; there
-  is no card at the end of the track on the phone.
+  (*See all of Popular (Cinemeta)*). A long row name truncates and keeps it.
+- **More card** ends every Home Catalog or Search row track when more cards
+  remain or a next page can be asked (#413), matching the phone poster size
+  (116×174, radius 12) on surface-2 with a plus icon and **More**. It follows
+  the same rule as the window (`src/core/rowMore.ts`): 20 cards a press,
+  revealing held cards before asking the next page, *Reading…* while busy,
+  **Try again** after a failed page, and no card when nothing is left. Search's
+  TMDB row loses its separate *Read on* button. *(Amended 2026-12-20.)*
 - **The row grid** is a Level over the row's screen, with the level header (Back,
   the row's name, a subtitle of who it is from and the query). Posters sit in the
   same three columns as Discover. Continue watching is one column of wide cards
   filling the 358px of content (16:9-ish, radius 14), each with its caption; an
-  unplayable entry is listed and cannot be pressed. It opens at the top, reads the
+  entry whose Addon is gone is drawn and pressed like any other. It opens at the top, reads the
   next page as its end nears, and says *Reading more…*; a failure, a retry and an
   empty row use the Addon notice and the quiet note the window's grid prints.
 - **Lists** use the phone's rows: stream rows 358×112, episode rows with the
@@ -492,6 +525,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   has an **Edit** mode with remove (red minus) and drag handles.
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
   cells, the Host's address and Pair.
+- **The TMDB key gate** follows the same quiet, single-panel form in both
+  clients when the Host holds no key (on the Remote, after pairing; never while
+  the first Snapshot is still pending): the mark, *Add your TMDB key*, a short
+  line saying why it is needed, the masked `TextField` (initial focus, keeping
+  the draft on refusal), the primary *Save key* button, the URL to create a key,
+  and the TMDB logo and attribution notice. Back, Escape, and gamepad B do
+  nothing; window chrome (fullscreen, close) stays live on the desktop. All
+  colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Remote devices** is a Settings leaf, not a seventh destination.
 - **The Pairing card** carries a QR code of the page's address, dark on a white
   tile in both clients: the one light surface, because cameras need it.

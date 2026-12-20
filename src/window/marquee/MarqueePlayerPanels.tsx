@@ -17,12 +17,11 @@ import {
   marqueeSpeedOptions,
   marqueeSubtitleOptions,
 } from "../../core/playerPanels";
-import { playabilityNote, playStreamAction, streamsSubject, unplayableNote } from "../../core/stream";
+import { playStreamAction, streamsSubject } from "../../core/stream";
 import { groupAnswerNote } from "../../core/streamsList";
 import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
-import { Badge } from "../../kit/Badge";
 import { Button } from "../../kit/Button";
 import { Chip } from "../../kit/Chip";
 import { GroupLabel } from "../../kit/GroupLabel";
@@ -610,7 +609,6 @@ function StreamsPanel({
   const [retryingAddons, setRetryingAddons] = useState<ReadonlySet<string>>(() => new Set());
   const [switching, setSwitching] = useState(false);
   const [refusal, setRefusal] = useState<ActionError | null>(null);
-  const [unplayableMessage, setUnplayableMessage] = useState<string | null>(null);
   const switchingRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -713,16 +711,11 @@ function StreamsPanel({
   );
 
   const choose = async (addon: string, stream: Stream) => {
-    if (playabilityNote(stream.playback) !== null) {
-      setUnplayableMessage(unplayableNote(stream));
-      return;
-    }
     if (switchingRef.current) {
       return;
     }
     switchingRef.current = true;
     setSwitching(true);
-    setUnplayableMessage(null);
     setRefusal(null);
     try {
       const action: Action = episodeTarget
@@ -767,11 +760,6 @@ function StreamsPanel({
         {refusal ? (
           <p className="mq-panel-refusal" role="alert" data-testid="streams-switch-refusal">
             {explain(refusal)}
-          </p>
-        ) : null}
-        {unplayableMessage ? (
-          <p className="mq-panel-note" role="status" data-testid="chosen-stream">
-            {unplayableMessage}
           </p>
         ) : null}
 
@@ -830,27 +818,7 @@ function StreamsPanel({
                           playing={playing}
                           disabled={switching}
                           onPlay={() => void choose(group.addon, stream)}
-                        >
-                          {row.warnings.map((warning) => (
-                            <Badge
-                              key={warning.tag}
-                              tone="neutral"
-                              title={warning.note}
-                              aria-label={warning.note}
-                            >
-                              {warning.tag}
-                            </Badge>
-                          ))}
-                          {row.unplayable ? (
-                            <Badge
-                              tone="danger"
-                              title={row.unplayable}
-                              aria-label={row.unplayable}
-                            >
-                              Unplayable
-                            </Badge>
-                          ) : null}
-                        </StreamRow>
+                        />
                       );
                     })}
                   </div>

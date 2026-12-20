@@ -1,11 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { useState, useSyncExternalStore } from "react";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { explain, type ActionError } from "../core/errors";
 import type { HostLink } from "../core/link";
-import { discoverNoKeyCopy } from "../core/marqueeDiscover";
 import type { NewLevel } from "../core/navigation";
 import { Session } from "../core/session";
 import { useSession } from "../core/react/useSession";
@@ -49,11 +48,6 @@ const WITH_KEY: Snapshot = {
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
 };
 
-const WITHOUT_KEY: Snapshot = {
-  ...WITH_KEY,
-  protection: { ...WITH_KEY.protection, tmdbHeld: false },
-};
-
 function tmdbMeta(id: string, name: string, type: "movie" | "series" = "movie"): MetaPreview {
   return {
     id,
@@ -86,11 +80,9 @@ function discoverResponse(metas: MetaPreview[], sent = metas.length): Response {
 function Show({
   link,
   pushes,
-  openSettings,
 }: {
   link: HostLink;
   pushes: NewLevel<RemotePayload>[];
-  openSettings: () => void;
 }) {
   const { session, state } = useSession(link);
   return (
@@ -101,7 +93,6 @@ function Show({
         pushes.push(level);
         return `level-${pushes.length}`;
       }}
-      openSettings={openSettings}
     />
   );
 }
@@ -128,25 +119,9 @@ function mount({
 } = {}) {
   const host = new FakeHost(snapshot, respond);
   const pushes: NewLevel<RemotePayload>[] = [];
-  const openSettings = vi.fn();
-  const view = render(
-    <Show link={doorOf(host)} pushes={pushes} openSettings={openSettings} />,
-  );
-  return { host, pushes, openSettings, view };
+  const view = render(<Show link={doorOf(host)} pushes={pushes} />);
+  return { host, pushes, view };
 }
-
-describe("Discover without TMDB Credential", () => {
-  test("draws empty state with Open Settings CTA and asks nothing", async () => {
-    const { host, openSettings } = mount({ snapshot: WITHOUT_KEY });
-    const copy = discoverNoKeyCopy();
-
-    const empty = await screen.findByTestId("discover-no-key");
-    expect(empty).toHaveTextContent(copy.title);
-    fireEvent.click(within(empty).getByRole("button", { name: "Open Settings" }));
-    expect(openSettings).toHaveBeenCalledOnce();
-    expect(host.asked("discover")).toEqual([]);
-  });
-});
 
 describe("Discover over TMDB", () => {
   test("first mount shows From TMDB subtitle, asks Movies by default and opens Discovered Title without Addon on tap", async () => {
@@ -320,13 +295,13 @@ describe("Discover over TMDB", () => {
     ).toHaveLength(asksBeforeAway);
   });
 
-  test("marks cards unplayable when no configured Addon can answer their kind (ADR-0020)", async () => {
+  test("draws a card no configured Addon can answer for like any other", async () => {
     mount({
       snapshot: { ...WITH_KEY, addons: [] },
     });
 
     const card = await screen.findByTestId("discover-card-tmdb:m1");
-    expect(card.closest("[data-unplayable]")).toHaveAttribute("data-unplayable", "true");
+    expect(card).toBeEnabled();
   });
 
   test("draws PhoneAddonNotice on failure and retries cleanly", async () => {

@@ -5,8 +5,6 @@ import {
   cardLabel,
   cardScale,
   firstArt,
-  unplayableWords,
-  wideCardBadge,
 } from "./cards";
 import { defaultIconWeight, navIconWeight } from "./controlIcons";
 import { forcedFocus, showsFocus } from "./controlsFocus";
@@ -70,17 +68,6 @@ describe("card art and marks (§9)", () => {
     expect(firstArt(["backdrop", "still"], new Set(["backdrop"]))).toBe("still");
     expect(firstArt(["backdrop", undefined], new Set(["backdrop"]))).toBeNull();
     expect(firstArt([""], new Set())).toBeNull();
-  });
-
-  it("lets the unplayable mark replace Up next", () => {
-    expect(wideCardBadge({ upNext: true, unplayable: null })).toBe("up-next");
-    expect(wideCardBadge({ upNext: true, unplayable: "addon_disabled" })).toBe("unplayable");
-    expect(wideCardBadge({ upNext: false, unplayable: null })).toBeNull();
-  });
-
-  it("says why an entry is unplayable, for both reasons", () => {
-    expect(unplayableWords("addon_removed")).toBe("Addon removed");
-    expect(unplayableWords("addon_disabled")).toBe("Addon disabled");
   });
 
   it("names a card by what it is and then its marks", () => {

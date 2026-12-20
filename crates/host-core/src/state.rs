@@ -9,7 +9,7 @@ use crate::preferences::{
     FeaturedCatalog, LanguageList, Preferences, StreamBuffer, SubtitleColor, SubtitleScale,
     TorrentCache, UpNextPlayback,
 };
-use crate::progress::{TitleStub, UnplayableReason, WatchProgress};
+use crate::progress::{TitleStub, WatchProgress};
 use crate::request::VideoRef;
 use crate::secret::SecretBackend;
 use crate::torrent::TorrentStatus;
@@ -230,16 +230,6 @@ impl State {
         self.addon(id).is_some_and(|addon| !addon.is_enabled())
     }
 
-    /// Why an Addon cannot be played from, or `None` when it is configured and
-    /// enabled (ADR-0015, ADR-0044 §2).
-    pub(crate) fn addon_unplayable(&self, id: &AddonId) -> Option<UnplayableReason> {
-        match self.addon(id) {
-            Some(addon) if addon.is_enabled() => None,
-            Some(_) => Some(UnplayableReason::AddonDisabled),
-            None => Some(UnplayableReason::AddonRemoved),
-        }
-    }
-
     /// Take one change, and say which part of the store it left behind.
     ///
     /// Pure: no I/O, and nothing to fail — the I/O an Action needed was done
@@ -277,6 +267,10 @@ impl State {
             }
             Change::SetAutoplay(autoplay) => {
                 self.preferences.set_autoplay(autoplay);
+                Persist::Preferences
+            }
+            Change::SetArmEnabled(enabled) => {
+                self.preferences.set_arm_enabled(enabled);
                 Persist::Preferences
             }
             // The countdown is the Host's own record beside the state, so there
@@ -329,8 +323,8 @@ impl State {
             }
             Change::RemoveAddon(id) => {
                 // The Addon goes and its Titles stay: an entry whose Addon is no
-                // longer configured is a stub the Snapshot marks unplayable, not
-                // a row that vanishes with it (#29).
+                // longer configured is still listed, not a row that vanishes with
+                // it (#29).
                 self.addons.retain(|held| held.id() != &id);
                 // Taking the Addon away takes the Featured catalog with it: a
                 // preference that named a removed Addon would be a hero drawn
@@ -355,10 +349,6 @@ impl State {
                 };
                 // The credential was already written where it lives; nothing in
                 // the non-secret store is left behind by this.
-                Persist::Nothing
-            }
-            Change::ClearTmdbKey => {
-                self.protection.tmdb_held = false;
                 Persist::Nothing
             }
             Change::SignInStremio { backend } => {
@@ -587,6 +577,11 @@ impl State {
             .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
     }
 
+    /// Apply a committed Watch progress migration plan (#418).
+    pub(crate) fn apply_watch_migration(&mut self, plan: &crate::watch_migrate::MigrationPlan) {
+        crate::watch_migrate::apply_migration(&mut self.watch, plan);
+    }
+
     /// Put one entry where it belongs: one per Video, and the one just written
     /// leads the row, so "most recent" is the order it is held in.
     fn put_watch(&mut self, entry: WatchProgress) -> WatchProgress {
@@ -623,6 +618,8 @@ pub(crate) enum Change {
     /// Whether the Host advances on its own when an episode's Stream ends
     /// (#302, #314).
     SetAutoplay(bool),
+    /// Whether anime ids may be looked up through ARM (ADR-0049).
+    SetArmEnabled(bool),
     /// Stop the running Autoplay countdown. A change so that every client is
     /// told the countdown is over, with nothing of its own in [`State`].
     CancelAutoplay,
@@ -649,7 +646,6 @@ pub(crate) enum Change {
     SetTmdbKey {
         backend: SecretBackend,
     },
-    ClearTmdbKey,
     /// A Stremio account was signed in to: the `authKey` is in the secret store
     /// and what reaches state is only where that store is.
     SignInStremio {

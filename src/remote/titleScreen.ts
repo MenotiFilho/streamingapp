@@ -1,5 +1,9 @@
 import type { NewLevel } from "../core/navigation";
-import { discoveredKeyOf, type TitlePreview } from "../core/title";
+import {
+  discoveredKeyOf,
+  openTitleAction,
+  type TitlePreview,
+} from "../core/title";
 import type { Action, Title, Video } from "../core/wire";
 import type { RemotePayload, RemoteTitle } from "./levels";
 
@@ -24,11 +28,11 @@ import type { RemotePayload, RemoteTitle } from "./levels";
  */
 export function titleOpenAction(card: RemoteTitle): Action | null {
   if (card.addon !== null) {
-    return {
-      type: "open_title",
-      addon: card.addon,
-      title: { type: card.type, id: card.id },
-    };
+    return openTitleAction(
+      card.addon,
+      { type: card.type, id: card.id },
+      card.preview,
+    );
   }
 
   const key = discoveredKeyOf(card.id);

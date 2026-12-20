@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { explain } from "../../core/errors";
-import { progressOf, resumable } from "../../core/library";
+import { progressOf } from "../../core/library";
 import { levelPosterGridColumnsForViewport } from "../../core/marqueeLayout";
 import {
   continueOpening,
   rowGridMore,
-  rowGridUnplayable,
   rowGridView,
   type RowGridSource,
 } from "../../core/rowGrid";
 import { wideCardNote } from "../../core/homeHero";
+import { watchedFilmKeysOf } from "../../core/title";
 import type { ContinueEntry, MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { CardCaption } from "../../kit/CardCaption";
@@ -65,7 +65,7 @@ export function useContinueOpener() {
  * row after Back.
  */
 export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
-  const { snapshot, session, home, back, unplayable } = useShell();
+  const { snapshot, session, home, back } = useShell();
   const { openTitle, openDiscoveredTitle } = useMarqueeTitleOpener();
   const openEntry = useContinueOpener();
   const look = useLookHints();
@@ -81,15 +81,10 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
   const more = () =>
     rowGridMore(source, { home, feeds: session.feeds, searchCatalogs: session.searchCatalogs });
 
-  const watchedFilmKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const entry of snapshot?.watchProgress ?? []) {
-      if (entry.watched && entry.title.type === "movie") {
-        set.add(`${entry.title.type}:${entry.title.id}`);
-      }
-    }
-    return set;
-  }, [snapshot?.watchProgress]);
+  const watchedFilmKeys = useMemo(
+    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
+    [snapshot?.watchProgress],
+  );
 
   // The grid opens on its first card rather than on Back.
   const root = useRef<HTMLElement | null>(null);
@@ -173,8 +168,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   logo={entry.title.logo ?? null}
                   progress={progressOf(entry)}
                   upNext={entry.upNext}
-                  unplayable={entry.unplayable?.reason ?? null}
-                  onClick={resumable(entry) ? () => openEntry(entry) : undefined}
+                  onClick={() => openEntry(entry)}
                 />
                 <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
               </li>
@@ -196,7 +190,6 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   name={meta.name}
                   poster={meta.poster}
                   watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
-                  unplayable={rowGridUnplayable(cards, snapshot, unplayable, meta.id)}
                   onClick={() => openMeta(meta)}
                 />
               </li>

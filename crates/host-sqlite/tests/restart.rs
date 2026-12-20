@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use host_core::{
     Action, AddonId, AddonProvider, CatalogRef, FeaturedCatalog, FixtureClock, FixtureFetcher,
-    FixturePlayer, Host, InMemorySecretStore, Language, Snapshot,
+    FixturePlayer, Host, InMemorySecretStore, Language, Snapshot, ACTION_VERSION,
 };
 use host_sqlite::SqliteStore;
 
@@ -82,8 +82,10 @@ fn buffer(snapshot: &Snapshot) -> (u64, u64) {
 }
 
 fn action(body: &str) -> Action {
-    Action::parse(&format!(r#"{{"version":1,"action":{body}}}"#))
-        .unwrap_or_else(|error| panic!("{body} should parse: {error}"))
+    Action::parse(&format!(
+        r#"{{"version":{ACTION_VERSION},"action":{body}}}"#
+    ))
+    .unwrap_or_else(|error| panic!("{body} should parse: {error}"))
 }
 
 /// The recorded Addons a test's Host is configured with, when it needs one.

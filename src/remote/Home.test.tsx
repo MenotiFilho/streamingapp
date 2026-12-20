@@ -150,7 +150,13 @@ describe("Home at hand scale", () => {
     const card = await screen.findByTestId("card-cinemeta-tt1");
     fireEvent.click(card);
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "movie", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "movie",
+        name: "One",
+        preview: expect.objectContaining({ id: "tt1", type: "movie" }),
+      }),
     ]);
 
     expect(host.asked("browse_catalog")).toHaveLength(1);
@@ -161,7 +167,13 @@ describe("Home at hand scale", () => {
     const hero = await screen.findByTestId("remote-home-hero");
     fireEvent.click(within(hero).getByRole("button", { name: "Watch now" }));
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "movie", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "movie",
+        name: "One",
+        preview: expect.objectContaining({ id: "tt1", type: "movie" }),
+      }),
     ]);
 
     cleanup();
@@ -183,7 +195,6 @@ describe("Home at hand scale", () => {
           duration: 600,
           watched: false,
           upNext: false,
-          unplayable: null,
         },
       ],
     };
@@ -212,7 +223,7 @@ describe("Home at hand scale", () => {
     await waitFor(() => expect(within(region).getByText("Two")).toBeInTheDocument());
   });
 
-  test("Continue watching renders playable entries and disables addon_disabled/addon_removed entries with ADR-0044 reason", async () => {
+  test("Continue watching draws an entry whose Addon is gone like any other, and presses it", async () => {
     const playable: ContinueEntry = {
       video: { id: "tt1:1:1", name: "Pilot", season: 1, episode: 1, thumbnail: null, airDate: null },
       title: {
@@ -228,21 +239,19 @@ describe("Home at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: true,
-      unplayable: null,
     };
-    const disabledEntry: ContinueEntry = {
+    const orphanEntry: ContinueEntry = {
       ...playable,
       video: { ...playable.video, id: "tt2:1:1" },
-      title: { ...playable.title, id: "tt2", name: "Two" },
-      unplayable: { reason: "addon_disabled", addon: "cinemeta" },
+      title: { ...playable.title, id: "tt2", name: "Two", addon: "gone" },
     };
     const { pushes } = mount({
-      snapshot: { ...SNAPSHOT, continueWatching: [playable, disabledEntry] },
+      snapshot: { ...SNAPSHOT, continueWatching: [playable, orphanEntry] },
     });
 
     const row = await screen.findByTestId("remote-continue");
-    expect(within(row).getByText(wideCardNote(disabledEntry))).toBeInTheDocument();
-    expect(screen.getByTestId("resume-tt2:1:1")).toBeDisabled();
+    expect(within(row).getAllByText(wideCardNote(orphanEntry))).toHaveLength(2);
+    expect(screen.getByTestId("resume-tt2:1:1")).toBeEnabled();
 
     fireEvent.click(screen.getByTestId("resume-tt1:1:1"));
     expect(pushes).toEqual([
@@ -378,7 +387,6 @@ describe("Home at hand scale", () => {
       duration: 600,
       watched: false,
       upNext: false,
-      unplayable: null,
     };
     mount({
       snapshot: {
@@ -410,5 +418,87 @@ describe("Home at hand scale", () => {
 
     const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
     expect(within(row).getByText("No Titles answered from this Catalog.")).toBeInTheDocument();
+    expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull();
+  });
+
+  test("More reveals held cards with no Action, then pages with skip, turns Try again on failure, and disappears when done", async () => {
+    const PAGEABLE: AddonCatalog = {
+      type: "movie",
+      id: "top",
+      name: "Popular",
+      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 0 }],
+    };
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => meta(`tt${from + index}`, `Title ${from + index}`));
+    let pageCalls = 0;
+    let releasePage: (value: Response) => void = () => undefined;
+    const { host } = mount({
+      snapshot: { ...SNAPSHOT, addons: [{ ...CINEMETA, catalogs: [PAGEABLE] }] },
+      respond: (action: Action) => {
+        if (action.type !== "browse_catalog") {
+          return { snapshots: [], answer: null };
+        }
+        pageCalls += 1;
+        if (pageCalls === 1) {
+          return ok([rowOf(many(0, 25))]);
+        }
+        return new Promise<Response>((resolve) => {
+          releasePage = resolve;
+        });
+      },
+    });
+
+    const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
+    expect(within(row).getByTestId("card-cinemeta-tt19")).toBeInTheDocument();
+    expect(within(row).queryByTestId("card-cinemeta-tt20")).toBeNull();
+
+    // First press reveals the 5 held cards without sending an Action.
+    const more = within(row).getByTestId("more-card-cinemeta/movie/top");
+    fireEvent.click(more);
+    expect(host.asked("browse_catalog")).toHaveLength(1);
+    expect(within(row).getByTestId("card-cinemeta-tt24")).toBeInTheDocument();
+
+    // Second press asks skip=25, stays busy and ignores a duplicate press.
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-busy", "true");
+    expect(more).toHaveTextContent("Reading…");
+    fireEvent.click(more);
+    expect(host.asked("browse_catalog")).toHaveLength(2);
+    expect(host.asked("browse_catalog")[1]).toMatchObject({
+      type: "browse_catalog",
+      extra: [{ name: "skip", value: "25" }],
+    });
+
+    // Fail the page: card becomes Try again and keeps the 25 cards.
+    await act(async () => {
+      releasePage(ok([{ ...rowOf([]), failure: { kind: "fetch", detail: "down" } }]));
+    });
+    expect(more).toHaveTextContent("Try again");
+    expect(within(row).getByTestId("card-cinemeta-tt24")).toBeInTheDocument();
+
+    // Retry returns 3 new cards.
+    fireEvent.click(more);
+    await act(async () => {
+      releasePage(ok([rowOf(many(25, 3))]));
+    });
+    expect(await within(row).findByTestId("card-cinemeta-tt27")).toBeInTheDocument();
+
+    // Next page is empty: More card leaves.
+    fireEvent.click(within(row).getByTestId("more-card-cinemeta/movie/top"));
+    await act(async () => {
+      releasePage(ok([rowOf([], 0)]));
+    });
+    await waitFor(() =>
+      expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull(),
+    );
+  });
+
+  test("a Catalog with no skip and nothing held back draws no More card", async () => {
+    mount({
+      respond: () => ok([rowOf([meta("tt1", "One"), meta("tt2", "Two")])]),
+    });
+
+    const row = await screen.findByTestId("remote-row-cinemeta/movie/top");
+    expect(within(row).queryByTestId("more-card-cinemeta/movie/top")).toBeNull();
   });
 });

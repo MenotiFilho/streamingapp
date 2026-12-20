@@ -111,10 +111,11 @@ const BASE_SNAPSHOT: Snapshot = {
     torrentCache: { megabytes: 2000 },
     upNextPlayback: "direct",
     autoplay: true,
+    armEnabled: true,
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: CINEMETA.id, catalog: { type: "movie", id: "top" } },
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],
@@ -143,9 +144,7 @@ function harness(snapshot: Snapshot | null = BASE_SNAPSHOT) {
     destination: "addons",
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: vi.fn(),
     push: vi.fn((level: NewShellLevel) => {
       pushed.push(level);
@@ -219,9 +218,7 @@ function AddonsFrameHarness({
     destination,
     chosenDestination: true,
     popover: null,
-    unplayable: new Set<string>(),
     pending: new Set<string>(),
-    markUnplayable: vi.fn(),
     choose: (next) => {
       setDestination(next === "home" ? "home" : "addons");
       setLevels([]);

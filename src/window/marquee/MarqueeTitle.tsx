@@ -15,6 +15,7 @@ import {
   discoveredKeyOf,
   labelOf,
   nameOf,
+  openTitleAction,
   releaseOf,
   seasonName,
   type OpenablePreview,
@@ -29,6 +30,7 @@ import { EpisodeCaption } from "../../kit/EpisodeCaption";
 import { IconButton } from "../../kit/IconButton";
 import { MetaLine } from "../../kit/MetaLine";
 import { useShell, type NewShellLevel } from "../context";
+import { Carousel } from "../carousel/Carousel";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
 import "./title-streams.css";
 
@@ -255,7 +257,7 @@ export function MarqueeTitleScreen({
 
         {side.kind === "series" ? (
           <section className="mq-title-series" aria-label="Seasons and episodes">
-            <div
+            <Carousel
               className="mq-title-seasons"
               data-testid="title-seasons"
               data-region="title-seasons"
@@ -273,9 +275,9 @@ export function MarqueeTitleScreen({
                   {seasonName(season)}
                 </Chip>
               ))}
-            </div>
+            </Carousel>
 
-            <div
+            <Carousel
               className="mq-title-episodes"
               data-testid="title-episodes"
               data-region="title-episodes"
@@ -310,7 +312,7 @@ export function MarqueeTitleScreen({
                   </div>
                 );
               })}
-            </div>
+            </Carousel>
           </section>
         ) : side.kind === "series-empty" ? (
           <div className="mq-title-empty-series">
@@ -433,6 +435,11 @@ export function useMarqueeTitleOpener() {
         } else {
           remove(id);
         }
+      } catch (error) {
+        if (!cancelled) {
+          remove(id);
+        }
+        throw error;
       } finally {
         opening.current = false;
       }
@@ -443,11 +450,7 @@ export function useMarqueeTitleOpener() {
   const openTitle = useCallback(
     (addon: string, preview: OpenablePreview) =>
       openWith(
-        {
-          type: "open_title",
-          addon,
-          title: { type: preview.type, id: preview.id },
-        },
+        openTitleAction(addon, { type: preview.type, id: preview.id }, preview),
         preview,
       ),
     [openWith],

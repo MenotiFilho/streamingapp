@@ -6,7 +6,8 @@ import type { PreferenceSubLevelId } from "../core/marqueeSettings";
 import type { Session, SessionState } from "../core/session";
 import { continueOpening, type RowGridSource } from "../core/rowGrid";
 import type { SettingsCategoryId } from "../core/settingsRegister";
-import type { Action, ContinueEntry, Title, Video } from "../core/wire";
+import { isMetaPreview } from "../core/title";
+import type { Action, ContinueEntry, MetaPreview, Title, Video } from "../core/wire";
 import { Confirm } from "../kit/Confirm";
 import { AddonDetails } from "./Addons";
 import { PlayerCard } from "./Player";
@@ -24,6 +25,7 @@ export type RemoteTitle = {
   id: string;
   type: string;
   name: string;
+  preview?: MetaPreview;
 };
 
 export type RemoteConfirm = {
@@ -88,7 +90,13 @@ export function titleLevelOf(
   addon: string | null,
   meta: { id: string; type: string; name: string },
 ): NewLevel<RemotePayload> {
-  return titleLevel({ addon, id: meta.id, type: meta.type, name: meta.name });
+  return titleLevel({
+    addon,
+    id: meta.id,
+    type: meta.type,
+    name: meta.name,
+    ...(addon !== null && isMetaPreview(meta) ? { preview: meta } : {}),
+  });
 }
 
 /** A row's *See all*: its grid, over the screen that holds the row. */

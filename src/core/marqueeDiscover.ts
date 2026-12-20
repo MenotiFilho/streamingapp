@@ -1,16 +1,14 @@
 /**
- * Pure decisions for Marquee Discover (`14.jpg`, `14b.jpg`, `15.jpg`):
+ * Pure decisions for Marquee Discover (`14.jpg`, `14b.jpg`):
  * single-kind Type picker (ADR-0043 amendment to ADR-0036 §1), per-kind Genre
  * and Sort options passed to `discover` (with live Cinemeta fallback for the
- * plain-Vite rehearsal), filter reconciliation on Type switch, and empty/no-key
- * states.
+ * plain-Vite rehearsal), filter reconciliation on Type switch, and empty states.
  *
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
 
 import {
   MOVIE,
-  discoverPlayable,
   genresOf,
   type DiscoverFeed,
   type DiscoverKind,
@@ -18,7 +16,7 @@ import {
   type FeedState,
 } from "./discover";
 import { SERIES } from "./title";
-import type { Action, AddonManifest } from "./wire";
+import type { Action } from "./wire";
 
 export type DiscoverTypeOption = {
   id: DiscoverKind;
@@ -230,21 +228,6 @@ export function marqueeDiscoverRead(params: {
   };
 }
 
-export type DiscoverNoKeyCopy = {
-  title: string;
-  body: string;
-  actionLabel: string;
-};
-
-/** Copy for Discover when the Host holds no TMDB Credential (`15.jpg`). */
-export function discoverNoKeyCopy(): DiscoverNoKeyCopy {
-  return {
-    title: "Discover needs a TMDB key",
-    body: "Add your TMDB key in Settings → Credentials to browse TMDB’s catalogue here.",
-    actionLabel: "Open Settings",
-  };
-}
-
 /** Empty-result copy when Discover answers with zero items. */
 export function discoverEmptyCopy(genre: DiscoverGenreOption): {
   title: string;
@@ -290,18 +273,4 @@ export function discoverReadOnCopy(): { title: string; body: string; actionLabel
     body: "This page held no titles the Host could read.",
     actionLabel: "Read on",
   };
-}
-
-/**
- * The unplayable mark of a TMDB card (ADR-0020): no configured Addon could ever
- * answer for its kind, or this client learned that none did. `addons` is `null`
- * before the Host's first Snapshot, which says nothing about the Addons.
- */
-export function marqueeTmdbUnplayable(
-  addons: readonly AddonManifest[] | null,
-  kind: DiscoverKind,
-  learned: ReadonlySet<string>,
-  id: string,
-): boolean {
-  return (addons !== null && !discoverPlayable(addons, kind)) || learned.has(id);
 }

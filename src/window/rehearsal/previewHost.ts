@@ -59,7 +59,6 @@ import {
   PREVIEW_PAIRING_CODE,
   addonDisabled,
   publishedFeaturedCatalog,
-  reconcileUnplayable,
   removedAddon,
   reorderedAddons,
 } from "./previewState";
@@ -377,19 +376,63 @@ function airDateOf(text: string | undefined): string | null {
   return text.slice(0, 10);
 }
 
+const cachedTitles = new Map<string, Title>();
+
+function fallbackTitleFromPreview(
+  action: Extract<Action, { type: "open_title" }>,
+): Title | null {
+  const preview = action.preview;
+  if (!preview) {
+    return null;
+  }
+  return {
+    addon: action.addon,
+    id: action.title.id,
+    key: { kind: "addon", addon: action.addon, id: action.title.id },
+    type: action.title.type,
+    name: preview.name || action.title.id,
+    poster: preview.poster ?? null,
+    background: preview.background ?? null,
+    logo: null,
+    description: preview.description ?? null,
+    releaseInfo: preview.releaseInfo ?? null,
+    runtime: null,
+    imdbRating: preview.imdbRating ?? null,
+    genres: preview.genres ?? [],
+    videos: [],
+  };
+}
+
 async function answerOpenTitle(
   action: Extract<Action, { type: "open_title" }>,
 ): Promise<Response> {
+  const { type, id } = action.title;
+  const cacheKey = `${type}:${id}`;
+  const kept = cachedTitles.get(cacheKey);
+
   if (addonDisabled(current?.addons ?? [], action.addon)) {
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    if (fallback) {
+      return { snapshots: [], answer: { title: fallback } };
+    }
     return refuse({ kind: "addon_disabled", id: action.addon });
   }
-  const { type, id } = action.title;
-  const body = await readJson<{ meta?: Record<string, unknown> }>(
-    `${CINEMETA}/meta/${type}/${id}.json`,
-  );
+  let body: { meta?: Record<string, unknown> };
+  try {
+    body = await readJson<{ meta?: Record<string, unknown> }>(
+      `${CINEMETA}/meta/${type}/${id}.json`,
+    );
+  } catch {
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    if (fallback) {
+      return { snapshots: [], answer: { title: fallback } };
+    }
+    return { snapshots: [], answer: null };
+  }
   const raw = body.meta;
   if (!raw || typeof raw.name !== "string") {
-    return { snapshots: [], answer: null };
+    const fallback = kept ?? fallbackTitleFromPreview(action);
+    return { snapshots: [], answer: fallback ? { title: fallback } : null };
   }
   const title: Title = {
     addon: ADDON,
@@ -409,6 +452,7 @@ async function answerOpenTitle(
       : [],
     videos: videosOf(raw),
   };
+  cachedTitles.set(cacheKey, title);
   return { snapshots: [], answer: { title } };
 }
 
@@ -440,6 +484,13 @@ function idlePlayback(): PlaybackSnapshot {
   };
 }
 
+function rehearsalHoldsTmdbKey(): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
+}
+
 async function buildSnapshot(): Promise<Snapshot> {
   let watchProgress: Snapshot["watchProgress"] = [];
   try {
@@ -462,6 +513,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       torrentCache: { megabytes: 2000 },
       upNextPlayback: "direct",
       autoplay: true,
+      armEnabled: true,
     },
     addons: [
       {
@@ -481,7 +533,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       TORRENTIO_MANIFEST,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
-    protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
     // move on to.
@@ -768,8 +820,6 @@ async function addAddon(
     revision: state.revision + 1,
     addons,
     featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-    continueWatching: reconcileUnplayable(state.continueWatching, addons),
-    watchProgress: reconcileUnplayable(state.watchProgress, addons),
   });
 }
 
@@ -798,11 +848,9 @@ function removeAddon(
   if (storedFeaturedCatalog?.addon === action.id) {
     storedFeaturedCatalog = null;
   }
-  return change((state) => ({
+  return change(() => ({
     addons,
     featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-    continueWatching: reconcileUnplayable(state.continueWatching, addons),
-    watchProgress: reconcileUnplayable(state.watchProgress, addons),
   }));
 }
 
@@ -854,23 +902,21 @@ async function dispatch(action: Action): Promise<Response> {
         return {
           addons,
           featuredCatalog: publishedFeaturedCatalog(storedFeaturedCatalog, addons),
-          continueWatching: reconcileUnplayable(state.continueWatching, addons),
-          watchProgress: reconcileUnplayable(state.watchProgress, addons),
         };
       });
     }
     case "set_tmdb_key": {
-      if (!action.key.trim()) {
-        return refuse({ kind: "invalid_tmdb_key", detail: "the key is empty" });
+      const trimmed = action.key.trim();
+      if (!trimmed) {
+        return refuse({ kind: "invalid_tmdb_key", detail: "a key is not empty" });
+      }
+      if (/\s/.test(trimmed)) {
+        return refuse({ kind: "invalid_tmdb_key", detail: "a key carries no spaces" });
       }
       return change((state) => ({
         protection: { ...state.protection, tmdbHeld: true },
       }));
     }
-    case "clear_tmdb_key":
-      return change((state) => ({
-        protection: { ...state.protection, tmdbHeld: false },
-      }));
     case "sign_in_stremio": {
       if (!action.email.trim() || !action.password) {
         return refuse({
@@ -983,6 +1029,10 @@ async function dispatch(action: Action): Promise<Response> {
     case "set_autoplay":
       return change((state) => ({
         preferences: { ...state.preferences, autoplay: action.autoplay },
+      }));
+    case "set_arm_enabled":
+      return change((state) => ({
+        preferences: { ...state.preferences, armEnabled: action.enabled },
       }));
     case "set_featured_catalog":
       return setFeatured(action);

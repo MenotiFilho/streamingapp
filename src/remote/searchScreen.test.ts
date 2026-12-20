@@ -4,8 +4,6 @@ import { MOVIE } from "../core/discover";
 import { SERIES } from "../core/title";
 import type { CatalogRow } from "../core/wire";
 import {
-  CATALOGS_READING,
-  NO_SEARCHABLE_CATALOGS,
   blankFeeds,
   kindLabel,
   noMatches,
@@ -44,16 +42,13 @@ describe("the query a submit asks", () => {
 });
 
 describe("Search's copy", () => {
-  test("names a kind by the core's label, and the field by the arm", () => {
+  test("names a kind by the core's label, and the field's hint", () => {
     expect(kindLabel(MOVIE)).toBe("Movies");
     expect(kindLabel(SERIES)).toBe("Series");
-    expect(searchPlaceholder(true)).toBe("Search TMDB for a film or a series");
-    expect(searchPlaceholder(false)).toBe(
-      "Search the Addons' searchable Catalogs",
-    );
+    expect(searchPlaceholder()).toBe("Search TMDB for a film or a series");
   });
 
-  test("a keyed row reads, reads on, and says what matched nothing", () => {
+  test("a row reads, reads on, and says what matched nothing", () => {
     expect(searchNote("reading", MOVIE, "dune")).toBe("Looking for movies…");
     expect(searchNote("reading-more", SERIES, "dune")).toBe(
       "Looking for more series…",
@@ -62,13 +57,6 @@ describe("Search's copy", () => {
     expect(noMatches(SERIES, "dune")).toBe("No series matched “dune”.");
     expect(searchNote("ready", MOVIE, "dune")).toBeNull();
     expect(searchNote("failed", MOVIE, "dune")).toBeNull();
-  });
-
-  test("a keyless Search says what it is doing, and what a Catalog answered", () => {
-    expect(CATALOGS_READING).toBe("Searching every searchable Catalog…");
-    expect(NO_SEARCHABLE_CATALOGS).toBe(
-      "No Addon offers a Catalog that can be searched.",
-    );
   });
 
   test("a Catalog row says why it has no card, and says nothing when it has one", () => {

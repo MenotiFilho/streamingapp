@@ -17,7 +17,6 @@ import type {
   AddonResource,
   DeviceSummary,
   FeaturedCatalog,
-  UnplayableEntry,
 } from "../../core/wire";
 import type { ActionError } from "../../core/errors";
 
@@ -210,27 +209,4 @@ export function publishedFeaturedCatalog(
   }
   const owner = addons.find((addon) => addon.id === stored.addon);
   return owner?.enabled ? stored : null;
-}
-
-/**
- * Recompute each watch/continue entry's `unplayable` mark from the current
- * Addon list so disabling or removing an Addon marks its entries honestly and
- * re-enabling or re-adding clears the mark (ADR-0044 §2).
- */
-export function reconcileUnplayable<
-  T extends { title: { addon: string | null }; unplayable: UnplayableEntry | null },
->(entries: readonly T[], addons: readonly AddonManifest[]): T[] {
-  return entries.map((entry) => {
-    const addonId = entry.title.addon;
-    if (addonId === null) {
-      return entry;
-    }
-    const configured = addons.find((addon) => addon.id === addonId);
-    const unplayable: UnplayableEntry | null = !configured
-      ? { reason: "addon_removed", addon: addonId }
-      : !configured.enabled
-        ? { reason: "addon_disabled", addon: addonId }
-        : null;
-    return { ...entry, unplayable };
-  });
 }

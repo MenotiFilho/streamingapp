@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::addon::{AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_STRING_LEN};
+use crate::addon::{
+    AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_ITEMS, MAX_STRING_LEN,
+};
+use crate::catalog::MetaPreview;
 use crate::device::{DeviceId, DeviceName, InvalidDeviceId, InvalidDeviceName};
 use crate::meta::TitleKey;
 use crate::pairing::{InvalidPairingCode, PairingCode};
@@ -28,7 +31,11 @@ use crate::tmdb;
 ///
 /// The version sits in the envelope, not in the Action, so that a client that is
 /// too old or too new is told exactly that instead of being misparsed.
-pub const ACTION_VERSION: u16 = 1;
+///
+/// 2: the Snapshot no longer carries `unplayable` on a Continue watching or
+/// Watch progress entry, and its entries are strict about unknown fields, so a
+/// client from version 1 is told rather than failing to read the Snapshot.
+pub const ACTION_VERSION: u16 = 2;
 
 /// Everything a client can ask the Host to do.
 ///
@@ -91,6 +98,10 @@ pub enum Action {
     ///
     /// A preference of the Host's, shared by every client (#302, #314).
     SetAutoplay { autoplay: bool },
+    /// Whether anime ids (`kitsu:`, `mal:`, `anilist:`, `anidb:`) may be looked
+    /// up through ARM when a Title is opened (ADR-0049). Links already kept
+    /// still work when switched off.
+    SetArmEnabled { enabled: bool },
     /// Stop the countdown Autoplay is running, and nothing else: the preference
     /// stays as it is, and the Host stays on the ended state.
     ///
@@ -128,10 +139,12 @@ pub enum Action {
     ///
     /// A change, though one that touches no store this Snapshot could carry the
     /// value of: the credential lands in the keyring or the fallback file, and
-    /// only where it landed travels outward.
+    /// only where it landed travels outward. A key not held before is first
+    /// asked of TMDB, outside the change lock ([`crate::HostDoor`]), and TMDB's
+    /// `401` refuses it as [`ActionError::TmdbKeyRefused`]. There is no Action
+    /// that takes a key out: a Host is never without one mid-session, and
+    /// Settings replaces it (ADR-0020's amendment, 2026-12-20).
     SetTmdbKey { key: String },
-    /// Carry no TMDB key; the Addons are the Host's only metadata source.
-    ClearTmdbKey,
     /// Sign in to a Stremio account, so Watch progress travels both ways (#30).
     ///
     /// Optional, and off until this is taken. A change: the `authKey` Stremio
@@ -224,6 +237,10 @@ pub enum Action {
         addon: String,
         /// The Title to open, by the type and id the item carried.
         title: TitleRef,
+        /// Optional card preview the client already holds for fallback when
+        /// TMDB has no record and the source Addon cannot answer (ADR-0048).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<Box<MetaPreview>>,
     },
     /// Open a Discovered Title: one TMDB named before any Addon did.
     ///
@@ -442,6 +459,7 @@ action_spellings! {
     Action::SetTorrentCache { .. } => "set_torrent_cache",
     Action::SetUpNextPlayback { .. } => "set_up_next_playback",
     Action::SetAutoplay { .. } => "set_autoplay",
+    Action::SetArmEnabled { .. } => "set_arm_enabled",
     Action::CancelAutoplay => "cancel_autoplay",
     Action::SetFeaturedCatalog { .. } => "set_featured_catalog",
     Action::ClearFeaturedCatalog => "clear_featured_catalog",
@@ -450,7 +468,6 @@ action_spellings! {
     Action::RemoveAddon { .. } => "remove_addon",
     Action::SetAddonEnabled { .. } => "set_addon_enabled",
     Action::SetTmdbKey { .. } => "set_tmdb_key",
-    Action::ClearTmdbKey => "clear_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
     Action::PairDevice { .. } => "pair_device",
@@ -489,7 +506,7 @@ action_spellings! {
 }
 
 impl Action {
-    /// Parse the wire form: `{"version":1,"action":{"type":"…", …}}`.
+    /// Parse the wire form: `{"version":2,"action":{"type":"…", …}}`.
     pub fn parse(json: &str) -> Result<Self, ActionError> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|error| ActionError::Malformed {
@@ -548,6 +565,7 @@ impl Action {
             | Self::SetTorrentCache { .. }
             | Self::SetUpNextPlayback { .. }
             | Self::SetAutoplay { .. }
+            | Self::SetArmEnabled { .. }
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -556,7 +574,6 @@ impl Action {
             | Self::RemoveAddon { .. }
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey { .. }
-            | Self::ClearTmdbKey
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -619,6 +636,7 @@ impl Action {
                 Ok(ValidatedAction::SetUpNextPlayback(playback))
             }
             Action::SetAutoplay { autoplay } => Ok(ValidatedAction::SetAutoplay(autoplay)),
+            Action::SetArmEnabled { enabled } => Ok(ValidatedAction::SetArmEnabled(enabled)),
             Action::CancelAutoplay => Ok(ValidatedAction::CancelAutoplay),
             Action::SetFeaturedCatalog { addon, catalog } => {
                 let addon = AddonId::parse(&addon)?;
@@ -646,7 +664,6 @@ impl Action {
                 let key = TmdbKey::parse(&key)?;
                 Ok(ValidatedAction::SetTmdbKey(key))
             }
-            Action::ClearTmdbKey => Ok(ValidatedAction::ClearTmdbKey),
             Action::SignInStremio { email, password } => Ok(ValidatedAction::SignInStremio(
                 StremioLogin::parse(&email, password.expose())?,
             )),
@@ -697,10 +714,19 @@ impl Action {
                 })?;
                 Ok(ValidatedAction::Search { query })
             }
-            Action::OpenTitle { addon, title } => {
+            Action::OpenTitle {
+                addon,
+                title,
+                preview,
+            } => {
                 let addon = AddonId::parse(&addon)?;
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
-                Ok(ValidatedAction::OpenTitle { addon, title })
+                let preview = preview.map(|raw| bound_preview(&raw, &title));
+                Ok(ValidatedAction::OpenTitle {
+                    addon,
+                    title,
+                    preview,
+                })
             }
             Action::OpenDiscoveredTitle { key, kind } => {
                 // The kind is judged first: an id names nothing without the
@@ -864,6 +890,37 @@ fn search_query(raw: &str) -> Result<String, ActionError> {
     Ok(query.to_owned())
 }
 
+/// Bound a client-supplied card preview so it cannot rename the opened Title or
+/// carry oversized or control-character strings into the fallback page.
+fn bound_preview(raw: &MetaPreview, title: &TitleRef) -> MetaPreview {
+    let held = |word: &str| -> Option<String> {
+        let trimmed = word.trim();
+        (!trimmed.is_empty()
+            && trimmed.len() <= MAX_STRING_LEN
+            && !trimmed.chars().any(char::is_control))
+        .then(|| trimmed.to_owned())
+    };
+    let opt = |word: Option<&str>| word.and_then(held);
+
+    MetaPreview {
+        id: title.id.clone(),
+        r#type: title.r#type.clone(),
+        name: held(&raw.name).unwrap_or_else(|| title.id.clone()),
+        poster: opt(raw.poster.as_deref()),
+        poster_shape: opt(raw.poster_shape.as_deref()),
+        background: opt(raw.background.as_deref()),
+        release_info: opt(raw.release_info.as_deref()),
+        imdb_rating: opt(raw.imdb_rating.as_deref()),
+        genres: raw
+            .genres
+            .iter()
+            .filter_map(|genre| held(genre))
+            .take(MAX_ITEMS)
+            .collect(),
+        description: opt(raw.description.as_deref()),
+    }
+}
+
 /// An Action that has passed validation, carrying its payload in its domain type.
 ///
 /// Only [`Action::validate`] yields this, and only this reaches the Host's state,
@@ -884,6 +941,8 @@ pub enum ValidatedAction {
     SetUpNextPlayback(UpNextPlayback),
     /// Whether the Host advances on its own when an episode's Stream ends.
     SetAutoplay(bool),
+    /// Whether anime ids may be looked up through ARM (ADR-0049).
+    SetArmEnabled(bool),
     /// Stop the running Autoplay countdown, keeping the preference.
     CancelAutoplay,
     /// A Catalog the owner marked as the featured one, with both halves judged
@@ -908,7 +967,6 @@ pub enum ValidatedAction {
         enabled: bool,
     },
     SetTmdbKey(TmdbKey),
-    ClearTmdbKey,
     SignInStremio(StremioLogin),
     SignOutStremio,
     /// A redeemed pairing code and the name to pair the device under, both judged
@@ -939,6 +997,7 @@ pub enum ValidatedAction {
     OpenTitle {
         addon: AddonId,
         title: TitleRef,
+        preview: Option<MetaPreview>,
     },
     /// A Discovered Title to open against TMDB: the record, and the kind whose
     /// records its number is in.
@@ -1062,6 +1121,7 @@ impl ValidatedAction {
             | Self::SetTorrentCache(_)
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
+            | Self::SetArmEnabled(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1070,7 +1130,6 @@ impl ValidatedAction {
             | Self::RemoveAddon(_)
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey(_)
-            | Self::ClearTmdbKey
             | Self::SignInStremio(_)
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -1127,6 +1186,7 @@ impl ValidatedAction {
             | Self::SetTorrentCache(_)
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
+            | Self::SetArmEnabled(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1135,7 +1195,6 @@ impl ValidatedAction {
             | Self::RemoveAddon(_)
             | Self::SetAddonEnabled { .. }
             | Self::SetTmdbKey(_)
-            | Self::ClearTmdbKey
             | Self::SignInStremio(_)
             | Self::SignOutStremio
             | Self::PairDevice { .. }
@@ -1263,6 +1322,11 @@ pub enum ActionError {
     /// ADR-0020).
     #[error("this Host holds no TMDB key, so it cannot ask TMDB")]
     NoTmdbCredential,
+    /// TMDB answered a key being saved with `401`: it is not a key TMDB issued.
+    /// Nothing was kept and the key held before stands. The refusal carries no
+    /// part of the key (ADR-0020's amendment, 2026-12-20).
+    #[error("TMDB did not accept that key")]
+    TmdbKeyRefused,
     /// TMDB could not answer a question that only TMDB can: the ask failed, or
     /// the answer could not be read. TMDB is not an Addon, and what was to come
     /// from its record has no other source to fall back to (#75, #76,
@@ -1446,6 +1510,7 @@ impl ActionError {
             Self::InvalidDiscover { .. } => "invalid_discover",
             Self::InvalidSearch { .. } => "invalid_search",
             Self::NoTmdbCredential => "no_tmdb_credential",
+            Self::TmdbKeyRefused => "tmdb_key_refused",
             Self::Tmdb { .. } => "tmdb",
             Self::UnknownTrack { .. } => "unknown_track",
             Self::UnknownChapter { .. } => "unknown_chapter",
@@ -1489,7 +1554,7 @@ mod tests {
     #[test]
     fn an_envelope_parses_into_its_action() {
         let action = Action::parse(
-            r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
+            r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":["pt-BR","en"]}}"#,
         )
         .expect("a well-formed envelope parses");
         assert_eq!(
@@ -1511,14 +1576,14 @@ mod tests {
 
         assert_eq!(
             validated(
-                r#"{"version":1,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
+                r#"{"version":2,"action":{"type":"set_audio_languages","languages":["pt-BR","en"]}}"#
             ),
             ValidatedAction::SetAudioLanguages(
                 LanguageList::parse(&["pt-BR", "en"]).expect("a list")
             )
         );
         assert_eq!(
-            validated(r#"{"version":1,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
+            validated(r#"{"version":2,"action":{"type":"set_subtitle_languages","languages":[]}}"#),
             ValidatedAction::SetSubtitleLanguages(LanguageList::empty()),
             "[] clears the list"
         );
@@ -1555,7 +1620,7 @@ mod tests {
     #[test]
     fn subtitle_appearance_actions_carry_their_value_judged_and_normalized() {
         let color = Action::parse(
-            r##"{"version":1,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
+            r##"{"version":2,"action":{"type":"set_subtitle_color","color":"#ffcc00"}}"##,
         )
         .expect("a colour Action parses")
         .validate()
@@ -1567,7 +1632,7 @@ mod tests {
 
         for valid_scale in [0.25, 1.25, 3.0] {
             let scale = Action::parse(&format!(
-                r#"{{"version":1,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
+                r#"{{"version":2,"action":{{"type":"set_subtitle_scale","scale":{valid_scale}}}}}"#
             ))
             .expect("a size Action parses")
             .validate()
@@ -1733,7 +1798,6 @@ mod tests {
                             playback: crate::stream::Playback::Direct {
                                 url: "https://stream.example.org/v/x.mkv".to_owned(),
                             },
-                            warnings: Vec::new(),
                             filename: None,
                             binge_group: None,
                             video_size: None,
@@ -2034,11 +2098,6 @@ mod tests {
                 Err(ActionError::InvalidTmdbKey(_))
             ),
             "a key shaped unlike any TMDB credential is refused before the store hears of it"
-        );
-
-        assert_eq!(
-            Action::ClearTmdbKey.validate(),
-            Ok(ValidatedAction::ClearTmdbKey)
         );
     }
 
@@ -2531,7 +2590,7 @@ mod tests {
         let envelope = format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
+                "stream":{{"name":"Torrentio\n4K","description":"Remux","playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":"Alt.mkv","bingeGroup":"torrentio|4k"}}}}}}"#
         );
         let validated = Action::parse(&envelope)
             .expect("switch_stream parses")
@@ -2553,7 +2612,7 @@ mod tests {
         let bad_addon = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"not an addon id",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"https://stream.example.org/v/alt.mkv"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2563,7 +2622,7 @@ mod tests {
         let bad_url = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":null,"description":null,"playback":{{"kind":"direct","url":"file:///etc/passwd"}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate();
@@ -2573,7 +2632,7 @@ mod tests {
         let torrent = Action::parse(&format!(
             r#"{{"version":{ACTION_VERSION},"action":{{"type":"switch_stream",
                 "addon":"community.torrentio",
-                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"warnings":[],"filename":null,"bingeGroup":null}}}}}}"#
+                "stream":{{"name":"Torrentio\n1080p","description":null,"playback":{{"kind":"torrent","infoHash":"61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9","fileIdx":2,"sources":[]}},"filename":null,"bingeGroup":null}}}}}}"#
         ))
         .expect("parses")
         .validate()
@@ -2595,6 +2654,7 @@ mod tests {
         r#"{"type":"set_torrent_cache","megabytes":2000}"#,
         r#"{"type":"set_up_next_playback","playback":"picker"}"#,
         r#"{"type":"set_autoplay","autoplay":false}"#,
+        r#"{"type":"set_arm_enabled","enabled":false}"#,
         r#"{"type":"cancel_autoplay"}"#,
         r#"{"type":"set_featured_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"}}"#,
         r#"{"type":"clear_featured_catalog"}"#,
@@ -2603,7 +2663,6 @@ mod tests {
         r#"{"type":"remove_addon","id":"community.example"}"#,
         r#"{"type":"set_addon_enabled","addon":"community.example","enabled":false}"#,
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
-        r#"{"type":"clear_tmdb_key"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
         r#"{"type":"sign_out_stremio"}"#,
         r#"{"type":"pair_device","code":"ABCDEF","name":"Phone"}"#,
@@ -2617,8 +2676,8 @@ mod tests {
         r#"{"type":"find_streams","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
-        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
-        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"warnings":[],"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
+        r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"set_paused","paused":true}"#,
@@ -2818,6 +2877,7 @@ mod tests {
                 detail: "a page TMDB does not number".to_owned(),
             },
             ActionError::NoTmdbCredential,
+            ActionError::TmdbKeyRefused,
             ActionError::Tmdb {
                 detail: "TMDB answered with status 429".to_owned(),
             },

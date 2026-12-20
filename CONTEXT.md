@@ -46,13 +46,16 @@ _Avoid_: mutation, command, update
 ### Identity
 
 **Title**:
-A film or series as a metadata identity, keyed by its TMDB id when one exists,
-otherwise by whatever addon supplied it.
+A film or series as a metadata identity, owned by TMDB (`tmdb:<id>`, with no
+Addon) wherever a TMDB record links to it, whatever Catalog supplied the item.
+Where TMDB has no record (or cannot answer and no TMDB copy is kept), it falls
+back to the source Addon's `meta`, a kept copy, or the Catalog card's preview.
 _Avoid_: meta, item, content, media
 
 **Unmapped Title**:
-A Title still keyed by the addon that supplied it: nothing mapped it to a TMDB
-record. It stays visible and says so — unmapped is a mark, not a hiding.
+A Title for which no TMDB record has been linked, keyed by the source Addon and
+id it arrived with. It opens with the same page, stays visible and playable, and
+is not hidden or marked unplayable.
 _Avoid_: unmatched, missing, broken item
 
 **Discovered Title**:
@@ -95,8 +98,8 @@ _Avoid_: pinned catalog, top shelf, hero row
 **Discover**:
 The one feed of Discovered Titles a client browses that is not an Addon's: the
 page TMDB offers, asked for by TMDB's own filters (type, genre, sort, page)
-rather than a Catalog's declared `extra`. It needs a TMDB Credential; with none
-it is a screen that says so rather than a hidden one.
+rather than a Catalog's declared `extra`. It requires a TMDB Credential; with
+none held, both clients open on the key gate before any destination.
 _Avoid_: TMDB catalog, discover catalog
 
 **Meta preview**:
@@ -201,13 +204,15 @@ _Avoid_: progress (unqualified), history
 
 **Continue watching**:
 The row a client draws from the Host's Watch progress — one card per Title, most
-recently played first — and the first row of a client's Home. A series' card is
+recently played first — and the first row of a client's Home. A TMDB-linked
+Title is stored under `tmdb:<id>` with its linked outside ids carried as
+`aliases`, so cards from any Catalog meet on the same entry. A series' card is
 the Video of it played last, or its Up next once that Video is finished; a Title
 whose card would be a finished Video with nothing after it leaves the row,
 though its Watch progress stays. A card opens its Title. It is drawn from the
 Host's own record, so every client shows the same row. Real and offline: it
 needs no account and no network, and an entry whose Addon is gone or disabled
-stays listed, marked unplayable with which of the two it is.
+is drawn like any other: nothing on the row is marked or hidden.
 _Avoid_: library, history, watchlist, resume
 
 **Up next**:

@@ -4,14 +4,11 @@ import type { Row } from "./browse";
 import type { CatalogSearchStore } from "./catalogSearch";
 import type { ActionError } from "./errors";
 import type { FeedRow, FeedStore } from "./feedStore";
-import { HOME_RAIL_ITEMS } from "./homeHero";
 import type { HomeStore } from "./homeStore";
 import {
   continueOpening,
-  homeRailItems,
   offersSeeAll,
   rowGridMore,
-  rowGridUnplayable,
   rowGridView,
   type RowGridSource,
   type RowGridState,
@@ -73,7 +70,7 @@ function row(overrides: Partial<Row> = {}): Row {
 function state(overrides: Partial<RowGridState> = {}): RowGridState {
   return {
     snapshot: SNAPSHOT,
-    home: { rows: [], answered: new Set(), paging: new Set(), paged: new Set() },
+    home: { rows: [], answered: new Set(), paging: new Set(), shown: new Map() },
     feeds: { rows: new Map(), reading: new Set() },
     search: { answers: new Map(), reading: new Set() },
     ...overrides,
@@ -86,21 +83,14 @@ function homeState(held: Row, reading = false): RowGridState {
       rows: [held],
       answered: new Set(),
       paging: new Set(reading ? [`${held.addon}/${held.type}/${held.id}`] : []),
-      paged: new Set(),
+      shown: new Map(),
     },
   });
 }
 
 const HOME: RowGridSource = { kind: "home", rowKey: "cinemeta/movie/top", name: "Popular" };
 
-describe("what a Home row draws", () => {
-  test("stops at twenty until a grid has read a later page, then draws all it holds", () => {
-    const held = row();
-
-    expect(homeRailItems(held, false)).toHaveLength(HOME_RAIL_ITEMS);
-    expect(homeRailItems(held, true)).toHaveLength(30);
-  });
-
+describe("what a Home row offers", () => {
   test("offers See all wherever there is a card", () => {
     expect(offersSeeAll(0)).toBe(false);
     expect(offersSeeAll(1)).toBe(true);
@@ -256,24 +246,6 @@ describe("asking the row's store for more", () => {
     expect(stores.home.page).toHaveBeenCalledExactlyOnceWith("cinemeta/movie/top");
     expect(stores.feeds.more).toHaveBeenCalledExactlyOnceWith(searchFeedKey("q", "movie"));
     expect(stores.searchCatalogs.retry).toHaveBeenCalledExactlyOnceWith("q");
-  });
-});
-
-describe("the unplayable mark", () => {
-  const learned = new Set(["tt1"]);
-
-  test("marks a Catalog card the client learned is unplayable", () => {
-    const cards = { kind: "catalog", addon: "cinemeta", metas: [] } as const;
-
-    expect(rowGridUnplayable(cards, SNAPSHOT, learned, "tt1")).toBe(true);
-    expect(rowGridUnplayable(cards, SNAPSHOT, learned, "tt2")).toBe(false);
-  });
-
-  test("marks a Discovered Title no configured Addon could play", () => {
-    const cards = { kind: "discovered", feedKind: "movie", metas: [] } as const;
-
-    // The only Addon here serves Catalogs, no Streams.
-    expect(rowGridUnplayable(cards, SNAPSHOT, new Set(), "tmdb:1")).toBe(true);
   });
 });
 
