@@ -450,6 +450,7 @@ function PlayerHarness() {
 
 describe("Marquee levels and player takeover", () => {
   test("a pointer over the rail's strip opens nothing while a level is up", async () => {
+    markPointer();
     render(<PushHarness />);
     const nav = rail();
     const region = nav.closest<HTMLElement>("[data-region=rail]")!;
