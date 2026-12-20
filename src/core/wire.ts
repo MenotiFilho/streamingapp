@@ -784,7 +784,6 @@ export type Action =
   // Switch a configured Addon on or off without removing it (ADR-0044 §2).
   | { type: "set_addon_enabled"; addon: string; enabled: boolean }
   | { type: "set_tmdb_key"; key: string }
-  | { type: "clear_tmdb_key" }
   // The Stremio account link (#30): optional, and off until an account is signed
   // in. The Host exchanges the password once for an `authKey` it keeps in the
   // secret store — the password is sent and never held, and no part of either

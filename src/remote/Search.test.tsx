@@ -6,7 +6,7 @@ import { explain, type ActionError } from "../core/errors";
 import type { HostLink } from "../core/link";
 import type { NewLevel } from "../core/navigation";
 import { useSession } from "../core/react/useSession";
-import { searchNoCatalogsNote, searchPromptCopy } from "../core/marqueeSearch";
+import { searchPromptCopy } from "../core/marqueeSearch";
 import { searchFeedKey } from "../core/search";
 import type { Session } from "../core/session";
 import type {
@@ -49,11 +49,6 @@ const WITH_KEY: Snapshot = {
   ...NOTHING,
   addons: [CINEMETA],
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
-};
-
-const WITHOUT_KEY: Snapshot = {
-  ...WITH_KEY,
-  protection: { ...WITH_KEY.protection, tmdbHeld: false },
 };
 
 function hit(id: string, name: string, type: string = "movie"): MetaPreview {
@@ -150,7 +145,7 @@ function doorOf(host: FakeHost): HostLink {
 }
 
 function mount({
-  snapshot = WITHOUT_KEY,
+  snapshot = WITH_KEY,
   respond = () => ({ snapshots: [], answer: { catalogs: [] } }),
   onSession,
 }: {
@@ -181,36 +176,14 @@ describe("Search on Remote", () => {
   test("before submit draws the prompt and an empty submit sends nothing", async () => {
     const { host } = mount({ snapshot: WITH_KEY });
     const prompt = await screen.findByTestId("search-prompt");
-    expect(prompt).toHaveTextContent(searchPromptCopy(true).title);
+    expect(prompt).toHaveTextContent(searchPromptCopy().title);
 
     await submitQuery("   ");
     await flush();
     expect(host.actions).toEqual([]);
   });
 
-  test("without TMDB key, submits search_catalogs and opens Addon card Title", async () => {
-    const { host, pushes } = mount({
-      snapshot: WITHOUT_KEY,
-      respond: (action: Action): Response =>
-        action.type === "search_catalogs"
-          ? { snapshots: [], answer: { catalogs: [catalogRow([hit("tt1", "Matrix")])] } }
-          : { snapshots: [], answer: null },
-    });
-
-    await submitQuery("Matrix");
-    const card = await screen.findByTestId("search-card-cinemeta-tt1");
-    expect(host.asked("search_catalogs")).toEqual([
-      { type: "search_catalogs", query: "Matrix" },
-    ]);
-    expect(host.asked("search")).toEqual([]);
-
-    fireEvent.click(card);
-    expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "movie", name: "Matrix" }),
-    ]);
-  });
-
-  test("with TMDB key, queries search_catalogs plus TMDB Movies and Series rows with Read on", async () => {
+  test("queries search_catalogs plus TMDB Movies and Series rows with Read on", async () => {
     const { host, pushes } = mount({
       snapshot: WITH_KEY,
       respond: (action: Action): Response => {
@@ -273,7 +246,7 @@ describe("Search on Remote", () => {
     const failure: ActionError = { kind: "catalog", detail: "search unavailable" };
     let attempt = 0;
     const { host } = mount({
-      snapshot: WITHOUT_KEY,
+      snapshot: WITH_KEY,
       respond: (action: Action): HostAnswer => {
         if (action.type !== "search_catalogs") {
           return { snapshots: [], answer: null };
@@ -355,64 +328,7 @@ describe("Search on Remote", () => {
     expect(screen.queryByTestId("search-card-movie-dune-movie")).not.toBeInTheDocument();
   });
 
-  test("toggling TMDB credential clears the search without querying the new arm, and submitting runs it again", async () => {
-    const { host } = mount({
-      snapshot: WITH_KEY,
-      respond: (action: Action): Response => {
-        if (action.type === "search") {
-          return {
-            snapshots: [],
-            answer: {
-              search: {
-                type: action.kind,
-                sent: 1,
-                metas: [hit(`tmdb:${action.kind}`, "Matrix", action.kind)],
-                failure: null,
-              },
-            },
-          };
-        }
-        if (action.type === "search_catalogs") {
-          return {
-            snapshots: [],
-            answer: { catalogs: [catalogRow([hit("tt1", "Matrix")])] },
-          };
-        }
-        return { snapshots: [], answer: null };
-      },
-    });
-
-    await submitQuery("Matrix");
-    expect(await screen.findByTestId("search-card-movie-tmdb:movie")).toBeInTheDocument();
-    const catalogAsksBefore = host.asked("search_catalogs").length;
-
-    act(() => {
-      host.publish(WITHOUT_KEY);
-    });
-
-    expect(await screen.findByTestId("search-prompt")).toBeInTheDocument();
-    expect(screen.queryByTestId("search-card-movie-tmdb:movie")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Search for a Title")).toHaveValue("");
-    expect(host.asked("search_catalogs")).toHaveLength(catalogAsksBefore);
-
-    await submitQuery("Arrival");
-    expect(await screen.findByTestId("search-card-cinemeta-tt1")).toBeInTheDocument();
-    expect(host.asked("search_catalogs")).toHaveLength(catalogAsksBefore + 1);
-  });
-
-  test("draws the no-searchable-catalogs note when no catalog can be searched", async () => {
-    mount({
-      snapshot: WITHOUT_KEY,
-      respond: () => ({ snapshots: [], answer: { catalogs: [] } }),
-    });
-
-    await submitQuery("Matrix");
-    expect(await screen.findByTestId("search-no-answer")).toHaveTextContent(
-      searchNoCatalogsNote(false)!,
-    );
-  });
-
-  test("Back from a Title keeps the keyed query, the draft and the loaded pages, and does not ask page 1 again", async () => {
+  test("Back from a Title keeps the query, the draft and the loaded pages, and does not ask page 1 again", async () => {
     const host = new FakeHost(WITH_KEY, (action: Action): Response => {
       if (action.type === "search_catalogs") {
         return { snapshots: [], answer: { catalogs: [catalogRow([hit("tt1", "Matrix")])] } };
@@ -487,30 +403,6 @@ describe("Search on Remote", () => {
         host.asked("search").filter((action) => action.kind === "series" && action.page === 1),
       ).toHaveLength(seriesPage1Asks);
       expect(host.asked("search_catalogs")).toHaveLength(catalogAsks);
-    } finally {
-      view.unmount();
-    }
-  });
-
-  test("Back from a Title keeps the keyless query and the Catalog rows, and does not ask search_catalogs again", async () => {
-    const host = new FakeHost(WITHOUT_KEY, (action: Action): Response =>
-      action.type === "search_catalogs"
-        ? { snapshots: [], answer: { catalogs: [catalogRow([hit("tt1", "Matrix")])] } }
-        : { snapshots: [], answer: null },
-    );
-    const pushes: NewLevel<RemotePayload>[] = [];
-    const view = render(<Room link={doorOf(host)} pushes={pushes} />);
-    try {
-      await submitQuery("Matrix");
-      await screen.findByTestId("search-card-cinemeta-tt1");
-
-      fireEvent.click(screen.getByTestId("search-card-cinemeta-tt1"));
-      expect(await screen.findByRole("button", { name: "Back from Title" })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Back from Title" }));
-
-      expect(await screen.findByLabelText("Search for a Title")).toHaveValue("Matrix");
-      expect(await screen.findByTestId("search-card-cinemeta-tt1")).toBeInTheDocument();
-      expect(host.asked("search_catalogs")).toHaveLength(1);
     } finally {
       view.unmount();
     }

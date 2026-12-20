@@ -1,18 +1,15 @@
 /**
  * Search: the two kinds a query is asked by, and the pure asks the window and
- * the Remote draw their keyed rows from.
+ * the Remote draw their TMDB rows from.
  *
- * Search is key-gated (ADR-0010's amendment, ADR-0020). With a TMDB Credential
- * held it is TMDB's own two kinds — Movies and Series, always both, each paged
- * on its own — and with none it is every configured Addon's Catalogs that
- * declare `search`, in the order the Addons are configured. A hit from the
- * first arm is a Discovered Title; a hit from the second is an Addon's Title.
+ * A query is asked of TMDB's two kinds — Movies and Series, always both, each
+ * paged on its own — and of every configured Addon's searchable Catalogs
+ * (ADR-0010's amendment, ADR-0020's amendment 2026-12-20).
  *
- * Nothing here decides which Catalogs can answer a keyless search: that rule is
- * the Host's, and a second copy of it in the window is how the two would drift
- * (ADR-0010, `src/browse.ts`). This module only names what a person asked of
- * TMDB, and what a Search screen reads for it — both clients read the same
- * decision.
+ * Nothing here decides which Catalogs can answer: that rule is the Host's, and
+ * a second copy of it in the window is how the two would drift (ADR-0010,
+ * `src/browse.ts`). This module only names what a person asked of TMDB, and
+ * what a Search screen reads for it — both clients read the same decision.
  */
 
 import { DISCOVER_ROWS, type DiscoverKind } from "./discover";
@@ -75,25 +72,14 @@ export type SearchFeedRead = {
 };
 
 /**
- * What a Search screen reads for a query: both TMDB kinds, or the one keyless
- * `search_catalogs` ask. The arm is the Host's fact, passed in; what each arm
- * reads is this decision, so the two Search screens cannot drift.
+ * What a Search screen reads from TMDB for a query: both kinds, each paged on
+ * its own.
  */
-export type SearchRead =
-  | { arm: "keyed"; feeds: SearchFeedRead[] }
-  | { arm: "catalogs"; query: string };
-
-export function searchReads(keyed: boolean, query: string): SearchRead {
-  if (!keyed) {
-    return { arm: "catalogs", query };
-  }
-  return {
-    arm: "keyed",
-    feeds: SEARCH_KINDS.map(({ kind }) => ({
-      kind,
-      key: searchFeedKey(query, kind),
-      first: searchAsk({ query, kind, page: 1 }),
-      next: (row) => searchAsk({ query, kind, page: row.page + 1 }),
-    })),
-  };
+export function searchReads(query: string): SearchFeedRead[] {
+  return SEARCH_KINDS.map(({ kind }) => ({
+    kind,
+    key: searchFeedKey(query, kind),
+    first: searchAsk({ query, kind, page: 1 }),
+    next: (row) => searchAsk({ query, kind, page: row.page + 1 }),
+  }));
 }

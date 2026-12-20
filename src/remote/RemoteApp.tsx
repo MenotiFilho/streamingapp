@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
+import tmdbLogo from "../assets/tmdb-logo.svg";
 import { actionKey } from "../core/actionKey";
 import type { Destination } from "../core/destinations";
 import { explain, type ActionError } from "../core/errors";
@@ -11,8 +12,23 @@ import { watching } from "../core/playback";
 import { useNavigation, type NavigationReads } from "../core/react/useNavigation";
 import { useSession } from "../core/react/useSession";
 import type { Session, SessionState } from "../core/session";
+import { TMDB_NOTICE } from "../core/settingsRegister";
+import {
+  TMDB_GATE_EMPTY,
+  TMDB_GATE_SAVE,
+  TMDB_GATE_SAVING,
+  TMDB_GATE_TITLE,
+  TMDB_GATE_WHERE,
+  TMDB_GATE_WHY,
+  TMDB_KEY_FIELD_LABEL,
+  TMDB_KEY_FIELD_PLACEHOLDER,
+  TMDB_KEY_SETTINGS_URL,
+  tmdbGate,
+  tmdbKeyRequest,
+} from "../core/tmdbGate";
 import type { DeviceSummary } from "../core/wire";
 import { BrandMark } from "../kit/BrandMark";
+import { TextField } from "../kit/TextField";
 import { CodeInput } from "../kit/phone/CodeInput";
 import { TabBar } from "../kit/phone/TabBar";
 import { PhoneButton } from "../kit/phone/controls";
@@ -80,7 +96,9 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
       case "closed":
         return <RemoteNotice title="Not connected" note={linkState.reason} />;
       case "ready":
-        return (
+        return tmdbGate(state.snapshot) === "gate" ? (
+          <TmdbKeyGate session={session} />
+        ) : (
           <RemoteRoom
             session={session}
             nav={nav}
@@ -91,13 +109,17 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
         );
       case "reconnecting":
         return everPaired ? (
-          <RemoteRoom
-            session={session}
-            nav={nav}
-            sessionState={state}
-            device={null}
-            reconnecting
-          />
+          tmdbGate(state.snapshot) === "gate" ? (
+            <TmdbKeyGate session={session} />
+          ) : (
+            <RemoteRoom
+              session={session}
+              nav={nav}
+              sessionState={state}
+              device={null}
+              reconnecting
+            />
+          )
         ) : (
           <RemoteNotice title="Connecting" note="Waiting for the Host…" />
         );
@@ -172,6 +194,99 @@ function PairingGate({
       <p className="mq-remote-pairing-footnote">
         Single-use code from Settings → Remote devices on your Host.
       </p>
+    </form>
+  );
+}
+
+function TmdbKeyGate({ session }: { session: Session }) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<ActionError | null>(null);
+  const [emptyError, setEmptyError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) {
+      return;
+    }
+    const action = tmdbKeyRequest(draft);
+    if (!action) {
+      setError(null);
+      setEmptyError(TMDB_GATE_EMPTY);
+      inputRef.current?.focus();
+      return;
+    }
+    setEmptyError(null);
+    setError(null);
+    setSaving(true);
+    const outcome = await session.ask(action);
+    setSaving(false);
+    if (outcome.error) {
+      setError(outcome.error);
+      inputRef.current?.focus();
+      return;
+    }
+    setDraft("");
+  };
+
+  const fieldError = emptyError ?? (error ? explain(error) : null);
+
+  return (
+    <form
+      className="mq-remote-pairing mq-remote-key-gate"
+      data-testid="remote-tmdb-gate"
+      onSubmit={(event) => void submit(event)}
+      noValidate
+    >
+      <div className="mq-remote-pairing-head">
+        <BrandMark />
+        <h1 className="mq-remote-pairing-title">{TMDB_GATE_TITLE}</h1>
+        <p className="mq-remote-pairing-note">{TMDB_GATE_WHY}</p>
+      </div>
+
+      <div className="mq-remote-key-gate-body">
+        <TextField
+          ref={inputRef}
+          id="remote-gate-tmdb-key"
+          label={TMDB_KEY_FIELD_LABEL}
+          placeholder={TMDB_KEY_FIELD_PLACEHOLDER}
+          masked
+          autoFocus
+          readOnly={saving}
+          value={draft}
+          onChange={(next) => {
+            setDraft(next);
+            if (emptyError) {
+              setEmptyError(null);
+            }
+          }}
+          error={fieldError}
+        />
+
+        <PhoneButton
+          type="submit"
+          kind="primary"
+          className="mq-remote-pairing-submit"
+          disabled={saving}
+        >
+          {saving ? TMDB_GATE_SAVING : TMDB_GATE_SAVE}
+        </PhoneButton>
+      </div>
+
+      <p className="mq-remote-pairing-footnote">
+        {TMDB_GATE_WHERE}{" "}
+        <span className="mq-remote-key-gate-url">{TMDB_KEY_SETTINGS_URL}</span>
+      </p>
+
+      <footer className="mq-remote-key-gate-attribution">
+        <img
+          src={tmdbLogo}
+          alt="The Movie Database (TMDB)"
+          className="mq-remote-tmdb-logo"
+        />
+        <p className="mq-remote-pairing-footnote">{TMDB_NOTICE}</p>
+      </footer>
     </form>
   );
 }
@@ -356,14 +471,7 @@ function RemoteDestination({
     case "home":
       return <Home session={session} state={state} push={push} choose={choose} />;
     case "discover":
-      return (
-        <Discover
-          session={session}
-          state={state}
-          push={push}
-          openSettings={() => choose("settings")}
-        />
-      );
+      return <Discover session={session} state={state} push={push} />;
     case "search":
       return <Search session={session} state={state} push={push} />;
     case "library":

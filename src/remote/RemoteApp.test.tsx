@@ -308,4 +308,81 @@ describe("the Remote's app", () => {
       release();
     }
   });
+
+  test("shows pairing first, then the TMDB key gate until a key is accepted, with no flash while waiting", async () => {
+    const { link, release } = openLink(false);
+    const seen: string[] = [];
+    const snapshotListeners = new Set<(snapshot: Snapshot) => void>();
+    let currentSnapshot: Snapshot = {
+      ...NOTHING,
+      protection: { ...NOTHING.protection, tmdbHeld: false },
+    };
+    const gatedLink: HostLink = {
+      snapshot: () => Promise.resolve(currentSnapshot),
+      dispatch: async (action) => {
+        if (action.type === "set_tmdb_key") {
+          seen.push(action.key);
+          if (action.key === "bad-key") {
+            throw { kind: "tmdb_key_refused" };
+          }
+          currentSnapshot = {
+            ...NOTHING,
+            revision: 2,
+            protection: { ...NOTHING.protection, tmdbHeld: true },
+          };
+          for (const listener of [...snapshotListeners]) {
+            listener(currentSnapshot);
+          }
+          return { snapshots: [currentSnapshot], answer: null };
+        }
+        return link.dispatch(action);
+      },
+      onSnapshot: (handler) => {
+        snapshotListeners.add(handler);
+        const stop = link.onSnapshot((snap) => handler({ ...snap, ...currentSnapshot }));
+        return () => {
+          snapshotListeners.delete(handler);
+          stop();
+        };
+      },
+      onRevision: (handler) => link.onRevision(handler),
+      state: () => link.state(),
+      onState: (handler) => link.onState(handler),
+      close: () => link.close(),
+    };
+
+    const view = render(<RemoteApp link={gatedLink} />);
+    try {
+      // Pairing comes before the TMDB key gate.
+      const code = await screen.findByLabelText("Pairing code");
+      expect(screen.queryByTestId("remote-tmdb-gate")).not.toBeInTheDocument();
+      fireEvent.change(code, { target: { value: PAIRING_CODE } });
+      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
+
+      // Once paired and the Snapshot says tmdbHeld: false, the gate takes over.
+      const gate = await screen.findByTestId("remote-tmdb-gate");
+      expect(screen.queryByRole("navigation", { name: "Destinations" })).not.toBeInTheDocument();
+
+      const keyField = within(gate).getByLabelText("TMDB API key or read-access token");
+      fireEvent.change(keyField, { target: { value: "  bad-key  " } });
+      fireEvent.click(within(gate).getByRole("button", { name: "Save key" }));
+
+      expect(await within(gate).findByRole("alert")).toHaveTextContent(
+        explain({ kind: "tmdb_key_refused" }),
+      );
+      expect(keyField).toHaveValue("  bad-key  ");
+
+      fireEvent.change(keyField, { target: { value: "0123456789abcdef0123456789abcdef" } });
+      fireEvent.click(within(gate).getByRole("button", { name: "Save key" }));
+
+      await waitFor(() =>
+        expect(seen).toEqual(["bad-key", "0123456789abcdef0123456789abcdef"]),
+      );
+      expect(await screen.findByRole("navigation", { name: "Destinations" })).toBeInTheDocument();
+      expect(screen.queryByTestId("remote-tmdb-gate")).not.toBeInTheDocument();
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
 });

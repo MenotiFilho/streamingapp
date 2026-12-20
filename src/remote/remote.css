@@ -252,6 +252,24 @@ body,
   color: var(--mq-text-faint);
 }
 
+.mq-remote-key-gate-body {
+  display: grid;
+  gap: 14px;
+}
+
+.mq-remote-key-gate-url {
+  color: var(--mq-text-muted);
+  user-select: text;
+}
+
+.mq-remote-key-gate-attribution {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--mq-line);
+}
+
 /* --------------------------------------------------------------------------
  * Shared screen headers (`P7`, `P9`, `P10`, `P11`)
  * -------------------------------------------------------------------------- */

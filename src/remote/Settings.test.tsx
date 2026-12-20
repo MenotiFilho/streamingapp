@@ -21,6 +21,7 @@ import {
   type SettingsCategory,
 } from "../core/settingsRegister";
 import type { AddonManifest, DeviceSummary, Snapshot } from "../core/wire";
+import { TMDB_REPLACE_KEY } from "../core/tmdbGate";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING, PAIRING_CODE, PHONE } from "./fakeSocket.testing";
 import { RemoteApp } from "./RemoteApp";
@@ -29,9 +30,7 @@ import {
   STREMIO_PASSWORD_LABEL,
   STREMIO_SIGN_IN,
   STREMIO_SIGN_OUT,
-  TMDB_CLEAR,
   TMDB_FIELD_LABEL,
-  TMDB_SAVE,
 } from "./settingsScreen";
 
 let previousSkipAnimations: boolean | undefined;
@@ -146,30 +145,24 @@ describe("Settings top level and navigation", () => {
 });
 
 describe("Credentials leaf (P14)", () => {
-  test("shows ledger, saves TMDB key, confirms Clear key, and handles Stremio sign-in/sign-out", async () => {
+  test("shows ledger, replaces TMDB key with no Clear key action, and handles Stremio sign-in/sign-out", async () => {
     const { host } = mount({ snapshot: WITH_SETTINGS });
     await openSettings();
     const leaf = await openCategory(CREDENTIALS);
 
     const ledger = within(leaf).getByTestId("credentials-ledger");
     expect(ledger).toHaveTextContent(protectionLedger(WITH_SETTINGS.protection).backend);
+    expect(within(leaf).queryByRole("button", { name: "Clear key" })).not.toBeInTheDocument();
 
     fireEvent.change(within(leaf).getByLabelText(TMDB_FIELD_LABEL), {
       target: { value: "  tmdb-secret  " },
     });
-    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_SAVE }));
+    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_REPLACE_KEY }));
     await waitFor(() =>
       expect(host.asked("set_tmdb_key")).toEqual([
         { type: "set_tmdb_key", key: "tmdb-secret" },
       ]),
     );
-
-    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_CLEAR }));
-    const confirmClear = await screen.findByRole("dialog");
-    expect(within(confirmClear).getByRole("button", { name: "Cancel" })).toHaveFocus();
-    fireEvent.click(within(confirmClear).getByRole("button", { name: TMDB_CLEAR }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(host.asked("clear_tmdb_key")).toHaveLength(1);
 
     const email = within(leaf).getByLabelText(STREMIO_EMAIL_LABEL);
     const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
@@ -187,32 +180,20 @@ describe("Credentials leaf (P14)", () => {
   });
 
   test("a refused TMDB key shows the Host's words and keeps the draft", async () => {
-    const refusal: ActionError = { kind: "store", detail: "the keyring is locked" };
+    const refusal: ActionError = { kind: "tmdb_key_refused" };
     const { host } = mount({ snapshot: WITH_SETTINGS, respond: () => refusal });
     await openSettings();
     const leaf = await openCategory(CREDENTIALS);
 
     const field = within(leaf).getByLabelText(TMDB_FIELD_LABEL);
     fireEvent.change(field, { target: { value: "  the-key  " } });
-    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_SAVE }));
+    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_REPLACE_KEY }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(explain(refusal));
     expect(field).toHaveValue("  the-key  ");
     expect(host.asked("set_tmdb_key")).toEqual([
       { type: "set_tmdb_key", key: "the-key" },
     ]);
-  });
-
-  test("Cancel on Clear key and Sign out dialogs pops without sending an Action", async () => {
-    const { host } = mount({ snapshot: WITH_SETTINGS });
-    await openSettings();
-    const leaf = await openCategory(CREDENTIALS);
-
-    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_CLEAR }));
-    const clearDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(clearDialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(host.asked("clear_tmdb_key")).toEqual([]);
   });
 
   test("signed-in account confirms Sign out, cancels cleanly, and dispatches sign_out_stremio", async () => {

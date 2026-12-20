@@ -76,7 +76,7 @@ function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): 
     },
     addons: [CINEMETA],
     featuredCatalog: null,
-    protection: { backend: "file", tmdbHeld: false, stremioHeld },
+    protection: { backend: "file", tmdbHeld: true, stremioHeld },
     continueWatching: [],
     watchProgress: [],
     devices: [],

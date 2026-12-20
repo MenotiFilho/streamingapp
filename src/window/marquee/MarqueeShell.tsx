@@ -13,12 +13,14 @@ import type { HostLink } from "../../core/link";
 import { closingAfter, pictureBehind, requestsStop } from "../../core/playback";
 import { useNavigation } from "../../core/react/useNavigation";
 import { useSession } from "../../core/react/useSession";
+import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
 import type { Destination, ShellLevel, WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
 import { MarqueeDock, dockedTransport } from "./MarqueeDock";
 import { MarqueeFrame } from "./MarqueeFrame";
+import { MarqueeKeyGate } from "./MarqueeKeyGate";
 import { MarqueePlayer } from "./MarqueePlayer";
 import { MarqueeDestinationScreen, marqueeTitleLevelOf } from "./MarqueeScreens";
 
@@ -287,17 +289,23 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
     ],
   );
 
+  const gate = tmdbGate(snapshot);
+
   return (
     <ShellContext.Provider value={value}>
-      <MarqueeFrame
-        destination={nav.destination}
-        onChooseDestination={choose}
-        levels={nav.levels}
-        onBack={back}
-        onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
-        screen={<MarqueeDestinationScreen destination={nav.destination} />}
-        dock={docked ? <MarqueeDock /> : null}
-      />
+      {gate === "gate" ? (
+        <MarqueeKeyGate />
+      ) : (
+        <MarqueeFrame
+          destination={nav.destination}
+          onChooseDestination={choose}
+          levels={nav.levels}
+          onBack={back}
+          onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
+          screen={<MarqueeDestinationScreen destination={nav.destination} />}
+          dock={docked ? <MarqueeDock /> : null}
+        />
+      )}
 
       <div className="mq-alert-stack">
         {error ? (
