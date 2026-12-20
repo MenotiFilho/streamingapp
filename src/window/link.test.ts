@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { ActionError } from "../core/errors";
 import type { LinkCapabilities, LinkContractFixture } from "../core/testing/linkContract";
@@ -9,6 +9,15 @@ import { PreviewLink } from "./previewLink";
 import { previewTransport } from "./rehearsal/previewHost";
 import { TauriLink } from "./tauriLink";
 import type { Transport } from "./tauriLink";
+
+// The rehearsal Host reads Cinemeta, and a slow network is not what these tests
+// are about: it answers as it does with none.
+beforeAll(() => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("no network in tests")));
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 const NOTHING: Snapshot = {
   revision: 1,
