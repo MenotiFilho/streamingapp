@@ -189,8 +189,12 @@ and `Shift+Tab` paint `:focus-visible` using the kit's focus treatment (and
 expand the nav rail when tabbed into), while text inputs show their caret alone
 and a mouse click paints no focus ring. The player's picture rings just inside
 its edges, and only while the OSD is up. A click, wheel scroll, or mouse move
-returns to pointer modality. Hovering never moves focus, scrolls, swaps the
-hero, or expands the rail over content. When focus is shown, it follows three
+returns to pointer modality. Hovering never moves focus, scrolls or swaps the
+hero. It opens the rail only from the rail's own collapsed strip (the 120px
+column), keeps it open while the pointer is over the open panel, and closes it
+when the pointer leaves the panel; a panel drawn under a resting pointer, or a
+pointer over content, never opens it, and hover holds nothing in navigation
+modality. When focus is shown, it follows three
 rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
@@ -276,7 +280,11 @@ measurements below are its own.
   the top and the clock at the foot. Items are 56px circles 80px apart. Active is
   a lavender glyph on a lavender pill at 16%, and focus is a white circle. When
   focus enters it, it widens to 280px items with labels over a near-opaque panel,
-  and dims the screen to 55%.
+  and dims the screen to 55%. A pointer on the 120px strip opens it too and the
+  open panel holds it until the pointer leaves; the strip passes clicks through to
+  the content. In navigation, Left from content lands on the item of the
+  destination being shown (`aria-current="page"`), not the nearest one; Right
+  returns to where the content was left.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from

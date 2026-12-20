@@ -62,6 +62,30 @@ export function railOpensOn(modality: InputModality, keyboardFocus = false): boo
   return modality === "navigation" || keyboardFocus;
 }
 
+/** How many times wider the open rail's panel is than its collapsed strip (120 -> 360). */
+export const RAIL_PANEL_RATIO = 3;
+
+/**
+ * Whether the pointer holds the rail open (ADR-0037, #402). It opens on the
+ * rail's own collapsed strip and, once open, stays while the pointer is over the
+ * open panel so its labels can be reached. The panel being drawn under a resting
+ * pointer opens nothing: `held` is only ever set from the strip. Navigation
+ * modality holds nothing, and a pointer that left the window (`x` null) lets go.
+ */
+export function railHeldByPointer(state: {
+  held: boolean;
+  /** The pointer's x in the page, or null once it has left the window. */
+  x: number | null;
+  /** The collapsed rail's width in the same pixels. */
+  strip: number;
+  modality: InputModality;
+}): boolean {
+  if (state.modality !== "pointer" || state.x === null || state.x < 0) {
+    return false;
+  }
+  return state.x < state.strip * (state.held ? RAIL_PANEL_RATIO : 1);
+}
+
 /** Whether the nav rail is expanded right now. */
 export function railShouldExpand(state: {
   hovered: boolean;
@@ -69,7 +93,7 @@ export function railShouldExpand(state: {
   modality: InputModality;
   keyboardFocus?: boolean;
 }): boolean {
-  if (state.hovered) {
+  if (state.hovered && state.modality === "pointer") {
     return true;
   }
   return state.focusedInRail && railOpensOn(state.modality, state.keyboardFocus);

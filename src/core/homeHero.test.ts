@@ -19,6 +19,7 @@ import {
   marqueeHeroSlides,
   marqueeHomeEmptyState,
   railOpensOn,
+  railHeldByPointer,
   railShouldExpand,
   shouldReturnToRotatingHero,
   wideCardNote,
@@ -123,7 +124,7 @@ describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
     expect(railOpensOn("pointer", true)).toBe(true);
   });
 
-  it("expands on hover regardless of modality, and on focus in navigation or keyboard Tab", () => {
+  it("expands on hover in pointer modality, and on focus in navigation or keyboard Tab", () => {
     expect(railShouldExpand({ hovered: true, focusedInRail: false, modality: "pointer" })).toBe(
       true,
     );
@@ -152,6 +153,41 @@ describe("Marquee nav rail expansion decisions (ADR-0037)", () => {
     expect(
       railShouldExpand({ hovered: false, focusedInRail: false, modality: "navigation" }),
     ).toBe(false);
+  });
+
+  it("does not let a hover hold the rail in navigation modality", () => {
+    expect(
+      railShouldExpand({ hovered: true, focusedInRail: false, modality: "navigation" }),
+    ).toBe(false);
+  });
+
+  describe("the pointer holding the rail open (#402)", () => {
+    const hold = (held: boolean, x: number | null, modality: "pointer" | "navigation" = "pointer") =>
+      railHeldByPointer({ held, x, strip: 120, modality });
+
+    it("opens on the collapsed strip only", () => {
+      expect(hold(false, 60)).toBe(true);
+      expect(hold(false, 119)).toBe(true);
+      expect(hold(false, 120)).toBe(false);
+      expect(hold(false, 250)).toBe(false);
+    });
+
+    it("stays while over the open panel and lets go past it", () => {
+      expect(hold(true, 250)).toBe(true);
+      expect(hold(true, 359)).toBe(true);
+      expect(hold(true, 360)).toBe(false);
+      expect(hold(true, 900)).toBe(false);
+    });
+
+    it("lets go when the pointer leaves the window", () => {
+      expect(hold(true, null)).toBe(false);
+      expect(hold(false, null)).toBe(false);
+    });
+
+    it("holds nothing in navigation modality", () => {
+      expect(hold(false, 60, "navigation")).toBe(false);
+      expect(hold(true, 200, "navigation")).toBe(false);
+    });
   });
 
   it("formats the rail foot clock in 24-hour HH:MM", () => {
