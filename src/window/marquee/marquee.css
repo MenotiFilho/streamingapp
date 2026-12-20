@@ -437,3 +437,110 @@ body.picture-behind .mq-nav-slot {
   -webkit-backdrop-filter: blur(var(--mq-blur-menu));
   box-shadow: var(--mq-shadow-panel);
 }
+
+/* --------------------------------------------------------------------------
+ * Start-up TMDB key gate (`docs/design-system.md`)
+ * -------------------------------------------------------------------------- */
+
+.mq-key-gate-frame {
+  display: grid;
+  place-items: center;
+}
+
+.mq-key-gate {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--mq-space-8) var(--mq-margin-full);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.mq-key-gate-panel {
+  width: 100%;
+  max-width: calc(var(--mq-u) * 720);
+  padding: calc(var(--mq-u) * 48);
+  border-radius: var(--mq-radius-24);
+  background: var(--mq-panel-bg);
+  border: 1px solid var(--mq-panel-border);
+  box-shadow: var(--mq-shadow-panel);
+  backdrop-filter: blur(var(--mq-blur-panel));
+  -webkit-backdrop-filter: blur(var(--mq-blur-panel));
+  display: flex;
+  flex-direction: column;
+  gap: var(--mq-space-3);
+  box-sizing: border-box;
+}
+
+.mq-key-gate-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 14);
+}
+
+.mq-key-gate-title {
+  margin: 0;
+  font-size: var(--mq-text-heading);
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--mq-white);
+}
+
+.mq-key-gate-why {
+  margin: 0;
+  font-size: var(--mq-text-body);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--mq-text-muted);
+}
+
+.mq-key-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 18);
+  margin-top: calc(var(--mq-u) * 8);
+}
+
+.mq-key-gate-form .mq-c7-field {
+  max-width: none;
+}
+
+.mq-key-gate-submit {
+  align-self: flex-start;
+  min-width: calc(var(--mq-u) * 200);
+}
+
+.mq-key-gate-where {
+  margin: calc(var(--mq-u) * 4) 0 0;
+  font-size: var(--mq-text-caption);
+  line-height: 1.45;
+  color: var(--mq-text-faint);
+}
+
+.mq-key-gate-url {
+  color: var(--mq-text-muted);
+  user-select: text;
+}
+
+.mq-key-gate-attribution {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mq-u) * 18);
+  padding-top: calc(var(--mq-u) * 20);
+  margin-top: calc(var(--mq-u) * 4);
+  border-top: 1px solid var(--mq-line);
+}
+
+.mq-key-gate-tmdb-logo {
+  height: calc(var(--mq-u) * 20);
+  width: auto;
+  flex-shrink: 0;
+}
+
+.mq-key-gate-notice {
+  margin: 0;
+  font-size: var(--mq-text-caption);
+  line-height: 1.4;
+  color: var(--mq-text-faint);
+}

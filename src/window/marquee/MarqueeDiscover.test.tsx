@@ -495,22 +495,6 @@ describe("Marquee Discover boundary contracts", () => {
     expect(actions().some((action) => action.type === "discover")).toBe(false);
   });
 
-  it("shows the no-TMDB-key state and opens Settings without asking Discover", () => {
-    const { actions, choose } = renderDiscover({
-      snapshot: {
-        ...BASE_SNAPSHOT,
-        protection: { ...BASE_SNAPSHOT.protection, tmdbHeld: false },
-      },
-    });
-
-    expect(screen.getByTestId("discover-no-key")).toBeInTheDocument();
-    expect(screen.getByText("Discover needs a TMDB key")).toBeInTheDocument();
-    expect(actions()).toEqual([]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
-    expect(choose).toHaveBeenCalledWith("settings");
-  });
-
   it("renders inline failure with Try again and retries the failed page", async () => {
     let calls = 0;
     const { actions } = renderDiscover({

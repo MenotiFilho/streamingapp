@@ -114,7 +114,7 @@ const BASE_SNAPSHOT: Snapshot = {
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: CINEMETA.id, catalog: { type: "movie", id: "top" } },
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
   devices: [],

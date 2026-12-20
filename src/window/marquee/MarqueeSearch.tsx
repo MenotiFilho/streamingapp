@@ -14,7 +14,6 @@ import {
   marqueeSearchPlan,
   searchCatalogRowNote,
   searchCatalogRowTitles,
-  searchNoCatalogsNote,
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../../core/marqueeSearch";
@@ -71,18 +70,19 @@ export function MarqueeSearch() {
   );
 
   const { draft, query: committed } = view;
-  const keyed = !preview && (snapshot?.protection.tmdbHeld ?? false);
 
   useEffect(() => {
     if (snapshot === null || committed === null) {
       return;
     }
-    const plan = marqueeSearchPlan(keyed, committed);
+    const plan = marqueeSearchPlan(committed);
     session.searchCatalogs.search(plan.catalogsQuery);
-    for (const feed of plan.tmdbFeeds) {
-      session.feeds.read(feed.key, feed.first, feed.next);
+    if (!preview) {
+      for (const feed of plan.tmdbFeeds) {
+        session.feeds.read(feed.key, feed.first, feed.next);
+      }
     }
-  }, [committed, keyed, session, snapshot]);
+  }, [committed, preview, session, snapshot]);
 
   const watchedFilmKeys = useMemo(() => {
     const set = new Set<string>();
@@ -112,10 +112,9 @@ export function MarqueeSearch() {
   const catalogFailure = answer?.failure ?? null;
   const catalogLoading =
     committed !== null && catalogAnswers.reading.has(committed);
-  const prompt = searchPromptCopy(keyed);
-  const noCatalogs = searchNoCatalogsNote(keyed);
+  const prompt = searchPromptCopy();
 
-  const plan = committed !== null ? marqueeSearchPlan(keyed, committed) : null;
+  const tmdbFeeds = committed !== null && !preview ? marqueeSearchPlan(committed).tmdbFeeds : [];
 
   return (
     <section
@@ -144,11 +143,7 @@ export function MarqueeSearch() {
           >
             <SearchField
               label="Search for a Title"
-              placeholder={
-                keyed
-                  ? "Search movies and series"
-                  : "Search Addons’ searchable Catalogs"
-              }
+              placeholder="Search movies and series"
               value={draft}
               onChange={setDraft}
             />
@@ -216,22 +211,11 @@ export function MarqueeSearch() {
                     );
                   })}
 
-                  {!catalogLoading &&
-                  !catalogFailure &&
-                  catalogRows?.length === 0 &&
-                  noCatalogs ? (
-                    <p
-                      className="mq-search-status mq-type-caption mq-text-faint"
-                      data-testid="search-no-answer"
-                    >
-                      {noCatalogs}
-                    </p>
-                  ) : null}
                 </div>
 
-                {plan && plan.tmdbFeeds.length > 0 ? (
+                {tmdbFeeds.length > 0 ? (
                   <div data-testid="search-tmdb">
-                    {plan.tmdbFeeds.map(({ kind }) => (
+                    {tmdbFeeds.map(({ kind }) => (
                       <TmdbSearchRow
                         key={kind}
                         kind={kind}

@@ -38,7 +38,7 @@ use crate::request::{
     CatalogRef, Extra, ResourceRequest, TitleRef, VideoRef, CATALOG, META, STREAM,
 };
 use crate::response::Answer;
-use crate::secret::{CredentialKind, SecretStore};
+use crate::secret::{CredentialKind, SecretStore, TmdbKey};
 use crate::stream::AddonStreams;
 use crate::stremio::StremioApi;
 use crate::title_cache::{CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource};
@@ -465,7 +465,6 @@ impl HostView {
             | ValidatedAction::RemoveAddon(_)
             | ValidatedAction::SetAddonEnabled { .. }
             | ValidatedAction::SetTmdbKey(_)
-            | ValidatedAction::ClearTmdbKey
             | ValidatedAction::SignInStremio(_)
             | ValidatedAction::SignOutStremio
             | ValidatedAction::PairDevice { .. }
@@ -1367,6 +1366,23 @@ impl HostView {
             details: true,
             status,
             next_episode,
+        }
+    }
+
+    /// Ask TMDB once whether it accepts a key being saved.
+    ///
+    /// A question's half of saving a key: it runs outside the change lock, so a
+    /// slow TMDB is a slow Save and not a slow Host (ADR-0022). Only a `401`
+    /// refuses; no answer, a timeout or a `5xx` says nothing about the key and
+    /// the save goes on. What TMDB answered is dropped here — a detail can
+    /// quote the URL the key rode in.
+    pub(crate) fn check_tmdb_key(&self, key: &TmdbKey) -> Result<(), ActionError> {
+        let credential = tmdb::Credential::parse(key.as_str());
+        let answer = self.fetch_tmdb(&tmdb::TmdbRequest::Configuration, &credential);
+        if tmdb::key_is_refused(&answer) {
+            Err(ActionError::TmdbKeyRefused)
+        } else {
+            Ok(())
         }
     }
 

@@ -5,7 +5,6 @@ import {
   marqueeSearchPlan,
   searchCatalogRowNote,
   searchCatalogRowTitles,
-  searchNoCatalogsNote,
   searchPromptCopy,
   searchTmdbRowNote,
 } from "./marqueeSearch";
@@ -25,21 +24,14 @@ function catalogRow(overrides: Partial<CatalogRow> = {}): CatalogRow {
 }
 
 describe("Marquee Search plan", () => {
-  test("queries Addons' searchable Catalogs and TMDB Movies + Series together when keyed", () => {
-    const plan = marqueeSearchPlan(true, "hunger games");
+  test("queries Addons' searchable Catalogs and TMDB Movies + Series together", () => {
+    const plan = marqueeSearchPlan("hunger games");
 
     expect(plan.catalogsQuery).toBe("hunger games");
     expect(plan.tmdbFeeds.map((feed) => feed.first)).toEqual([
       { type: "search", query: "hunger games", kind: "movie", page: 1 },
       { type: "search", query: "hunger games", kind: "series", page: 1 },
     ]);
-  });
-
-  test("queries only Addons' searchable Catalogs when no TMDB key is held", () => {
-    const plan = marqueeSearchPlan(false, "hunger games");
-
-    expect(plan.catalogsQuery).toBe("hunger games");
-    expect(plan.tmdbFeeds).toEqual([]);
   });
 });
 
@@ -77,13 +69,8 @@ describe("Marquee Search copy and row notes", () => {
     expect(searchTmdbRowNote(feed, "ready", "movie", "dune")).toBeNull();
   });
 
-  test("adapts prompt and empty-catalogs copy to whether TMDB is held", () => {
-    expect(searchPromptCopy(true).body).toContain("TMDB");
-    expect(searchPromptCopy(false).body).not.toContain("TMDB");
-    expect(searchNoCatalogsNote(true)).toBeNull();
-    expect(searchNoCatalogsNote(false)).toBe(
-      "No Addon offers a Catalog that can be searched.",
-    );
+  test("describes searching Addons' Catalogs and TMDB in the prompt", () => {
+    expect(searchPromptCopy().body).toContain("TMDB");
   });
 });
 

@@ -20,7 +20,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::action::{Action, ActionError};
+use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceSummary, DeviceToken};
@@ -123,6 +123,16 @@ impl HostDoor {
                 Err(error) => Err(error),
             }
         } else {
+            // A key being saved is asked of TMDB first, and that ask is a
+            // question's: it is made on a cloned view with the lock released,
+            // so only the keeping of the key is serialized (ADR-0022).
+            if let ValidatedAction::SetTmdbKey(key) = &validated {
+                let view = self.host.lock().expect(POISONED).view();
+                if let Err(error) = view.check_tmdb_key(key) {
+                    refused_log(claimed, started.elapsed(), error.kind());
+                    return Err(error);
+                }
+            }
             // A change is serialized, I/O included. Two changes must not
             // interleave into a state neither client asked for, and a change
             // never waits for a question because no question holds this lock.

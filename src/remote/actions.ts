@@ -32,7 +32,6 @@ export const REMOTE_ACTIONS = [
   "remove_addon",
   "set_addon_enabled",
   "set_tmdb_key",
-  "clear_tmdb_key",
   "sign_in_stremio",
   "sign_out_stremio",
   "pair_device",

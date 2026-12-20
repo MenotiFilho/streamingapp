@@ -292,19 +292,6 @@ describe("Marquee Search boundary contracts", () => {
     );
   });
 
-  it("queries only Addons' searchable Catalogs when no TMDB key is held, and renders Host-answered rows verbatim", async () => {
-    const { actions } = renderSearch({ snapshot: snapshotWith(false) });
-
-    fireEvent.change(screen.getByLabelText("Search for a Title"), {
-      target: { value: "hunger games" },
-    });
-    fireEvent.submit(screen.getByRole("search", { name: "Search" }));
-
-    expect(await screen.findByTestId("search-card-cinemeta-tt1392170")).toBeInTheDocument();
-    expect(actions()).toEqual([{ type: "search_catalogs", query: "hunger games" }]);
-    expect(screen.queryByTestId("search-tmdb")).not.toBeInTheDocument();
-  });
-
   it("ignores blank submits and offers retry when search_catalogs or a TMDB row fails", async () => {
     let catalogAttempt = 0;
     const { actions } = renderSearch({
@@ -396,7 +383,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("keeps a failing Catalog on its own row and searches again from it", async () => {
     const { actions } = renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: {
           snapshots: [],
@@ -429,7 +416,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("keeps a refused search's words in the field to correct", async () => {
     renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: null,
         error: { kind: "fetch", detail: "the Addon answered with status 503" },
@@ -469,7 +456,7 @@ describe("Marquee Search boundary contracts", () => {
 
   it("titles two Catalogs of one name by their kinds", async () => {
     renderSearch({
-      snapshot: snapshotWith(false),
+      snapshot: snapshotWith(true),
       ask: async () => ({
         response: {
           snapshots: [],
@@ -487,7 +474,9 @@ describe("Marquee Search boundary contracts", () => {
 
     await screen.findByTestId("search-card-cinemeta-tt1392170");
     expect(
-      screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
+      within(screen.getByTestId("search-catalogs"))
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
     ).toEqual(["Movies", "Series"]);
   });
 

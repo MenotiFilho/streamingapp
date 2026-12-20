@@ -525,6 +525,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   has an **Edit** mode with remove (red minus) and drag handles.
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
   cells, the Host's address and Pair.
+- **The TMDB key gate** follows the same quiet, single-panel form in both
+  clients when the Host holds no key (on the Remote, after pairing; never while
+  the first Snapshot is still pending): the mark, *Add your TMDB key*, a short
+  line saying why it is needed, the masked `TextField` (initial focus, keeping
+  the draft on refusal), the primary *Save key* button, the URL to create a key,
+  and the TMDB logo and attribution notice. Back, Escape, and gamepad B do
+  nothing; window chrome (fullscreen, close) stays live on the desktop. All
+  colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Remote devices** is a Settings leaf, not a seventh destination.
 - **The Pairing card** carries a QR code of the page's address, dark on a white
   tile in both clients: the one light surface, because cameras need it.

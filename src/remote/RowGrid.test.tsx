@@ -72,7 +72,7 @@ const CINEMETA: AddonManifest = {
 const SNAPSHOT: Snapshot = {
   ...NOTHING,
   addons: [CINEMETA],
-  protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
+  protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
 };
 
 function meta(id: string, name = id): MetaPreview {

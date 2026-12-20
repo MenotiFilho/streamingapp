@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useSyncExternalStore, type FormEvent } from "react";
 
 import { keyOf } from "../core/browse";
 import { blankFeed, feedMore, feedState } from "../core/discover";
@@ -8,7 +8,6 @@ import {
   marqueeSearchPlan,
   searchCatalogRowNote,
   searchCatalogRowTitles,
-  searchNoCatalogsNote,
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../core/marqueeSearch";
@@ -16,7 +15,7 @@ import type { NewLevel } from "../core/navigation";
 import { offersSeeAll } from "../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
 import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
-import { EMPTY_SEARCH_VIEW, type Session, type SessionState } from "../core/session";
+import type { Session, SessionState } from "../core/session";
 import { searchShownKey } from "../core/shownStore";
 import type { MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
@@ -35,8 +34,6 @@ export type SearchProps = {
 
 export function Search({ session, state, push }: SearchProps) {
   const snapshot = state.snapshot;
-  const credential = snapshot ? snapshot.protection.tmdbHeld : null;
-  const keyed = credential ?? false;
 
   const view = useSyncExternalStore(
     session.searchView.subscribe,
@@ -54,31 +51,20 @@ export function Search({ session, state, push }: SearchProps) {
   const { draft, query: committed } = view;
   const setDraft = (next: string) => session.searchView.set({ draft: next, query: committed });
 
-  const previous = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (credential === null) {
-      return;
-    }
-    if (previous.current !== null && previous.current !== credential) {
-      session.searchView.set(EMPTY_SEARCH_VIEW);
-    }
-    previous.current = credential;
-  }, [credential, session]);
-
   useEffect(() => {
     if (
       committed === null ||
-      credential === null ||
+      snapshot === null ||
       session.searchView.get().query !== committed
     ) {
       return;
     }
-    const plan = marqueeSearchPlan(credential, committed);
+    const plan = marqueeSearchPlan(committed);
     session.searchCatalogs.search(plan.catalogsQuery);
     for (const feed of plan.tmdbFeeds) {
       session.feeds.read(feed.key, feed.first, feed.next);
     }
-  }, [committed, credential, session]);
+  }, [committed, snapshot, session]);
 
   const watchedFilmKeys = useMemo(() => {
     const set = new Set<string>();
@@ -108,9 +94,8 @@ export function Search({ session, state, push }: SearchProps) {
   const catalogTitles = searchCatalogRowTitles(catalogRows ?? []);
   const catalogFailure = answer?.failure ?? null;
   const catalogLoading = committed !== null && catalogAnswers.reading.has(committed);
-  const prompt = searchPromptCopy(keyed);
-  const noCatalogs = searchNoCatalogsNote(keyed);
-  const plan = committed !== null ? marqueeSearchPlan(keyed, committed) : null;
+  const prompt = searchPromptCopy();
+  const plan = committed !== null ? marqueeSearchPlan(committed) : null;
 
   return (
     <section
@@ -134,11 +119,7 @@ export function Search({ session, state, push }: SearchProps) {
           >
             <SearchField
               label="Search for a Title"
-              placeholder={
-                keyed
-                  ? "Search movies and series"
-                  : "Search Addons’ searchable Catalogs"
-              }
+              placeholder="Search movies and series"
               value={draft}
               onChange={setDraft}
             />
@@ -256,12 +237,6 @@ export function Search({ session, state, push }: SearchProps) {
                   </section>
                 );
               })}
-
-              {!catalogLoading && !catalogFailure && catalogRows?.length === 0 && noCatalogs ? (
-                <p className="mq-remote-row-note" data-testid="search-no-answer">
-                  {noCatalogs}
-                </p>
-              ) : null}
 
               {plan?.tmdbFeeds.map(({ kind }) => (
                 <TmdbSearchRow

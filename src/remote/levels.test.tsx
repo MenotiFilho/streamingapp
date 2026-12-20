@@ -29,7 +29,7 @@ import {
 } from "./levels";
 import { playerSheetLevel } from "./playerSheets";
 import { CARD_NAME, COLLAPSE_LABEL, playerLevel } from "./playerScreen";
-import { clearTmdbLevel, preferenceSubLevel, settingsLevel } from "./settingsScreen";
+import { preferenceSubLevel, settingsLevel, signOutLevel } from "./settingsScreen";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -463,7 +463,7 @@ describe("the Remote's settings level", () => {
 describe("which levels are sheets over the screen under them", () => {
   test("a player plate and a confirm dialog are; screens are not", () => {
     expect(isSheetPayload(playerSheetLevel("speed", null).payload)).toBe(true);
-    expect(isSheetPayload(clearTmdbLevel().payload)).toBe(true);
+    expect(isSheetPayload(signOutLevel().payload)).toBe(true);
     expect(isSheetPayload(preferenceSubLevel("audio-languages").payload)).toBe(false);
     expect(isSheetPayload(settingsLevel(SETTINGS_CATEGORIES[1]!).payload)).toBe(false);
     expect(isSheetPayload({ kind: "player", title: null } as RemotePayload)).toBe(false);

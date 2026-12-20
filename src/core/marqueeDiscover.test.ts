@@ -8,7 +8,6 @@ import {
   discoverEmptyCopy,
   discoverGenreOptions,
   discoverGridBody,
-  discoverNoKeyCopy,
   discoverSortOptions,
   marqueeDiscoverFeedKey,
   marqueeDiscoverRead,
@@ -208,12 +207,7 @@ describe("Marquee Discover Actions and feed keys", () => {
     });
   });
 
-  test("provides the no-TMDB-key and empty copy", () => {
-    expect(discoverNoKeyCopy()).toEqual({
-      title: "Discover needs a TMDB key",
-      body: "Add your TMDB key in Settings → Credentials to browse TMDB’s catalogue here.",
-      actionLabel: "Open Settings",
-    });
+  test("provides the empty copy", () => {
     expect(
       discoverEmptyCopy({ id: "all", label: "All genres", tmdbId: null, previewName: null })
         .title,

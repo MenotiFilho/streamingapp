@@ -95,8 +95,8 @@ _Avoid_: pinned catalog, top shelf, hero row
 **Discover**:
 The one feed of Discovered Titles a client browses that is not an Addon's: the
 page TMDB offers, asked for by TMDB's own filters (type, genre, sort, page)
-rather than a Catalog's declared `extra`. It needs a TMDB Credential; with none
-it is a screen that says so rather than a hidden one.
+rather than a Catalog's declared `extra`. It requires a TMDB Credential; with
+none held, both clients open on the key gate before any destination.
 _Avoid_: TMDB catalog, discover catalog
 
 **Meta preview**:
