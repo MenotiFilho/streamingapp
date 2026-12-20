@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { markNavigation, markPointer } from "../../core/inputModality";
 import { FADE_FALLBACK } from "../../kit/motion";
@@ -328,10 +328,23 @@ describe("Marquee frame and collapsible rail", () => {
     act(() => home.focus());
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
 
-    fireEvent.mouseEnter(nav);
-    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+    // The rail's region is 120px wide shut; the pointer is tracked on the page.
+    const region = nav.closest<HTMLElement>("[data-region=rail]")!;
+    vi.spyOn(region, "getBoundingClientRect").mockReturnValue({ width: 120 } as DOMRect);
+    const moveTo = (clientX: number) =>
+      act(() => {
+        const move = new Event("pointermove", { bubbles: true });
+        Object.assign(move, { clientX, pointerType: "mouse" });
+        document.dispatchEvent(move);
+      });
 
-    fireEvent.mouseLeave(nav);
+    moveTo(250);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+    moveTo(60);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+    moveTo(250);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+    moveTo(500);
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
 
     act(() => markNavigation());
