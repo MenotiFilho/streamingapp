@@ -164,8 +164,8 @@ struct OpenedTitle {
 
 /// One Title as a read produced it, with the facts the cache decides on: where
 /// it came from, what TMDB said about the series' run and what it announced.
-struct KeptTitle {
-    title: Title,
+pub(crate) struct KeptTitle {
+    pub(crate) title: Title,
     source: TitleSource,
     status: Option<tmdb::SeriesStatus>,
     next_episode: Option<tmdb::NextEpisode>,
@@ -655,7 +655,7 @@ impl HostView {
     }
 
     /// Keep a whole-title link from an IMDb id to a TMDB record.
-    fn keep_tmdb_link(&self, kind: tmdb::Kind, imdb: String, id: tmdb::TmdbId) {
+    pub(crate) fn keep_tmdb_link(&self, kind: tmdb::Kind, imdb: String, id: tmdb::TmdbId) {
         self.title_links
             .lock()
             .expect("the title links are not poisoned")
@@ -810,7 +810,11 @@ impl HostView {
     }
 
     /// Ask TMDB's `/find` for an IMDb id of `kind`.
-    fn tmdb_find(&self, kind: tmdb::Kind, imdb: &str) -> Result<Option<tmdb::TmdbId>, ActionError> {
+    pub(crate) fn tmdb_find(
+        &self,
+        kind: tmdb::Kind,
+        imdb: &str,
+    ) -> Result<Option<tmdb::TmdbId>, ActionError> {
         let key = self
             .tmdb_credential()
             .ok_or(ActionError::NoTmdbCredential)?;
@@ -943,7 +947,12 @@ impl HostView {
 
     /// The cached copy of a Discovered Title, if one is held and still within
     /// TMDB's terms.
-    fn cached_for_tmdb(&self, id: tmdb::TmdbId, kind: tmdb::Kind, now: i64) -> Option<CachedTitle> {
+    pub(crate) fn cached_for_tmdb(
+        &self,
+        id: tmdb::TmdbId,
+        kind: tmdb::Kind,
+        now: i64,
+    ) -> Option<CachedTitle> {
         self.titles
             .lock()
             .expect("the Title cache is not poisoned")
@@ -963,7 +972,12 @@ impl HostView {
     ///
     /// A failed write is not a failed open: the answer is already in hand, and
     /// the cache is the part that outlives it (ADR-0038 §1).
-    fn keep_title(&self, read: &KeptTitle, replacing: Option<TitleKey>, now: i64) -> bool {
+    pub(crate) fn keep_title(
+        &self,
+        read: &KeptTitle,
+        replacing: Option<TitleKey>,
+        now: i64,
+    ) -> bool {
         let protection = self.protection();
         let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
         let before = crate::progress::continue_watching(&self.watch, cache.cached());
@@ -1292,7 +1306,7 @@ impl HostView {
     /// `cached` is the copy a stale open answered from, where it did: its
     /// Videos already carry the record's season numbering, so the first batch
     /// is built from them rather than the protocol's guess (#270).
-    fn read_discovered(
+    pub(crate) fn read_discovered(
         &self,
         id: tmdb::TmdbId,
         kind: tmdb::Kind,
@@ -1924,7 +1938,7 @@ impl HostView {
     /// The IMDb id TMDB keeps for a record: checked in the kept links first,
     /// then fetched from `/external_ids` and kept when TMDB answers (ADR-0020,
     /// ADR-0048).
-    fn tmdb_imdb(&self, kind: tmdb::Kind, id: tmdb::TmdbId) -> Option<String> {
+    pub(crate) fn tmdb_imdb(&self, kind: tmdb::Kind, id: tmdb::TmdbId) -> Option<String> {
         if let Some(imdb) = self.imdb_link_for(kind, id) {
             return Some(imdb);
         }

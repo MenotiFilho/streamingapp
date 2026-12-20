@@ -32,7 +32,7 @@ use crate::store::{Store, StoreError};
 use crate::stream::Stream;
 use crate::stremio::StremioApi;
 use crate::subtitles::{missing_languages, Admission, Subtitle, MAX_FALLBACK_SUBTITLES};
-use crate::sync::{merge, Merged, RemoteItem};
+use crate::sync::{is_account_safe, merge_for_account, respell_order, Merged, RemoteItem};
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, MAX_CACHED_TITLES, RUNNING_FRESH_MILLIS,
 };
@@ -578,7 +578,8 @@ impl Host {
             if tmdb::Kind::parse(r#type).is_none() {
                 continue;
             }
-            let probe = TitleProbe::new(None, r#type, item.id());
+            let probe_id = self.library_probe_id(r#type, item.id());
+            let probe = TitleProbe::new(None, r#type, &probe_id);
             let cached = {
                 let cache = self.titles.lock().expect("the Title cache is not poisoned");
                 crate::title_cache::newest_matching(cache.cached(), &probe).cloned()
@@ -1005,15 +1006,10 @@ impl Host {
             let Ok(item) = RemoteItem::parse(raw.clone()) else {
                 continue;
             };
-            let known = self
-                .state
-                .watch()
-                .iter()
-                .any(|entry| entry.title.id() == item.id());
-            if !known {
+            let Some(local_id) = self.local_title_for_remote(&item) else {
                 continue;
-            }
-            let merged = self.merged_title(item.id(), Some(&item));
+            };
+            let merged = self.merged_title(&local_id, item.id(), Some(&item));
             moved |= self.adopt(merged.local);
         }
 
@@ -1050,7 +1046,8 @@ impl Host {
             .filter(|item| !item.removed())
             .filter_map(|item| {
                 let r#type = item.r#type()?;
-                Some(TitleProbe::new(None, r#type, item.id()))
+                let probe_id = self.library_probe_id(r#type, item.id());
+                Some(TitleProbe::new(None, r#type, &probe_id))
             })
             .collect();
 
@@ -1107,39 +1104,144 @@ impl Host {
     /// comes in, and what the Host wrote later goes out. A Stremio that cannot
     /// answer, or refuses the write, is a sync that did not happen — the Host's
     /// own progress is already kept.
+    ///
+    /// Account items are keyed by IMDb (`tt...`) ids: a TMDB Title is mapped
+    /// through its kept link (or TMDB `/external_ids`), and a Title with no
+    /// `tt` id is skipped without error so no `tmdb:` id is ever pushed
+    /// (ADR-0016, ADR-0048).
     fn push_title(&mut self, title: &str) {
-        // Stremio accounts speak IMDb (`tt...`) ids; skip anything else until
-        // #416 maps TMDB ids back through the kept links.
-        if !tmdb::is_imdb_id(title) {
-            return;
-        }
         let Some((stremio, key)) = self.account() else {
             return;
         };
-        let ids = [title.to_owned()];
+        let Some(account_id) = self.account_id_for_title(title) else {
+            return;
+        };
+        let ids = [account_id.clone()];
         let Ok(items) = stremio.library(&key, Some(&ids)) else {
             return;
         };
         let remote = items
             .into_iter()
             .filter_map(|raw| RemoteItem::parse(raw).ok())
-            .find(|item| item.id() == title);
+            .find(|item| item.id() == account_id);
 
-        let merged = self.merged_title(title, remote.as_ref());
+        let merged = self.merged_title(title, &account_id, remote.as_ref());
         if self.adopt(merged.local) {
             self.revision += 1;
         }
         if let Some(item) = merged.remote {
-            let _ = stremio.put_library(&key, &[item.into_value()]);
+            if is_account_safe(&item) {
+                let _ = stremio.put_library(&key, &[item.into_value()]);
+            }
         }
+    }
+
+    /// Resolve the local Title id matching a pulled account item: through a
+    /// kept whole-title link first, then direct id match (legacy/unmapped), and
+    /// finally TMDB `/find` (reusing [`HostView::tmdb_find`] and
+    /// [`HostView::keep_tmdb_link`]) when an unlinked `tmdb:` Watch progress
+    /// entry of the same type exists.
+    fn local_title_for_remote(&mut self, item: &RemoteItem) -> Option<String> {
+        let item_type = item.r#type();
+        let item_id = item.id();
+
+        if let Some(r#type) = item_type {
+            let linked = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned")
+                .tmdb_for(r#type, item_id);
+            if let Some(tmdb_id) = linked {
+                let tmdb_spelling = tmdb::video_spelling(tmdb_id, None);
+                if self.state.watch().iter().any(|entry| {
+                    entry.title.r#type() == r#type && entry.title.id() == tmdb_spelling
+                }) {
+                    return Some(tmdb_spelling);
+                }
+            }
+        }
+
+        if self.state.watch().iter().any(|entry| {
+            entry.title.id() == item_id
+                && item_type.is_none_or(|r#type| entry.title.r#type() == r#type)
+        }) {
+            return Some(item_id.to_owned());
+        }
+
+        let r#type = item_type?;
+        let kind = tmdb::Kind::parse(r#type)?;
+        if crate::title_open::OpenIdKind::of(r#type, item_id) != crate::title_open::OpenIdKind::Imdb
+        {
+            return None;
+        }
+        let already_linked = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(r#type, item_id)
+            .is_some();
+        if already_linked || !self.has_unlinked_tmdb_watch(r#type) {
+            return None;
+        }
+        let tmdb_id = self.view().tmdb_find(kind, item_id).ok().flatten()?;
+        self.view()
+            .keep_tmdb_link(kind, item_id.to_owned(), tmdb_id);
+        let tmdb_spelling = tmdb::video_spelling(tmdb_id, None);
+        self.state
+            .watch()
+            .iter()
+            .any(|entry| entry.title.r#type() == r#type && entry.title.id() == tmdb_spelling)
+            .then_some(tmdb_spelling)
+    }
+
+    fn has_unlinked_tmdb_watch(&self, r#type: &str) -> bool {
+        let links = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned");
+        self.state.watch().iter().any(|entry| {
+            entry.title.r#type() == r#type
+                && entry
+                    .title
+                    .id()
+                    .strip_prefix("tmdb:")
+                    .and_then(tmdb::TmdbId::parse)
+                    .is_some_and(|tmdb_id| links.imdb_for_tmdb(r#type, tmdb_id).is_none())
+        })
+    }
+
+    fn library_probe_id(&self, r#type: &str, id: &str) -> String {
+        self.title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(r#type, id)
+            .map(|tmdb_id| tmdb::video_spelling(tmdb_id, None))
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    /// The IMDb (`tt...`) id under which a local Title is held in Stremio, or
+    /// `None` if it has no `tt` id.
+    fn account_id_for_title(&self, title: &str) -> Option<String> {
+        let r#type = self
+            .state
+            .watch()
+            .iter()
+            .find(|entry| entry.title.id() == title)
+            .map(|entry| entry.title.r#type())?;
+        if tmdb::is_imdb_id(title) {
+            return Some(title.to_owned());
+        }
+        let tmdb_id = title.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse)?;
+        let kind = tmdb::Kind::parse(r#type)?;
+        self.view().tmdb_imdb(kind, tmdb_id)
     }
 
     /// What merging a Title's entries with the account's item for it decides.
     ///
-    /// The Title's Videos are asked of the Addon that supplied it only when the
-    /// answer can matter — an episode is watched on one side or the other — so a
-    /// merge of plain positions is not a meta fetch per Title.
-    fn merged_title(&self, title: &str, remote: Option<&RemoteItem>) -> Merged {
+    /// The Title's Videos are read only when the answer can matter — an episode
+    /// is watched on one side or the other — so a merge of plain positions is
+    /// not a fetch per Title.
+    fn merged_title(&self, title: &str, account_id: &str, remote: Option<&RemoteItem>) -> Merged {
         let local: Vec<_> = self
             .state
             .watch()
@@ -1153,20 +1255,49 @@ impl Host {
 
         let matters = local.iter().any(|entry| entry.watched)
             || remote.is_some_and(|item| item.watched().is_some());
-        let order = matters.then(|| self.videos_of(&stub)).flatten();
+        let order = matters.then(|| self.videos_of(&stub, account_id)).flatten();
 
-        merge(&local, remote, order.as_deref(), self.clock.now_millis())
+        merge_for_account(
+            &local,
+            remote,
+            order.as_deref(),
+            account_id,
+            self.clock.now_millis(),
+        )
     }
 
-    /// The ids of a Title's Videos in its Addon's own order — what places an
-    /// episode in Stremio's watched bitfield — or nothing where the Addon is
-    /// gone or cannot say.
-    fn videos_of(&self, stub: &TitleStub) -> Option<Vec<String>> {
+    /// The ids of a Title's Videos in the account's spelling (`tt...:s:e`) —
+    /// what places an episode in Stremio's watched bitfield.
+    ///
+    /// For a TMDB Title, reads the TMDB Title cache (falling back to
+    /// [`HostView::read_discovered`]) and respells from each Video's
+    /// `(season, episode)`, with or without a source Addon (ADR-0048). For an
+    /// unmapped Title, asks its source Addon's `meta` where configured,
+    /// enabled, and answering.
+    fn videos_of(&self, stub: &TitleStub, account_id: &str) -> Option<Vec<String>> {
         if stub.r#type() == "movie" {
             return None;
         }
-        // A Discovered Title has no Addon to ask: none of its episodes is
-        // ordered by one (ADR-0020). A disabled Addon is not asked either.
+        if let Some(tmdb_id) = stub
+            .id()
+            .strip_prefix("tmdb:")
+            .and_then(tmdb::TmdbId::parse)
+        {
+            let kind = tmdb::Kind::parse(stub.r#type())?;
+            let now = self.clock.now_millis();
+            let view = self.view();
+            let videos = match view.cached_for_tmdb(tmdb_id, kind, now) {
+                Some(held) if !held.title.videos.is_empty() => held.title.videos,
+                _ => {
+                    let read = view.read_discovered(tmdb_id, kind, None).ok()?;
+                    view.keep_title(&read, None, now);
+                    read.title.videos
+                }
+            };
+            let order = respell_order(account_id, &videos);
+            return (!order.is_empty()).then_some(order);
+        }
+
         let addon = self
             .state
             .addon(stub.addon()?)
