@@ -207,7 +207,7 @@ collapsed strip and returns.
 
 **Back at a page's root** (#491, 2026-12-23). A Level, menu or dialog closes
 first, and a page takes its own step first (an open filter menu, a Settings pane
-going up to its section, an Addon being moved). With none left, Back moves focus
+going up to its section, an Addon being moved, which Back places). With none left, Back moves focus
 to the rail, on the open destination, and a second Back opens Home and goes into
 its content as choosing Home does. On the rail on Home it does nothing, and it
 never quits the app. Right from the rail still returns to the control the page

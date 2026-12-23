@@ -141,6 +141,11 @@ export function MarqueeAddons() {
       if (!movingAddon) {
         return false;
       }
+      // Back puts the row down where it is: each move is already made.
+      if (intent === "back") {
+        setMovingId(null);
+        return true;
+      }
       const action = addonMovingIntent(intent, {
         moving: true,
         canMoveUp: moveTarget(index, -1, currentAddons.length) !== null,
