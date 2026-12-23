@@ -4,6 +4,8 @@
   inset: 0;
   z-index: 40;
   background: var(--mq-scrim-dim);
+  /* A popover level lets the pointer through to the player; this one is a menu. */
+  pointer-events: auto;
 }
 
 .mq-card-menu-box {

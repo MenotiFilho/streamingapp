@@ -119,6 +119,13 @@ async function show(snapshot = SNAPSHOT) {
   return host;
 }
 
+/** A click as the mouse makes it: a layer that lets the pointer through gets none. */
+function clickThrough(target: HTMLElement) {
+  if (getComputedStyle(target).pointerEvents !== "none") {
+    fireEvent.click(target);
+  }
+}
+
 const changes = (sent: Action[]) =>
   sent.filter((action) => !["browse_catalog", "look_hint"].includes(action.type));
 
@@ -137,6 +144,22 @@ describe("the Continue watching card's menu", () => {
     ]);
     expect(item("Remove from Continue watching")).toHaveFocus();
     expect(changes(host.sent)).toEqual([]);
+  });
+
+  test("the mouse chooses from it, and a click beside it closes it", async () => {
+    const host = await show();
+    await openOn("tt2");
+    await screen.findByRole("menu");
+
+    clickThrough(item("Mark as watched"));
+
+    await waitFor(() => expect(changes(host.sent)).toHaveLength(1));
+    await waitFor(() => expect(menu()).toBeNull());
+
+    await openOn("tt1");
+    clickThrough((await screen.findByRole("menu")).closest<HTMLElement>(".mq-card-menu")!);
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(changes(host.sent)).toHaveLength(1);
   });
 
   test("the Menu key and Shift+F10 open it, and Escape closes it onto the card", async () => {
