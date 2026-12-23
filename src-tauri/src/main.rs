@@ -196,16 +196,30 @@ fn main() {
             }
 
             // On open, remote progress newer than the local record is merged in
-            // (#30). Runs in the background so a slow or unreachable Stremio
-            // never blocks the window opening.
-            let pull_handle = handle.clone();
+            // (#30). The same thread then runs the pushes and pulls that
+            // changes queue, so a slow or unreachable Stremio blocks neither
+            // the window nor any other client (#455).
+            let sync_handle = handle.clone();
             std::thread::spawn(move || {
-                if let Some(snapshot) = pull_handle.state::<ipc::HostHandle>().pull_remote() {
-                    tracing::info!(
-                        revision = snapshot.revision,
-                        "remote progress pulled into library"
-                    );
-                    ipc::publish(&pull_handle, &[snapshot]);
+                let publish = |snapshot: Option<host_core::Snapshot>| {
+                    if let Some(snapshot) = snapshot {
+                        tracing::info!(
+                            revision = snapshot.revision,
+                            "remote progress pulled into library"
+                        );
+                        ipc::publish(&sync_handle, &[snapshot]);
+                    }
+                };
+                publish(sync_handle.state::<ipc::HostHandle>().pull_remote());
+                loop {
+                    std::thread::sleep(BACKGROUND);
+                    loop {
+                        let synced = sync_handle.state::<ipc::HostHandle>().sync();
+                        publish(synced.snapshot);
+                        if synced.ran == 0 {
+                            break;
+                        }
+                    }
                 }
             });
 
@@ -254,8 +268,9 @@ fn main() {
         .expect("the Host cannot start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // What the Host did, not what it hoped: with no Stremio account
-                // signed in, `account` is false and nothing was pushed.
+                // What the Host did, not what it hoped: `account` is false with
+                // no Stremio account signed in, or when the pushes owed to it
+                // did not finish in the bounded wait (#455).
                 let account = app.state::<ipc::HostHandle>().shutdown();
                 tracing::info!(account, "the Host is exiting; the last position is saved");
             }
