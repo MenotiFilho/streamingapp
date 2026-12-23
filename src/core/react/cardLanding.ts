@@ -1,9 +1,10 @@
 import { landingKey } from "../cardMenu";
 
 /**
- * Where focus goes once `card` has left its place, decided before it leaves:
- * the neighbouring card of its `[data-card-list]`, else the last control above
- * that list still there. The answer is read after the row is redrawn.
+ * Where focus goes once an Action on `card` has redrawn its `[data-card-list]`:
+ * the Title's own card where it is still there (a series marked watched moves to
+ * its next episode), else its neighbour as the row stood before, else the last
+ * control above the list. The answer is read after the row is redrawn.
  */
 export function planCardLanding(card: HTMLElement): () => HTMLElement | null {
   const doc = card.ownerDocument;
@@ -12,10 +13,12 @@ export function planCardLanding(card: HTMLElement): () => HTMLElement | null {
     return () => null;
   }
   const cards = () => [...list.querySelectorAll<HTMLElement>("[data-card-key]")];
+  const own = card.dataset.cardKey ?? "";
   const neighbour = landingKey(
     cards().map((held) => held.dataset.cardKey ?? ""),
-    card.dataset.cardKey ?? "",
+    own,
   );
+  const named = (key: string | null) => cards().find((held) => held.dataset.cardKey === key);
   const above = [...doc.querySelectorAll<HTMLElement>("[data-focusable]:not(:disabled)")].filter(
     (control) =>
       !list.contains(control) &&
@@ -23,7 +26,8 @@ export function planCardLanding(card: HTMLElement): () => HTMLElement | null {
       !control.closest('[data-region="rail"], [data-kind="window"], [data-focus-shortcut]'),
   );
   return () =>
-    cards().find((held) => held.isConnected && held.dataset.cardKey === neighbour) ??
+    named(own) ??
+    named(neighbour) ??
     above.filter((control) => control.isConnected).pop() ??
     null;
 }

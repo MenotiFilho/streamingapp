@@ -46,10 +46,27 @@ const SNAPSHOT: Snapshot = {
   continueWatching: [entry("tt1", "One"), entry("tt2", "Two"), entry("tt3", "Three")],
 };
 
-/** A Host that drops the Title from the row when it is removed or marked. */
-function fakeHost() {
+const SERIES = entry("tt4", "Four");
+const WITH_SERIES: Snapshot = {
+  ...SNAPSHOT,
+  continueWatching: [
+    ...SNAPSHOT.continueWatching,
+    { ...SERIES, title: { ...SERIES.title, type: "series" } },
+  ],
+};
+
+/** The same Title's card once its episode is watched: its next one, first in the row. */
+function movedOn(held: ContinueEntry): ContinueEntry {
+  return { ...held, video: { ...held.video, id: `${held.title.id}:1:2` }, position: null, upNext: true };
+}
+
+/**
+ * A Host that drops the Title from the row when it is removed or marked, except
+ * a series marked watched, whose card moves on.
+ */
+function fakeHost(snapshot = SNAPSHOT) {
   const sent: Action[] = [];
-  let current = SNAPSHOT;
+  let current = snapshot;
   let publish: (event: { payload: Snapshot }) => void = () => {};
   const transport: Transport = {
     invoke: async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -59,12 +76,13 @@ function fakeHost() {
       const action = (args?.envelope as { action: Action }).action;
       sent.push(action);
       if (action.type === "remove_from_continue_watching" || action.type === "mark_watched") {
+        const marked = current.continueWatching.find((held) => held.title.id === action.title.id);
+        const rest = current.continueWatching.filter((held) => held !== marked);
+        const stays = action.type === "mark_watched" && marked?.title.type === "series";
         current = {
           ...current,
           revision: current.revision + 1,
-          continueWatching: current.continueWatching.filter(
-            (held) => held.title.id !== action.title.id,
-          ),
+          continueWatching: marked && stays ? [movedOn(marked), ...rest] : rest,
         };
         publish({ payload: current });
         return { snapshots: [current], answer: null } as T;
@@ -94,8 +112,8 @@ async function openOn(id: string) {
   return event;
 }
 
-async function show() {
-  const host = fakeHost();
+async function show(snapshot = SNAPSHOT) {
+  const host = fakeHost(snapshot);
   render(<MarqueeEntry client={host.client} />);
   await screen.findByTestId("resume-tt1");
   return host;
@@ -170,6 +188,15 @@ describe("the Continue watching card's menu", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Mark as watched" }));
 
     await waitFor(() => expect(card("tt2")).toHaveFocus());
+  });
+
+  test("a series marked watched keeps the focus on its card, now the next episode", async () => {
+    await show(WITH_SERIES);
+    await openOn("tt4");
+
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Mark as watched" }));
+
+    await waitFor(() => expect(card("tt4:1:2")).toHaveFocus());
   });
 
   test("Details opens the Title", async () => {
