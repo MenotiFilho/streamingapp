@@ -220,7 +220,7 @@ export function MarqueeStreamsScreen({
     if (arrived) {
       takeFocus(
         screen.current?.querySelector<HTMLElement>(".mq-streams-list button"),
-        screen.current?.querySelector(".mq-streams-back"),
+        screen.current?.querySelector(".mq-streams-back button"),
       );
     }
   }, [arrived]);
@@ -304,7 +304,8 @@ export function MarqueeStreamsScreen({
               className="mq-streams-group"
               data-testid={`streams-${group.addon}`}
               data-region={`streams:${group.addon}`}
-              data-kind="row"
+              // A column: Left leaves it for Back from any row.
+              data-kind="branch"
               data-label={addonName}
             >
               {showLabel ? <GroupLabel>{addonName}</GroupLabel> : null}
@@ -433,14 +434,10 @@ function MarqueeStreamsShell({
         <span className="mq-streams-dim" />
       </div>
 
-      <IconButton
-        className="mq-streams-back"
-        icon="arrow-left"
-        label="Back"
-        kind="glass"
-        size="sm"
-        onClick={onBack}
-      />
+      {/* The screen's own control, so Right leads into the panel. */}
+      <div className="mq-streams-back">
+        <IconButton icon="arrow-left" label="Back" kind="glass" size="sm" onClick={onBack} />
+      </div>
 
       <div className="mq-streams-subject">
         {logoSrc ? (
