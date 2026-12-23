@@ -370,6 +370,7 @@ function AnsweredTitleView({
               onClick={() => push(streamsLevelFor(title, chooseStream.video))}
             >
               {chooseStream.primary ? FIND_STREAMS : "Choose stream"}
+              {chooseStream.episode ? ` · ${chooseStream.episode}` : null}
             </PhoneButton>
           ) : null}
         </div>

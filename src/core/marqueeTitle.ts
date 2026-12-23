@@ -9,7 +9,7 @@
 
 import { progressOf } from "./library";
 import { theFilm } from "./stream";
-import { airsNote, type OpenablePreview, type TitlePreview } from "./title";
+import { airsNote, labelOf, type OpenablePreview, type TitlePreview } from "./title";
 import {
   titleAnchor,
   titleMainAction,
@@ -40,6 +40,8 @@ export type TitleChooseStreamAction = {
   video: Video;
   /** True when there is no Resume/Play primary CTA ahead of Choose stream. */
   primary: boolean;
+  /** `S1E1` where the control must name it: a series that was not started. */
+  episode: string | null;
 };
 
 export type TitleActionsModel = {
@@ -78,7 +80,12 @@ export function titleActionsModel(params: {
   return {
     main,
     chooseStream: chooseVideo
-      ? { video: chooseVideo, primary: main === null }
+      ? {
+          video: chooseVideo,
+          primary: main === null,
+          episode:
+            side.kind === "series" && anchor.video === null ? labelOf(chooseVideo) : null,
+        }
       : null,
     anchor,
     side,
@@ -158,6 +165,14 @@ export function episodeProgress(
     watched: false,
     progress: progressOf({ ...entry, upNext: false }),
   };
+}
+
+/**
+ * Whether a clamped text is cut, from its own measures. A pixel of difference is
+ * the browser's rounding.
+ */
+export function textIsCut(box: { scrollHeight: number; clientHeight: number }): boolean {
+  return box.scrollHeight - box.clientHeight > 1;
 }
 
 export type TitleFocusTarget = "episode" | "main" | "choose-stream" | "back";

@@ -126,7 +126,19 @@ function HeroCopy({
         )}
       </h2>
       {meta ? <MetaLine {...meta} className="mq-hero-meta" /> : null}
-      {synopsis ? <p className="mq-hero-synopsis">{synopsis}</p> : null}
+      {/* One that arrives after its title fades in; its place is its own, so nothing moves. */}
+      <AnimatePresence initial={false}>
+        {synopsis ? (
+          <motion.p
+            className="mq-hero-synopsis"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={fade()}
+          >
+            {synopsis}
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
     </motion.div>
   );
 }

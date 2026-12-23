@@ -118,7 +118,7 @@ function resumeOf(slide: HeroSlideItem, continueWatching: readonly ContinueEntry
  * - Catalog Poster rows, plus Host empty and error states.
  */
 export function MarqueeHome() {
-  const { snapshot, chosenDestination, choose, home, take, setBaseIntentHandler } =
+  const { snapshot, session, chosenDestination, choose, home, take, setBaseIntentHandler } =
     useShell();
   const { openTitle } = useTitleOpener();
   const openEntry = useContinueOpener();
@@ -127,6 +127,10 @@ export function MarqueeHome() {
   const look = useLookHints();
   const calm = useCalmMotion();
   const { rows, answered, paging, shown } = useSyncExternalStore(home.subscribe, home.getSnapshot);
+  const synopses = useSyncExternalStore(
+    session.heroSynopses.subscribe,
+    session.heroSynopses.getSnapshot,
+  );
 
   const root = useRef<HTMLElement | null>(null);
   const rowsScroll = useRef<HTMLDivElement | null>(null);
@@ -489,6 +493,14 @@ export function MarqueeHome() {
     target: focusTarget,
     continueWatching,
     rows: visibleRows,
+    found: synopses,
+  });
+
+  // Only the Title the rotating hero is on is asked for, never a row's card.
+  useEffect(() => {
+    if (slide && display?.mode === "rotating") {
+      session.heroSynopses.want(slide, display.synopsis);
+    }
   });
 
   const onHeroPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
