@@ -4,6 +4,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 
@@ -37,11 +38,18 @@ export type MarqueeFrameProps = {
   dock?: ReactNode;
 };
 
-function MarqueeScreenLayer({ children }: { children: ReactNode }) {
+function MarqueeScreenLayer({
+  destination,
+  children,
+}: {
+  destination: Destination;
+  children: ReactNode;
+}) {
   const [present, safeToRemove] = usePresence();
   return (
     <motion.div
       className="mq-screen-layer"
+      data-page={destination}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -74,7 +82,9 @@ function MarqueeScreenStack({
       data-label="the content"
     >
       <AnimatePresence initial={false}>
-        <MarqueeScreenLayer key={destination}>{children}</MarqueeScreenLayer>
+        <MarqueeScreenLayer key={destination} destination={destination}>
+          {children}
+        </MarqueeScreenLayer>
       </AnimatePresence>
     </div>
   );
@@ -238,7 +248,7 @@ export function MarqueeFrame({
     return base.current;
   };
 
-  useSpatialFocus({
+  const { enterPage } = useSpatialFocus({
     root: activeRoot,
     levelKey: `${top ? `level:${top.id}` : `base:${destination}`}${docked ? ":dock" : ""}`,
     onBack,
@@ -261,6 +271,79 @@ export function MarqueeFrame({
   useLayoutEffect(() => {
     restoreDestinationFocus();
   }, [restoreDestinationFocus]);
+
+  /** A destination chosen on the rail whose page has not taken focus yet. */
+  const entering = useRef<{ destination: Destination; item: Element } | null>(null);
+  const [entryRequest, setEntryRequest] = useState(0);
+
+  const chooseFromRail = useCallback(
+    (next: Destination) => {
+      const item = frame.current?.querySelector<HTMLElement>(
+        `[data-destination="${next}"][data-focusable]`,
+      );
+      // The chosen item holds focus until the page has something to take it.
+      focusAndReveal(item);
+      entering.current = item ? { destination: next, item } : null;
+      setEntryRequest((count) => count + 1);
+      onChooseDestination(next);
+    },
+    [onChooseDestination],
+  );
+
+  const enterRef = useRef(enterPage);
+  enterRef.current = enterPage;
+
+  // A page may still be reading its content: watch for it, and give up as soon
+  // as the person does something else, so nothing takes focus from them.
+  useLayoutEffect(() => {
+    const pending = entering.current;
+    const root = frame.current;
+    if (!pending || !root) {
+      return;
+    }
+    const observer = new MutationObserver(() => attempt());
+    const stop = () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", giveUp, true);
+    };
+    const giveUp = () => {
+      entering.current = null;
+      stop();
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== pending.item) {
+        giveUp();
+      }
+    };
+    const attempt = () => {
+      if (entering.current !== pending) {
+        return;
+      }
+      if (document.activeElement !== pending.item) {
+        giveUp();
+        return;
+      }
+      const page = root.querySelector<HTMLElement>(
+        `[data-page="${pending.destination}"]:not([inert])`,
+      );
+      if (page && enterRef.current(page)) {
+        giveUp();
+      }
+    };
+
+    attempt();
+    if (entering.current === pending) {
+      observer.observe(root, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["disabled", "inert"],
+      });
+      document.addEventListener("focusin", onFocusIn);
+      document.addEventListener("pointerdown", giveUp, true);
+    }
+    return stop;
+  }, [entryRequest]);
 
   const previousDocked = useRef(false);
   const previousTop = useRef<string | null>(null);
@@ -296,7 +379,7 @@ export function MarqueeFrame({
         inert={navInteractive ? undefined : true}
         aria-hidden={navInteractive ? undefined : true}
       >
-        <MarqueeNav active={destination} onChoose={onChooseDestination} />
+        <MarqueeNav active={destination} onChoose={chooseFromRail} />
       </div>
 
       <div

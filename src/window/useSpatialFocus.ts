@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import {
   DEFAULT_RULES,
   decideMove,
+  entryFocus,
   rehome,
   type Direction,
   type Focus,
@@ -284,6 +285,26 @@ export function useSpatialFocus({
     }
   };
 
+  /**
+   * Take focus into a destination's page (#447): the control its content was
+   * left on, else its first one. False while the page has nothing to focus.
+   */
+  const enterPage = (page: HTMLElement): boolean => {
+    const first = firstFocusable(page);
+    if (!first) {
+      return false;
+    }
+    // The memory is a scratch one, so a region still loading is not forgotten.
+    const { layout, elements } = readLevel(page, {});
+    const head = focusOf(first, elements);
+    // A screen mounted again holds new elements: then go by region and place.
+    const held = lastContent.current.get(keyRef.current) ?? null;
+    const at = held && (focusOf(held.element, elements) ?? held);
+    const landing = head && entryFocus(layout, at, head);
+    focusElement((landing && elements[landing.regionId]?.[landing.index]) || first);
+    return true;
+  };
+
   const move = (direction: Direction) => {
     const activeRoot = rootRef.current();
     if (!activeRoot) {
@@ -469,4 +490,6 @@ export function useSpatialFocus({
   }, []);
 
   useGamepad((intent) => runRef.current(intent));
+
+  return { enterPage };
 }

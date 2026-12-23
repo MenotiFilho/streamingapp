@@ -400,9 +400,12 @@ describe("the Marquee journey", () => {
       ["Addons", "addons-screen"],
       ["Settings", "settings-categories"],
     ] as const) {
-      const item = choose(name);
+      choose(name);
       expect(await screen.findByTestId(screenId)).toBeInTheDocument();
-      await waitFor(() => expect(item).toHaveFocus());
+      // The rail hands focus to the page (#447).
+      await waitFor(() =>
+        expect(screen.getByTestId(screenId).contains(document.activeElement)).toBe(true),
+      );
     }
 
     const part = screen.getByRole("button", { name: /Subtitle appearance/ });

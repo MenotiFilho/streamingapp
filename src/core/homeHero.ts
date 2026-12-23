@@ -85,6 +85,14 @@ export function railHeldByPointer(state: {
   return state.x < state.strip * (state.held ? RAIL_PANEL_RATIO : 1);
 }
 
+/**
+ * A click on a destination closes the rail under the pointer (#447). It stays
+ * closed until the pointer has left the collapsed strip, or the window.
+ */
+export function railDismissalStands(state: { x: number | null; strip: number }): boolean {
+  return state.x !== null && state.x >= 0 && state.x < state.strip;
+}
+
 /** Whether the nav rail is expanded right now. */
 export function railShouldExpand(state: {
   hovered: boolean;

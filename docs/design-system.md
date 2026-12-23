@@ -194,7 +194,16 @@ hero. The one thing hovering a row does is show its side arrows (§8). It opens
 the rail only from the rail's own collapsed strip (the 120px column), keeps it open while the pointer is over the open panel, and closes it
 when the pointer leaves the panel; a panel drawn under a resting pointer, or a
 pointer over content, never opens it, and hover holds nothing in navigation
-modality. When focus is shown, it follows three
+modality. A rail item under the pointer lightens (the lavender one takes a
+lavender ring).
+
+**Choosing a destination** closes the rail and takes focus into the page: the
+control it was left on, else its first one; choosing the destination already
+open does the same (#447). While the page has nothing to focus yet, the chosen
+item holds focus with the rail shut, and the content takes it on arrival unless
+the person moved or clicked first. A click closes the rail even while the
+pointer rests on it, and it opens again only after the pointer leaves the
+collapsed strip and returns. When focus is shown, it follows three
 rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
@@ -285,8 +294,8 @@ measurements below are its own.
   a lavender glyph on a lavender pill at 16%, and focus is a white circle. When
   focus enters it, it widens to 280px items with labels over a near-opaque panel,
   and dims the screen to 55%. A pointer on the 120px strip opens it too and the
-  open panel holds it until the pointer leaves; the strip passes clicks through to
-  the content. In navigation, Left from content lands on the item of the
+  open panel holds it until the pointer leaves or clicks a destination; the strip
+  passes clicks through to the content. In navigation, Left from content lands on the item of the
   destination being shown (`aria-current="page"`), not the nearest one; Right
   returns to where the content was left.
 - **Screen title**: the destination's name (44/800), with an optional subtitle

@@ -747,6 +747,19 @@ function findRail(layout: Layout): Region | null {
   return null;
 }
 
+/**
+ * Where a chosen destination's page takes focus (#447): where it was left, else
+ * `first`. A region that marks a current item is entered there.
+ */
+export function entryFocus(layout: Layout, held: Focus | null, first: Focus): Focus {
+  const base = held && layout.regions[held.regionId]?.itemRects.length ? held : first;
+  const region = layout.regions[base.regionId];
+  return {
+    regionId: base.regionId,
+    index: region?.current ?? clampIndex(base.index, region?.itemRects.length ?? 0),
+  };
+}
+
 /** Whether a region is programme content rather than frame furniture. */
 function isContent(region: Region): boolean {
   return region.kind !== "rail" && region.kind !== "window" && region.kind !== "dialog";

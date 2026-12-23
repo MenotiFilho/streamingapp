@@ -329,6 +329,18 @@ button.mq-nav-item {
   --mq-nav-label: var(--mq-white);
 }
 
+/* Under the pointer only; `:where` leaves every focus rule stronger. */
+:where(html:not([data-input="navigation"])) .mq-nav-item:hover {
+  --mq-nav-bg: var(--mq-row-focus);
+  --mq-nav-icon: var(--mq-white);
+  --mq-nav-label: var(--mq-white);
+}
+
+:where(html:not([data-input="navigation"])) .mq-nav-item:where([aria-current="page"]):hover {
+  --mq-nav-icon: var(--mq-accent);
+  box-shadow: inset 0 0 0 calc(var(--mq-u) * 2) var(--mq-accent);
+}
+
 html[data-input="navigation"] .mq-nav-item:focus,
 .mq-nav-item:focus-visible,
 .mq-nav-item[data-focused="true"] {

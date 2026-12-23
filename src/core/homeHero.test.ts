@@ -18,6 +18,7 @@ import {
   marqueeHeroSlides,
   marqueeHomeEmptyState,
   railOpensOn,
+  railDismissalStands,
   railHeldByPointer,
   railShouldExpand,
   shouldReturnToRotatingHero,
@@ -461,5 +462,13 @@ describe("Continue watching captions and empty states (ADR-0044 §2)", () => {
       body: "Enable an Addon with a Catalog, or add one in Addons.",
       action: "addons",
     });
+  });
+});
+
+describe("the rail a click closed (#447)", () => {
+  it("stays closed while the pointer rests on its strip, and no longer once it left", () => {
+    expect(railDismissalStands({ x: 60, strip: 120 })).toBe(true);
+    expect(railDismissalStands({ x: 120, strip: 120 })).toBe(false);
+    expect(railDismissalStands({ x: null, strip: 120 })).toBe(false);
   });
 });
