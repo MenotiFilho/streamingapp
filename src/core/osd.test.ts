@@ -455,18 +455,18 @@ describe("Marquee OSD decisions", () => {
     ]);
   });
 
-  test("walks the 4-stop vertical OSD ladder, skipping seek or picture when inactive", () => {
-    const live = { canSeek: true, canTransport: true };
+  test("walks the vertical OSD ladder, skipping an inactive seek and stopping at the controls", () => {
+    const live = { canSeek: true };
     expect(nextPlayerStop("picture", "up", live)).toBe("strip");
     expect(nextPlayerStop("strip", "up", live)).toBe("seek");
     expect(nextPlayerStop("seek", "up", live)).toBe("top");
     expect(nextPlayerStop("top", "up", live)).toBeNull();
     expect(nextPlayerStop("top", "down", live)).toBe("seek");
     expect(nextPlayerStop("seek", "down", live)).toBe("strip");
-    expect(nextPlayerStop("strip", "down", live)).toBe("picture");
+    expect(nextPlayerStop("strip", "down", live)).toBeNull();
     expect(nextPlayerStop("picture", "down", live)).toBeNull();
 
-    const opening = { canSeek: false, canTransport: false };
+    const opening = { canSeek: false };
     expect(nextPlayerStop("strip", "up", opening)).toBe("top");
     expect(nextPlayerStop("top", "down", opening)).toBe("strip");
     expect(nextPlayerStop("strip", "down", opening)).toBeNull();
