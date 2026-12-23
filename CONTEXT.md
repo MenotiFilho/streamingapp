@@ -91,7 +91,8 @@ _Avoid_: feed, list, collection
 **Featured catalog**:
 The one Catalog the owner has marked as the Host's featured feed — what a
 client's Home hero is drawn from, its first items in the Addon's own order. A
-preference of the Host's, not a client's: every client draws the same hero. While
+preference of the Host's, not a client's: every client draws from the same one. The
+window's hero shows a few Continue watching entries before them. While
 its Addon is disabled the preference is kept and no hero is published.
 _Avoid_: pinned catalog, top shelf, hero row
 

@@ -126,12 +126,16 @@ export function Home({ session, state, push, choose }: HomeProps) {
     () =>
       heroDisplayFor({
         mode: "rotating",
-        rotatingItem,
+        slide: rotatingItem && {
+          kind: "catalog",
+          addon: featured?.addon ?? "",
+          meta: rotatingItem,
+        },
         target: null,
         continueWatching: snapshot?.continueWatching ?? [],
         rows: visibleRows,
       }),
-    [rotatingItem, snapshot?.continueWatching, visibleRows],
+    [featured?.addon, rotatingItem, snapshot?.continueWatching, visibleRows],
   );
   const elapsed = featureProgress(programme);
 

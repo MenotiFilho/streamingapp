@@ -9,12 +9,17 @@
 
 import { keyOf, type Row } from "./browse";
 import { heroArt, type HeroSlide } from "./home";
+import { featureStep } from "./homeProgramme";
+import type { Intent } from "./input";
 import type { InputModality } from "./inputModality";
 import { entryMatchesTitle } from "./title";
 import type { Action, ContinueEntry, MetaPreview, Snapshot } from "./wire";
 
 /** How many Featured catalog items Marquee's rotating hero cycles through (`01.jpg`). */
 export const MARQUEE_HERO_SLIDES = 5;
+
+/** How many Continue watching entries the window's hero opens with, before the Featured ones. */
+export const HERO_CONTINUE_SLIDES = 3;
 
 /** How many items each Catalog rail on Marquee Home displays. */
 export const HOME_RAIL_ITEMS = 20;
@@ -26,6 +31,55 @@ export type MarqueeHeroMode = "rotating" | "following";
 export type HeroFocusTarget =
   | { kind: "continue"; entry: ContinueEntry }
   | { kind: "catalog"; addon: string; meta: MetaPreview };
+
+/** One title of the window's rotating hero. */
+export type HeroSlideItem = HeroFocusTarget;
+
+/** A slide's Title, whichever way it came to be one. */
+export function heroSlideTitle(slide: HeroSlideItem): { type: string; id: string } {
+  return slide.kind === "continue" ? slide.entry.title : slide.meta;
+}
+
+/**
+ * What the window's hero turns through (#512): Continue watching first, which the
+ * Host holds itself, so the hero is up before any Addon answers; then the
+ * Featured catalog. An entry without a backdrop would be the black it replaces.
+ */
+export function heroSlides(state: {
+  continueWatching: readonly ContinueEntry[];
+  /** The Featured catalog's row, null until its Addon answers. */
+  featured: Row | null;
+}): HeroSlideItem[] {
+  const entries = state.continueWatching
+    .filter((entry) => entry.title.background && (!entry.watched || entry.upNext))
+    .slice(0, HERO_CONTINUE_SLIDES);
+  const { featured } = state;
+  const metas = (featured?.metas ?? [])
+    .slice(0, MARQUEE_HERO_SLIDES)
+    .filter((meta) => !entries.some((entry) => entryMatchesTitle(entry, meta.type, meta.id)));
+  return [
+    ...entries.map((entry): HeroSlideItem => ({ kind: "continue", entry })),
+    ...metas.map((meta): HeroSlideItem => ({ kind: "catalog", addon: featured!.addon, meta })),
+  ];
+}
+
+/**
+ * The title a D-pad press on one of the hero's actions turns to: back from Watch
+ * now's left, on from Details' right. Null leaves the press to the focus engine,
+ * which is how Left on the first title still reaches the rail.
+ */
+export function heroPadStep(state: {
+  control: "watch" | "details";
+  intent: Intent;
+  index: number;
+  count: number;
+}): number | null {
+  const { control, intent, index, count } = state;
+  if (control === "watch" && intent === "left") {
+    return featureStep(index, count, -1);
+  }
+  return control === "details" && intent === "right" ? featureStep(index, count, 1) : null;
+}
 
 /** What happens to the following-focus target when focus lands somewhere on Home. */
 export type HeroFocusEvent =
@@ -280,72 +334,62 @@ function landscapePoster(meta: MetaPreview): string | null {
 /** Resolve the title, artwork, logo and facts the Hero renders. */
 export function heroDisplayFor(params: {
   mode: MarqueeHeroMode;
-  rotatingItem: MetaPreview | null;
+  /** The title the rotating hero is on. */
+  slide: HeroSlideItem | null;
   target: HeroFocusTarget | null;
   continueWatching: readonly ContinueEntry[];
   rows: readonly Row[];
 }): HeroDisplay | null {
-  const { mode, rotatingItem, target, continueWatching, rows } = params;
-
-  if (mode === "following" && target !== null) {
-    if (target.kind === "continue") {
-      const { entry } = target;
-      const matched = findMatchingMeta(entry.title.type, entry.title.id, rows);
-      return {
-        mode: "following",
-        titleKey: `continue:${entry.title.type}:${entry.title.id}`,
-        name: entry.title.name,
-        logo: entry.title.logo ?? null,
-        backdrop: entry.title.background ?? matched?.background ?? null,
-        poster: matched ? landscapePoster(matched) : null,
-        meta: matched
-          ? {
-              rating: matched.imdbRating,
-              year: matched.releaseInfo,
-              runtime: null,
-              genres: matched.genres,
-            }
-          : undefined,
-        synopsis: matched?.description ?? null,
-      };
-    }
-
-    const { addon, meta } = target;
-    return {
-      mode: "following",
-      titleKey: `catalog:${addon}:${meta.type}:${meta.id}`,
-      name: meta.name,
-      logo: findMatchingContinueLogo(meta.type, meta.id, continueWatching),
-      backdrop: meta.background ?? null,
-      poster: landscapePoster(meta),
-      meta: {
-        rating: meta.imdbRating,
-        year: meta.releaseInfo,
-        runtime: null,
-        genres: meta.genres,
-      },
-      synopsis: meta.description,
-    };
-  }
-
-  if (!rotatingItem) {
+  const { slide, target, continueWatching, rows } = params;
+  const mode = params.mode === "following" && target !== null ? "following" : "rotating";
+  const shown = mode === "following" ? target : slide;
+  if (!shown) {
     return null;
   }
 
+  if (shown.kind === "continue") {
+    const { entry } = shown;
+    const matched = findMatchingMeta(entry.title.type, entry.title.id, rows);
+    // The rotating hero says where the person left off; under focus the card does.
+    const left = mode === "rotating" ? wideCardNote(entry) : null;
+    return {
+      mode,
+      titleKey: `continue:${entry.title.type}:${entry.title.id}`,
+      name: entry.title.name,
+      logo: entry.title.logo ?? null,
+      backdrop: entry.title.background ?? matched?.background ?? null,
+      poster: matched ? landscapePoster(matched) : null,
+      meta:
+        matched || left
+          ? {
+              rating: matched?.imdbRating ?? null,
+              year: matched?.releaseInfo ?? null,
+              runtime: left,
+              genres: matched?.genres ?? [],
+            }
+          : undefined,
+      synopsis: matched?.description ?? null,
+    };
+  }
+
+  const { addon, meta } = shown;
   return {
-    mode: "rotating",
-    titleKey: `featured:${rotatingItem.type}:${rotatingItem.id}`,
-    name: rotatingItem.name,
-    logo: findMatchingContinueLogo(rotatingItem.type, rotatingItem.id, continueWatching),
-    backdrop: rotatingItem.background ?? null,
-    poster: landscapePoster(rotatingItem),
+    mode,
+    titleKey:
+      mode === "following"
+        ? `catalog:${addon}:${meta.type}:${meta.id}`
+        : `featured:${meta.type}:${meta.id}`,
+    name: meta.name,
+    logo: findMatchingContinueLogo(meta.type, meta.id, continueWatching),
+    backdrop: meta.background ?? null,
+    poster: landscapePoster(meta),
     meta: {
-      rating: rotatingItem.imdbRating,
-      year: rotatingItem.releaseInfo,
+      rating: meta.imdbRating,
+      year: meta.releaseInfo,
       runtime: null,
-      genres: rotatingItem.genres,
+      genres: meta.genres,
     },
-    synopsis: rotatingItem.description,
+    synopsis: meta.description,
   };
 }
 
@@ -363,22 +407,20 @@ export function heroWatchIntent(
   addon: string,
   continueWatching: readonly ContinueEntry[],
 ): HeroWatchIntent {
-  const match = continueWatching.find(
-    (entry) =>
-      entryMatchesTitle(entry, meta.type, meta.id) &&
-      !entry.watched &&
-      entry.position !== null,
-  );
-  if (match) {
-    return {
-      kind: "resume",
-      action: {
-        type: "resume",
-        video: { type: match.title.type, id: match.video.id },
-      },
-    };
-  }
-  return { kind: "open_title", addon, preview: meta };
+  const action = continueWatching
+    .filter((entry) => entryMatchesTitle(entry, meta.type, meta.id))
+    .map(resumeAction)
+    .find((each) => each !== null);
+  return action ? { kind: "resume", action } : { kind: "open_title", addon, preview: meta };
+}
+
+/** What resumes an entry where it was left, or null when it was not started. */
+export function resumeAction(
+  entry: ContinueEntry,
+): Extract<Action, { type: "resume" }> | null {
+  return entry.watched || entry.position === null
+    ? null
+    : { type: "resume", video: { type: entry.title.type, id: entry.video.id } };
 }
 
 /** Format a whole duration in Marquee's short caption style (`31 min`, `1 h 51 min`). */

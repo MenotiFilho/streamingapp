@@ -154,3 +154,21 @@ match. Window tests assert the decisions (ADR-0032): the genre mapping, the
 Feature's step/restart/pause decisions, which screens are fitted. A fitted
 screen is verified at the walkthrough's window size on Windows and at a phone
 viewport for the Remote.
+
+## Amendment (2026-12-23, #512): the window's hero opens on Continue watching
+
+The hero waited for the Featured catalog's Addon, and the top of Home was black
+until it answered. The window's hero now turns through up to three Continue
+watching entries first, which the Host holds itself, and then the Featured items.
+They join at the end, so the title on screen does not change under the person.
+The owner's preference still decides whether there is a hero at all: with no
+Featured catalog, or with its Addon disabled, there is none (ADR-0044 §2).
+
+The D-pad turns it from its two actions: Left on Watch now goes back, Right on
+Details goes on. A press does not go round, so Left on the first title still
+reaches the nav rail. The arrows for the mouse do go round, as the drag does.
+
+Rejected: **arrows at the sides of the picture**, as a row has (the left one would
+cover the title and its actions); **keeping the last run's Featured items** (it
+promises Titles the Addon may no longer offer). The served Remote keeps its hero
+as it was.
