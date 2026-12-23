@@ -106,6 +106,12 @@ name }` and is answered with `Answer::Paired { device, token }`.
   spec asks to be pure. Guessing is made unattractive where it happens: a
   connection that offers wrong codes is hung up on after five (`MAX_PAIRING_ATTEMPTS`
   in `host-wire`), so thirty bits are not found by asking.
+  (Amended 2026-12-23, #460.) **The Host counts too**, since a new connection
+  starts its five over: twenty wrong codes from anybody within ten minutes change
+  the code, publish it, and start the count over. There is no lockout, so the
+  owner pairs with the new code at once. The wire also holds at most 64
+  connections, 16 from one address (`host-wire/src/limits.rs`), and closes one
+  over that before spending a thread on it.
 - **A TTL is not rejected forever**: it is an addition to a pure rule, and the
   seam for it (`PairingCode` plus a clock) is already there.
 - **The code is for a connection that is not in yet.** A paired connection is

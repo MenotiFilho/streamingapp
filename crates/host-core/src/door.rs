@@ -310,6 +310,11 @@ impl HostDoor {
         self.host.lock().expect(POISONED).connected(device)
     }
 
+    /// Show another Pairing code (#460).
+    pub fn new_pairing_code(&self) -> Option<Snapshot> {
+        self.host.lock().expect(POISONED).new_pairing_code()
+    }
+
     /// The device a presented token belongs to, or nothing (#31).
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.host.lock().expect(POISONED).device(token)

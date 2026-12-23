@@ -367,6 +367,11 @@ impl State {
                 self.protection.stremio_held = false;
                 Persist::Nothing
             }
+            // Nothing stored: a code lasts no longer than the run.
+            Change::NewPairingCode(code) => {
+                self.pairing = code;
+                Persist::Nothing
+            }
             // A device the Host knows from here on, and the code it redeemed is
             // spent: the one the Host shows now is the one that came with the
             // change, so a code is worth exactly one pairing.
@@ -673,6 +678,8 @@ pub(crate) enum Change {
         backend: SecretBackend,
     },
     SignOutStremio,
+    /// Another Pairing code, without a pairing.
+    NewPairingCode(PairingCode),
     /// A device was paired, and the code it redeemed is spent: `next_code` is the
     /// one the Host shows from here on. Boxed because a `Device` is a name, an id
     /// and a digest and every other variant here is a word or two wide.

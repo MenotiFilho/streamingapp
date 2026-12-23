@@ -510,6 +510,20 @@ impl Host {
         self.state.device_for(token).map(|device| device.summary())
     }
 
+    /// Draw another Pairing code, answering the Snapshot that owes. Not an
+    /// Action: no client asks for it, the wire does when too many wrong codes
+    /// were offered (#460).
+    pub fn new_pairing_code(&mut self) -> Option<Snapshot> {
+        let change = Change::NewPairingCode(PairingCode::generate());
+        match self.commit(change, None) {
+            Ok(response) => response.snapshots.into_iter().next(),
+            Err(error) => {
+                tracing::warn!(%error, "could not change the Pairing code");
+                None
+            }
+        }
+    }
+
     /// The paired devices, for a caller that checks tokens without the Host.
     pub fn paired_devices(&self) -> PairedDevices {
         self.paired.clone()
