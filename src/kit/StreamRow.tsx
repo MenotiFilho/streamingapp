@@ -59,6 +59,8 @@ export function StreamRow({
       type="button"
       className="mq-pp mq-pp-stream"
       data-focusable
+      // What a long list counts to draw its next rows (`useDrawnStreams`).
+      data-grid-card
       data-focused={forcedFocus({ focused, disabled })}
       data-playing={playing ? "true" : undefined}
       data-opening={opening ? "true" : undefined}

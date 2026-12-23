@@ -1,3 +1,4 @@
+import { ROW_BATCH } from "../core/drawnRows";
 import {
   act,
   fireEvent,
@@ -522,6 +523,20 @@ describe("the Details sheet", () => {
 });
 
 describe("the Streams sheet", () => {
+  test("draws a long list's first batch only (#436)", async () => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ bottom: 100_000 } as DOMRect);
+    const streams = Array.from({ length: 200 }, (_, index) => stream(`${index}.mkv`));
+    const { sheet } = await mountSheet("streams", {
+      respond: streamsAnswer([{ addon: "torrentio", failure: null, streams }]),
+    });
+    await within(sheet).findByTestId("streams-torrentio");
+
+    expect(sheet.querySelectorAll("[data-grid-card]")).toHaveLength(ROW_BATCH);
+    rect.mockRestore();
+  });
+
   test("asks for the playing Video's Streams, and marks the one playing", async () => {
     const { host, sheet } = await mountSheet("streams", {
       respond: streamsAnswer(STREAMS),

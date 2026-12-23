@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { actionKey } from "../core/actionKey";
 import { answeredStreams } from "../core/answers";
@@ -20,6 +20,7 @@ import {
   marqueeSubtitleOptions,
   type MarqueeTrackOption,
 } from "../core/playerPanels";
+import { useDrawnStreams } from "../core/react/useDrawnStreams";
 import { usePlaybackView } from "../core/react/usePlaybackView";
 import type { Session, SessionState } from "../core/session";
 import { groupAnswerNote } from "../core/streamsList";
@@ -425,56 +426,89 @@ function StreamsSheet({
           {empty.body}
         </p>
       ) : (
-        lookup.groups.map((group) => {
-          const name = addonLabel(state.snapshot, group.addon);
-          const note = groupAnswerNote(group);
+        <SheetStreams
+          groups={lookup.groups}
+          list={videoId}
+          isPlaying={(addon, stream) =>
+            video !== null && isPlayingStream(playback, addon, video, stream)
+          }
+          render={(group) => {
+            const name = addonLabel(state.snapshot, group.addon);
+            const note = groupAnswerNote(group);
 
-          return (
-            <section
-              key={group.addon}
-              className="mq-remote-sheet-list"
-              aria-label={name}
-              data-testid={`streams-${group.addon}`}
-            >
-              <GroupLabel>{name}</GroupLabel>
-              {group.streams.map((stream, index) => {
-                const row = streamRowView(stream);
-                return (
-                  <PhoneStreamRow
-                    key={index}
-                    tier={row.tier === "4K" ? "4k" : "hd"}
-                    quality={row.tier ?? "HD"}
-                    name={row.name}
-                    details={
-                      [row.peers && `${row.peers} peers`, row.size, row.source]
-                        .filter(Boolean)
-                        .join(" · ") || null
-                    }
-                    marks={row.marks}
-                    playing={
-                      video !== null &&
-                      isPlayingStream(playback, group.addon, video, stream)
-                    }
-                    disabled={switching}
-                    onPlay={() => void choose(group.addon, stream)}
+            return (
+              <section
+                key={group.addon}
+                className="mq-remote-sheet-list"
+                aria-label={name}
+                data-testid={`streams-${group.addon}`}
+              >
+                <GroupLabel>{name}</GroupLabel>
+                {group.streams.map((stream, index) => {
+                  const row = streamRowView(stream);
+                  return (
+                    <PhoneStreamRow
+                      key={index}
+                      tier={row.tier === "4K" ? "4k" : "hd"}
+                      quality={row.tier ?? "HD"}
+                      name={row.name}
+                      details={
+                        [row.peers && `${row.peers} peers`, row.size, row.source]
+                          .filter(Boolean)
+                          .join(" · ") || null
+                      }
+                      marks={row.marks}
+                      playing={
+                        video !== null &&
+                        isPlayingStream(playback, group.addon, video, stream)
+                      }
+                      disabled={switching}
+                      onPlay={() => void choose(group.addon, stream)}
+                    />
+                  );
+                })}
+                {group.failure ? (
+                  <PhoneAddonNotice
+                    title={`${name} did not answer`}
+                    reason={explain(group.failure)}
+                    disabled={retrying.has(group.addon)}
+                    onRetry={() => void retry(group.addon)}
                   />
-                );
-              })}
-              {group.failure ? (
-                <PhoneAddonNotice
-                  title={`${name} did not answer`}
-                  reason={explain(group.failure)}
-                  disabled={retrying.has(group.addon)}
-                  onRetry={() => void retry(group.addon)}
-                />
-              ) : note ? (
-                <p className="mq-remote-sheet-note">{note}</p>
-              ) : null}
-            </section>
-          );
-        })
+                ) : note ? (
+                  <p className="mq-remote-sheet-note">{note}</p>
+                ) : null}
+              </section>
+            );
+          }}
+        />
       )}
     </>
+  );
+}
+
+/** The sheet's groups, drawn as far as the scroll has reached (#436). */
+function SheetStreams({
+  groups,
+  list,
+  isPlaying,
+  render,
+}: {
+  groups: AddonStreams[];
+  list: string | null;
+  isPlaying: (addon: string, stream: Stream) => boolean;
+  render: (group: AddonStreams) => ReactNode;
+}) {
+  const drawn = useDrawnStreams(groups, list, isPlaying);
+  return (
+    <div
+      ref={(node) => {
+        drawn.ref.current = node;
+      }}
+      // Laid out as the sheet lays out its own children.
+      className="mq-remote-sheet"
+    >
+      {drawn.groups.map(render)}
+    </div>
   );
 }
 

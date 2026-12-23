@@ -14,6 +14,7 @@ import {
   streamsPanelSubtitle,
   streamsSubjectParts,
 } from "../core/marqueeStreams";
+import { useDrawnStreams } from "../core/react/useDrawnStreams";
 import type { Session, SessionState } from "../core/session";
 import {
   playStreamAction,
@@ -142,9 +143,15 @@ export function StreamsScreen({
   const subjectSubtitle = subjectParts.filter(Boolean).join(" · ");
   const headerSubtitle = subjectSubtitle || countSubtitle;
   const empty = activeAddon === null ? streamsEmptyState(groups) : null;
+  const drawn = useDrawnStreams(visibleGroups, activeAddon, (addon, stream) =>
+    isPlayingStream(state.snapshot?.playback, addon, video, stream),
+  );
 
   return (
     <section
+      ref={(node) => {
+        drawn.ref.current = node;
+      }}
       className="mq-remote-streams"
       aria-label="Streams"
       data-testid="remote-streams-screen"
@@ -196,7 +203,8 @@ export function StreamsScreen({
               <EmptyState icon="film" title={empty.title} body={empty.body} />
             </div>
           ) : (
-            visibleGroups.map((group) => {
+            drawn.groups.map((group, place) => {
+              const total = visibleGroups[place]!.streams.length;
               const addonName = addonLabel(state.snapshot, group.addon);
               const note =
                 group.streams.length === 0 && !group.failure
@@ -236,6 +244,8 @@ export function StreamsScreen({
                             key={index}
                             className="mq-remote-stream-slot"
                             data-testid={`candidate-${group.addon}-${index}`}
+                            aria-posinset={index + 1}
+                            aria-setsize={total}
                           >
                             <PhoneStreamRow
                               tier={tierKind}

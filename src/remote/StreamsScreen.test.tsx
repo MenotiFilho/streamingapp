@@ -1,3 +1,4 @@
+import { ROW_BATCH } from "../core/drawnRows";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useSyncExternalStore } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -317,5 +318,31 @@ describe("a failed Addon", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("candidate-cinemeta-0")).toBeInTheDocument();
+  });
+});
+
+describe("a long list (#436)", () => {
+  test("draws a batch, and the next as the scroll reaches its end", async () => {
+    // jsdom lays nothing out: the last row is put below the fold, then in view.
+    let bottom = 100_000;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ bottom }) as DOMRect);
+    const streams = Array.from({ length: 200 }, (_, index) => ({
+      ...DIRECT,
+      filename: `${index}.mkv`,
+    }));
+    await mountAnswered([group("torrentio", streams)]);
+
+    expect(screen.getAllByTestId(/^candidate-/)).toHaveLength(ROW_BATCH);
+
+    bottom = 0;
+    act(() => {
+      fireEvent.scroll(window);
+    });
+    bottom = 100_000;
+
+    expect(screen.getAllByTestId(/^candidate-/).length).toBeGreaterThan(ROW_BATCH);
+    rect.mockRestore();
   });
 });

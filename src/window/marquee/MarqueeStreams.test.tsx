@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { useCallback, useState, type ReactNode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionKey } from "../../core/actionKey";
 import { HomeStore } from "../../core/homeStore";
+import { ROW_BATCH } from "../../core/drawnRows";
 import { NO_CANDIDATES } from "../../core/streamsList";
 import type { Action, AddonManifest, AddonStreams, Snapshot, Stream, Title } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type ShellContextValue } from "../context";
 import { quietSession } from "../session.testing";
+import { useSpatialFocus } from "../useSpatialFocus";
 import { MarqueeStreamsLoader, MarqueeStreamsScreen } from "./MarqueeStreams";
 
 let previousSkipAnimations: boolean | undefined;
@@ -556,11 +558,22 @@ describe("MarqueeStreamsLoader focus", () => {
 
   it("focuses the first Stream when the list arrives, past empty and failed groups", async () => {
     const { arrive } = loading();
-    screen.getByRole("button", { name: "Close" }).focus();
+    screen.getByRole("button", { name: "Back" }).focus();
 
     await arrive();
 
     expect(row("candidate-comet-0")).toHaveFocus();
+  });
+
+  it("keeps the same screen and panel when the list arrives", async () => {
+    const { arrive } = loading();
+    const before = [screen.getByTestId("streams"), screen.getByRole("dialog")];
+
+    await arrive();
+
+    expect(row("candidate-comet-0")).toBeInTheDocument();
+    expect(screen.getByTestId("streams")).toBe(before[0]);
+    expect(screen.getByRole("dialog")).toBe(before[1]);
   });
 
   it("does not take focus the person has moved elsewhere", async () => {
@@ -629,5 +642,117 @@ describe("MarqueeStreamsLoader focus", () => {
     await waitFor(() => expect(pressed).toBeEnabled());
     expect(pressed).toHaveFocus();
     expect(pressed).not.toHaveAttribute("data-opening");
+  });
+});
+
+describe("MarqueeStreamsScreen with a long list (#436)", () => {
+  const TOTAL = 1400;
+  const long = (addon: string, count: number): AddonStreams => ({
+    addon,
+    failure: null,
+    streams: Array.from({ length: count }, (_, index) => ({
+      ...DIRECT_HD,
+      filename: `${addon}-${index}.mkv`,
+    })),
+  });
+  const GROUPS = [long("torrentio", 900), long("comet", TOTAL - 900)];
+
+  // jsdom lays nothing out: the rows are stacked in the order they are drawn,
+  // far below the window's fold so only focus can reach the end of them.
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const [, addon, index] =
+        /^candidate-(\w+)-(\d+)$/.exec(this.parentElement?.getAttribute("data-testid") ?? "") ?? [];
+      const at = addon ? Number(index) + (addon === "comet" ? 900 : 0) : -1;
+      const y = at < 0 ? 100_000 : 2_000 + at * 100;
+      return { x: 0, y, top: y, left: 0, width: 800, height: 90, bottom: y + 90, right: 800 } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function Level({ value, onBack }: { value: ShellContextValue; onBack: () => void }) {
+    const root = useRef<HTMLDivElement>(null);
+    useSpatialFocus({ root: () => root.current, levelKey: "streams", onBack });
+    return (
+      <div ref={root}>
+        {withShell(
+          value,
+          <MarqueeStreamsScreen title={SERIES} video={SERIES.videos[0]!} groups={GROUPS} />,
+        )}
+      </div>
+    );
+  }
+
+  const list = () => document.querySelectorAll<HTMLElement>("[data-grid-card]");
+  const row = (testId: string) => within(screen.getByTestId(testId)).getByRole("button");
+
+  it("walks Down past the first batch to the last Stream", () => {
+    render(<Level value={harness().value} onBack={() => {}} />);
+    expect(list()).toHaveLength(ROW_BATCH);
+
+    // Each move measures every drawn row, so the walk is over a short list's
+    // worth of seams, from the last drawn row on, then jumps to the end.
+    for (let at = 0; at < ROW_BATCH * 2; at += 1) {
+      fireEvent.keyDown(document, { key: "ArrowDown" });
+    }
+    expect(row(`candidate-torrentio-${ROW_BATCH * 2}`)).toHaveFocus();
+
+    while (!screen.queryByTestId("candidate-comet-499")) {
+      act(() => list()[list().length - 1]!.focus());
+    }
+    act(() => row("candidate-comet-498").focus());
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(row("candidate-comet-499")).toHaveFocus();
+  }, 30_000);
+
+  it("hears Back as soon as the list is up, having drawn only a batch", () => {
+    const onBack = vi.fn();
+    render(<Level value={harness().value} onBack={onBack} />);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(list()).toHaveLength(ROW_BATCH);
+  });
+
+  it("draws the Stream playing with the first batch, and keeps it drawn after Stop", () => {
+    const playing = harness({
+      snapshot: {
+        ...SNAPSHOT,
+        playback: {
+          ...SNAPSHOT.playback,
+          state: "playing",
+          nowPlaying: {
+            video: { type: "series", id: SERIES.videos[0]!.id },
+            addon: "torrentio",
+            name: DIRECT_HD.name,
+            description: DIRECT_HD.description,
+            filename: "torrentio-899.mkv",
+            bingeGroup: null,
+          },
+        },
+      },
+    }).value;
+    const { rerender } = render(<Level value={playing} onBack={() => {}} />);
+    expect(row("candidate-torrentio-899")).toHaveAttribute("aria-current", "true");
+    act(() => row("candidate-torrentio-899").focus());
+
+    rerender(<Level value={harness().value} onBack={() => {}} />);
+
+    expect(row("candidate-torrentio-899")).toHaveFocus();
+  });
+
+  it("starts again from the top when the Addon filter changes, still saying the real count", () => {
+    render(<Level value={harness().value} onBack={() => {}} />);
+    act(() => list()[ROW_BATCH - 1]!.focus());
+    expect(list().length).toBeGreaterThan(ROW_BATCH);
+
+    fireEvent.click(screen.getByTestId("streams-filter-comet"));
+
+    expect(list()).toHaveLength(ROW_BATCH);
+    expect(screen.getByTestId("candidate-comet-0")).toHaveAttribute("aria-setsize", "500");
+    expect(screen.getByRole("dialog")).toHaveTextContent("500 from Comet");
   });
 });

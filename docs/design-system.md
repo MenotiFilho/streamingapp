@@ -410,6 +410,12 @@ reveal and the Tab key work as they always did.
 - **Panels**: the side panel (936×1032, radius 28) for Streams; the floating panel
   (840×540, radius 24) for the player's menus, in two columns split by a rule;
   the confirm card (640×300), whose focus starts on Cancel.
+- **Streams screen**: Back at the top left, where the Title's is, and the side
+  panel, which has no close of its own there. The screen stays as it is while the
+  Addons are asked: only what the panel holds changes when they answer.
+- **A long Stream list** (picker, player panel and Remote) draws 60 rows, and
+  60 more as focus or scroll nears the end. The Stream playing is drawn wherever
+  it stands, and the counts are always the whole list's.
 - **Row grid** (*See all*): a full-screen Level over the row's screen. Its head is
   Back, the row's name (as a Screen title) and where the row comes from (with the
   query, on Search). Under it, everything the row holds in the poster grid (wide
