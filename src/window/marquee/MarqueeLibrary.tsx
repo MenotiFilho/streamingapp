@@ -269,7 +269,7 @@ function LibraryRoom() {
             className="mq-poster-grid"
             data-testid="library-grid"
             data-region="library-grid"
-            data-kind="branch"
+            data-kind="grid"
             data-label="Library titles"
           >
             {filteredEntries.map((entry) => {

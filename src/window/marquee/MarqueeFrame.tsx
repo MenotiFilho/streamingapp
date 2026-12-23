@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  useContext,
 } from "react";
 
 import type { Intent } from "../../core/input";
@@ -26,6 +27,7 @@ import {
   levelPushed,
   levelRises,
 } from "./frame";
+import { ScreenCovered } from "../context";
 import { MarqueeNav } from "./MarqueeNav";
 
 export type MarqueeFrameProps = {
@@ -46,6 +48,7 @@ function MarqueeScreenLayer({
   children: ReactNode;
 }) {
   const [present, safeToRemove] = usePresence();
+  const covered = useContext(ScreenCovered);
   return (
     <motion.div
       className="mq-screen-layer"
@@ -62,7 +65,7 @@ function MarqueeScreenLayer({
         }
       }}
     >
-      {children}
+      <ScreenCovered.Provider value={covered || !present}>{children}</ScreenCovered.Provider>
     </motion.div>
   );
 }
@@ -393,7 +396,9 @@ export function MarqueeFrame({
         inert={levels.length > 0 ? true : undefined}
       >
         <main className="mq-stage">
-          <MarqueeScreenStack destination={destination}>{screen}</MarqueeScreenStack>
+          <ScreenCovered.Provider value={levels.length > 0}>
+            <MarqueeScreenStack destination={destination}>{screen}</MarqueeScreenStack>
+          </ScreenCovered.Provider>
         </main>
         {levels.length === 0 ? <WindowChrome /> : null}
       </div>

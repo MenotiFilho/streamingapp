@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useSyncExternalStore,
@@ -17,9 +18,10 @@ import {
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../../core/marqueeSearch";
+import { useSearchTyping } from "../../core/react/useSearchTyping";
 import { offersSeeAll } from "../../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
-import { queryOf, searchFeedKey, type SearchKind } from "../../core/search";
+import { searchFeedKey, type SearchKind } from "../../core/search";
 import { searchShownKey } from "../../core/shownStore";
 import { watchedFilmKeysOf } from "../../core/title";
 import type { CatalogRow, MetaPreview } from "../../core/wire";
@@ -28,7 +30,7 @@ import { EmptyState } from "../../kit/EmptyState";
 import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
 import { SearchField } from "../../kit/SearchField";
-import { useShell } from "../context";
+import { ScreenCovered, useShell } from "../context";
 import { usePreviewData } from "../rehearsal/previewData";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
 import { Carousel } from "../carousel/Carousel";
@@ -90,16 +92,11 @@ export function MarqueeSearch() {
     [snapshot?.watchProgress],
   );
 
-  const setDraft = (next: string) =>
-    session.searchView.set({ draft: next, query: committed });
+  useSearchTyping(session.searchTyping, useContext(ScreenCovered));
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const query = queryOf(draft);
-    if (query === null) {
-      return;
-    }
-    session.searchView.set({ draft, query });
+    session.searchTyping.submit();
   };
 
   const answer = committed === null ? null : catalogAnswers.answers.get(committed);
@@ -141,7 +138,8 @@ export function MarqueeSearch() {
               label="Search for a Title"
               placeholder="Search movies and series"
               value={draft}
-              onChange={setDraft}
+              onChange={session.searchTyping.type}
+              onCompose={session.searchTyping.compose}
             />
           </form>
 

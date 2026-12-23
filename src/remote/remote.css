@@ -57,6 +57,8 @@ body,
   --mq-leading-body: 20px;
   --mq-ph-home-inset: max(10px, env(safe-area-inset-bottom, 0px));
   min-height: 100dvh;
+  /* An Addon's address in a refusal is one long word. */
+  overflow-wrap: break-word;
   background: var(--mq-canvas);
   color: var(--mq-text);
 }
@@ -117,6 +119,40 @@ body,
   font-size: 12px;
   font-weight: 600;
   color: var(--mq-text-muted);
+}
+
+/* A one-column grid is as wide as the phone, never as wide as what it holds: an
+   automatic column grows to a fixed-width child (an empty state is 640) or to a
+   name that does not wrap, and takes the whole page past the screen. */
+.mq-remote-row,
+.mq-remote-wide-slot,
+.mq-remote-grid-body,
+.mq-remote-wide-grid,
+.mq-remote-gate,
+.mq-remote-search-results,
+.mq-remote-title-hero-copy,
+.mq-remote-title-body,
+.mq-remote-title-actions,
+.mq-remote-title-empty-series,
+.mq-remote-title-episodes,
+.mq-remote-episodes-list,
+.mq-remote-streams,
+.mq-remote-streams-body,
+.mq-remote-streams-group,
+.mq-remote-streams-list,
+.mq-remote-stream-slot,
+.mq-remote-addons-list,
+.mq-remote-addon-card,
+.mq-remote-follow-card,
+.mq-remote-root .mq-c7-confirm {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A centred item is as wide as its longest word unless it is told otherwise. */
+.mq-remote-title-hero-copy > *,
+.mq-remote-root .mq-c7-empty-title,
+.mq-remote-root .mq-c7-pairing-fallback {
+  max-width: 100%;
 }
 
 .mq-remote-dock {
@@ -1340,6 +1376,21 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* A Featured catalog names its Addon too: a long one wraps inside its chip. */
+.mq-remote-sub-chips > button.mq-chip {
+  max-width: 100%;
+  height: auto;
+  min-height: 46px;
+  padding-block: 8px;
+  border-radius: 23px;
+  text-align: left;
+  white-space: normal;
+}
+
+.mq-remote-sub-chips .mq-chip-label {
+  min-width: 0;
 }
 
 .mq-remote-device-row {

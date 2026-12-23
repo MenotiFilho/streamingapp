@@ -104,3 +104,13 @@ navigation, a move that crosses from content into a rail lands on the rail's
 current item (`aria-current="page"`, read as `Region.current`) by whichever path
 found it, and keeps the geometric landing when no item is marked. The rail's own
 vertical steps and Right from the rail are unchanged.
+
+## Amendment (#435, 2026-12-23): a grid's lines wrap by a rule of their own
+
+§2 says a grid's lines keep their wrap between lines. The engine had no such
+rule: the poster grids were branches, and Right from the last column crossed to
+the closest control in the level, the window's full screen button. A poster grid
+(Discover, Library, *See all*) is now a region of kind `grid`. Right takes the
+next card in reading order, so it goes from a line's last column to the next
+line's first card. On the grid's last card it stays, also while the next page is
+being read. Left, Up and Down are unchanged, and so is the wall of a `row`.

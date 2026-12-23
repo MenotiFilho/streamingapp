@@ -18,26 +18,36 @@
 //!
 //! ## Finished is a moment, not a state
 //!
-//! A Video counts as watched when playback reaches its end *or* stops within
-//! [`FINISHED_TAIL`] seconds of it. That is deliberate: a Stream that is killed
-//! at the credits, or that ends just before mpv would say so, is finished by any
-//! account, and an entry that stayed "partly watched" at 99.8% would offer a
-//! resume point two seconds from the end. The tail is a named constant so the
-//! rule has one place, and a test at its boundary.
+//! A Video counts as watched when playback reaches its end *or* stops inside
+//! its tail: from the last chapter where that is plausibly the credits, and
+//! otherwise in the last [`FINISHED_FRACTION`] of it ([`finished`]). Credits
+//! last minutes, and a film left in them is finished by any account. Autoplay is
+//! another question: it counts down only once the Stream has ended.
 
 use serde::{Deserialize, Serialize};
 
 use crate::addon::{AddonId, MAX_STRING_LEN};
 use crate::meta::{next_video, Video};
+use crate::playback::Chapter;
 use crate::request::{TitleRef, VideoRef};
 use crate::title_cache::{CachedTitle, TitleProbe};
 
-/// How near a Stream's end counts as having watched it, in seconds.
-///
-/// The last of a Stream, not a fraction of it: a person who stops in the credits
-/// has watched the thing, and the tail is short enough that "partly watched"
-/// still means what it says.
-pub const FINISHED_TAIL: f64 = 30.0;
+/// The least of a Stream's end that counts as finishing it, in seconds: a
+/// Stream killed just before mpv would say it ended has been watched.
+pub const FINISHED_MIN_TAIL: f64 = 30.0;
+
+/// The most, in seconds: long credits run about ten minutes, and further out
+/// than that a very long film still has story to resume.
+pub const FINISHED_MAX_TAIL: f64 = 600.0;
+
+/// The share of a Stream taken as its tail when no chapter says where the
+/// credits start: about a minute of a 22-minute episode, six of a two-hour film.
+pub const FINISHED_FRACTION: f64 = 0.05;
+
+/// A last chapter is plausibly the credits only if it starts within this share
+/// of the Stream's end: wide enough for a film's credits, too narrow for the
+/// last act.
+pub const CREDITS_WINDOW: f64 = 0.10;
 
 /// How far playback must move before the stored position is rewritten.
 ///
@@ -179,8 +189,7 @@ pub struct WatchProgress {
     pub position: Option<f64>,
     /// How long the Stream is, where the Stream said — a live Stream does not.
     pub duration: Option<f64>,
-    /// Whether the Video counts as watched: at its end, or within
-    /// [`FINISHED_TAIL`] of it.
+    /// Whether the Video counts as watched ([`finished`]).
     pub watched: bool,
     /// The Addon whose Stream was playing this Video, where one played it.
     ///
@@ -226,13 +235,19 @@ impl WatchProgress {
     /// The same entry with where playback is now, as the Host's own record has
     /// it. A duration the Host does not know yet leaves the one that was known;
     /// `watched` never goes back on its own — only a fresh start unmarks it.
-    pub fn playing(&self, position: Option<f64>, duration: Option<f64>, at: i64) -> Self {
+    pub fn playing(
+        &self,
+        position: Option<f64>,
+        duration: Option<f64>,
+        chapters: &[Chapter],
+        at: i64,
+    ) -> Self {
         let position = position.or(self.position);
         let duration = duration.or(self.duration);
         let watched = self.watched
             || position
                 .zip(duration)
-                .is_some_and(|(at, of)| finished(at, of));
+                .is_some_and(|(at, of)| finished(at, of, chapters));
 
         Self {
             video: self.video.clone(),
@@ -288,9 +303,18 @@ impl WatchProgress {
     }
 }
 
-/// Whether a Stream at `position` of `duration` has been watched.
-pub fn finished(position: f64, duration: f64) -> bool {
-    duration > 0.0 && position + FINISHED_TAIL >= duration
+/// Whether a Stream at `position` of `duration`, marked into `chapters`, has
+/// been watched. An empty list is a Stream whose chapters nobody knows.
+pub fn finished(position: f64, duration: f64, chapters: &[Chapter]) -> bool {
+    // A lone chapter is the whole Stream, whatever it is called.
+    let credits = match chapters {
+        [_, .., last] => Some(last.time)
+            .filter(|&start| start >= duration * (1.0 - CREDITS_WINDOW) && start < duration),
+        _ => None,
+    };
+    let tail = credits.map_or(duration * FINISHED_FRACTION, |start| duration - start);
+
+    duration > 0.0 && position + tail.clamp(FINISHED_MIN_TAIL, FINISHED_MAX_TAIL) >= duration
 }
 
 /// Whether a Title's card has left the row because there is nothing after the
@@ -333,8 +357,7 @@ pub struct ResumeEntry {
     pub position: Option<f64>,
     /// How long the Stream is, where it said.
     pub duration: Option<f64>,
-    /// Whether the Video counts as watched: at its end, or within
-    /// [`FINISHED_TAIL`] of it.
+    /// Whether the Video counts as watched ([`finished`]).
     pub watched: bool,
     /// Other whole-title ids linked to this entry's Title (for example, `tt...`
     /// for a `tmdb:<id>` entry, or `tmdb:<id>` for a legacy entry awaiting #418).
@@ -362,8 +385,7 @@ pub struct ContinueEntry {
     pub position: Option<f64>,
     /// How long the card's Video is, where it said.
     pub duration: Option<f64>,
-    /// Whether the card's Video counts as watched: at its end, or within
-    /// [`FINISHED_TAIL`] of it.
+    /// Whether the card's Video counts as watched ([`finished`]).
     pub watched: bool,
     /// Whether the card's Video is the Title's Up next rather than the Video it
     /// played last. An Up next has no progress of its own unless it was already
@@ -756,19 +778,69 @@ mod tests {
         );
     }
 
+    /// A container's chapters, by where each starts.
+    fn chapters(starts: &[f64]) -> Vec<Chapter> {
+        starts
+            .iter()
+            .enumerate()
+            .map(|(index, &time)| Chapter {
+                index,
+                title: None,
+                time,
+            })
+            .collect()
+    }
+
+    /// Watched from `from` to the end, and not a second earlier.
+    #[track_caller]
+    fn watched_from(from: f64, duration: f64, marks: &[Chapter]) {
+        assert!(finished(duration, duration, marks), "the end is finished");
+        assert!(finished(from, duration, marks), "watched from {from}");
+        assert!(
+            !finished(from - 1.0, duration, marks),
+            "a second before {from} is a resume point"
+        );
+        assert!(!finished(duration / 2.0, duration, marks), "halfway");
+    }
+
     #[test]
-    fn a_stream_at_its_end_or_within_the_last_moments_of_it_is_watched() {
-        assert!(finished(2820.0, 2820.0), "the end is finished");
-        assert!(finished(2790.0, 2820.0), "the last thirty seconds are");
-        assert!(
-            !finished(2789.0, 2820.0),
-            "a second earlier is a resume point, not a finished Video"
-        );
-        assert!(
-            !finished(0.0, 0.0),
-            "a Stream with no stated length is not finished"
-        );
-        assert!(!finished(600.0, 3600.0));
+    fn without_chapters_a_stream_is_watched_in_its_last_twentieth_within_bounds() {
+        // Ten minutes: a twentieth is the thirty-second floor.
+        watched_from(570.0, 600.0, &[]);
+        // Under it, the floor holds.
+        watched_from(270.0, 300.0, &[]);
+        watched_from(1_254.0, 1_320.0, &[]);
+        watched_from(6_840.0, 7_200.0, &[]);
+        // Four hours: a twentieth is twelve minutes, and ten is the most.
+        watched_from(13_800.0, 14_400.0, &[]);
+    }
+
+    #[test]
+    fn a_last_chapter_that_is_plausibly_the_credits_marks_where_watching_ends() {
+        watched_from(545.0, 600.0, &chapters(&[0.0, 300.0, 545.0]));
+        watched_from(1_230.0, 1_320.0, &chapters(&[0.0, 90.0, 1_230.0]));
+        watched_from(6_720.0, 7_200.0, &chapters(&[0.0, 3_600.0, 6_720.0]));
+        // Credits that start after the last twentieth has begun are believed.
+        watched_from(7_000.0, 7_200.0, &chapters(&[0.0, 7_000.0]));
+        // Fifteen minutes of credits are cut to the ten-minute bound.
+        watched_from(13_800.0, 14_400.0, &chapters(&[0.0, 13_500.0]));
+        // A closing card shorter than the floor does not shorten it.
+        watched_from(1_290.0, 1_320.0, &chapters(&[0.0, 1_310.0]));
+    }
+
+    #[test]
+    fn a_chapter_that_is_not_plausibly_the_credits_is_not_read() {
+        // The only chapter.
+        watched_from(6_840.0, 7_200.0, &chapters(&[6_600.0]));
+        // Starts before the final tenth: a scene, not the credits.
+        watched_from(6_840.0, 7_200.0, &chapters(&[0.0, 6_000.0]));
+        // Starts past the end: a marker the container got wrong.
+        watched_from(6_840.0, 7_200.0, &chapters(&[0.0, 7_300.0]));
+    }
+
+    #[test]
+    fn a_stream_with_no_stated_length_is_not_finished() {
+        assert!(!finished(0.0, 0.0, &[]));
     }
 
     #[test]
@@ -802,11 +874,11 @@ mod tests {
     fn playing_moves_the_position_forward_and_finishes_at_the_end() {
         let entry = progress();
 
-        let moved = entry.playing(Some(900.0), Some(2820.0), 2_000);
+        let moved = entry.playing(Some(900.0), Some(2820.0), &[], 2_000);
         assert_eq!(moved.position, Some(900.0));
         assert!(!moved.watched);
 
-        let done = entry.playing(Some(2810.0), Some(2820.0), 3_000);
+        let done = entry.playing(Some(2810.0), Some(2820.0), &[], 3_000);
         assert!(done.watched);
         assert_eq!(done.updated_at, 3_000);
     }
@@ -815,7 +887,7 @@ mod tests {
     fn a_duration_the_host_does_not_know_yet_does_not_erase_the_one_it_had() {
         let entry = progress();
 
-        let moved = entry.playing(Some(500.0), None, 2_000);
+        let moved = entry.playing(Some(500.0), None, &[], 2_000);
 
         assert_eq!(moved.duration, Some(2820.0));
     }
@@ -826,19 +898,19 @@ mod tests {
 
         assert!(
             !stored
-                .playing(Some(403.0), Some(2820.0), 1_250)
+                .playing(Some(403.0), Some(2820.0), &[], 1_250)
                 .worth_writing(&stored),
             "a quarter of a second is not a resume point"
         );
         assert!(
             stored
-                .playing(Some(408.0), Some(2820.0), 1_250)
+                .playing(Some(408.0), Some(2820.0), &[], 1_250)
                 .worth_writing(&stored),
             "five seconds is"
         );
         assert!(
             stored
-                .playing(Some(2810.0), Some(2820.0), 1_250)
+                .playing(Some(2810.0), Some(2820.0), &[], 1_250)
                 .worth_writing(&stored),
             "finishing is worth a write however little the position moved"
         );
@@ -849,7 +921,7 @@ mod tests {
         };
         assert!(
             unknown_length
-                .playing(Some(12.0), Some(2820.0), 1_250)
+                .playing(Some(12.0), Some(2820.0), &[], 1_250)
                 .worth_writing(&unknown_length),
             "the duration arriving for the first time is worth a write"
         );

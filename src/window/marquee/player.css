@@ -410,11 +410,27 @@ html[data-input="pointer"]
 }
 
 /* Episodes (`08e.jpg`) */
+/* One line that scrolls beside the title: wrapped, a long series' seasons took
+   the whole panel and left its episodes no room. */
+.mq-pp-column-actions:has(.mq-panel-seasons),
+.mq-carousel:has(> .mq-panel-seasons) {
+  min-width: 0;
+}
+
+.mq-pp-column-head:has(.mq-panel-seasons) > .mq-pp-column-title {
+  flex: none;
+}
+
 .mq-panel-seasons {
   display: flex;
   align-items: center;
   gap: calc(var(--mq-u) * 10);
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mq-panel-seasons::-webkit-scrollbar {
+  display: none;
 }
 
 .mq-panel-col-region--episodes {

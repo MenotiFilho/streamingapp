@@ -42,6 +42,7 @@ fn sign_in(host: &mut Host) {
         "password": "hunter2"
     })))
     .expect("signing in");
+    host.sync();
 }
 
 fn read(host: &mut Host) -> Library {

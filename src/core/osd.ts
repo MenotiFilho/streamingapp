@@ -384,13 +384,16 @@ export type MarqueePlayerStop = "top" | "seek" | "strip" | "picture";
 
 /**
  * Next vertical stop in Marquee's player ladder, skipping `seek` when the
- * timeline cannot be scrubbed and refusing `picture` when transport is inactive.
+ * timeline cannot be scrubbed. The controls are the last row: Down from them is
+ * a wall, because the picture draws no focus and a move there would lose it.
+ * From the picture, where focus rests while the OSD is hidden, both directions
+ * enter the controls.
  */
 export function nextPlayerStop(
   current: MarqueePlayerStop,
   direction: "up" | "down",
-  options: { canSeek: boolean; canTransport: boolean },
-): MarqueePlayerStop | null {
+  options: { canSeek: boolean },
+): Exclude<MarqueePlayerStop, "picture"> | null {
   if (direction === "up") {
     switch (current) {
       case "picture":
@@ -407,10 +410,9 @@ export function nextPlayerStop(
     case "top":
       return options.canSeek ? "seek" : "strip";
     case "seek":
+    case "picture":
       return "strip";
     case "strip":
-      return options.canTransport ? "picture" : null;
-    case "picture":
       return null;
   }
 }

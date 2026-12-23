@@ -29,7 +29,12 @@ import { usePreview } from "../../core/react/usePreview";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { useStallShown } from "../../core/react/useStallShown";
 import { playingName } from "../../core/playback";
-import { transportControls, type TransportControl, type TransportControlId } from "../../core/transportControls";
+import {
+  offersNextEpisode,
+  transportControls,
+  type TransportControl,
+  type TransportControlId,
+} from "../../core/transportControls";
 import type { Action, Chapter } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { Opening } from "../../kit/Opening";
@@ -121,7 +126,7 @@ export function MarqueePlayer() {
   const rememberedStrip = useRef<HTMLElement | null>(null);
   const rememberedSeek = useRef<HTMLElement | null>(null);
   const rememberedTop = useRef<HTMLElement | null>(null);
-  const pendingStop = useRef<MarqueePlayerStop | null>(null);
+  const pendingStop = useRef<Exclude<MarqueePlayerStop, "picture"> | null>(null);
   const steppingRef = useRef(false);
   const sawOpening = useRef(false);
   const initialFocused = useRef(false);
@@ -227,16 +232,7 @@ export function MarqueePlayer() {
   const canTransport = view?.transportable ?? false;
   const canSeek = canTransport && seekable(view?.duration ?? null);
 
-  const focusStop = useCallback((stop: MarqueePlayerStop): boolean => {
-    if (stop === "picture") {
-      const picture = pictureButton.current;
-      if (!picture) {
-        return false;
-      }
-      focusAndReveal(picture);
-      return true;
-    }
-
+  const focusStop = useCallback((stop: Exclude<MarqueePlayerStop, "picture">): boolean => {
     const cluster =
       stop === "strip"
         ? (strip.current ?? endedActions.current ?? cardWrap.current)
@@ -406,7 +402,7 @@ export function MarqueePlayer() {
     }
 
     const here: MarqueePlayerStop = visible ? stopOf(document.activeElement) : "picture";
-    const next = nextPlayerStop(here, intent, { canSeek, canTransport });
+    const next = nextPlayerStop(here, intent, { canSeek });
     if (!next) {
       return true;
     }
@@ -737,7 +733,9 @@ export function MarqueePlayer() {
                       takeAction({ type: "set_muted", muted: !view.volume.muted })
                     }
                     onVolume={(level) => takeAction({ type: "set_volume", level })}
-                    onNextEpisode={() => void stepNextEpisode()}
+                    onNextEpisode={
+                      offersNextEpisode(view) ? () => void stepNextEpisode() : undefined
+                    }
                     nextEpisodeDisabled={nextEpisode.disabled || stepping}
                     menus={availableMenus}
                     openMenu={openMenu}

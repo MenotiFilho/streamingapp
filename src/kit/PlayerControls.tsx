@@ -43,7 +43,7 @@ export type PlayerControlsProps = {
   onToggleMute: () => void;
   /** The level chosen, once per drag or key press, when it is let go. */
   onVolume: (level: number) => void;
-  /** Draws the **Next episode** pill where there is an episode to step to. */
+  /** Draws the **Next episode** pill; leave it out for a Title with no episodes. */
   onNextEpisode?: () => void;
   nextEpisodeDisabled?: boolean;
   /** The menus this Stream has; all eight when omitted. */
@@ -158,7 +158,6 @@ export function PlayerControls({
                 kind="ghost"
                 icon={menu.icon}
                 label={label}
-                title={label}
                 open={!toggle && openMenu === menu.id}
                 aria-haspopup={toggle ? undefined : "dialog"}
                 aria-expanded={toggle ? undefined : openMenu === menu.id}

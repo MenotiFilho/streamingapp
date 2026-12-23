@@ -168,10 +168,6 @@ html[data-input="navigation"] .mq-c7-icon-btn:focus:not(:disabled),
   opacity: 1;
 }
 
-.mq-c7-search-input::-webkit-search-cancel-button {
-  appearance: none;
-}
-
 /* Concentric with the pill: the 48u circle sits 12u inside its trailing edge. */
 .mq-c7-search .mq-c7-search-clear {
   margin-right: calc(var(--mq-u) * -14);

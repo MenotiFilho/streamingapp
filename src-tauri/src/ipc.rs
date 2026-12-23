@@ -73,8 +73,14 @@ impl HostHandle {
         self.0.pull_remote()
     }
 
+    /// Run the next piece of account sync, off the change lock (#455).
+    pub fn sync(&self) -> host_core::Drained {
+        self.0.sync()
+    }
+
     /// The Host is going away: write down where the Stream got to, and tell the
-    /// account where one is signed in (#30). Answers whether an account was told.
+    /// account where one is signed in (#30), waiting a bounded time. Answers
+    /// whether an account was told.
     pub fn shutdown(&self) -> bool {
         self.0.shutdown()
     }

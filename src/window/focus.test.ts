@@ -1434,3 +1434,64 @@ describe("entering a page (#447)", () => {
     });
   });
 });
+
+/*
+ * Marquee's Discover at 1920x1080 (#435): the rail, the window's full screen
+ * button, the filter row, and a poster grid of seven columns whose second line
+ * is short.
+ */
+function discoverGrid(): Layout {
+  const posters = Array.from({ length: 10 }, (_, index) =>
+    rect(168 + (index % 7) * 232, 240 + Math.floor(index / 7) * 352, 208, 312),
+  );
+  return openRail([
+    region("filters", { items: [rect(168, 140, 200, 56), rect(388, 140, 200, 56)] }),
+    region("grid", { kind: "grid", rect: rect(168, 240, 1600, 664), items: posters }),
+  ]);
+}
+
+const fromCard = (index: number, direction: "up" | "down" | "left" | "right") =>
+  decideMove(discoverGrid(), { regionId: "grid", index }, direction);
+
+describe("a poster grid's lines (#435)", () => {
+  test("Right from the last column goes to the first card of the next line", () => {
+    expect(fromCard(6, "right")).toMatchObject({ regionId: "grid", index: 7 });
+  });
+
+  test("Right inside a line takes the next card", () => {
+    expect(fromCard(8, "right")).toMatchObject({ regionId: "grid", index: 9 });
+  });
+
+  test("Right on the last card stays, though lines above reach further right", () => {
+    expect(fromCard(9, "right")).toMatchObject({ kind: "blocked" });
+  });
+
+  test("Right on a full last line's end stays, so a page on its way moves nothing", () => {
+    const held = discoverGrid();
+    const grid = held.regions["grid"];
+    if (grid) {
+      grid.itemRects = grid.itemRects.slice(0, 7);
+    }
+
+    expect(decideMove(held, { regionId: "grid", index: 6 }, "right")).toMatchObject({
+      kind: "blocked",
+    });
+  });
+
+  test("Left from the first column reaches the rail on every line", () => {
+    for (const index of [0, 7]) {
+      expect(fromCard(index, "left")).toMatchObject({ kind: "crossed", regionId: "rail" });
+    }
+  });
+
+  test("Left inside a line takes the card before", () => {
+    expect(fromCard(9, "left")).toMatchObject({ regionId: "grid", index: 8 });
+  });
+
+  test("Up and Down keep the geometry, into a short last line too", () => {
+    expect(fromCard(1, "down")).toMatchObject({ regionId: "grid", index: 8 });
+    expect(fromCard(5, "down")).toMatchObject({ regionId: "grid", index: 9 });
+    expect(fromCard(8, "up")).toMatchObject({ regionId: "grid", index: 1 });
+    expect(fromCard(0, "up")).toMatchObject({ regionId: "filters", index: 0 });
+  });
+});
