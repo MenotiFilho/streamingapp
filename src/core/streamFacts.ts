@@ -366,6 +366,11 @@ export function streamFullText(stream: Stream): string {
   return [flow(stream.name), description, file].filter(Boolean).join("\n");
 }
 
+/** A Stream's name on a standard row: without the icon an Addon writes before it. */
+export function releaseName(name: string): string {
+  return name.replace(/^(?:\p{Extended_Pictographic}\uFE0F?\s*)+(?=\S)/u, "");
+}
+
 /**
  * The standard row of a Stream, or null where the Addon's own text is drawn:
  * the owner asked for it, or neither a resolution nor a source was read — the

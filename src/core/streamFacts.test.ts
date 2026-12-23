@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { streamFacts, streamFactsRow } from "./streamFacts";
+import { releaseName, streamFacts, streamFactsRow } from "./streamFacts";
 import type { Stream } from "./wire";
 
 function stream(parts: Partial<Stream> = {}): Stream {
@@ -224,5 +224,14 @@ describe("streamFactsRow", () => {
 
   it("falls back for every Stream when the owner asks for the Addon's own text", () => {
     expect(streamFactsRow(full, { ownText: true, addon: "Torrentio" })).toBeNull();
+  });
+});
+
+describe("the release name of a standard row", () => {
+  it("drops the icon an Addon puts before it and nothing of the name", () => {
+    expect(releaseName("📄 The.General.1926.1080p.BluRay")).toBe("The.General.1926.1080p.BluRay");
+    expect(releaseName("[Group] Show - 05 (1080p)")).toBe("[Group] Show - 05 (1080p)");
+    expect(releaseName("1917 (2019) 1080p")).toBe("1917 (2019) 1080p");
+    expect(releaseName("🎬")).toBe("🎬");
   });
 });

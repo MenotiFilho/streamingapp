@@ -8,7 +8,7 @@
 
 import type { ReactNode } from "react";
 
-import type { StreamFactsRow } from "../core/streamFacts";
+import { releaseName, type StreamFactsRow } from "../core/streamFacts";
 import { Icon, type IconName } from "./icons";
 import { forcedFocus, PpBadge, u } from "./ppParts";
 import { tierTone } from "./streamTier";
@@ -111,7 +111,7 @@ export function StreamRow({
               </PpBadge>
             ) : null}
             {children}
-            <span className="mq-pp-stream-release">{name}</span>
+            <span className="mq-pp-stream-release">{releaseName(name)}</span>
           </>
         ) : (
           <>

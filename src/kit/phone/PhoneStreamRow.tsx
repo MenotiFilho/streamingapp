@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import type { StreamFactsRow } from "../../core/streamFacts";
+import { releaseName, type StreamFactsRow } from "../../core/streamFacts";
 import { Icon } from "../icons";
 import { PhoneBadge } from "./controls";
 
@@ -80,7 +80,7 @@ export function PhoneStreamRow({
         <span className="mq-ph-stream-marks">
           {cached}
           {playing ? <PhoneBadge tone="accent">PLAYING</PhoneBadge> : null}
-          <span className="mq-ph-stream-release">{name}</span>
+          <span className="mq-ph-stream-release">{releaseName(name)}</span>
         </span>
       ) : (
         <span className="mq-ph-stream-marks">
