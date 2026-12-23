@@ -24,14 +24,17 @@ import {
   dragEnd,
   dragMove,
   dragPress,
+  glideFrom,
   glideOwnsTrack,
   maxScroll,
   restStops,
+  revealGlides,
   wheelScroll,
   type ArrowEdges,
   type Drag,
   type Stops,
 } from "./carousel";
+import { registerRow } from "./tracks";
 import "./carousel.css";
 
 /** In the 1920×1080 frame's units (`docs/design-system.md` §4). */
@@ -45,8 +48,8 @@ const CLICK_AFTER_DRAG_MS = 100;
 /**
  * A sideways track: drag it, fling it, press its arrows, or wheel it.
  *
- * The track keeps its own `scrollLeft` — the D-pad's reveal writes the same
- * property — so every way along drives that and nothing here moves a
+ * The track keeps its own `scrollLeft` and every way along drives that, the
+ * D-pad's reveal included (`tracks.ts`), so nothing here moves a
  * transform. It is a wrapper that draws the arrows beside the track, which
  * stays the scroller and takes the caller's class and attributes.
  *
@@ -165,14 +168,16 @@ function useCarousel(
     measureRef.current = measure;
 
     // --- The glide: one at a time, and only while nothing else moves the track.
-    let glide: { stop: () => void; goal: number } | null = null;
+    let glide: { stop: () => void; goal: number; reveal: boolean } | null = null;
 
     const stopGlide = () => {
       glide?.stop();
       glide = null;
     };
 
-    const glideTo = (target: number) => {
+    // A reveal's glide follows focus, so the keys and focus moves that cause the
+    // next one leave it running; a drag's or an arrow's gives way to them.
+    const glideTo = (target: number, reveal = false) => {
       stopGlide();
       const from = track.scrollLeft;
       if (reducedRef.current || Math.abs(target - from) < 1) {
@@ -181,10 +186,16 @@ function useCarousel(
       }
 
       let written = from;
-      const guards: (keyof WindowEventMap)[] = ["keydown", "wheel", "pointerdown", "focusin"];
+      const guards: (keyof WindowEventMap)[] = reveal
+        ? ["keydown", "wheel", "pointerdown"]
+        : ["keydown", "wheel", "pointerdown", "focusin"];
       // An arrow's own press is not somebody else taking the track: its click
       // goes on from where this glide is going.
       const onTakenOver = (event: Event) => {
+        // `Tab` is the one key that moves focus without a reveal behind it.
+        if (reveal && event instanceof KeyboardEvent && event.key !== "Tab") {
+          return;
+        }
         if (!(event.target instanceof Element && event.target.closest(".mq-carousel-arrow"))) {
           stopGlide();
         }
@@ -218,6 +229,7 @@ function useCarousel(
       };
       glide = {
         goal: target,
+        reveal,
         stop: () => {
           controls.stop();
           release();
@@ -242,6 +254,34 @@ function useCarousel(
       const from = glide?.goal ?? track.scrollLeft;
       glideTo(arrowTarget(from, direction, track.clientWidth - pad, stops()));
     };
+
+    // --- The reveal (#487).
+    let shown = false;
+    const unregister = registerRow(track, {
+      goal: () => (glide?.reveal ? glide.goal : null),
+      move: (left, walked, reach) => {
+        const animated = revealGlides(walked, shown);
+        shown = true;
+        if (left === 0) {
+          return;
+        }
+        const running = glide?.reveal ? glide.goal : null;
+        const target = Math.min(
+          Math.max((running ?? track.scrollLeft) + left, 0),
+          maxScroll(track),
+        );
+        if (!animated) {
+          stopGlide();
+          track.scrollLeft = target;
+          return;
+        }
+        if (running !== null) {
+          stopGlide();
+          track.scrollLeft = glideFrom(track.scrollLeft, target, reach);
+        }
+        glideTo(target, true);
+      },
+    });
 
     // --- The drag.
     let drag: Drag = IDLE;
@@ -365,6 +405,7 @@ function useCarousel(
     measure();
 
     return () => {
+      unregister();
       stopGlide();
       swallowing?.clear();
       if (pointer !== -1) {
