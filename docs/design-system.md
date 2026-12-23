@@ -415,7 +415,15 @@ reveal and the Tab key work as they always did.
   thickens and the frame under the playhead shows above it.
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,
-  details and full screen. The open menu's button is white.
+  details and full screen. The open menu's button is white. A film has no next
+  episode control; an episode keeps it. Down from the controls stays put, and Up
+  or Down from the picture enters them.
+- **Names and hover**: every icon-only control of the player, the top bar's
+  included, shows its accessible name in a small chip (ink at 80%) while it has
+  focus or is under the pointer: above the controls, below the top bar, and never
+  for the control whose menu is open. It has no motion. Under the pointer an icon
+  button gains a glass wash over its own fill, and the volume level shows its
+  knob. Hover never moves focus.
 - **Opening**: the Title's logo filling in, or its name over a bar. **Stalled**:
   the spinner, a lavender third of a ring.
 - **Up next** and **Still watching?** cards sit at the bottom right.

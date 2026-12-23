@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { actionKey } from "./actionKey";
 import { playbackView } from "./playbackView";
-import { transportControls } from "./transportControls";
+import { offersNextEpisode, transportControls } from "./transportControls";
 import type { PlaybackSnapshot } from "./wire";
 
 function playback(overrides: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot {
@@ -140,5 +140,12 @@ describe("the six transport controls", () => {
 
     expect(all.find((held) => held.id === "next")!.pending).toBe(true);
     expect(all.find((held) => held.id === "previous")!.pending).toBe(false);
+  });
+});
+
+describe("whether a Next episode control is drawn", () => {
+  test("is for an episode, whatever follows it, and never for a film", () => {
+    expect(offersNextEpisode({ episode: { season: 2, episode: 3 } })).toBe(true);
+    expect(offersNextEpisode({ episode: null })).toBe(false);
   });
 });

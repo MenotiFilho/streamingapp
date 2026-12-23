@@ -468,7 +468,7 @@ describe("Marquee Player OSD — transport, top bar & seek bar", () => {
     });
   });
 
-  test("disables Next episode for a film and handles inline refusal on episode boundary", async () => {
+  test("draws no Next episode for a film", async () => {
     await renderMarqueePlayer({
       episode: null,
       nowPlaying: {
@@ -480,17 +480,18 @@ describe("Marquee Player OSD — transport, top bar & seek bar", () => {
         bingeGroup: null,
       },
     });
-    expect(screen.getByRole("button", { name: "Next episode" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Next episode" })).not.toBeInTheDocument();
+  });
 
-    cleanup();
-
-    const host2 = await renderMarqueePlayer(
+  test("keeps an episode's Next episode when the Host says there is none, and shows why", async () => {
+    const host = await renderMarqueePlayer(
       {},
       { reject: { type: "next_episode", error: { kind: "no_next_episode" } } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Next episode" }));
     expect(await screen.findByTestId("osd-refusal")).toBeInTheDocument();
-    expect(actions(host2.invocations)).not.toContainEqual({ type: "stop_playback" });
+    expect(actions(host.invocations)).not.toContainEqual({ type: "stop_playback" });
+    expect(screen.getByRole("button", { name: "Next episode" })).toBeInTheDocument();
   });
 
   test("SeekBar commits seeks and fetches Seek preview stills on pointer hover", async () => {
@@ -697,7 +698,17 @@ describe("Marquee Player OSD — idle timing, cursor & 4-stop focus ladder", () 
     expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
 
     fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
+  });
+
+  test("Down from the controls is a wall: focus stays on the same control", async () => {
+    await renderMarqueePlayer();
+
+    for (const control of [button("Chapters"), screen.getByRole("slider", { name: "Volume" })]) {
+      await act(async () => control.focus());
+      fireEvent.keyDown(document, { key: "ArrowDown" });
+      expect(control).toHaveFocus();
+    }
   });
 
   test("Back closes an open panel before stopping playback", async () => {
