@@ -185,3 +185,34 @@ describe("what is already shown does not move", () => {
     expect(next.slice(0, 8)).toEqual(shown);
   });
 });
+
+describe("two Titles of one source with the same name and year", () => {
+  const item = (id: string) => ({
+    id,
+    type: "movie",
+    name: "Twin",
+    poster: null,
+    posterShape: null,
+    releaseInfo: "2020",
+    imdbRating: null,
+    genres: [],
+    description: null,
+  });
+  const keys = (cards: readonly { key: string }[]) => cards.map((card) => card.key);
+
+  test("are two cards, while an Addon's and TMDB's copy are one", () => {
+    const addon = { addon: "a", metas: [item("tt1"), item("tt2")] };
+    expect(keys(rankBestMatches("twin", [addon], []))).toEqual(["movie:tt1", "movie:tt2"]);
+
+    const tmdb = { addon: null, metas: [item("tmdb:9")] };
+    expect(
+      keys(rankBestMatches("twin", [{ addon: "a", metas: [item("tt1")] }, tmdb], [])),
+    ).toEqual(["movie:tt1"]);
+  });
+
+  test("are two cards when the second one answers later", () => {
+    const shown = rankBestMatches("twin", [{ addon: "a", metas: [item("tt1")] }], []);
+    const ranked = rankBestMatches("twin", [{ addon: "b", metas: [item("tt2")] }], []);
+    expect(keys(keepShown(shown, ranked))).toEqual(["movie:tt1", "movie:tt2"]);
+  });
+});

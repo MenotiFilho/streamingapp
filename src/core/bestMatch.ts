@@ -72,12 +72,35 @@ function nameBand(name: string, query: string): number {
 
 /**
  * Previews carry no link between `tt…` and `tmdb:…`, so type, name and year
- * stand in for one. A missing year matches nothing.
+ * stand in for one (`sameTitle`). A missing year matches nothing.
  */
 function sameByName(meta: MetaPreview): string | null {
   const year = meta.releaseInfo?.match(/\d{4}/)?.[0];
   const name = plain(meta.name, " ").replaceAll(" ", "");
   return year && name ? `${meta.type}|${name}|${year}` : null;
+}
+
+/** The sources whose ids a set of spellings holds: `tt`, `tmdb:`, an Addon's own. */
+function sourcesOf(same: Iterable<string>): Set<string> {
+  return new Set(
+    [...same]
+      .filter((key) => !key.includes("|"))
+      .map((key) => key.slice(key.indexOf(":") + 1).replace(/\d.*$/, "")),
+  );
+}
+
+/**
+ * Whether two sets of spellings are one Title. An id they share says so. A name
+ * and year they share says so only across sources: within one, two ids are two
+ * Titles.
+ */
+function sameTitle(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  const shared = [...a].filter((key) => b.has(key));
+  if (shared.some((key) => !key.includes("|"))) {
+    return true;
+  }
+  const held = sourcesOf(b);
+  return shared.length > 0 && ![...sourcesOf(a)].some((source) => held.has(source));
 }
 
 type Group = {
@@ -96,7 +119,7 @@ function gather(
   links: readonly string[][],
 ): Group[] {
   const groups = new Set<Group>();
-  const known = new Map<string, Group>();
+  const known = new Map<string, Set<Group>>();
   rows.forEach(({ addon, metas }, row) => {
     metas.forEach((meta, position) => {
       const id = `${meta.type}:${meta.id}`;
@@ -113,7 +136,10 @@ function gather(
         position,
         rows: new Set([row]),
       };
-      for (const other of new Set(same.flatMap((key) => known.get(key) ?? []))) {
+      for (const other of new Set(same.flatMap((key) => [...(known.get(key) ?? [])]))) {
+        if (!groups.has(other) || !sameTitle(group.same, other.same)) {
+          continue;
+        }
         other.same.forEach((key) => group.same.add(key));
         group.copies.unshift(...other.copies);
         group.band = Math.min(group.band, other.band);
@@ -122,7 +148,7 @@ function gather(
         groups.delete(other);
       }
       groups.add(group);
-      group.same.forEach((key) => known.set(key, group));
+      group.same.forEach((key) => known.set(key, (known.get(key) ?? new Set()).add(group)));
     });
   });
   return [...groups];
@@ -175,7 +201,8 @@ export function keepShown(
   const next = [...shown];
   let changed = false;
   for (const card of ranked) {
-    const at = next.findIndex((held) => held.same.some((key) => card.same.includes(key)));
+    const same = new Set(card.same);
+    const at = next.findIndex((held) => sameTitle(new Set(held.same), same));
     const held = next[at];
     if (!held) {
       if (next.length < BEST_MATCH_LIMIT) {
