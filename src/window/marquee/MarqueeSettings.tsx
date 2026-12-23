@@ -562,6 +562,7 @@ function RemoteDevicesPane() {
           <PairingCode
             code={snapshot.pairingCode}
             address={snapshot.address}
+            otherAddresses={snapshot.otherAddresses}
             namedAddress={snapshot.namedAddress}
           />
           {snapshot.firewallCommand ? <FirewallHint command={snapshot.firewallCommand} /> : null}

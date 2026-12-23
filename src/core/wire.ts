@@ -128,6 +128,11 @@ export type Snapshot = {
    */
   address: string | null;
   /**
+   * Where else it answers, on a machine on more than one local network; absent
+   * where there is only `address`, which is the first choice.
+   */
+  otherAddresses?: string[];
+  /**
    * The same place by the name the Host announces, as `name.local:port`; absent
    * where it announces none.
    */

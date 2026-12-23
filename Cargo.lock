@@ -1714,6 +1714,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "host-core",
+ "if-addrs",
  "include_dir",
  "mdns-sd",
  "serde_json",

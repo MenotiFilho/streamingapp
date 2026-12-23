@@ -759,6 +759,21 @@ describe("the Pairing code", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("http://streamingapp.local:8090")).toBeInTheDocument();
   });
+
+  test("every address the Host has is read out, and the QR code carries the first", () => {
+    render(
+      <PairingCode
+        code="K7QX4M"
+        address="192.168.0.12:8090"
+        otherAddresses={["10.0.0.5:8090"]}
+      />,
+    );
+
+    expect(screen.getByText("http://10.0.0.5:8090")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "QR code for http://192.168.0.12:8090" }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("the firewall hint", () => {
