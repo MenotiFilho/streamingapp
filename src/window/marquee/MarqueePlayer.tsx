@@ -13,7 +13,7 @@ import { AUTOPLAY_SWITCH_LABEL, VOLUME_MAX, autoplayOn } from "../../core/contro
 import { missingStreamVideo, opensPicker, plainEnd, autoplayView } from "../../core/autoplay";
 import { seriesAction, seriesRef } from "../../core/episodes";
 import type { ActionError } from "../../core/errors";
-import type { Intent } from "../../core/input";
+import { isTypingTarget, playerKey, type Intent } from "../../core/input";
 import {
   marqueeEpisodeCode,
   marqueeTopBarFacts,
@@ -55,7 +55,7 @@ import { FOCUSABLE } from "../layout";
 import { Refusal } from "../Refusal";
 import { usePreviewData } from "../rehearsal/previewData";
 import { focusAndReveal } from "../reveal";
-import { useFullscreen } from "../useFullscreen";
+import { leaveFullscreen, useFullscreen } from "../useFullscreen";
 import { useOsdVisibility } from "../useOsdVisibility";
 import { POPOVER_RISE_PX } from "./frame";
 import { marqueePanelId, marqueePanelLevel, type MarqueePanelName } from "./MarqueePlayerPanels";
@@ -104,7 +104,8 @@ function isPanelMenuId(value: string): value is MarqueePanelName {
  * mpv owns the video surface behind a transparent OSD layer.
  */
 export function MarqueePlayer() {
-  const { session, snapshot, take, ask, popover, pop, push, remove, setIntentHandler } = useShell();
+  const { session, snapshot, take, ask, popover, pop, push, remove, back, setIntentHandler } =
+    useShell();
   const previewMode = usePreviewData();
   const { fullscreen, supported: fullscreenSupported, toggle: toggleFullscreen } = useFullscreen();
   const playback = snapshot?.playback ?? null;
@@ -415,6 +416,43 @@ export function MarqueePlayer() {
 
   useEffect(() => {
     setIntentHandler(handleIntent);
+  });
+
+  // Ahead of the shell's own key listener, which skips what was taken here.
+  useEffect(() => {
+    if (!fullscreenSupported) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A menu is a Level over the player; any other Level over it keeps its keys.
+      const menuOpen = popover !== null;
+      if (!menuOpen && !onPlayerLevel()) {
+        return;
+      }
+      const press = playerKey(event, {
+        typing: isTypingTarget(document.activeElement),
+        menuOpen,
+        cardUp: counting,
+      });
+      if (!press) {
+        return;
+      }
+      event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
+      if (press === "toggle_fullscreen") {
+        void toggleFullscreen();
+        return;
+      }
+      void leaveFullscreen().then((left) => {
+        if (!left && onPlayerLevel()) {
+          back();
+        }
+      });
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   });
 
   const handleMenu = useCallback(
