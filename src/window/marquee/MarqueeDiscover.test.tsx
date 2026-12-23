@@ -7,6 +7,7 @@ import type { Intent } from "../../core/input";
 import { Session } from "../../core/session";
 import type { Action, MetaPreview, Snapshot } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
+import { rightOf } from "../gridMove.testing";
 import { PreviewDataProvider } from "../rehearsal/previewData";
 import { MarqueeDiscover } from "./MarqueeDiscover";
 import { MarqueeEntry } from "./MarqueeEntry";
@@ -375,6 +376,21 @@ describe("Marquee Discover boundary contracts", () => {
         expect.objectContaining({ type: "open_discovered_title" }),
       ),
     );
+  });
+
+  it("reads the grid's lines as one, Right ending on the last card", async () => {
+    renderDiscover({
+      ask: async () =>
+        discoverOutcome("movie", [
+          meta("tmdb:603", "The Matrix"),
+          meta("tmdb:604", "The Matrix Reloaded"),
+        ]),
+    });
+    const head = await screen.findByTestId("discover-card-tmdb:603");
+    const tail = screen.getByTestId("discover-card-tmdb:604");
+
+    expect(rightOf(head)).toBe(tail);
+    expect(rightOf(tail)).toBeNull();
   });
 
   it("keeps Type, Genre and Sort in the Session across destination changes", async () => {

@@ -12,6 +12,9 @@
  *   `hypot(step, gap)`, with the closer centre across as the tie-break. This is
  *   the settled `edge: "nearest"` rule (#128); `edge: "stop"` keeps #51's
  *   gap-first ranking beside it for comparison;
+ * - a grid's Right is the next card in reading order, so a line's last column
+ *   leads to the next line and the grid's last card is a wall (#435). Its other
+ *   moves are geometry like any region's;
  * - a region's own controls lead into its children: when nothing inside the
  *   region lies that way, a child that is strictly in the direction and
  *   overlaps the origin on the cross axis is entered before any sibling is
@@ -65,13 +68,14 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Direction = "up" | "down" | "left" | "right";
 
 /**
- * Which kind of region this is. Only a rail and a row have walls of their own;
- * a window is the strip that carries the window's control, and a dialog is the
- * panel that asks a question. Those two kinds carry the scoped crossing rules:
+ * Which kind of region this is. Only a rail and a row have walls of their own.
+ * A grid is wrapped lines of cards, its controls in reading order. A window is
+ * the strip that carries the window's control, and a dialog is the panel that
+ * asks a question. Those last two kinds carry the scoped crossing rules:
  * only the strip's full-width box speaks for the cross-axis guard, and only a
  * dialog gets the safe-head landing when nothing in it lies under the origin.
  */
-export type RegionKind = "rail" | "row" | "branch" | "window" | "dialog";
+export type RegionKind = "rail" | "row" | "grid" | "branch" | "window" | "dialog";
 
 /**
  * One region of a level: the rail, a row, a branch that holds others, the
@@ -909,6 +913,22 @@ function decideGeometry(
   const from = region.itemRects[focus.index] ?? region.itemRects[0];
   if (!from) {
     return { kind: "blocked", direction, why: "the focused region has nothing in it" };
+  }
+
+  // A grid's Right reads its lines as one (#435). Geometry would leave the grid
+  // from the last column, or climb a line from a short last line's end. The
+  // last card stays put, also while the next page is on its way.
+  if (region.kind === "grid" && direction === "right") {
+    const next = focus.index + 1;
+    return next < region.itemRects.length
+      ? {
+          kind: "moved",
+          direction,
+          regionId: region.id,
+          index: next,
+          why: `the next card in ${region.label}`,
+        }
+      : { kind: "blocked", direction, why: `the last card in ${region.label}` };
   }
 
   // 1. Inside the region, by geometry alone: direct-first, then the closest.

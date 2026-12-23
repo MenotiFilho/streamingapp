@@ -34,6 +34,7 @@ describe("the kind a region declares", () => {
     expect(regionKind("rail")).toBe("rail");
     expect(regionKind("branch")).toBe("branch");
     expect(regionKind("row")).toBe("row");
+    expect(regionKind("grid")).toBe("grid");
     expect(regionKind("window")).toBe("window");
     expect(regionKind("dialog")).toBe("dialog");
     expect(regionKind(null)).toBe("row");
