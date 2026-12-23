@@ -149,6 +149,8 @@ pub struct Host {
     /// shell once the wire server has bound. A fact about this run rather than
     /// about a client, carried in every Snapshot so the window can read it out.
     serving: Option<Serving>,
+    /// The running app's version, where the shell said one.
+    version: Option<String>,
     state: State,
     revision: u64,
     /// Pages the Addons have already answered, so that a re-request inside the
@@ -365,6 +367,7 @@ impl Host {
             clock,
             picture,
             serving: None,
+            version: None,
             state,
             revision: 0,
             cache: Arc::new(Mutex::new(CatalogCache::default())),
@@ -401,6 +404,13 @@ impl Host {
     #[must_use]
     pub fn with_previewer(mut self, previewer: Arc<dyn Previewer>) -> Self {
         self.previewer = previewer;
+        self
+    }
+
+    /// The same Host, publishing `version` as the running app's. The shell is
+    /// what knows it: this crate's own version is not the release's.
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
         self
     }
 
@@ -472,6 +482,7 @@ impl Host {
             self.autoplay
                 .as_ref()
                 .map(|pending| pending.snapshot(self.clock.now_millis())),
+            self.version.as_deref(),
         )
     }
 
