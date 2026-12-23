@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import type { Intent } from "../../core/input";
+import { inputModality } from "../../core/inputModality";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { fade, panel } from "../../kit/motion";
 import { firstFocusable } from "../layout";
@@ -26,6 +27,7 @@ import {
   isSettingsLeaf,
   levelPushed,
   levelRises,
+  rootBack,
 } from "./frame";
 import { ScreenCovered } from "../context";
 import { MarqueeNav } from "./MarqueeNav";
@@ -35,6 +37,7 @@ export type MarqueeFrameProps = {
   onChooseDestination: (destination: Destination) => void;
   screen: ReactNode;
   levels: readonly ShellLevel[];
+  /** Back while a Level is open; at a page's root the frame answers it. */
   onBack: () => void;
   onBaseIntent?: (intent: Intent) => boolean;
   dock?: ReactNode;
@@ -251,10 +254,38 @@ export function MarqueeFrame({
     return base.current;
   };
 
+  const railItem = useCallback(
+    (of: Destination) =>
+      frame.current?.querySelector<HTMLElement>(`[data-destination="${of}"][data-focusable]`),
+    [],
+  );
+
+  const back = () => {
+    if (levels.length > 0) {
+      onBack();
+      return;
+    }
+    // The page's own step first: an open menu, Settings' way up.
+    if (onBaseIntent?.("back")) {
+      return;
+    }
+    const step = rootBack({
+      destination,
+      onRail: Boolean(document.activeElement?.closest('[data-region="rail"]')),
+      focusShown: inputModality() === "navigation",
+    });
+    if (step === "rail") {
+      focusAndReveal(railItem(destination));
+    } else if (step === "home") {
+      // A press on the rail's own item, so Home is entered as a choice is (#447).
+      railItem("home")?.click();
+    }
+  };
+
   const { enterPage } = useSpatialFocus({
     root: activeRoot,
     levelKey: `${top ? `level:${top.id}` : `base:${destination}`}${docked ? ":dock" : ""}`,
-    onBack,
+    onBack: back,
     onIntent: top?.payload.onIntent ?? onBaseIntent,
     rules: levels.length === 0 || settingsLeaf ? MARQUEE_RULES : undefined,
   });
@@ -264,12 +295,8 @@ export function MarqueeFrame({
       firstDestination.current = false;
       return;
     }
-    focusAndReveal(
-      frame.current?.querySelector<HTMLElement>(
-        `[data-destination="${destination}"][data-focusable]`,
-      ),
-    );
-  }, [destination]);
+    focusAndReveal(railItem(destination));
+  }, [destination, railItem]);
 
   useLayoutEffect(() => {
     restoreDestinationFocus();
@@ -281,16 +308,14 @@ export function MarqueeFrame({
 
   const chooseFromRail = useCallback(
     (next: Destination) => {
-      const item = frame.current?.querySelector<HTMLElement>(
-        `[data-destination="${next}"][data-focusable]`,
-      );
+      const item = railItem(next);
       // The chosen item holds focus until the page has something to take it.
       focusAndReveal(item);
       entering.current = item ? { destination: next, item } : null;
       setEntryRequest((count) => count + 1);
       onChooseDestination(next);
     },
-    [onChooseDestination],
+    [onChooseDestination, railItem],
   );
 
   const enterRef = useRef(enterPage);

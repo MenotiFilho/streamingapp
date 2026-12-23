@@ -402,6 +402,22 @@ describe("Marquee Addons boundary (ADR-0032)", () => {
     expect(screen.queryByText("Up and down to move · OK to place")).not.toBeInTheDocument();
   });
 
+  test("Back places a row that is moving, before it leads anywhere", async () => {
+    const { value, sendIntent } = harness();
+    render(withShell(value, <MarqueeAddons />));
+    act(() => screen.getByRole("button", { name: CINEMETA.name }).focus());
+    fireEvent.click(screen.getByRole("button", { name: "Move down" }));
+    await screen.findByText("Up and down to move · OK to place");
+
+    let taken = false;
+    act(() => {
+      taken = sendIntent("back");
+    });
+
+    expect(taken).toBe(true);
+    expect(screen.queryByText("Up and down to move · OK to place")).not.toBeInTheDocument();
+  });
+
   test("Remove opens a Confirm level with initial focus on Cancel and re-homes focus after removal", async () => {
     const { value, pushed, ask, pop } = harness();
     const view = render(withShell(value, <MarqueeAddons />));

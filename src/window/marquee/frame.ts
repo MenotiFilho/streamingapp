@@ -4,7 +4,7 @@ import { fade } from "../../kit/motion";
 import { marqueeUnitPx } from "../../core/marqueeLayout";
 import { SETTINGS_LEVEL_PREFIX } from "../../core/settingsRegister";
 import { DEFAULT_RULES, type Rules } from "../focus";
-import type { ShellLevel } from "../navigation";
+import type { Destination, ShellLevel } from "../navigation";
 
 /**
  * Marquee frame decisions, kept out of the drawing (ADR-0032).
@@ -141,6 +141,28 @@ export function clampRowsScrollTop(params: {
   }
   const maxScroll = Math.max(0, params.scrollHeight - params.viewportHeight);
   return Math.max(0, Math.min(params.rowOffsetTop, maxScroll));
+}
+
+/** What Back does at a page's root, once the page has no step of its own (#491). */
+export type RootBack = "rail" | "home" | "stay";
+
+/**
+ * Out of the page to the rail, then to Home, and never out of the app. The rail
+ * is a step only while focus is shown: a pointer has none to move (ADR-0037).
+ */
+export function rootBack({
+  destination,
+  onRail,
+  focusShown,
+}: {
+  destination: Destination;
+  onRail: boolean;
+  focusShown: boolean;
+}): RootBack {
+  if (focusShown && !onRail) {
+    return "rail";
+  }
+  return destination === "home" ? "stay" : "home";
 }
 
 /**

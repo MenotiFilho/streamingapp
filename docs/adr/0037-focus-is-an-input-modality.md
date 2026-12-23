@@ -240,6 +240,22 @@ pointer has left the collapsed strip, or the window, and come back
 (`railDismissalStands`). The choice also takes focus into the page, invisibly in
 pointer modality; hover still moves none.
 
+## Amendment (2026-12-23, #491): Back at a page's root is a way out, by steps
+
+Back at a destination's root used to open Home from anywhere in the page. It now
+leads out as on a TV: to the rail, on the open destination, then to Home, into
+its content as a rail choice goes (#447), and on the rail on Home it stops.
+Every Level and every step of a page's own still comes first.
+
+- The rail is a step only in `"navigation"` modality, where there is a focus to
+  see. The #392 rule stands: keyboard `Escape`/`Backspace` keep the modality, so
+  after a mouse click Back goes straight to Home, as Settings already did (#448).
+  Rejected: marking navigation on that `Escape`, which #392 undid.
+- A repeating keydown is no longer a Back, as a held pad button never was: one
+  press, one step. Directions and volume still repeat.
+- The order is in `MarqueeFrame` (the page's step, then `rootBack` in
+  `marquee/frame.ts`); with a Level open it stays the shell's.
+
 ## Amendment (2026-12-20, #411): carousels are pointer manipulation
 
 A sideways track (a Home or Search row, a Title's seasons and episodes) answers

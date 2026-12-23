@@ -228,6 +228,7 @@ function SettingsFrameHarness({
         }}
         levels={levels}
         onBack={back}
+        onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
         screen={
           destination === "settings" ? (
             <MarqueeSettings />
@@ -390,7 +391,7 @@ describe("Settings focus and Back (#448)", () => {
     expect(document.activeElement).toBe(category("Preferences"));
   });
 
-  test("Back goes from the list to its section, then out of Settings", async () => {
+  test("Back goes from the list to its section, to the rail, then out of Settings", async () => {
     render(<SettingsFrameHarness />);
     act(() => screen.getByRole("button", { name: /Stream buffer/ }).focus());
 
@@ -398,6 +399,9 @@ describe("Settings focus and Back (#448)", () => {
 
     expect(document.activeElement).toBe(category("Preferences"));
     expect(screen.queryByTestId("home-base")).not.toBeInTheDocument();
+
+    press("Escape");
+    expect(document.activeElement).toBe(railSettings());
 
     press("Escape");
 
@@ -425,6 +429,8 @@ describe("Settings focus and Back (#448)", () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
     press("Escape");
     expect(document.activeElement).toBe(category("Preferences"));
+    press("Escape");
+    expect(document.activeElement).toBe(railSettings());
     press("Escape");
 
     expect(await screen.findByTestId("home-base")).toBeInTheDocument();
