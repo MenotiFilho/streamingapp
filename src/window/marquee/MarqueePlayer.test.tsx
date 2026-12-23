@@ -1637,52 +1637,53 @@ describe("Marquee Player OSD — the picture", () => {
 });
 
 describe("Marquee Player OSD — Stop and the window", () => {
-  test("Stop is sent while the Host still reports the Stream (#250)", async () => {
+  test.each([
+    ["Back", () => fireEvent.click(button("Back"))],
+    ["Close", () => fireEvent.click(button("Close"))],
+    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+  ])("once %s is taken, the OSD is not drawn over the page (#456)", async (_, leave) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const host = await renderMarqueePlayer({}, { hold: { type: "stop_playback", gate } });
 
-    fireEvent.click(button("Close"));
-    await waitFor(() =>
-      expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" }),
-    );
-    expect(
-      screen.getByTestId("shell-player"),
-      "the Host has not answered yet: the player is still the reported Stream",
-    ).toBeInTheDocument();
+    leave();
+
+    // The Host has not answered and still reports the Stream.
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" });
+    expect(document.documentElement).not.toHaveClass("picture-behind");
 
     release();
     await act(async () => {
       host.publish({ ...NOTHING_SAID, revision: 10 });
-      await Promise.resolve();
     });
-    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument();
   });
 
-  test("a Stop the Host refuses leaves the player where it was", async () => {
-    const host = await renderMarqueePlayer(
-      {},
-      {
-        reject: {
-          type: "stop_playback",
-          error: { kind: "internal", detail: "the player did not answer" },
-        },
-      },
-    );
+  test("a Stop the Host refuses brings the player back, usable", async () => {
+    let refuse!: (reason: unknown) => void;
+    const gate = new Promise<void>((_, reject) => {
+      refuse = reject;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "stop_playback", gate } });
 
     fireEvent.click(button("Close"));
-    await waitFor(() =>
-      expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" }),
-    );
-    await act(async () => {});
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
 
-    expect(
-      screen.getByTestId("shell-player"),
-      "a refused Stop is not a closed Stream",
-    ).toBeInTheDocument();
+    await act(async () => {
+      refuse({ kind: "internal", detail: "the player did not answer" });
+    });
+
+    expect(await screen.findByTestId("shell-player")).toBeInTheDocument();
     expect(document.documentElement).toHaveClass("picture-behind");
+    await waitFor(() => expect(button("Pause")).toHaveFocus());
+    fireEvent.click(button("Pause"));
+    await waitFor(() =>
+      expect(actions(host.invocations)).toContainEqual({ type: "set_paused", paused: true }),
+    );
   });
 
   test("without a window to put fullscreen the OSD draws no fullscreen control", async () => {
