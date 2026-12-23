@@ -190,7 +190,8 @@ fn main() {
             // and manual `host:port` is the fallback.
             let broadcast = host_wire::Broadcast::new();
             app.manage(broadcast.clone());
-            match wire::start(&handle, broadcast) {
+            let port_file = data_dir.join(paths::PORT_FILE);
+            match wire::start(&handle, broadcast, &port_file) {
                 // Held for as long as the Host runs: dropping it stops answering.
                 Ok(server) => {
                     app.manage(server);

@@ -6,6 +6,7 @@
 //! client can see beyond the address it publishes.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
 use std::time::Duration;
 
 use host_core::Serving;
@@ -18,25 +19,22 @@ use crate::ipc::{self, HostHandle, WireSurface};
 /// How often the machine is asked whether its address changed.
 const LOOK: Duration = Duration::from_secs(5);
 
-/// Start the wire server, and tell the Host where it answers.
-pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std::io::Error> {
+/// Start the wire server, and tell the Host where it answers. `port_file` is
+/// where the port is kept between runs.
+pub fn start(
+    app: &tauri::AppHandle,
+    broadcast: Broadcast,
+    port_file: &Path,
+) -> Result<Server, std::io::Error> {
     let surface = WireSurface::new(app.clone());
 
-    // The preferred port first, then whatever the operating system offers: a
-    // number worth remembering is worth trying to keep, and a Host that cannot
-    // have it is not a Host that cannot serve.
-    let on = |port| SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
-    let server = match Server::start(surface.clone(), broadcast.clone(), on(DEFAULT_PORT)) {
-        Ok(server) => server,
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                port = DEFAULT_PORT,
-                "the preferred port is taken; letting the operating system choose one",
-            );
-            Server::start(surface, broadcast, on(0))?
-        }
-    };
+    // A Host that cannot have the port it wants is not a Host that cannot serve.
+    let held = kept_port(port_file);
+    let server = bind_first(&ports(held), |port| {
+        let on = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+        Server::start(surface.clone(), broadcast.clone(), on)
+    })?;
+    keep(port_file, held, server.address().port());
 
     let mut place = Place::find(lan_addresses(), server.address().port());
     app.state::<HostHandle>().set_serving(place.serving.clone());
@@ -53,6 +51,50 @@ pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std
         }
     });
     Ok(server)
+}
+
+/// The ports to try, in order: the one kept from an earlier run, the preferred
+/// one, then 0, which is whatever the operating system offers. A phone keeps its
+/// token for one `address:port`, so the port a phone knows comes first.
+fn ports(kept: Option<u16>) -> Vec<u16> {
+    let mut order: Vec<u16> = kept.into_iter().chain([DEFAULT_PORT, 0]).collect();
+    order.dedup();
+    order
+}
+
+/// What `bind` makes of the first of `ports` it takes, or else what it said of
+/// the last one.
+fn bind_first<T, E: std::fmt::Display>(
+    ports: &[u16],
+    mut bind: impl FnMut(u16) -> Result<T, E>,
+) -> Result<T, E> {
+    let (&last, others) = ports.split_last().expect("there is a port to try");
+    for &port in others {
+        match bind(port) {
+            Ok(bound) => return Ok(bound),
+            Err(error) => tracing::warn!(%error, port, "the port is taken; trying another"),
+        }
+    }
+    bind(last)
+}
+
+/// The port an earlier run left in `file`. Anything but a port a program can
+/// have without privileges is none, and so is a file that cannot be read.
+fn kept_port(file: &Path) -> Option<u16> {
+    let port = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
+    (port >= 1024).then_some(port)
+}
+
+/// Write `bound` down where it is news. The preferred port is never written: it
+/// is tried anyway, and writing it over a kept port that was busy for one run
+/// would cost the phones already paired on that one.
+fn keep(file: &Path, held: Option<u16>, bound: u16) {
+    if bound == DEFAULT_PORT || held == Some(bound) {
+        return;
+    }
+    if let Err(error) = std::fs::write(file, bound.to_string()) {
+        tracing::warn!(%error, port = bound, "the port could not be kept for the next run");
+    }
 }
 
 /// Where the Host is on the network now: its addresses, and the announcement
@@ -179,6 +221,114 @@ fn label_of(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+
+    /// A file of this test's own, gone when the test is.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let file = format!("streamingapp-{name}-{}", std::process::id());
+            let path = std::env::temp_dir().join(file);
+            let _ = std::fs::remove_file(&path);
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_kept_port_is_tried_first_then_the_preferred_one_then_any() {
+        for (kept, order) in [
+            (None, vec![8090, 0]),
+            (Some(50123), vec![50123, 8090, 0]),
+            (Some(8090), vec![8090, 0]),
+        ] {
+            assert_eq!(ports(kept), order, "kept {kept:?}");
+        }
+    }
+
+    #[test]
+    fn a_kept_port_is_read_back_and_nonsense_counts_as_none() {
+        let file = Scratch::new("kept-port");
+        assert_eq!(kept_port(&file.0), None, "no file yet");
+        for (held, port) in [
+            ("50123", Some(50123)),
+            ("50123\n", Some(50123)),
+            ("1024", Some(1024)),
+            ("65535", Some(65535)),
+            ("", None),
+            ("0", None),
+            ("1023", None),
+            ("65536", None),
+            ("-1", None),
+            ("the port", None),
+        ] {
+            std::fs::write(&file.0, held).expect("written");
+            assert_eq!(kept_port(&file.0), port, "{held:?}");
+        }
+    }
+
+    #[test]
+    fn a_port_is_written_only_when_it_is_news() {
+        let file = Scratch::new("written-port");
+        let read = || std::fs::read_to_string(&file.0).ok();
+
+        keep(&file.0, None, 8090);
+        assert_eq!(read(), None, "a Host that has always had 8090");
+        keep(&file.0, None, 50123);
+        assert_eq!(read().as_deref(), Some("50123"));
+        keep(&file.0, Some(50123), 8090);
+        assert_eq!(
+            read().as_deref(),
+            Some("50123"),
+            "a port busy for one run is not forgotten for the preferred one"
+        );
+        keep(&file.0, Some(50123), 50999);
+        assert_eq!(read().as_deref(), Some("50999"));
+
+        std::fs::remove_file(&file.0).expect("removed");
+        keep(&file.0, Some(50999), 50999);
+        assert_eq!(read(), None, "what is already held is not written again");
+    }
+
+    #[test]
+    fn a_port_that_cannot_be_written_does_not_stop_the_host() {
+        keep(&Scratch::new("no-directory").0.join("port"), None, 50123);
+    }
+
+    #[test]
+    fn with_the_preferred_port_taken_a_restart_keeps_the_previous_one() {
+        // Ours, or already someone else's: taken either way.
+        let _taken = TcpListener::bind((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+        let file = Scratch::new("restart-port");
+        let start = || {
+            let held = kept_port(&file.0);
+            let listener = bind_first(&ports(held), |port| {
+                TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            })
+            .expect("a loopback port");
+            let bound = listener.local_addr().expect("an address").port();
+            keep(&file.0, held, bound);
+            bound
+        };
+
+        let first = start();
+        assert_ne!(first, DEFAULT_PORT);
+        assert_eq!(start(), first);
+    }
+
+    #[test]
+    fn a_host_that_can_bind_nothing_says_what_the_last_try_said() {
+        let bound: Result<(), String> =
+            bind_first(&[50123, 8090, 0], |port| Err(format!("{port} refused")));
+        assert_eq!(bound, Err("0 refused".to_owned()));
+    }
 
     #[test]
     fn a_new_address_is_followed_and_a_lost_one_is_kept() {
