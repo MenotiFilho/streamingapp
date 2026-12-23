@@ -194,6 +194,8 @@
 
 .mq-synopsis-text {
   overflow-y: auto;
+  /* A bar would cut the focus ring; the last line, cut, says there is more. */
+  scrollbar-width: none;
   min-height: 0;
   padding: calc(var(--mq-u) * 12);
   border-radius: var(--mq-radius-20);
