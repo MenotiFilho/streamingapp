@@ -216,6 +216,21 @@ On `https://` or `http://localhost` the Gamepad API works in both engines, with 
 
 Chromium-based Android WebView inherits Chromium's Gamepad API, but a phone/TV pad is usually the D-pad, which Android delivers as **real key events** (§2.2) — so a keydown handler is the correct seam there. The exceptions are the ones §2.4 names: `BACK` is the host Activity's, and JS only sees `"GoBack"` if the app forwards it. The `gilrs` plugin backing the Tauri polyfill explicitly lists Android as unsupported (`✕` in its README), so on Android the Gamepad API is the browser's own.
 
+### 3.6 WebKitGTK reads pads through libmanette (#453, measured 2026-12-23)
+
+A pad libmanette has no mapping for has a **dead D-pad**: libmanette reports it as a hat axis, which WebKit drops, and on an `xpad` pad X and Y are swapped, while WebKit still calls the pad `standard`. Measured with an 8BitDo Ultimate 2 Wireless (`2dc8:310b`) on its receiver. The pad reaches the page on Linux, which §6's "off by default" did not expect.
+
+What libmanette 0.2.13 (GNOME 51 runtime) does, from [its source](https://gitlab.gnome.org/GNOME/libmanette/-/tree/0.2.13/src):
+
+* User mappings are read by `manette_mapping_manager_new` (`manette-mapping-manager.c`), made with each monitor (`manette_monitor_init`), from `g_get_user_config_dir()/libmanette/gamecontrollerdb`. There is no other place and no environment variable of its own.
+* The file is monitored. `user_mappings_changed_cb` reloads it and `mappings_changed_cb` (`manette-monitor.c`) maps the connected pads again; a pad plugged in later is mapped from the reloaded table (`add_device` → `load_mapping`). An atomic rename over the file is taken up (tried in the runtime).
+* A user mapping wins over the built-in one (`manette_mapping_manager_get_mapping`). Of two lines with one GUID the last wins (`add_mapping` inserts into a hash table).
+* The GUID is bus, vendor, product and version, each a big-endian 32-bit number in hex (`compute_guid_string`, `manette-device.c`).
+* Buttons are numbered from `BTN_MISC` up in code order; `aN` is the kernel's axis code (`manette-evdev-backend.c`). So one line fits every pad `xpad` gives its usual buttons and axes.
+* The built-in database is a GResource of the library, `/org/gnome/Manette/gamecontrollerdb`, which a process that loaded it can read without linking it.
+
+What the Host does (`src-tauri/src/gamepad.rs`): for a pad `xpad` drives, with the usual buttons and axes, that neither the file nor the built-in database names, it adds a line, before the webview exists and then on a one-second look at sysfs. A database pad is left alone, since a user line would replace what the database knows (paddles, say). It writes **only in the Flatpak**, where the file is its own; elsewhere the file is shared with every libmanette program, and the line is only logged. A line once written is never changed, so a later change to the layout does not reach it.
+
 ---
 
 ## 4. What the old shell's input handling covered, and missed
