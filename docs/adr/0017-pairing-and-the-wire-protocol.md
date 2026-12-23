@@ -91,14 +91,16 @@ holds no `:root` block of its own.
 
 (Amended 2026-12-23, #469.) **The upgrade checks `Origin`.** Any page open in a
 browser on the network could otherwise open the socket and try to pair. It is
-taken when `Origin` names the same host and port as `Host` *and* that host is one
-the Host answers by: an IP address, `localhost`, or the announced name. Anything
-else, `null` included, is a 403. Comparing the two headers alone is not enough:
-a page that points its own name at the Host's address (DNS rebinding) sends both
-alike. An upgrade with no `Origin` is taken: only a client that is not a browser
-sends none, and it could write any value anyway. So a name the Host does not
-announce, such as one a router gives the machine, serves the page and refuses its
-socket; the address works (`host-wire/src/origin.rs`).
+taken when `Origin` names the same host and port as `Host` *and* that host is an
+IP address or a name only the local network answers: one word (`localhost`, the
+machine's name), or one ending in `.local`, as the announced name does, `.lan`,
+`.home`, `.home.arpa`, `.internal` or `.localdomain`. Anything else, `null`
+included, is a 403. Comparing the two headers alone is not enough: a page that
+points its own name at the Host's address (DNS rebinding) sends both alike, and
+it needs a public name to do so. An upgrade with no `Origin` is taken: only a client that is not a browser
+sends none, and it could write any value anyway. A public name the owner points
+at the Host serves the page and refuses its socket; the address works
+(`host-wire/src/origin.rs`).
 
 ## 3. Pairing: a displayed single-use code, and a token per device
 

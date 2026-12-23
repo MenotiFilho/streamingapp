@@ -270,8 +270,7 @@ fn serve(
         return remote_page::serve(&mut stream, &request);
     }
 
-    let announced = || surface.snapshot().named_address;
-    if !origin::allowed(request.header("origin"), request.header("host"), announced) {
+    if !origin::allowed(request.header("origin"), request.header("host")) {
         // Without the Origin: it names a page somebody was reading.
         tracing::info!(
             peer = %Peer(stream.peer_addr().ok()),

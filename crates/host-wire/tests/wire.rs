@@ -1377,12 +1377,7 @@ fn upgrade_status(server: &Server, host: &str, origin: Option<&str>) -> String {
 
 #[test]
 fn an_upgrade_is_taken_only_from_the_hosts_own_page() {
-    let (fixture, server) = server();
-    fixture.door.set_serving(host_core::Serving {
-        address: server.address().to_string(),
-        named_address: Some("streamingapp.local:8090".to_owned()),
-        ..Default::default()
-    });
+    let (_fixture, server) = server();
     let switched = "HTTP/1.1 101 Switching Protocols";
     let forbidden = "HTTP/1.1 403 Forbidden";
 

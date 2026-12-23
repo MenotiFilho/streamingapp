@@ -2,13 +2,18 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-/// Whether an upgrade carrying these headers is taken. `announced` is the
-/// Host's `name:port` on the network, asked only for a name.
-pub(crate) fn allowed(
-    origin: Option<&str>,
-    host: Option<&str>,
-    announced: impl FnOnce() -> Option<String>,
-) -> bool {
+/// The endings of names no public DNS answers, so no site can own one.
+const LOCAL_ENDINGS: [&str; 6] = [
+    ".local",
+    ".lan",
+    ".home",
+    ".home.arpa",
+    ".internal",
+    ".localdomain",
+];
+
+/// Whether an upgrade carrying these headers is taken.
+pub(crate) fn allowed(origin: Option<&str>, host: Option<&str>) -> bool {
     // Only a browser sends one, and a client that is not a browser could have
     // written any.
     let Some(origin) = origin else {
@@ -29,17 +34,16 @@ pub(crate) fn allowed(
         return false;
     }
     // Agreeing is not enough: a page that pointed its own name at this address
-    // (DNS rebinding) sends the two alike.
+    // (DNS rebinding) sends the two alike. It needs a public name for that, so
+    // an address or a name only this network answers is the Host's own.
     let name = page.0.as_str();
     let address = match name.strip_prefix('[') {
         Some(rest) => rest.trim_end_matches(']').parse::<Ipv6Addr>().is_ok(),
         None => name.parse::<Ipv4Addr>().is_ok(),
     };
     address
-        || name == "localhost"
-        || announced()
-            .and_then(|announced| parse(&announced, default))
-            .is_some_and(|(announced, _)| announced == name)
+        || !name.contains(['.', '['])
+        || LOCAL_ENDINGS.iter().any(|ending| name.ends_with(ending))
 }
 
 /// An authority's host, lower-cased and with its brackets, and its port.
@@ -67,10 +71,6 @@ fn parse(authority: &str, default: u16) -> Option<(String, u16)> {
 mod tests {
     use super::*;
 
-    fn named() -> Option<String> {
-        Some("desktop-4k7q2m.local:8090".to_owned())
-    }
-
     #[test]
     fn the_hosts_own_page_by_address_or_by_name_is_taken() {
         for (origin, host) in [
@@ -86,13 +86,13 @@ mod tests {
             ("http://192.168.1.9:80", "192.168.1.9"),
             ("https://192.168.1.9", "192.168.1.9:443"),
         ] {
-            assert!(allowed(Some(origin), Some(host), named), "{origin} {host}");
+            assert!(allowed(Some(origin), Some(host)), "{origin} {host}");
         }
     }
 
     #[test]
     fn a_client_that_sends_no_origin_is_taken() {
-        assert!(allowed(None, Some("anything"), || None));
+        assert!(allowed(None, Some("anything")));
     }
 
     #[test]
@@ -111,7 +111,7 @@ mod tests {
                 "192.168.1.9.pages.example",
             ),
         ] {
-            assert!(!allowed(Some(origin), Some(host), named), "{origin} {host}");
+            assert!(!allowed(Some(origin), Some(host)), "{origin} {host}");
         }
     }
 
@@ -128,20 +128,27 @@ mod tests {
             "http://192.168.1.9:99999",
             "http://[192.168.1.9]",
         ] {
-            assert!(
-                !allowed(Some(origin), Some("192.168.1.9"), named),
-                "{origin}"
-            );
+            assert!(!allowed(Some(origin), Some("192.168.1.9")), "{origin}");
         }
-        assert!(!allowed(Some("http://192.168.1.9"), None, named));
+        assert!(!allowed(Some("http://192.168.1.9"), None));
     }
 
     #[test]
-    fn a_name_is_refused_while_none_is_announced() {
-        assert!(!allowed(
-            Some("http://streamingapp.local:8090"),
-            Some("streamingapp.local:8090"),
-            || None
-        ));
+    fn a_name_only_this_network_answers_is_taken() {
+        for name in [
+            "desktop-4k7q2m",
+            "streamingapp.local",
+            "den.lan",
+            "den.home.arpa",
+        ] {
+            let authority = format!("{name}:8090");
+            let origin = format!("http://{authority}");
+            assert!(allowed(Some(&origin), Some(&authority)), "{name}");
+        }
+        for name in ["local.example", "den.lan.example", "notlocal.xlan"] {
+            let authority = format!("{name}:8090");
+            let origin = format!("http://{authority}");
+            assert!(!allowed(Some(&origin), Some(&authority)), "{name}");
+        }
     }
 }
