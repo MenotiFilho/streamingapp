@@ -491,7 +491,8 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   button gains a glass wash over its own fill, and the volume level shows its
   knob. Hover never moves focus.
 - **Subtitles & audio** *(amended 2026-12-23, #442)*: Sync and Size sit in the
-  Subtitles column, under the Tracks, which scroll. The menu opens on the active
+  Subtitles column, under the Tracks. The panel grows with them up to the top
+  bar; past that the Tracks scroll, with a fade on a cut edge. The menu opens on the active
   Track, on **Off** only where subtitles are off. A Track is led by its language,
   then *hearing impaired* or *forced*; its own title is the second line where it
   says more. The preview in Settings draws what mpv draws by default.

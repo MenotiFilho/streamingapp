@@ -27,7 +27,7 @@ import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Button } from "../../kit/Button";
-import { centreInTrack } from "../../kit/centreInTrack";
+import { centreInColumn, centreInTrack, cutEdges } from "../../kit/centreInTrack";
 import { Chip } from "../../kit/Chip";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { Panel, PanelColumn } from "../../kit/Panel";
@@ -187,11 +187,34 @@ function AudioSubtitlesPanel({
   const audio = marqueeAudioOptions(playback);
   const subtitleList = useRef<HTMLDivElement | null>(null);
 
+  // Said on the list's frame and not in state: a scroll renders nothing.
+  const markCuts = useCallback(() => {
+    const list = subtitleList.current;
+    if (list?.parentElement) {
+      const { above, below } = cutEdges(list);
+      list.parentElement.toggleAttribute("data-more-above", above);
+      list.parentElement.toggleAttribute("data-more-below", below);
+    }
+  }, []);
+
+  useEffect(() => {
+    markCuts();
+  });
+  useEffect(() => {
+    const list = subtitleList.current;
+    if (!list || typeof ResizeObserver !== "function") {
+      return;
+    }
+    const resized = new ResizeObserver(markCuts);
+    resized.observe(list);
+    return () => resized.disconnect();
+  }, [markCuts]);
+
   // The menu opens on the Track that is on: Off only where none is.
   useEffect(() => {
     const on = subtitleList.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    on?.scrollIntoView?.({ block: "nearest" });
     focusAndReveal(on);
+    centreInColumn(on ?? null);
   }, []);
 
   return (
@@ -203,23 +226,26 @@ function AudioSubtitlesPanel({
           data-kind="branch"
           data-label="Subtitles"
         >
-          <div
-            ref={subtitleList}
-            className="mq-panel-list-region mq-panel-list-region--scrolls"
-            data-region="panel-subtitle-tracks"
-            data-kind="branch"
-            data-label="Subtitle tracks"
-          >
-            {subs.options.map((option) => (
-              <TrackOption
-                key={option.key}
-                title={option.title}
-                detail={option.detail}
-                selected={option.selected}
-                onSelect={() => void take(option.action)}
-              />
-            ))}
-            {subs.emptyNote ? <p className="mq-panel-note">{subs.emptyNote}</p> : null}
+          <div className="mq-panel-list-fade">
+            <div
+              ref={subtitleList}
+              className="mq-panel-list-region mq-panel-list-region--scrolls"
+              data-region="panel-subtitle-tracks"
+              data-kind="branch"
+              data-label="Subtitle tracks"
+              onScroll={markCuts}
+            >
+              {subs.options.map((option) => (
+                <TrackOption
+                  key={option.key}
+                  title={option.title}
+                  detail={option.detail}
+                  selected={option.selected}
+                  onSelect={() => void take(option.action)}
+                />
+              ))}
+              {subs.emptyNote ? <p className="mq-panel-note">{subs.emptyNote}</p> : null}
+            </div>
           </div>
 
           <p className="mq-panel-subhead">Sync</p>
