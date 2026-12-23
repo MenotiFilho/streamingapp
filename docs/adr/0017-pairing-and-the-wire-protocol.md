@@ -131,6 +131,15 @@ device pairs again after a change. Where a Linux firewall is on (`ufw`,
 `firewalld`), the window shows the command that opens the port. The Host never
 runs it, and it cannot tell whether it was run already.
 
+(Amended 2026-12-23, #468.) **Which address is read off the interfaces**, not
+off the route a packet would take, which a VPN owns while it is on. Every private
+address of an interface that is not point to point, a single-address network, or
+named as a tunnel, container or virtual machine network is offered: the routed
+one first, then Wi-Fi, cable and the rest. The QR code carries the first; the
+others are written beside it, announced over mDNS and let through by the
+firewall command. With no such address, the routed one is still offered. Windows
+names a TAP adapter like a network card, so one of those can still be offered.
+
 ## 4. What the Host keeps of a token is a digest, never the token
 
 A device's token is 256 bits from the operating system, spelled in base64url. The

@@ -5,11 +5,11 @@
 //! by, and what to call it in an mDNS announcement. None of it decides anything a
 //! client can see beyond the address it publishes.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use host_core::Serving;
-use host_wire::{Advertisement, Broadcast, Discovery, Mdns, Server, DEFAULT_PORT};
+use host_wire::{lan_addresses, Advertisement, Broadcast, Discovery, Mdns, Server, DEFAULT_PORT};
 use tauri::Manager;
 
 use crate::firewall;
@@ -38,7 +38,7 @@ pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std
         }
     };
 
-    let mut place = Place::find(lan_ip(), server.address().port());
+    let mut place = Place::find(lan_addresses(), server.address().port());
     app.state::<HostHandle>().set_serving(place.serving.clone());
 
     // A router hands out addresses for a while, not for good, and a laptop changes
@@ -46,7 +46,7 @@ pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std
     let app = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(LOOK);
-        if place.look_again(lan_ip()) {
+        if place.look_again(lan_addresses()) {
             let host = app.state::<HostHandle>();
             host.set_serving(place.serving.clone());
             ipc::publish(&app, &[host.snapshot()]);
@@ -55,10 +55,11 @@ pub fn start(app: &tauri::AppHandle, broadcast: Broadcast) -> Result<Server, std
     Ok(server)
 }
 
-/// Where the Host is on the network now: its address, and the announcement
+/// Where the Host is on the network now: its addresses, and the announcement
 /// keeping it discoverable there.
 struct Place {
-    ip: Option<IpAddr>,
+    /// The first choice first; `lan_addresses` says how they are chosen.
+    ips: Vec<Ipv4Addr>,
     port: u16,
     /// `None` where mDNS could not be spoken — a machine with no multicast, or a
     /// platform that refused. Manual `host:port` is what the owner uses then, and
@@ -69,10 +70,11 @@ struct Place {
 }
 
 impl Place {
-    fn find(ip: Option<IpAddr>, port: u16) -> Self {
+    fn find(ips: Vec<Ipv4Addr>, port: u16) -> Self {
         let label = label();
-        let advertisement = ip.and_then(|ip| {
-            Mdns.advertise(&label, &ip.to_string(), port)
+        let announced = ips.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>();
+        let advertisement = (!ips.is_empty()).then_some(()).and_then(|()| {
+            Mdns.advertise(&label, &announced.join(","), port)
                 // Not fatal, and said in the log rather than shown: everything
                 // still works by address.
                 .inspect_err(|error| {
@@ -80,28 +82,32 @@ impl Place {
                 })
                 .ok()
         });
+        let mut addresses = ips.iter().map(|ip| format!("{ip}:{port}"));
         let serving = Serving {
-            address: match ip {
-                Some(ip) => format!("{ip}:{port}"),
-                // No interface to name: the Host still serves, and the address a
-                // person reads is the wildcard one to be replaced with whatever
-                // their machine is.
-                None => format!("0.0.0.0:{port}"),
-            },
+            // No interface to name: the Host still serves, and the address a
+            // person reads is the wildcard one to be replaced with whatever
+            // their machine is.
+            address: addresses
+                .next()
+                .unwrap_or_else(|| format!("0.0.0.0:{port}")),
+            other_addresses: addresses.collect(),
             // Only a name that is announced is one another device can find.
             named_address: advertisement
                 .as_ref()
                 .map(|_| named_address(&host_wire::host_name(&label), port)),
-            firewall_command: ip.and_then(|ip| firewall::command(ip, port)),
+            firewall_command: (!ips.is_empty())
+                .then(|| firewall::command(&ips, port))
+                .flatten(),
         };
         tracing::info!(
             address = %serving.address,
+            others = serving.other_addresses.len(),
             name = serving.named_address.as_deref(),
             firewall = serving.firewall_command.is_some(),
             "the Host answers remote clients",
         );
         Self {
-            ip,
+            ips,
             port,
             advertisement,
             serving,
@@ -109,11 +115,11 @@ impl Place {
     }
 
     /// Whether what the window reads out has changed since.
-    fn look_again(&mut self, now: Option<IpAddr>) -> bool {
-        if let Some(ip) = moved(self.ip, now) {
+    fn look_again(&mut self, now: Vec<Ipv4Addr>) -> bool {
+        if let Some(ips) = moved(&self.ips, now) {
             // Withdrawn first, or the new announcement finds its name taken.
             self.advertisement = None;
-            *self = Self::find(Some(ip), self.port);
+            *self = Self::find(ips, self.port);
             return true;
         }
         let Some(name) = self.advertisement.as_ref().and_then(Advertisement::renamed) else {
@@ -125,31 +131,16 @@ impl Place {
     }
 }
 
-/// The address to move to. A machine that is off the network for a moment has
-/// none, and keeps the one it had.
-fn moved(held: Option<IpAddr>, now: Option<IpAddr>) -> Option<IpAddr> {
-    now.filter(|_| now != held)
+/// The addresses to move to. A machine that is off the network for a moment has
+/// none, and keeps the ones it had.
+fn moved(held: &[Ipv4Addr], now: Vec<Ipv4Addr>) -> Option<Vec<Ipv4Addr>> {
+    (!now.is_empty() && now != held).then_some(now)
 }
 
 /// An announced name as a browser takes it: lower case, as it will show it, and
 /// without the final dot only DNS writes.
 fn named_address(host: &str, port: u16) -> String {
     format!("{}:{port}", host.trim_end_matches('.').to_ascii_lowercase())
-}
-
-/// The address this machine is known by on its LAN, if it has one.
-///
-/// Found by asking the operating system which local address a packet to a
-/// documentation address would leave from — no packet is sent, and the answer is
-/// the interface that would carry it, which is the one another device will
-/// reach.
-fn lan_ip() -> Option<IpAddr> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    // TEST-NET-1 (RFC 5737): routed nowhere on purpose, so this only ever asks
-    // the routing table a question.
-    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 80)).ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    (!ip.is_unspecified()).then_some(ip)
 }
 
 /// What this Host calls itself on the network: the machine's own name on Windows,
@@ -190,16 +181,25 @@ mod tests {
 
     #[test]
     fn a_new_address_is_followed_and_a_lost_one_is_kept() {
-        let ip = |last| Some(IpAddr::from([192, 168, 1, last]));
+        let ips = |last: &[u8]| -> Vec<Ipv4Addr> {
+            last.iter()
+                .map(|&last| Ipv4Addr::new(192, 168, 1, last))
+                .collect()
+        };
 
-        assert_eq!(moved(ip(7), ip(8)), ip(8));
+        assert_eq!(moved(&ips(&[7]), ips(&[8])), Some(ips(&[8])));
         assert_eq!(
-            moved(None, ip(8)),
-            ip(8),
+            moved(&[], ips(&[8])),
+            Some(ips(&[8])),
             "a Host opened before the network"
         );
-        assert_eq!(moved(ip(7), ip(7)), None);
-        assert_eq!(moved(ip(7), None), None);
+        assert_eq!(
+            moved(&ips(&[7]), ips(&[7, 8])),
+            Some(ips(&[7, 8])),
+            "a second network joined"
+        );
+        assert_eq!(moved(&ips(&[7]), ips(&[7])), None);
+        assert_eq!(moved(&ips(&[7]), ips(&[])), None);
     }
 
     #[test]

@@ -39,12 +39,14 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod address;
 mod discovery;
 mod http;
 mod remote;
 mod remote_page;
 mod server;
 
+pub use address::{choose, lan_addresses, Interface};
 pub use discovery::{
     host_name, service, Advertisement, Discovery, DiscoveryError, Mdns, NoDiscovery, SERVICE_TYPE,
 };

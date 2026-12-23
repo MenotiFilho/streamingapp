@@ -32,7 +32,7 @@ pub fn host_name(label: &str) -> String {
 }
 
 /// The record a Host advertises: the service type, the instance and host name,
-/// the address it answers on, and the protocol version a browser reads before it
+/// the address it answers on (or several, separated by commas), and the protocol version a browser reads before it
 /// connects.
 ///
 /// Pure, and separate from [`Mdns`] so that what the Host will announce is
@@ -198,6 +198,19 @@ mod tests {
             .get_addresses()
             .iter()
             .any(|ip| ip.to_string() == "192.168.1.9"));
+    }
+
+    #[test]
+    fn a_host_on_two_networks_announces_both_its_addresses() {
+        let info = service("living-room", "192.168.1.9,10.0.0.5", 8090).expect("a record");
+        let mut addresses: Vec<String> = info
+            .get_addresses()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        addresses.sort();
+
+        assert_eq!(addresses, ["10.0.0.5", "192.168.1.9"]);
     }
 
     #[test]

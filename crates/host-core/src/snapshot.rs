@@ -78,6 +78,10 @@ pub struct Snapshot {
     /// the window reads out so a person knows where to point a browser. Nothing
     /// when the Host has no wire server (a test, or a Host that could not bind).
     pub address: Option<String>,
+    /// Where else it answers, as `host:port`, on a machine that is on more than
+    /// one local network. `address` is the first choice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_addresses: Vec<String>,
     /// The same place by the name the Host announces, as `name.local:port`: it
     /// outlives a change of address, where the other device can resolve it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,6 +97,7 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Serving {
     pub address: String,
+    pub other_addresses: Vec<String>,
     pub named_address: Option<String>,
     pub firewall_command: Option<String>,
 }
@@ -278,6 +283,9 @@ impl Snapshot {
                 .collect(),
             pairing_code: state.pairing().clone(),
             address: serving.map(|serving| serving.address.clone()),
+            other_addresses: serving
+                .map(|serving| serving.other_addresses.clone())
+                .unwrap_or_default(),
             named_address: serving.and_then(|serving| serving.named_address.clone()),
             firewall_command: serving.and_then(|serving| serving.firewall_command.clone()),
         }
