@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import {
   DEFAULT_RULES,
@@ -18,6 +18,7 @@ import {
   type Intent,
 } from "../core/input";
 import { inputModality, markNavigation } from "../core/inputModality";
+import { ScreenKeyboardContext } from "./keyboard/screenKeyboard";
 import { firstFocusable, focusOf, readLevel } from "./layout";
 import { focusLanded, onRevealed, reveal, scriptFocusOptions, type RevealAxis } from "./reveal";
 import { useGamepad } from "./useGamepad";
@@ -70,6 +71,10 @@ export function useSpatialFocus({
   backRef.current = onBack;
   const intentRef = useRef(onIntent);
   intentRef.current = onIntent;
+  /** The on-screen keyboard, where the shell mounted one (#440). */
+  const keyboard = useContext(ScreenKeyboardContext);
+  const keyboardRef = useRef(keyboard);
+  keyboardRef.current = keyboard;
 
   /** For each level, where each region was last left. */
   const regions = useRef(new Map<string, Record<string, number | undefined>>());
@@ -347,6 +352,11 @@ export function useSpatialFocus({
     if (source === "pad" || intent !== "back") {
       markNavigation();
     }
+    // Only the pad opens the on-screen keyboard, and while it is open the
+    // pad is all its own.
+    if (source === "pad" && keyboardRef.current?.take(intent)) {
+      return;
+    }
     if (intent === "back") {
       backRef.current();
       return;
@@ -398,6 +408,19 @@ export function useSpatialFocus({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
+      }
+      // Under the on-screen keyboard a real one types as ever; only the keys
+      // that would leave the field are held back, and Escape closes it.
+      if (keyboardRef.current?.isOpen()) {
+        if (event.key === "Escape" || event.key === "GoBack") {
+          event.preventDefault();
+          keyboardRef.current.close();
+          return;
+        }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          return;
+        }
       }
       const intent = keyIntent(event.key, isTypingTarget(document.activeElement));
       if (!intent) {
@@ -495,7 +518,10 @@ export function useSpatialFocus({
     };
   }, []);
 
-  useGamepad((intent) => runRef.current(intent));
+  useGamepad(
+    (intent) => runRef.current(intent),
+    (intent) => keyboardRef.current?.repeats(intent) ?? REPEATABLE.has(intent),
+  );
 
   return { enterPage };
 }

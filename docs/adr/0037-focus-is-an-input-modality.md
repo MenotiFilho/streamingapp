@@ -306,3 +306,23 @@ Rejected: **centring and only animating it** (the whole row still moves on every
 step); **the browser's smooth scroll** (a second scroll system, whose
 destination cannot be read while it runs); **finishing the glide at each press**
 (the row would jump a card before every slide).
+
+## Amendment (2026-12-23, #440): the on-screen keyboard keeps focus in the field
+
+The pad's A on a focused text field opens a keyboard the window draws, mounted
+once by the shell. Only the pad opens it: the focus engine offers it each pad
+intent first, and while it is open the pad is all its own.
+
+The focus does not move onto the keys. It stays in the field, and the keyboard
+draws its own cursor (named to assistive technology by `aria-activedescendant`).
+So nothing behind it can take focus, the caret stays where it was left, and a real
+keyboard types into the field as ever; its Up, Down and Back are held back while
+the keyboard is open. It writes through the input's native value setter and an
+`input` event, so a controlled field hears it as typing.
+
+Rejected: **moving focus onto the keys** (the caret and real typing would have to
+be forwarded); **a keyboard per screen** (a field added later would have none);
+**opening on click or Enter** (those say a mouse or a keyboard is in hand).
+
+The two email fields are `type="text"` with `inputMode="email"`: an email input
+has no readable caret.

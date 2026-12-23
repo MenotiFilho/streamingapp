@@ -15,9 +15,14 @@ export { REPEATABLE };
  * standard mapping is ignored rather than guessed at — its button indexes are
  * device-specific (research #49).
  */
-export function useGamepad(onIntent: (intent: Intent) => void) {
+export function useGamepad(
+  onIntent: (intent: Intent) => void,
+  repeats: (intent: Intent) => boolean = (intent) => REPEATABLE.has(intent),
+) {
   const latest = useRef(onIntent);
   latest.current = onIntent;
+  const latestRepeats = useRef(repeats);
+  latestRepeats.current = repeats;
 
   useEffect(() => {
     if (typeof navigator.getGamepads !== "function" || typeof requestAnimationFrame !== "function") {
@@ -27,6 +32,9 @@ export function useGamepad(onIntent: (intent: Intent) => void) {
     let frame = 0;
     const held = new Map<Intent, boolean>();
     const next = new Map<Intent, number>();
+    // Decided by what was under the press, so a held button never starts
+    // repeating because something moved under it.
+    const repeating = new Set<Intent>();
 
     const poll = (now: number) => {
       let found: Gamepad | null = null;
@@ -46,11 +54,16 @@ export function useGamepad(onIntent: (intent: Intent) => void) {
         if (!held.get(intent)) {
           held.set(intent, true);
           next.set(intent, now + REPEAT_AFTER_MS);
+          if (latestRepeats.current(intent)) {
+            repeating.add(intent);
+          } else {
+            repeating.delete(intent);
+          }
           latest.current(intent);
           continue;
         }
         const due = next.get(intent) ?? 0;
-        if (REPEATABLE.has(intent) && now >= due) {
+        if (repeating.has(intent) && latestRepeats.current(intent) && now >= due) {
           next.set(intent, now + REPEAT_EVERY_MS);
           latest.current(intent);
         }
