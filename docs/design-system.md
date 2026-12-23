@@ -355,8 +355,10 @@ to three genres separated by dots.
 
 ### Carousels
 
-Every sideways track (a Home row, a Search row, a Title's seasons and episodes) is
-a carousel, with the same hands on it. It keeps its own scroll, so the D-pad's
+Every sideways track (a Home row, a Search row, a Title's seasons and episodes, the
+seasons over the player's Episodes list) is a carousel, with the same hands on it.
+Seasons never wrap: they take one line, on the phone too, and it opens with the
+season being watched in the middle. It keeps its own scroll, so the D-pad's
 reveal and the Tab key work as they always did.
 
 - **Drag** with the mouse, with inertia. The track follows the pointer from where
