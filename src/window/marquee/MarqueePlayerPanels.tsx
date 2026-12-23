@@ -23,6 +23,7 @@ import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Button } from "../../kit/Button";
+import { centreInTrack } from "../../kit/centreInTrack";
 import { Chip } from "../../kit/Chip";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { Panel, PanelColumn } from "../../kit/Panel";
@@ -32,6 +33,7 @@ import { StreamRow } from "../../kit/StreamRow";
 import { Switch } from "../../kit/Switch";
 import { SyncControl } from "../../kit/SyncControl";
 import { TrackOption } from "../../kit/TrackOption";
+import { Carousel } from "../carousel/Carousel";
 import { useShell, type NewShellLevel } from "../context";
 import { EPISODES_EMPTY, EPISODES_LOOKING, playingVideoId } from "../episodesMenu";
 import "./player.css";
@@ -483,7 +485,7 @@ function EpisodesPanel({ playback }: { playback: PlaybackSnapshot }) {
         title="Episodes"
         actions={
           seasons.length > 0 && shown ? (
-            <div
+            <Carousel
               className="mq-panel-seasons"
               data-testid="osd-seasons"
               role="group"
@@ -494,13 +496,14 @@ function EpisodesPanel({ playback }: { playback: PlaybackSnapshot }) {
               {seasons.map(({ season }) => (
                 <Chip
                   key={season ?? "unnumbered"}
+                  ref={shown.season === season ? centreInTrack : undefined}
                   selected={shown.season === season}
                   onClick={() => setChosen(season)}
                 >
                   {seasonName(season)}
                 </Chip>
               ))}
-            </div>
+            </Carousel>
           ) : undefined
         }
       >

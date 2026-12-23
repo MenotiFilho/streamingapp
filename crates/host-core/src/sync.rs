@@ -583,7 +583,7 @@ fn merge_inner(
                             entry.duration = duration.or(entry.duration);
                             entry.watched |= position
                                 .zip(entry.duration)
-                                .is_some_and(|(at, of)| finished(at, of));
+                                .is_some_and(|(at, of)| finished(at, of, &[]));
                             entry.updated_at = remote_time;
                             changed.push(at);
                         }
@@ -599,7 +599,7 @@ fn merge_inner(
                             entry.duration = duration;
                             entry.watched = position
                                 .zip(duration)
-                                .is_some_and(|(at, of)| finished(at, of));
+                                .is_some_and(|(at, of)| finished(at, of, &[]));
                             entries.push(entry);
                             changed.push(entries.len() - 1);
                         }
@@ -1150,6 +1150,33 @@ mod tests {
 
         let pulled = merge(&[film(false, 1_000)], Some(&held(2)), None, 9_000);
         assert!(pulled.local[0].watched);
+    }
+
+    #[test]
+    fn a_film_the_account_holds_in_its_credits_is_watched_and_counted() {
+        // The account has no chapters: 6 minutes left of 2 h 16 is inside the
+        // last twentieth.
+        let local = WatchProgress {
+            position: Some(600.0),
+            ..tmdb_movie(600.0, false, 1_000)
+        };
+        let local = WatchProgress {
+            video: VideoRef::parse("movie", "tt0133093").expect("a Video"),
+            title: stub("movie", "tt0133093"),
+            duration: Some(8160.0),
+            ..local
+        };
+        let remote = RemoteItem::parse(json!({
+            "_id": "tt0133093", "type": "movie", "_mtime": iso_from_millis(5_000),
+            "state": { "video_id": "tt0133093", "timeOffset": 7_800_000,
+                       "duration": 8_160_000, "timesWatched": 0 }
+        }))
+        .expect("a library item");
+
+        let merged = merge(&[local], Some(&remote), None, 9_000);
+
+        assert!(merged.local[0].watched);
+        assert_eq!(merged.remote.expect("marked watched").times_watched(), 1);
     }
 
     #[test]

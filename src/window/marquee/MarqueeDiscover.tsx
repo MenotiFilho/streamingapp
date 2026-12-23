@@ -315,7 +315,7 @@ export function MarqueeDiscover() {
                 className="mq-poster-grid"
                 data-testid="discover-grid"
                 data-region="discover-grid"
-                data-kind="branch"
+                data-kind="grid"
                 data-label="Discover results"
               >
                 {feed.items.map((meta) => (

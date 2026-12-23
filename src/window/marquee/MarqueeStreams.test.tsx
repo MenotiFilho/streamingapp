@@ -508,3 +508,126 @@ describe("MarqueeStreamsLoader per-Addon Try again and failure states", () => {
     );
   });
 });
+
+describe("MarqueeStreamsLoader focus", () => {
+  const ANSWER: AddonStreams[] = [
+    { addon: "torrentio", streams: [], failure: { kind: "fetch", detail: "down" } },
+    { addon: "mediafusion", streams: [], failure: null },
+    { addon: "comet", streams: [DIRECT_HD, TORRENT_4K], failure: null },
+  ];
+
+  /** The loader with its answer held until the test lets it arrive. */
+  function loading(groups: AddonStreams[] = ANSWER, take?: ShellContextValue["take"]) {
+    let arrive!: () => void;
+    const ask = vi.fn(
+      (_action: Action) =>
+        new Promise<ActionOutcome>((resolve) => {
+          arrive = () =>
+            resolve({ response: { snapshots: [], answer: { streams: groups } }, error: null });
+        }),
+    );
+
+    function Harness() {
+      const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+      const pendingTake = useCallback(async (action: Action) => {
+        setPending(new Set([actionKey(action)]));
+        try {
+          return await (take ?? (async () => null))(action);
+        } finally {
+          setPending(new Set());
+        }
+      }, []);
+      const { value } = harness({ ask, pending, take: pendingTake });
+      return withShell(value, <MarqueeStreamsLoader title={SERIES} video={SERIES.videos[0]!} />);
+    }
+
+    const view = render(
+      <>
+        <button type="button">Full screen</button>
+        <div data-testid="level">
+          <Harness />
+        </div>
+      </>,
+    );
+    return { ...view, arrive: () => act(async () => arrive()) };
+  }
+
+  const row = (testId: string) => within(screen.getByTestId(testId)).getByRole("button");
+
+  it("focuses the first Stream when the list arrives, past empty and failed groups", async () => {
+    const { arrive } = loading();
+    screen.getByRole("button", { name: "Close" }).focus();
+
+    await arrive();
+
+    expect(row("candidate-comet-0")).toHaveFocus();
+  });
+
+  it("does not take focus the person has moved elsewhere", async () => {
+    const { arrive } = loading();
+    screen.getByRole("button", { name: "Full screen" }).focus();
+
+    await arrive();
+
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveFocus();
+  });
+
+  it("does not take focus while something on top has the level inert", async () => {
+    const { arrive } = loading();
+    screen.getByTestId("level").setAttribute("inert", "");
+
+    await arrive();
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves focus alone when no group has a Stream", async () => {
+    const { arrive } = loading([ANSWER[0]!, ANSWER[1]!]);
+
+    await arrive();
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves focus on the Addon filter when the filter changes", async () => {
+    const { arrive } = loading();
+    await arrive();
+
+    for (const id of ["comet", "all"]) {
+      const chip = screen.getByTestId(`streams-filter-${id}`);
+      chip.focus();
+      fireEvent.click(chip);
+      expect(chip).toHaveFocus();
+    }
+  });
+
+  it("marks only the pressed row as opening, and returns focus to it after a refusal", async () => {
+    let refuse!: () => void;
+    const refusal = new Promise<null>((resolve) => {
+      refuse = () => resolve(null);
+    });
+    const { arrive } = loading(ANSWER, () => refusal);
+    await arrive();
+    const pressed = row("candidate-comet-1");
+    pressed.focus();
+
+    fireEvent.click(pressed);
+
+    await waitFor(() => expect(pressed).toBeDisabled());
+    expect(pressed).toHaveTextContent("Severance.S02E03.2160p.ATVP.mkv");
+    expect(pressed).toHaveTextContent("Opening…");
+    expect(pressed).toHaveAttribute("data-opening", "true");
+    expect(row("candidate-comet-0")).not.toHaveAttribute("data-opening");
+    // A browser drops the focus of a control that turns disabled; jsdom does not.
+    pressed.blur();
+
+    await act(async () => {
+      refuse();
+      await refusal;
+    });
+
+    await waitFor(() => expect(pressed).toBeEnabled());
+    expect(pressed).toHaveFocus();
+    expect(pressed).not.toHaveAttribute("data-opening");
+  });
+});

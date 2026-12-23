@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { version as packageVersion } from "../../package.json";
 import {
   AUTOPLAY_SWITCH_LABEL,
   stepScale,
@@ -64,6 +63,7 @@ const WITH_SETTINGS: Snapshot = {
   devices: [PHONE],
   pairingCode: PAIRING_CODE,
   address: ADDRESS,
+  hostVersion: "0.1.810",
 };
 
 const WITH_ACCOUNT: Snapshot = {
@@ -581,7 +581,7 @@ describe("About leaf (P20)", () => {
     expect(within(leaf).getByText(TMDB_NOTICE)).toBeInTheDocument();
     const versionRow = within(leaf).getByTestId("about-version");
     expect(versionRow).toHaveTextContent("streamingapp");
-    expect(versionRow).toHaveTextContent(`v${packageVersion}`);
+    expect(versionRow).toHaveTextContent("v0.1.810");
     expect(within(leaf).getByRole("heading", { name: "Licences" })).toBeInTheDocument();
     expect(within(leaf).getByText(LICENCE)).toBeInTheDocument();
   });

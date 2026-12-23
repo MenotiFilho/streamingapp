@@ -24,6 +24,7 @@ import { titleMainPress, titlePlayOutcome, unmappedOf } from "../../core/titlePa
 import type { Action, Title, Video } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { useArtChain } from "../../kit/cards";
+import { centreInTrack } from "../../kit/centreInTrack";
 import { Chip } from "../../kit/Chip";
 import { EpisodeCard } from "../../kit/EpisodeCard";
 import { EpisodeCaption } from "../../kit/EpisodeCaption";
@@ -268,6 +269,7 @@ export function MarqueeTitleScreen({
               {seasons.map(({ season }) => (
                 <Chip
                   key={season ?? "unnumbered"}
+                  ref={shown?.season === season ? centreInTrack : undefined}
                   data-testid={`season-${season ?? "unnumbered"}`}
                   selected={shown?.season === season}
                   onClick={() => setShownSeason(season)}

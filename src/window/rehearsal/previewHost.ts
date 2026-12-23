@@ -543,6 +543,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     pairingCode: PREVIEW_PAIRING_CODE,
     address: PREVIEW_ADDRESS,
     namedAddress: PREVIEW_NAMED_ADDRESS,
+    hostVersion: "0.1.0",
     firewallCommand: PREVIEW_FIREWALL_COMMAND,
   };
 }

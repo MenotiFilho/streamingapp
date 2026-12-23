@@ -352,15 +352,21 @@ to three genres separated by dots.
 - **Badge**: neutral (glass), accent, IMDb and danger.
 - **Switch** 60×34: lavender with an ink knob when on.
 - **Search field** and **text field** (72px, radius 18 or full). A field's label
-  sits above it.
+  sits above it. The search field has one clear control, its own.
+- **Search as you type** (#439, both clients): the query is asked about 400 ms
+  after the last keystroke, and at once on Enter, which also asks again whatever
+  failed. A lone Latin letter or digit waits for Enter, and an emptied field
+  returns to the opening state. Rows arrive without taking focus from the field.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.
 
 ### Carousels
 
-Every sideways track (a Home row, a Search row, a Title's seasons and episodes) is
-a carousel, with the same hands on it. It keeps its own scroll, so the D-pad's
+Every sideways track (a Home row, a Search row, a Title's seasons and episodes, the
+seasons over the player's Episodes list) is a carousel, with the same hands on it.
+Seasons never wrap: they take one line, on the phone too, and it opens with the
+season being watched in the middle. It keeps its own scroll, so the D-pad's
 reveal and the Tab key work as they always did.
 
 - **Drag** with the mouse, with inertia. The track follows the pointer from where
@@ -417,7 +423,15 @@ reveal and the Tab key work as they always did.
   thickens and the frame under the playhead shows above it.
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,
-  details and full screen. The open menu's button is white.
+  details and full screen. The open menu's button is white. A film has no next
+  episode control; an episode keeps it. Down from the controls stays put, and Up
+  or Down from the picture enters them.
+- **Names and hover**: every icon-only control of the player, the top bar's
+  included, shows its accessible name in a small chip (ink at 80%) while it has
+  focus or is under the pointer: above the controls, below the top bar, and never
+  for the control whose menu is open. It has no motion. Under the pointer an icon
+  button gains a glass wash over its own fill, and the volume level shows its
+  knob. Hover never moves focus.
 - **Opening**: the Title's logo filling in, or its name over a bar. **Stalled**:
   the spinner, a lavender third of a ring.
 - **Up next** and **Still watching?** cards sit at the bottom right.

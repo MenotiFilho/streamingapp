@@ -14,3 +14,8 @@
 # What `scripts/cd.sh` builds, and the bundler config of a Windows build.
 /release-out
 /src-tauri/tauri.bundle.conf.json
+
+# Agent skills and commands: a local copy stays on the machine that uses them.
+/.agents/
+/.opencode/
+/skills-lock.json

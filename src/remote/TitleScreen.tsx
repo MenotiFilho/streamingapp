@@ -26,6 +26,7 @@ import {
 } from "../core/titlePage";
 import type { Title } from "../core/wire";
 import { useArtChain } from "../kit/cards";
+import { centreInTrack } from "../kit/centreInTrack";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
 import { GroupLabel } from "../kit/GroupLabel";
@@ -403,6 +404,7 @@ function AnsweredTitleView({
               {seasons.map((season) => (
                 <Chip
                   key={season.season}
+                  ref={season.season === shownSeason.season ? centreInTrack : undefined}
                   selected={season.season === shownSeason.season}
                   data-testid={`season-${season.season}`}
                   onClick={() => setChosenSeason(season.season)}

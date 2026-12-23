@@ -38,6 +38,7 @@ export type LevelLayout = {
 export function regionKind(declared: string | null): RegionKind {
   switch (declared) {
     case "rail":
+    case "grid":
     case "branch":
     case "window":
     case "dialog":

@@ -27,6 +27,8 @@ export type StreamRowProps = {
   playing?: boolean;
   focused?: boolean;
   disabled?: boolean;
+  /** Whether this is the pressed Stream still on its way; the client adds the badge. */
+  opening?: boolean;
   onPlay?: () => void;
   /** Anything the client adds after the marks, such as a warning of its own. */
   children?: ReactNode;
@@ -42,6 +44,7 @@ export function StreamRow({
   playing = false,
   focused,
   disabled,
+  opening = false,
   onPlay,
   children,
 }: StreamRowProps) {
@@ -58,6 +61,7 @@ export function StreamRow({
       data-focusable
       data-focused={forcedFocus({ focused, disabled })}
       data-playing={playing ? "true" : undefined}
+      data-opening={opening ? "true" : undefined}
       aria-current={playing ? "true" : undefined}
       disabled={disabled}
       onClick={onPlay}
