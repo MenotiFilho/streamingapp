@@ -55,6 +55,7 @@ const NOTHING: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [],
   featuredCatalog: null,

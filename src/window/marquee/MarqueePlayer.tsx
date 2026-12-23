@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { answeredTitle } from "../../core/answers";
+import { CoverPicture, coveredBottom } from "../../core/coverPicture";
 import { AUTOPLAY_SWITCH_LABEL, VOLUME_MAX, autoplayOn } from "../../core/controls";
 import { missingStreamVideo, opensPicker, plainEnd, autoplayView } from "../../core/autoplay";
 import { seriesAction, seriesRef } from "../../core/episodes";
@@ -29,6 +30,7 @@ import { usePreview } from "../../core/react/usePreview";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { useStallShown } from "../../core/react/useStallShown";
 import { playingName } from "../../core/playback";
+import type { Session } from "../../core/session";
 import {
   offersNextEpisode,
   transportControls,
@@ -65,6 +67,19 @@ import "./player.css";
 const VOLUME_STEP = 5;
 
 const NEXT_EPISODE: Action = { type: "next_episode" };
+
+/** One per Session, so a player that remounts queues behind the one before it. */
+const covers = new WeakMap<Session, CoverPicture>();
+
+function coverOf(session: Session): CoverPicture {
+  let cover = covers.get(session);
+  if (!cover) {
+    // `ask`, not `take`: nobody pressed anything, so no alert is cleared or raised.
+    cover = new CoverPicture((bottom) => session.ask({ type: "cover_picture", bottom }));
+    covers.set(session, cover);
+  }
+  return cover;
+}
 
 function stopOf(element: Element | null): MarqueePlayerStop {
   const stop =
@@ -232,6 +247,32 @@ export function MarqueePlayer() {
   const canControl = view?.controllable ?? false;
   const canTransport = view?.transportable ?? false;
   const canSeek = canTransport && seekable(view?.duration ?? null);
+
+  // The Host is told what the controls cover, so subtitles stay above them
+  // (#432). Uncovered at mount, which also follows a reload, and at unmount.
+  const cover = coverOf(session);
+  const [, setViewport] = useState("");
+  useEffect(() => {
+    const resized = () => setViewport(`${window.innerWidth}x${window.innerHeight}`);
+    window.addEventListener("resize", resized);
+    cover.say(0, "");
+    return () => {
+      window.removeEventListener("resize", resized);
+      cover.say(0, "");
+    };
+  }, [cover]);
+  useEffect(() => {
+    const state = playback?.state;
+    const covering =
+      visible &&
+      playback?.picture === "in_window" &&
+      (state === "opening" || state === "playing" || state === "paused");
+    const top = covering ? (seekWrap.current?.getBoundingClientRect().top ?? null) : null;
+    cover.say(
+      coveredBottom(top, window.innerHeight),
+      `${view?.streamKey ?? ""}|${state === "opening"}`,
+    );
+  });
 
   const focusStop = useCallback((stop: Exclude<MarqueePlayerStop, "picture">): boolean => {
     const cluster =

@@ -77,6 +77,7 @@ const BASE_SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [],
   featuredCatalog: null,
@@ -176,6 +177,7 @@ function renderDiscover({
     onState: () => () => undefined,
     onSnapshot: () => () => undefined,
     onRevision: () => () => undefined,
+    onStreams: () => () => undefined,
     snapshot: async () => snapshot ?? BASE_SNAPSHOT,
     dispatch: async () => ({ snapshots: [], answer: null }),
     close: () => undefined,
@@ -343,6 +345,7 @@ describe("Marquee Discover boundary contracts", () => {
           onState: () => () => undefined,
           onSnapshot: () => () => undefined,
           onRevision: () => () => undefined,
+          onStreams: () => () => undefined,
           snapshot: async () => snapshot,
           dispatch: async (action) =>
             action.type === "discover"

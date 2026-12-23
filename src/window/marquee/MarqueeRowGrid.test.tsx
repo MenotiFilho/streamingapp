@@ -141,6 +141,7 @@ const SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [CINEMETA],
   featuredCatalog: null,

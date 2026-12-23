@@ -1,8 +1,8 @@
-import { revisedTitleOf, withoutToken } from "../core/answers";
+import { revisedTitleOf, streamsSoFarOf, withoutToken } from "../core/answers";
 import type { ActionError } from "../core/errors";
 import type { HostLink, LinkState } from "../core/link";
 import { ACTION_VERSION } from "../core/wire";
-import type { Action, DeviceSummary, Response, Snapshot, Title } from "../core/wire";
+import type { Action, DeviceSummary, Response, Snapshot, StreamsSoFar, Title } from "../core/wire";
 import { REMOTE_QUESTIONS } from "./actions";
 import { LIVENESS, onTick, onWake, type LivenessMove, type SocketHeld } from "./liveness";
 import type { TokenStore } from "./tokenStore";
@@ -197,6 +197,7 @@ export class WebSocketLink implements HostLink {
   }> = [];
   private readonly snapshotHandlers = new Set<(snapshot: Snapshot) => void>();
   private readonly revisionHandlers = new Set<(title: Title) => void>();
+  private readonly streamsHandlers = new Set<(soFar: StreamsSoFar) => void>();
   private readonly stateHandlers = new Set<(state: LinkState) => void>();
 
   constructor(private readonly options: WebSocketLinkOptions) {
@@ -289,6 +290,16 @@ export class WebSocketLink implements HostLink {
     this.revisionHandlers.add(handler);
     return () => {
       this.revisionHandlers.delete(handler);
+    };
+  }
+
+  onStreams(handler: (soFar: StreamsSoFar) => void): () => void {
+    if (this.closed) {
+      return () => undefined;
+    }
+    this.streamsHandlers.add(handler);
+    return () => {
+      this.streamsHandlers.delete(handler);
     };
   }
 
@@ -671,6 +682,13 @@ export class WebSocketLink implements HostLink {
 
   /** A revised Answer: the Title in it, if it is one, to this connection's handlers. */
   private onRevisionFrame(answer: unknown): void {
+    const soFar = streamsSoFarOf(answer);
+    if (soFar) {
+      for (const handler of [...this.streamsHandlers]) {
+        handler(soFar);
+      }
+      return;
+    }
     const title = revisedTitleOf(answer);
     if (!title) {
       return;
@@ -797,6 +815,7 @@ export class WebSocketLink implements HostLink {
     this.stateHandlers.clear();
     this.snapshotHandlers.clear();
     this.revisionHandlers.clear();
+    this.streamsHandlers.clear();
   }
 
   /**

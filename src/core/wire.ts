@@ -85,6 +85,8 @@ export type Snapshot = {
      * (`true`) is the default; links already kept still work when off.
      */
     armEnabled: boolean;
+    /** Draw Streams with the Addon's own text, not standard rows (#438). */
+    showAddonText: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -722,6 +724,19 @@ export type AddonStreams = {
 };
 
 /**
+ * Part of a `find_streams` answer, sent to the client that asked while other
+ * Addons are still waited for. Mirrors `StreamsSoFar` in `host-core`
+ * (ADR-0050). It travels as a revision, `{ streams_so_far }`.
+ */
+export type StreamsSoFar = {
+  video: { type: string; id: string };
+  /** The groups that arrived since the last one sent. */
+  groups: AddonStreams[];
+  /** The Addons not heard from yet; never empty. */
+  waiting: string[];
+};
+
+/**
  * What taking an Action produced. Mirrors `Response` in `host-core`: the
  * Snapshots every client is owed, and the answer only the client that asked gets.
  * A question is answered with catalogs, Discover rows, a Search row, a Title or
@@ -784,6 +799,7 @@ export type Action =
   // Whether anime ids may be looked up through ARM when opening a Title
   // (ADR-0049). Links already kept still work when switched off.
   | { type: "set_arm_enabled"; enabled: boolean }
+  | { type: "set_show_addon_text"; show: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).
@@ -905,6 +921,10 @@ export type Action =
   // Snapshot. The Addon is the one that supplied the card, or null for a
   // Discovered Title.
   | { type: "look_hint"; addon: string | null; title: { type: string; id: string } }
+  // How much of the picture's bottom, as a fraction, the controls cover, so the
+  // Player keeps its subtitles above them; 0 when they are gone. Only the window
+  // that shows the picture sends it; it answers and publishes nothing (#432).
+  | { type: "cover_picture"; bottom: number }
   // Pairing and devices (#31). `pair_device` is the one Action an unpaired
   // connection may take; this window is the Host's own and is already in, so what
   // it sends is the revoke: one device's token is taken away and every other

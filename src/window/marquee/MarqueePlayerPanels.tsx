@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsPresent } from "motion/react";
 
 import { answeredStreams, answeredTitle } from "../../core/answers";
-import { AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../../core/controls";
+import { addonTextShown, AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../../core/controls";
 import { episodesOf, seriesAction, seriesRef } from "../../core/episodes";
 import { explain, type ActionError } from "../../core/errors";
 import { addonLabel } from "../../core/home";
@@ -18,7 +18,10 @@ import {
   marqueeSubtitleOptions,
 } from "../../core/playerPanels";
 import { useDrawnStreams } from "../../core/react/useDrawnStreams";
+import { useFoundStreams } from "../../core/react/useFoundStreams";
+import { waitingLine } from "../../core/streamsArriving";
 import { playStreamAction, streamsSubject } from "../../core/stream";
+import { streamFactsRow, streamFullText } from "../../core/streamFacts";
 import { groupAnswerNote } from "../../core/streamsList";
 import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
@@ -31,6 +34,7 @@ import { Panel, PanelColumn } from "../../kit/Panel";
 import { SizeStepper } from "../../kit/SizeStepper";
 import { StatList, StatRow } from "../../kit/StatRow";
 import { StreamRow } from "../../kit/StreamRow";
+import { StreamTextStrip } from "../../kit/StreamTextStrip";
 import { Switch } from "../../kit/Switch";
 import { SyncControl } from "../../kit/SyncControl";
 import { TrackOption } from "../../kit/TrackOption";
@@ -594,10 +598,7 @@ function EpisodesPanel({ playback }: { playback: PlaybackSnapshot }) {
   );
 }
 
-type StreamsLookup =
-  | { kind: "waiting" }
-  | { kind: "failed"; error: ActionError }
-  | { kind: "answered"; groups: AddonStreams[] };
+const NO_STREAM_GROUPS: AddonStreams[] = [];
 
 function StreamsPanel({
   levelId,
@@ -608,8 +609,7 @@ function StreamsPanel({
   playback: PlaybackSnapshot;
   episodeTarget?: { title: Title; video: Video };
 }) {
-  const { snapshot, ask, pop, remove } = useShell();
-  const [lookup, setLookup] = useState<StreamsLookup>({ kind: "waiting" });
+  const { snapshot, ask, session, pop, remove } = useShell();
   const [retryingAddons, setRetryingAddons] = useState<ReadonlySet<string>>(() => new Set());
   const [switching, setSwitching] = useState(false);
   const [refusal, setRefusal] = useState<ActionError | null>(null);
@@ -636,9 +636,9 @@ function StreamsPanel({
 
   const videoType = targetVideo?.type ?? null;
   const videoId = targetVideo?.id ?? null;
-  const videoKey = `${videoType ?? ""}:${videoId ?? ""}`;
-  const shownVideoRef = useRef(videoKey);
-  shownVideoRef.current = videoKey;
+  const found = useFoundStreams(ask, session.onStreams, videoType, videoId);
+  const { update } = found;
+  const owed = waitingLine(found.waiting.map((addon) => addonLabel(snapshot, addon)));
 
   useEffect(() => {
     mountedRef.current = true;
@@ -648,30 +648,8 @@ function StreamsPanel({
   }, []);
 
   useEffect(() => {
-    if (!videoType || !videoId) {
-      setLookup({ kind: "answered", groups: [] });
-      return;
-    }
-    let live = true;
-    setLookup({ kind: "waiting" });
     setRefusal(null);
-    void ask({
-      type: "find_streams",
-      video: { type: videoType, id: videoId },
-    }).then(({ response, error }) => {
-      if (!live) {
-        return;
-      }
-      if (error) {
-        setLookup({ kind: "failed", error });
-        return;
-      }
-      setLookup({ kind: "answered", groups: answeredStreams(response) });
-    });
-    return () => {
-      live = false;
-    };
-  }, [ask, videoId, videoType]);
+  }, [videoId, videoType]);
 
   const retryAddon = useCallback(
     async (addonId: string) => {
@@ -679,28 +657,24 @@ function StreamsPanel({
         return;
       }
       setRetryingAddons((current) => new Set(current).add(addonId));
-      const askedFor = `${videoType}:${videoId}`;
       try {
         const { response, error } = await ask({
           type: "find_streams",
           video: { type: videoType, id: videoId },
         });
-        if (!mountedRef.current || shownVideoRef.current !== askedFor) {
+        if (!mountedRef.current) {
           return;
         }
-        setLookup((current) => {
-          if (current.kind !== "answered") {
-            return current;
-          }
-          const nextGroups = error
-            ? current.groups.map((group) =>
+        // Dropped where the Video changed meanwhile.
+        update((groups) =>
+          error
+            ? groups.map((group) =>
                 group.addon === addonId
                   ? { addon: addonId, streams: [], failure: error }
                   : group,
               )
-            : mergeRetriedAddonGroup(current.groups, addonId, answeredStreams(response));
-          return { kind: "answered", groups: nextGroups };
-        });
+            : mergeRetriedAddonGroup(groups, addonId, answeredStreams(response)),
+        );
       } finally {
         if (mountedRef.current) {
           setRetryingAddons((current) => {
@@ -711,7 +685,7 @@ function StreamsPanel({
         }
       }
     },
-    [ask, retryingAddons, videoId, videoType],
+    [ask, retryingAddons, update, videoId, videoType],
   );
 
   const choose = async (addon: string, stream: Stream) => {
@@ -757,14 +731,23 @@ function StreamsPanel({
     !episodeTarget &&
     currentVideo !== null &&
     isPlayingStream(playback, addon, currentVideo, stream);
-  const drawn = useDrawnStreams(
-    lookup.kind === "answered" ? lookup.groups : [],
-    videoId,
-    isPlaying,
-  );
+  const drawn = useDrawnStreams(found.groups ?? NO_STREAM_GROUPS, videoId, isPlaying);
+  const ownText = addonTextShown(snapshot);
+  const listed = drawn.groups.some((group) => group.streams.length > 0);
 
   return (
-    <Panel placement="side" title="Streams" subtitle={subtitle} onClose={pop}>
+    <Panel
+      placement="side"
+      className="mq-panel-streams"
+      title="Streams"
+      subtitle={owed ?? subtitle}
+      onClose={pop}
+      footer={!ownText && listed ? <StreamTextStrip /> : null}
+    >
+      {/* Always there, so a screen reader hears it change and nothing else. */}
+      <p className="mq-visually-hidden" role="status" data-testid="streams-waiting">
+        {owed}
+      </p>
       <div
         ref={(node) => {
           drawn.ref.current = node;
@@ -780,15 +763,15 @@ function StreamsPanel({
           </p>
         ) : null}
 
-        {lookup.kind === "waiting" ? (
+        {found.failure ? (
+          <p className="mq-panel-refusal" role="alert" data-testid="streams-failure">
+            {explain(found.failure)}
+          </p>
+        ) : found.groups === null ? (
           <p className="mq-panel-note" role="status" data-testid="streams-loading">
             Looking for Streams…
           </p>
-        ) : lookup.kind === "failed" ? (
-          <p className="mq-panel-refusal" role="alert" data-testid="streams-failure">
-            {explain(lookup.error)}
-          </p>
-        ) : lookup.groups.length === 0 ? (
+        ) : found.groups.length === 0 ? (
           <p className="mq-panel-note" data-testid="streams-none">
             No configured Addon offers Streams for this Video.
           </p>
@@ -824,6 +807,12 @@ function StreamsPanel({
                         <StreamRow
                           key={`${group.addon}:${index}`}
                           name={row.name}
+                          facts={streamFactsRow(stream, {
+                            ownText,
+                            addon: label,
+                            preferred: snapshot?.preferences,
+                          })}
+                          fullText={ownText ? undefined : streamFullText(stream)}
                           tier={row.tier}
                           peers={row.peers}
                           size={row.size}

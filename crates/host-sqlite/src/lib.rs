@@ -46,6 +46,7 @@ const AUTOPLAY: &str = "autoplay";
 
 /// The key the ARM anime-linking preference is stored under.
 const ARM_ENABLED: &str = "arm_enabled";
+const SHOW_ADDON_TEXT: &str = "show_addon_text";
 
 /// The key the Featured catalog preference is stored under.
 const FEATURED_CATALOG: &str = "featured_catalog";
@@ -210,6 +211,7 @@ impl Store for SqliteStore {
         let mut up_next_playback = UpNextPlayback::default();
         let mut autoplay = true;
         let mut arm_enabled = true;
+        let mut show_addon_text = false;
         let mut featured_catalog = None;
         for row in rows {
             let (key, value) = row.map_err(StoreError::read)?;
@@ -297,6 +299,11 @@ impl Store for SqliteStore {
                         detail: format!("the stored ARM linking preference is unusable: {error}"),
                     })?;
                 }
+                SHOW_ADDON_TEXT => {
+                    show_addon_text = value.parse::<bool>().map_err(|error| StoreError::Read {
+                        detail: format!("the stored Addon text preference is unusable: {error}"),
+                    })?;
+                }
                 // A preference written by a newer Host than this one: leaving it
                 // alone keeps it for the Host that understands it.
                 _ => continue,
@@ -313,6 +320,7 @@ impl Store for SqliteStore {
             up_next_playback,
             autoplay,
             arm_enabled,
+            show_addon_text,
             featured_catalog,
         ))
     }
@@ -370,6 +378,8 @@ impl Store for SqliteStore {
             "false"
         };
         put_preference(&transaction, ARM_ENABLED, Some(arm_enabled))?;
+        let show_addon_text = preferences.show_addon_text().to_string();
+        put_preference(&transaction, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
         // The whole pair as one document: an id is only half of what an Addon's
         // Catalog is, and two rows could disagree.
         let featured = match preferences.featured_catalog() {

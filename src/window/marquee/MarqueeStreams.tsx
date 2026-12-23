@@ -16,7 +16,11 @@ import {
 } from "../../core/marqueeStreams";
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
 import { useDrawnStreams } from "../../core/react/useDrawnStreams";
+import { useFoundStreams } from "../../core/react/useFoundStreams";
+import { addonTextShown } from "../../core/controls";
+import { streamFactsRow, streamFullText } from "../../core/streamFacts";
 import { groupAnswerNote } from "../../core/streamsList";
+import { waitingLine } from "../../core/streamsArriving";
 import type { OpenablePreview } from "../../core/title";
 import type { AddonStreams, Title, Video } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
@@ -28,12 +32,14 @@ import { GroupLabel } from "../../kit/GroupLabel";
 import { IconButton } from "../../kit/IconButton";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
+import { StreamTextStrip } from "../../kit/StreamTextStrip";
 import { useShell } from "../context";
 import { focusAndReveal } from "../reveal";
 import { useStreamChoice } from "../streamChoice";
 import "./title-streams.css";
 
 const NO_GROUPS: AddonStreams[] = [];
+const NO_ADDONS: readonly string[] = [];
 
 /**
  * The Marquee Streams level loader: opens immediately over the Title backdrop
@@ -52,18 +58,12 @@ export function MarqueeStreamsLoader({
   video: Video;
   onOpened?: () => void;
 }) {
-  const { ask } = useShell();
-  const [state, setState] = useState<
-    { groups: AddonStreams[] } | { failure: ActionError } | null
-  >(null);
+  const { ask, session } = useShell();
   const [retryingAddons, setRetryingAddons] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(true);
-  // Which Video the list on screen belongs to: a retry that answers after the
-  // Video changed must not merge into the new Video's groups.
-  const videoKey = `${title.type}:${title.id}:${video.id}`;
-  const shownVideo = useRef(videoKey);
-  shownVideo.current = videoKey;
   const [reloadCount, setReloadCount] = useState(0);
+  const found = useFoundStreams(ask, session.onStreams, title.type, video.id, reloadCount);
+  const { update } = found;
 
   useEffect(() => {
     mounted.current = true;
@@ -72,56 +72,30 @@ export function MarqueeStreamsLoader({
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setState(null);
-    void ask({
-      type: "find_streams",
-      video: { type: title.type, id: video.id },
-    }).then(({ response, error }) => {
-      if (cancelled) {
-        return;
-      }
-      if (error) {
-        setState({ failure: error });
-        return;
-      }
-      const groups = answeredStreams(response);
-      setState({ groups });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ask, reloadCount, title.id, title.type, video.id]);
-
   const retryAddon = useCallback(
     async (addonId: string) => {
       if (retryingAddons.has(addonId)) {
         return;
       }
       setRetryingAddons((current) => new Set(current).add(addonId));
-      const askedFor = `${title.type}:${title.id}:${video.id}`;
       try {
         const { response, error } = await ask({
           type: "find_streams",
           video: { type: title.type, id: video.id },
         });
-        if (!mounted.current || shownVideo.current !== askedFor) {
+        if (!mounted.current) {
           return;
         }
-        setState((current) => {
-          if (!current || !("groups" in current)) {
-            return current;
-          }
-          const nextGroups = error
-            ? current.groups.map((group) =>
+        // Dropped where the Video changed meanwhile.
+        update((groups) =>
+          error
+            ? groups.map((group) =>
                 group.addon === addonId
                   ? { addon: addonId, streams: [], failure: error }
                   : group,
               )
-            : mergeRetriedAddonGroup(current.groups, addonId, answeredStreams(response));
-          return { groups: nextGroups };
-        });
+            : mergeRetriedAddonGroup(groups, addonId, answeredStreams(response)),
+        );
       } finally {
         if (mounted.current) {
           setRetryingAddons((current) => {
@@ -132,7 +106,7 @@ export function MarqueeStreamsLoader({
         }
       }
     },
-    [ask, retryingAddons, title.id, title.type, video.id],
+    [ask, retryingAddons, title.type, update, video.id],
   );
 
   return (
@@ -140,8 +114,9 @@ export function MarqueeStreamsLoader({
       title={title}
       preview={preview}
       video={video}
-      groups={state && "groups" in state ? state.groups : null}
-      failure={state && "failure" in state ? state.failure : null}
+      groups={found.groups}
+      waiting={found.waiting}
+      failure={found.failure}
       onReload={() => setReloadCount((count) => count + 1)}
       retryingAddons={retryingAddons}
       onRetryAddon={(addonId) => void retryAddon(addonId)}
@@ -161,6 +136,7 @@ export function MarqueeStreamsScreen({
   preview,
   video,
   groups: answered,
+  waiting = NO_ADDONS,
   failure = null,
   onReload,
   retryingAddons = new Set(),
@@ -170,8 +146,10 @@ export function MarqueeStreamsScreen({
   title: Title;
   preview?: OpenablePreview | null;
   video: Video;
-  /** What the Addons answered; null while they are asked, or where asking failed. */
+  /** What the Addons answered; null until there is something to show, or on failure. */
   groups: AddonStreams[] | null;
+  /** The Addons still being asked. */
+  waiting?: readonly string[];
   failure?: ActionError | null;
   onReload?: () => void;
   retryingAddons?: ReadonlySet<string>;
@@ -187,6 +165,7 @@ export function MarqueeStreamsScreen({
   );
   const [selectedAddon, setSelectedAddon] = useState<string | null>(null);
   const groups = answered ?? NO_GROUPS;
+  const ownText = addonTextShown(snapshot);
 
   const addons = snapshot?.addons ?? [];
   const activeAddon = resolveSelectedAddon(selectedAddon, groups);
@@ -196,10 +175,14 @@ export function MarqueeStreamsScreen({
     [activeAddon, groups],
   );
   const loading = answered === null && failure === null;
-  const subtitle = loading
-    ? "Looking for Streams…"
-    : streamsPanelSubtitle(groups, activeAddon, addons);
-  const empty = answered !== null && activeAddon === null ? streamsEmptyState(groups) : null;
+  const owed = waitingLine(waiting.map((addon) => addonLabel(snapshot, addon)));
+  const subtitle =
+    owed ??
+    (loading ? "Looking for Streams…" : streamsPanelSubtitle(groups, activeAddon, addons));
+  const empty =
+    answered !== null && waiting.length === 0 && activeAddon === null
+      ? streamsEmptyState(groups)
+      : null;
   const list = answered === null ? null : `from ${activeAddon ?? "every Addon"}`;
   const drawn = useDrawnStreams(visibleGroups, list, (addon, stream) =>
     isPlayingStream(snapshot?.playback, addon, video, stream),
@@ -245,12 +228,18 @@ export function MarqueeStreamsScreen({
       video={video}
       subtitle={subtitle}
       onBack={pop}
+      footer={!ownText && drawn.groups.some((g) => g.streams.length > 0) ? <StreamTextStrip /> : null}
     >
       {loading ? (
         <p className="mq-streams-loading" role="status" data-testid="streams-loading">
           Looking for Streams…
         </p>
       ) : null}
+
+      {/* Always there, so a screen reader hears it change and nothing else. */}
+      <p className="mq-visually-hidden" role="status" data-testid="streams-waiting">
+        {owed}
+      </p>
 
       {failure ? (
         <div className="mq-streams-empty" role="alert" data-testid="streams-failure">
@@ -330,6 +319,12 @@ export function MarqueeStreamsScreen({
                       >
                         <StreamRow
                           name={view.name}
+                          facts={streamFactsRow(stream, {
+                            ownText,
+                            addon: addonName,
+                            preferred: snapshot?.preferences,
+                          })}
+                          fullText={ownText ? undefined : streamFullText(stream)}
                           tier={view.tier}
                           peers={view.peers}
                           size={view.size}
@@ -395,6 +390,7 @@ function MarqueeStreamsShell({
   video,
   subtitle,
   onBack,
+  footer,
   children,
 }: {
   rootRef?: Ref<HTMLElement>;
@@ -403,6 +399,7 @@ function MarqueeStreamsShell({
   video: Video;
   subtitle?: string;
   onBack: () => void;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const subject = streamsSubjectParts(title, preview, video);
@@ -469,6 +466,7 @@ function MarqueeStreamsShell({
           data-region="streams-panel"
           data-kind="branch"
           data-label="Streams"
+          footer={footer}
         >
           {children}
         </Panel>

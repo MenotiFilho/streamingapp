@@ -31,6 +31,7 @@ function counting(link: HostLink): { link: HostLink; reads: () => number } {
     dispatch: (action) => link.dispatch(action),
     onSnapshot: (handler) => link.onSnapshot(handler),
     onRevision: (handler) => link.onRevision(handler),
+    onStreams: (handler) => link.onStreams(handler),
     state: () => link.state(),
     onState: (handler) => link.onState(handler),
     close: () => link.close(),
@@ -271,6 +272,7 @@ describe("the Remote's app", () => {
       },
       onSnapshot: (handler) => link.onSnapshot(handler),
       onRevision: (handler) => link.onRevision(handler),
+      onStreams: (handler) => link.onStreams(handler),
       state: () => link.state(),
       onState: (handler) => link.onState(handler),
       close: () => link.close(),
@@ -346,6 +348,7 @@ describe("the Remote's app", () => {
         };
       },
       onRevision: (handler) => link.onRevision(handler),
+      onStreams: (handler) => link.onStreams(handler),
       state: () => link.state(),
       onState: (handler) => link.onState(handler),
       close: () => link.close(),

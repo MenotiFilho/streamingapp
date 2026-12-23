@@ -567,6 +567,13 @@ html[data-input="pointer"] button.mq-panel-episode:focus {
 }
 
 /* Streams (`08f.jpg`) */
+/* One line: who is waited for comes and goes without moving the list. */
+.mq-panel-streams.mq-pp-panel .mq-pp-panel-subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .mq-panel-streams-groups {
   display: flex;
   flex-direction: column;

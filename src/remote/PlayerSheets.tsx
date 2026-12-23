@@ -21,6 +21,8 @@ import {
   type MarqueeTrackOption,
 } from "../core/playerPanels";
 import { useDrawnStreams } from "../core/react/useDrawnStreams";
+import { useFoundStreams } from "../core/react/useFoundStreams";
+import { waitingLine } from "../core/streamsArriving";
 import { usePlaybackView } from "../core/react/usePlaybackView";
 import type { Session, SessionState } from "../core/session";
 import { groupAnswerNote } from "../core/streamsList";
@@ -41,6 +43,8 @@ import { controlState, PhoneButton } from "../kit/phone/controls";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
+import { addonTextShown } from "../core/controls";
+import { streamFactsRow, streamFullText } from "../core/streamFacts";
 import { SizeStepper } from "../kit/SizeStepper";
 import { StatList, StatRow } from "../kit/StatRow";
 import { SyncControl } from "../kit/SyncControl";
@@ -266,11 +270,6 @@ function PictureSheet({ playback, take, pending }: SheetProps) {
   );
 }
 
-type StreamsLookup =
-  | { kind: "waiting" }
-  | { kind: "failed"; error: ActionError }
-  | { kind: "answered"; groups: AddonStreams[] };
-
 /**
  * The other Streams of the Video playing (`P4d`): a tap sends `switch_stream`,
  * so the Host keeps the position and the Hand pick (ADR-0044 §3). Every Stream
@@ -283,7 +282,6 @@ function StreamsSheet({
   session,
   onClose,
 }: SheetProps & { session: Session; onClose: () => void }) {
-  const [lookup, setLookup] = useState<StreamsLookup>({ kind: "waiting" });
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
   const [switching, setSwitching] = useState(false);
   const [refusal, setRefusal] = useState<ActionError | null>(null);
@@ -299,43 +297,24 @@ function StreamsSheet({
 
   const videoType = playback.nowPlaying?.video.type ?? null;
   const videoId = playback.nowPlaying?.video.id ?? null;
-  const shownVideo = useRef(videoId);
-  shownVideo.current = videoId;
-
-  const findStreams = () =>
-    session.ask({ type: "find_streams", video: { type: videoType!, id: videoId! } });
+  const found = useFoundStreams(session.ask, session.onStreams, videoType, videoId, attempt);
+  const owed = waitingLine(found.waiting.map((addon) => addonLabel(state.snapshot, addon)));
 
   useEffect(() => {
-    if (!videoType || !videoId) {
-      setLookup({ kind: "answered", groups: [] });
-      return;
-    }
-    let live = true;
-    setLookup({ kind: "waiting" });
     setRefusal(null);
     setRetrying(new Set());
-    void findStreams().then(({ response, error }) => {
-      if (!live) {
-        return;
-      }
-      if (error) {
-        setLookup({ kind: "failed", error });
-        return;
-      }
-      setLookup({ kind: "answered", groups: answeredStreams(response) });
-    });
-    return () => {
-      live = false;
-    };
-  }, [session, videoType, videoId, attempt]);
+  }, [videoType, videoId, attempt]);
 
   const retry = async (addon: string) => {
-    if (lookup.kind !== "answered" || retrying.has(addon)) {
+    if (!videoType || !videoId || retrying.has(addon)) {
       return;
     }
     setRetrying((held) => new Set(held).add(addon));
-    const { response, error } = await findStreams();
-    if (!mounted.current || shownVideo.current !== videoId) {
+    const { response, error } = await session.ask({
+      type: "find_streams",
+      video: { type: videoType, id: videoId },
+    });
+    if (!mounted.current) {
       return;
     }
     setRetrying((held) => {
@@ -343,17 +322,14 @@ function StreamsSheet({
       next.delete(addon);
       return next;
     });
-    setLookup((current) => {
-      if (current.kind !== "answered") {
-        return current;
-      }
-      const groups = error
-        ? current.groups.map((group) =>
+    // Dropped where the Video changed meanwhile.
+    found.update((current) =>
+      error
+        ? current.map((group) =>
             group.addon === addon ? { addon, streams: [], failure: error } : group,
           )
-        : mergeRetriedAddonGroup(current.groups, addon, answeredStreams(response));
-      return { kind: "answered", groups };
-    });
+        : mergeRetriedAddonGroup(current, addon, answeredStreams(response)),
+    );
   };
 
   const choose = async (addon: string, stream: Stream) => {
@@ -375,19 +351,11 @@ function StreamsSheet({
     }
   };
 
-  if (lookup.kind === "waiting") {
-    return (
-      <p className="mq-remote-sheet-note" role="status" data-testid="streams-loading">
-        Looking for Streams…
-      </p>
-    );
-  }
-
-  if (lookup.kind === "failed") {
+  if (found.failure) {
     return (
       <>
         <p className="mq-remote-inline-error" role="alert" data-testid="streams-failure">
-          {explain(lookup.error)}
+          {explain(found.failure)}
         </p>
         <PhoneButton
           kind="secondary"
@@ -401,7 +369,27 @@ function StreamsSheet({
     );
   }
 
-  const empty = streamsEmptyState(lookup.groups);
+  const groups = found.groups;
+  // Always there, so a screen reader hears it change and nothing else.
+  const heard = (
+    <p className="mq-remote-visually-hidden" role="status" data-testid="streams-waiting">
+      {owed}
+    </p>
+  );
+  if (groups === null) {
+    return (
+      <>
+        {heard}
+        <p className="mq-remote-sheet-note" role="status" data-testid="streams-loading">
+          Looking for Streams…
+        </p>
+        {owed ? <p className="mq-remote-sheet-note">{owed}</p> : null}
+      </>
+    );
+  }
+
+  const empty = found.waiting.length === 0 ? streamsEmptyState(groups) : null;
+  const ownText = addonTextShown(state.snapshot);
   const video: Video | null = playback.nowPlaying
     ? {
         id: playback.nowPlaying.video.id,
@@ -415,6 +403,7 @@ function StreamsSheet({
 
   return (
     <>
+      {heard}
       {refusal ? (
         <p className="mq-remote-inline-error" role="alert" data-testid="streams-switch-refusal">
           {explain(refusal)}
@@ -427,7 +416,7 @@ function StreamsSheet({
         </p>
       ) : (
         <SheetStreams
-          groups={lookup.groups}
+          groups={groups}
           list={videoId}
           isPlaying={(addon, stream) =>
             video !== null && isPlayingStream(playback, addon, video, stream)
@@ -446,12 +435,19 @@ function StreamsSheet({
                 <GroupLabel>{name}</GroupLabel>
                 {group.streams.map((stream, index) => {
                   const row = streamRowView(stream);
+                  const facts = streamFactsRow(stream, {
+                    ownText,
+                    addon: name,
+                    preferred: state.snapshot?.preferences,
+                  });
                   return (
                     <PhoneStreamRow
                       key={index}
-                      tier={row.tier === "4K" ? "4k" : "hd"}
-                      quality={row.tier ?? "HD"}
+                      tier={(facts ? facts.tier : row.tier) === "4K" ? "4k" : "hd"}
+                      quality={facts ? (facts.tier ?? "") : (row.tier ?? "HD")}
                       name={row.name}
+                      facts={facts}
+                      fullText={ownText ? undefined : streamFullText(stream)}
                       details={
                         [row.peers && `${row.peers} peers`, row.size, row.source]
                           .filter(Boolean)
@@ -482,6 +478,7 @@ function StreamsSheet({
           }}
         />
       )}
+      {owed ? <p className="mq-remote-sheet-note">{owed}</p> : null}
     </>
   );
 }

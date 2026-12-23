@@ -189,6 +189,14 @@ interface, in a window of its own, or nowhere at all. A fact about the machine
 that a client sharing the Host's window knows where the hole for it goes.
 _Avoid_: video output, surface, canvas, screen
 
+**Standard row**:
+A Stream drawn by what was read from the Addon's words — resolution, source,
+HDR, audio, size, and any languages written, which do not by themselves make a
+row standard — in place of those words, where a resolution or a source could
+be read (#438). The reading is the clients'; whether they draw it at all is a
+preference of the Host's, *Show the Addon's own text*, off by default.
+_Avoid_: parsed row, clean name, quality card
+
 **Now playing**:
 The Stream the Host is on, as every client is told of it: the Video, the Addon
 whose answer it came from, and the Addon's own words about the candidate. Never

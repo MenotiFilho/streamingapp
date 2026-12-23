@@ -15,6 +15,7 @@ function room() {
     onState: () => () => undefined,
     onSnapshot: () => () => undefined,
     onRevision: () => () => undefined,
+    onStreams: () => () => undefined,
     snapshot: () => new Promise<never>(() => undefined),
     dispatch: (action: Action) =>
       new Promise<Response>((resolve, reject) => held.push({ action, resolve, reject })),

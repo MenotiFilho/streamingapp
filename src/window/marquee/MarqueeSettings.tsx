@@ -7,6 +7,8 @@ import {
   PREFERENCE_SUB_LEVELS,
   formatPairedDetail,
   preferenceListEntries,
+  preferenceSwitchAction,
+  type PreferenceSwitchId,
   type PreferenceSubLevelId,
 } from "../../core/marqueeSettings";
 import {
@@ -241,13 +243,9 @@ function PreferencesPane({
   const [switchError, setSwitchError] = useState<ActionError | null>(null);
   const rows = preferenceListEntries(snapshot);
 
-  const toggleSwitch = async (id: "autoplay" | "arm-enabled", next: boolean) => {
+  const toggleSwitch = async (id: PreferenceSwitchId, next: boolean) => {
     setSwitchError(null);
-    const outcome = await ask(
-      id === "autoplay"
-        ? { type: "set_autoplay", autoplay: next }
-        : { type: "set_arm_enabled", enabled: next },
-    );
+    const outcome = await ask(preferenceSwitchAction(id, next));
     if (outcome.error) {
       setSwitchError(outcome.error);
     }

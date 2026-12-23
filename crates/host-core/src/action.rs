@@ -102,6 +102,8 @@ pub enum Action {
     /// up through ARM when a Title is opened (ADR-0049). Links already kept
     /// still work when switched off.
     SetArmEnabled { enabled: bool },
+    /// Draw Streams with the Addon's own text rather than standard rows (#438).
+    SetShowAddonText { show: bool },
     /// Stop the countdown Autoplay is running, and nothing else: the preference
     /// stays as it is, and the Host stays on the ended state.
     ///
@@ -420,7 +422,18 @@ pub enum Action {
         /// The Title to read ahead, by the type and id the card carries.
         title: TitleRef,
     },
+    /// How much of the picture's bottom, as a fraction of its height, the
+    /// window's controls cover right now; `0` when they are gone. A Change that
+    /// publishes and stores nothing (#432). Only the window that shows the
+    /// picture sends it. It waits for the change lock like any control, so it
+    /// can land late while slow work holds the lock (#463).
+    CoverPicture { bottom: f64 },
 }
+
+/// The most of the picture's height the Host will keep subtitles clear of: the
+/// player's controls are about a fifth, and past this a large subtitle would
+/// run out of the picture's top (#432).
+pub const MAX_PICTURE_COVERED: f64 = 0.4;
 
 /// The Action surface written down once: every variant's own `type` tag, and the
 /// list of them.
@@ -460,6 +473,7 @@ action_spellings! {
     Action::SetUpNextPlayback { .. } => "set_up_next_playback",
     Action::SetAutoplay { .. } => "set_autoplay",
     Action::SetArmEnabled { .. } => "set_arm_enabled",
+    Action::SetShowAddonText { .. } => "set_show_addon_text",
     Action::CancelAutoplay => "cancel_autoplay",
     Action::SetFeaturedCatalog { .. } => "set_featured_catalog",
     Action::ClearFeaturedCatalog => "clear_featured_catalog",
@@ -503,6 +517,7 @@ action_spellings! {
     Action::PreviousEpisode => "previous_episode",
     Action::StopPlayback => "stop_playback",
     Action::LookHint { .. } => "look_hint",
+    Action::CoverPicture { .. } => "cover_picture",
 }
 
 impl Action {
@@ -566,6 +581,7 @@ impl Action {
             | Self::SetUpNextPlayback { .. }
             | Self::SetAutoplay { .. }
             | Self::SetArmEnabled { .. }
+            | Self::SetShowAddonText { .. }
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -599,7 +615,8 @@ impl Action {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => false,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => false,
         }
     }
 
@@ -637,6 +654,7 @@ impl Action {
             }
             Action::SetAutoplay { autoplay } => Ok(ValidatedAction::SetAutoplay(autoplay)),
             Action::SetArmEnabled { enabled } => Ok(ValidatedAction::SetArmEnabled(enabled)),
+            Action::SetShowAddonText { show } => Ok(ValidatedAction::SetShowAddonText(show)),
             Action::CancelAutoplay => Ok(ValidatedAction::CancelAutoplay),
             Action::SetFeaturedCatalog { addon, catalog } => {
                 let addon = AddonId::parse(&addon)?;
@@ -837,6 +855,15 @@ impl Action {
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
                 Ok(ValidatedAction::LookHint { addon, title })
             }
+            // Held to what the Host will do rather than refused: a window
+            // measuring its own layout is never something to raise an alert for.
+            Action::CoverPicture { bottom } => Ok(ValidatedAction::CoverPicture {
+                bottom: if bottom.is_finite() {
+                    bottom.clamp(0.0, MAX_PICTURE_COVERED)
+                } else {
+                    0.0
+                },
+            }),
         }
     }
 }
@@ -943,6 +970,7 @@ pub enum ValidatedAction {
     SetAutoplay(bool),
     /// Whether anime ids may be looked up through ARM (ADR-0049).
     SetArmEnabled(bool),
+    SetShowAddonText(bool),
     /// Stop the running Autoplay countdown, keeping the preference.
     CancelAutoplay,
     /// A Catalog the owner marked as the featured one, with both halves judged
@@ -1093,6 +1121,9 @@ pub enum ValidatedAction {
         addon: Option<AddonId>,
         title: TitleRef,
     },
+    CoverPicture {
+        bottom: f64,
+    },
 }
 
 impl ValidatedAction {
@@ -1122,6 +1153,7 @@ impl ValidatedAction {
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
             | Self::SetArmEnabled(_)
+            | Self::SetShowAddonText(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1155,7 +1187,8 @@ impl ValidatedAction {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => false,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => false,
         }
     }
 
@@ -1187,6 +1220,7 @@ impl ValidatedAction {
             | Self::SetUpNextPlayback(_)
             | Self::SetAutoplay(_)
             | Self::SetArmEnabled(_)
+            | Self::SetShowAddonText(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1220,7 +1254,8 @@ impl ValidatedAction {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => None,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => None,
         }
     }
 }
@@ -2655,6 +2690,7 @@ mod tests {
         r#"{"type":"set_up_next_playback","playback":"picker"}"#,
         r#"{"type":"set_autoplay","autoplay":false}"#,
         r#"{"type":"set_arm_enabled","enabled":false}"#,
+        r#"{"type":"set_show_addon_text","show":true}"#,
         r#"{"type":"cancel_autoplay"}"#,
         r#"{"type":"set_featured_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"}}"#,
         r#"{"type":"clear_featured_catalog"}"#,
@@ -2698,6 +2734,7 @@ mod tests {
         r#"{"type":"previous_episode"}"#,
         r#"{"type":"stop_playback"}"#,
         r#"{"type":"look_hint","addon":"community.example","title":{"type":"movie","id":"tt0133093"}}"#,
+        r#"{"type":"cover_picture","bottom":0.2}"#,
     ];
 
     /// The served Remote reads which Actions are questions when a connection

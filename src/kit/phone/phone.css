@@ -1124,11 +1124,80 @@
   white-space: nowrap;
 }
 
+/* Audio and size stay whole; the languages after them are what is cut (#501). */
+.mq-ph-stream-details:has(.mq-stream-languages) {
+  display: flex;
+}
+
+.mq-ph-stream-details .mq-stream-facts {
+  flex: none;
+}
+
+.mq-ph-stream-details .mq-stream-languages {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mq-ph-stream-details .mq-stream-facts + .mq-stream-languages,
+.mq-ph-stream-details .mq-stream-language + .mq-stream-language {
+  margin-left: 8px;
+}
+
+.mq-ph-stream-details .mq-stream-language .mq-icon {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -2px;
+}
+
 .mq-ph-stream-marks {
   top: 76px;
   display: flex;
   gap: 6px;
   height: 28px;
+}
+
+/* A standard row's last line: the debrid mark, then the release name. */
+.mq-ph-stream-release {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mq-text-faint);
+  font-size: var(--mq-remote-text-caption-sm);
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-ph-stream-group {
+  position: relative;
+  min-width: 0;
+}
+
+/* The second control, over the row's lower right corner, clear of its words. */
+.mq-ph-stream[data-more="true"] .mq-ph-stream-marks {
+  right: 48px;
+}
+
+.mq-ph.mq-ph-stream-more {
+  position: absolute;
+  top: 70px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--mq-remote-radius-12);
+  color: var(--mq-text-muted);
+}
+
+.mq-ph-stream-text {
+  margin: 0;
+  padding: 8px 12px 4px;
+  color: var(--mq-text-muted);
+  font-size: var(--mq-remote-text-caption-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .mq-ph-notice {

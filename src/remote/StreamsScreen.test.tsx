@@ -152,7 +152,8 @@ function deferred<T>() {
 }
 
 function rowButton(addon: string, index: number): HTMLElement {
-  return within(screen.getByTestId(`candidate-${addon}-${index}`)).getByRole("button");
+  // The row leads; the control that reads its full text follows it.
+  return within(screen.getByTestId(`candidate-${addon}-${index}`)).getAllByRole("button")[0]!;
 }
 
 function groupOrder(): Array<string | null> {
@@ -160,6 +161,68 @@ function groupOrder(): Array<string | null> {
     .getAllByTestId(/^streams-(cinemeta|torrentio)$/)
     .map((element) => element.getAttribute("data-addon"));
 }
+
+describe("standard rows", () => {
+  const READABLE: Stream = {
+    ...DIRECT,
+    filename: "One.2020.1080p.WEB-DL.mkv",
+    description: "👤 12 💾 2 GB ⚙️ Indexer",
+  };
+
+  test("names the row by its facts then the Addon, and a tap reads it in full without playing", async () => {
+    const { host } = await mountAnswered([group("torrentio", [READABLE])]);
+
+    expect(
+      screen.getByRole("button", { name: "1080p, WEB-DL, Dolby Vision, 2 GB, Torrentio" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("stream-full-text")).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "Full text" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("stream-full-text")).toHaveTextContent("Indexer");
+    expect(host.asked("play_stream")).toHaveLength(0);
+  });
+
+  test("names a row's languages in full, the person's own first", async () => {
+    const { host } = await mountAnswered([
+      group("torrentio", [{ ...READABLE, description: "💬 EN, FR, DE, PT-BR" }]),
+    ]);
+
+    await act(async () => {
+      host.publish({
+        ...SNAPSHOT,
+        revision: 2,
+        preferences: { ...SNAPSHOT.preferences, subtitleLanguages: ["pt-BR"] },
+      });
+      await Promise.resolve();
+    });
+
+    const row = screen.getByRole("button", {
+      name: /Subtitles Portuguese \(Brazil\), English, French, German, Torrentio/,
+    });
+    expect(row).toHaveTextContent("PT-BR EN FR +1");
+  });
+
+  test("draws the Addon's own words where the Host says to", async () => {
+    const { host } = await mountAnswered([group("torrentio", [READABLE])]);
+
+    await act(async () => {
+      host.publish({
+        ...SNAPSHOT,
+        revision: 2,
+        preferences: { ...SNAPSHOT.preferences, showAddonText: true },
+      });
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByRole("button", { name: /One\.2020\.1080p\.WEB-DL\.mkv/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Full text" })).toBeNull();
+  });
+});
 
 describe("the Streams level's one question", () => {
   test("asks find_streams once for the Video it carries, and a Snapshot is not a new ask", async () => {
@@ -344,5 +407,54 @@ describe("a long list (#436)", () => {
 
     expect(screen.getAllByTestId(/^candidate-/).length).toBeGreaterThan(ROW_BATCH);
     rect.mockRestore();
+  });
+});
+
+describe("Streams while Addons are still answering (#437)", () => {
+  function answering() {
+    let finish!: (groups: AddonStreams[]) => void;
+    const mounted = mount(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = (groups) => resolve(answer(groups));
+        }),
+    );
+    return {
+      tell: (groups: AddonStreams[], waiting: string[]) =>
+        act(async () =>
+          mounted.host.tellStreams({ video: { type: "movie", id: "tt1" }, groups, waiting }),
+        ),
+      finish: (groups: AddonStreams[]) => act(async () => finish(groups)),
+    };
+  }
+
+  const shown = () =>
+    screen.queryAllByTestId(/^streams-(cinemeta|torrentio)$/).map((node) => node.dataset.testid);
+
+  test("names who is waited for, and says no Streams only once all have answered", async () => {
+    const { tell, finish } = answering();
+
+    await tell([], ["cinemeta", "torrentio"]);
+    await tell([group("cinemeta")], ["torrentio"]);
+
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("Waiting for Torrentio");
+    expect(screen.queryByTestId("streams-none")).not.toBeInTheDocument();
+
+    await finish([group("cinemeta"), group("torrentio")]);
+
+    expect(screen.getByTestId("streams-none")).toBeInTheDocument();
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("");
+  });
+
+  test("shows the first group at once, and puts a later one below it", async () => {
+    const { tell, finish } = answering();
+
+    await tell([group("torrentio", [DIRECT])], ["cinemeta"]);
+    const first = screen.getByTestId("candidate-torrentio-0");
+
+    await finish([group("cinemeta", [OTHER]), group("torrentio", [DIRECT])]);
+
+    expect(screen.getByTestId("candidate-torrentio-0")).toBe(first);
+    expect(shown()).toEqual(["streams-torrentio", "streams-cinemeta"]);
   });
 });

@@ -90,6 +90,7 @@ function doorOf(host: FakeHost, device: DeviceSummary | null = null): HostLink {
     dispatch: (action) => host.dispatch(action),
     onSnapshot: (handler) => host.onSnapshot(handler),
     onRevision: (handler) => host.onRevision(handler),
+    onStreams: (handler) => host.onStreams(handler),
     state: () => state,
     onState: (handler) => host.onState(handler),
     close: () => host.close(),
@@ -287,6 +288,20 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     await waitFor(() =>
       expect(host.asked("set_arm_enabled")).toEqual([
         { type: "set_arm_enabled", enabled: false },
+      ]),
+    );
+  });
+
+  test("the Addon's own text switch sends set_show_addon_text", async () => {
+    const { host } = mount({ snapshot: WITH_SETTINGS });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    const row = screen.getByTestId("pref-row-addon-text");
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(host.asked("set_show_addon_text")).toEqual([
+        { type: "set_show_addon_text", show: true },
       ]),
     );
   });

@@ -36,6 +36,8 @@ export type SidePanelProps = CommonPanelProps & {
   onClose?: () => void;
   closeLabel?: string;
   closeFocused?: boolean;
+  /** Stays at the panel's foot while the body scrolls. */
+  footer?: ReactNode;
 };
 
 export type FloatingPanelProps = CommonPanelProps & {
@@ -106,6 +108,7 @@ function SidePanel({
   onClose,
   closeLabel = "Close",
   closeFocused,
+  footer,
   children,
   ...surface
 }: SidePanelProps) {
@@ -134,6 +137,7 @@ function SidePanel({
         ) : null}
       </header>
       <div className="mq-pp-panel-body">{children}</div>
+      {footer}
     </Surface>
   );
 }

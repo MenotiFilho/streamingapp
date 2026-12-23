@@ -19,6 +19,7 @@ pub struct Preferences {
     up_next_playback: UpNextPlayback,
     autoplay: bool,
     arm_enabled: bool,
+    show_addon_text: bool,
     featured_catalog: Option<FeaturedCatalog>,
 }
 
@@ -34,6 +35,7 @@ impl Default for Preferences {
             up_next_playback: UpNextPlayback::default(),
             autoplay: true,
             arm_enabled: true,
+            show_addon_text: false,
             featured_catalog: None,
         }
     }
@@ -144,6 +146,17 @@ impl Preferences {
         self.arm_enabled = enabled;
     }
 
+    /// Whether clients draw a Stream with the Addon's own text instead of the
+    /// standard rows they read from it (#438).
+    pub fn show_addon_text(&self) -> bool {
+        self.show_addon_text
+    }
+
+    /// Set the Show the Addon's own text preference.
+    pub fn set_show_addon_text(&mut self, show: bool) {
+        self.show_addon_text = show;
+    }
+
     /// The one Catalog the owner has marked as the Host's featured feed, where
     /// one is marked: what a client's Home hero is drawn from.
     pub fn featured_catalog(&self) -> Option<&FeaturedCatalog> {
@@ -168,6 +181,7 @@ impl Preferences {
         up_next_playback: UpNextPlayback,
         autoplay: bool,
         arm_enabled: bool,
+        show_addon_text: bool,
         featured_catalog: Option<FeaturedCatalog>,
     ) -> Self {
         Self {
@@ -180,6 +194,7 @@ impl Preferences {
             up_next_playback,
             autoplay,
             arm_enabled,
+            show_addon_text,
             featured_catalog,
         }
     }
@@ -197,6 +212,7 @@ impl Preferences {
             UpNextPlayback::default(),
             true,
             true,
+            false,
             None,
         )
     }

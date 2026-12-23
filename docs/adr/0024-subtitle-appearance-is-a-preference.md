@@ -144,6 +144,14 @@ _Amended by [ADR-0044](0044-marquee-host-behaviors.md) §5: both Settings and th
 player OSD (window and Remote client) replace the four preset size chips and
 preset ladder with a 5% (`0.05`) stepper across 25%–300%._
 
+> **Amended 2026-12-23 (#432).** While the window's controls are up, the Host
+> keeps subtitles above them with mpv's `sub-pos`. It is not a preference and is
+> never stored: the window says what the controls cover (`cover_picture`), and
+> `0` puts subtitles back. The colour and the size stay as chosen. A line that
+> places itself (ASS `\pos`, `\move`, `\clip`, `\org`, `\p`, a scroll or
+> banner effect, or top or middle alignment) stays where the file put it, even
+> under the controls: moving it would break the file's typesetting.
+
 ## 6. What is verified where
 
 | What | Where |

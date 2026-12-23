@@ -28,6 +28,7 @@ export function quietSession(
     },
     onSnapshot: () => () => {},
     onRevision: () => () => {},
+    onStreams: () => () => {},
     state: () => ({ kind: "ready", device: null }),
     onState: () => () => {},
     close: () => {},

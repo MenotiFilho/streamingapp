@@ -584,6 +584,58 @@ button.mq-pp-stream[data-opening="true"]:disabled {
   display: contents;
 }
 
+/* A standard row's last line: the debrid mark, then the release name. */
+.mq-pp-stream-release {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mq-text-faint);
+  font-size: var(--mq-text-caption);
+  line-height: calc(var(--mq-u) * 28);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The focused row's whole text, under the list: a fixed room, so no row moves. */
+.mq-pp .mq-pp-stream-text,
+.mq-pp-stream-text {
+  display: -webkit-box;
+  flex: none;
+  height: calc(var(--mq-u) * 132);
+  margin: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--mq-panel-border);
+  padding: calc(var(--mq-u) * 10) calc(var(--mq-u) * 44) 0;
+  color: var(--mq-text-muted);
+  font-size: var(--mq-text-caption);
+  line-height: calc(var(--mq-u) * 23);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+/* Audio and size stay whole; the languages after them are what is cut (#501). */
+.mq-pp-stream-details .mq-stream-facts {
+  flex: none;
+}
+
+.mq-pp-stream-details .mq-stream-languages {
+  min-width: 0;
+  margin-left: calc(var(--mq-u) * 14);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mq-pp-stream-details .mq-stream-language + .mq-stream-language {
+  margin-left: calc(var(--mq-u) * 14);
+}
+
+.mq-pp-stream-details .mq-stream-language .mq-icon {
+  display: inline-block;
+  margin-right: calc(var(--mq-u) * 6);
+  vertical-align: middle;
+}
+
 .mq-pp-stream-details .mq-icon {
   color: var(--mq-white);
   opacity: 0.6;

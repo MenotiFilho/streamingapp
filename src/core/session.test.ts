@@ -4,7 +4,7 @@ import { actionKey } from "./actionKey";
 import type { ActionError } from "./errors";
 import type { HostLink, LinkState } from "./link";
 import { Session } from "./session";
-import type { Action, DeviceSummary, Response, Snapshot } from "./wire";
+import type { Action, DeviceSummary, Response, Snapshot, StreamsSoFar } from "./wire";
 
 /** The Snapshot the fake Host holds before anything is published. */
 function nothing(revision: number, address: string | null = null): Snapshot {
@@ -44,6 +44,7 @@ function nothing(revision: number, address: string | null = null): Snapshot {
       upNextPlayback: "direct",
       autoplay: true,
       armEnabled: true,
+      showAddonText: false,
     },
     addons: [],
     featuredCatalog: null,
@@ -106,6 +107,7 @@ function fakeHost(
       };
     },
     onRevision: () => () => {},
+    onStreams: () => () => {},
     state: () => state,
     onState: (handler) => {
       order.push("onState");
@@ -458,5 +460,36 @@ describe("the Session", () => {
 
     await flush();
     expect(session.getState().snapshot?.revision).toBe(1);
+  });
+});
+
+describe("what is told of a Streams question still out (#437)", () => {
+  const video = { type: "movie", id: "tt1" };
+  const group = (addon: string) => ({ addon, streams: [], failure: null });
+
+  test("is heard by a screen that comes back to it, and forgotten once answered", async () => {
+    const reply = deferred<Response>();
+    let tell!: (soFar: StreamsSoFar) => void;
+    const host = fakeHost({ answer: () => reply.promise });
+    host.link.onStreams = (handler) => {
+      tell = handler;
+      return () => {};
+    };
+    const session = new Session(host.link);
+    session.start();
+    const asked = session.ask({ type: "find_streams", video });
+    tell({ video, groups: [group("one")], waiting: ["two", "three"] });
+    tell({ video, groups: [group("two")], waiting: ["three"] });
+
+    const heard: StreamsSoFar[] = [];
+    session.onStreams((soFar) => heard.push(soFar));
+
+    expect(heard).toEqual([{ video, groups: [group("one"), group("two")], waiting: ["three"] }]);
+
+    reply.resolve({ snapshots: [], answer: { streams: [] } });
+    await asked;
+    const late: StreamsSoFar[] = [];
+    session.onStreams((soFar) => late.push(soFar));
+    expect(late).toEqual([]);
   });
 });

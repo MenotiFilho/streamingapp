@@ -497,6 +497,24 @@ fn the_autoplay_preference_defaults_to_on_is_published_and_survives_a_restart() 
 }
 
 #[test]
+fn the_addons_own_text_preference_defaults_to_off_is_published_and_survives_a_restart() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut fixture = fixture_over(store.clone(), Vec::new());
+    assert!(!fixture.host.snapshot().preferences.show_addon_text);
+
+    let set = action(&serde_json::json!({ "type": "set_show_addon_text", "show": true }));
+    assert_eq!(
+        serde_json::to_value(&set).expect("an Action serializes"),
+        serde_json::json!({ "type": "set_show_addon_text", "show": true })
+    );
+    let published = fixture.host.dispatch(set).expect("the preference is set");
+    assert!(published.snapshots[0].preferences.show_addon_text);
+
+    let after = restarted(store);
+    assert!(after.host.snapshot().preferences.show_addon_text);
+}
+
+#[test]
 fn the_up_next_actions_and_refusals_round_trip_the_wire_codec() {
     let set = action(&serde_json::json!({
         "type": "set_up_next_playback",

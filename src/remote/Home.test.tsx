@@ -119,6 +119,7 @@ function doorOf(host: FakeHost): HostLink {
     dispatch: (action) => host.dispatch(action),
     onSnapshot: (handler) => host.onSnapshot(handler),
     onRevision: (handler) => host.onRevision(handler),
+    onStreams: (handler) => host.onStreams(handler),
     state: () => state,
     onState: (handler) => host.onState(handler),
     close: () => host.close(),

@@ -86,6 +86,7 @@ function snapshot(
       upNextPlayback: "direct",
       autoplay: options.autoplayPreference ?? true,
       armEnabled: true,
+      showAddonText: false,
     },
     watchProgress: [],
     continueWatching: options.continueWatching ?? [],

@@ -420,10 +420,20 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 
 ### Rows and panels
 
-- **Stream row** 848×128: a tier box (lavender for 4K, 1080p on surface-3), the
-  name as the Addon gave it, the details (peers, size, source) with icons, the
-  marks the name declares, and a play disc. The Stream playing now takes a
-  lavender outline and a **PLAYING** badge.
+- **Stream row** 848×128: a tier box (lavender for 4K, 1080p on surface-3) and a
+  play disc; the Stream playing now takes a lavender outline and a **PLAYING**
+  badge. A **standard row** (*amended 2026-12-23, #438*) leads with what tells
+  two Streams apart (§9): the resolution in the tier box, then *source · HDR*,
+  then *audio · size* and the languages (#501), then **Cached** or **Not cached**
+  and the release name.
+  Otherwise it is drawn with the Addon's own text: the name as the Addon gave
+  it, the details (peers, size, source) with icons and the marks the name
+  declares.
+- **A Stream's whole text** (#438) is one step from its row. In the window the
+  focused row's is at the foot of the panel, up to five lines in a fixed room, so
+  no press is needed and no row moves; under a pointer it is the row's tooltip.
+  On the phone a row has a second control, *Full text*, that opens it under the
+  row, because a tap on the row plays.
 - **Track / option row** 372×64: a title, a detail line, and a lavender check when
   chosen.
 - **List row** 880×76: an icon, a label, and either a value with a chevron or a
@@ -440,6 +450,12 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 - **Streams screen**: Back at the top left, where the Title's is, and the side
   panel, which has no close of its own there. The screen stays as it is while the
   Addons are asked: only what the panel holds changes when they answer.
+- **Streams arriving** (picker, player panel and Remote, #437): the list opens
+  with the first Addon that has Streams, and focus goes to its first row. Later
+  groups go below the ones shown, so nothing on screen moves. One line in the
+  subtitle's place names the Addons still asked. Addons with nothing to play, or
+  that failed, come last, once all have answered; only then can the list say it
+  is empty.
 - **A long Stream list** (picker, player panel and Remote) draws 60 rows, and
   60 more as focus or scroll nears the end. The Stream playing is drawn wherever
   it stands, and the counts are always the whole list's.
@@ -510,8 +526,19 @@ Marks:
   (`--mq-ok`) on an episode card. **Progress**: a lavender bar on a 28% white
   track.
 - **UP NEXT**: the accent badge on a wide card.
-- **Quality and source**: the Addon's own words, verbatim, as the stream row's
-  name and marks; never re-worded or re-ranked.
+- **Quality and source** (*amended 2026-12-23, #438*): a stream row shows what
+  was read from the Addon's words, always in this order: resolution, source
+  (BluRay REMUX, REMUX, BluRay, WEB-DL, WEBRip, WEB, HDTV, DVD, CAM, TS, TC,
+  SCR), HDR (Dolby Vision, HDR10+, HDR10, HLG, HDR), audio, size. The languages
+  written follow on the same line (#501), compact, behind a speaker (audio),
+  captions (subtitles) or a globe where the text does not say which, the
+  person's own first, three of a kind and then *+N*. Nothing is
+  guessed: what was not read is left out, and a Title's words are never read as
+  attributes. A row is standard when a resolution or a source was read;
+  otherwise, and for every Stream under the Host preference *Show the Addon's
+  own text* (off by default), it is the Addon's words, verbatim. The debrid mark
+  is shown where the Addon marks it. The words are never lost (§8, *A Stream's
+  whole text*) and Streams are never re-ranked.
 - **Failure**: the danger tint, the warning icon and the Host's reason verbatim
   (`addon_unreachable`).
 - **Waiting**: the spinner only where something is Stalled; a Stream that is

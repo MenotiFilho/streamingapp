@@ -10,6 +10,7 @@
     "set_up_next_playback",
     "set_autoplay",
     "set_arm_enabled",
+    "set_show_addon_text",
     "cancel_autoplay",
     "set_featured_catalog",
     "clear_featured_catalog",
@@ -52,7 +53,8 @@
     "next_episode",
     "previous_episode",
     "stop_playback",
-    "look_hint"
+    "look_hint",
+    "cover_picture"
   ],
   "questions": [
     "browse_catalog",

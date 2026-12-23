@@ -1,8 +1,8 @@
-import { revisedTitleOf, withoutToken } from "../core/answers";
+import { revisedTitleOf, streamsSoFarOf, withoutToken } from "../core/answers";
 import { asActionError } from "../core/errors";
 import type { HostLink, LinkState } from "../core/link";
 import { ACTION_VERSION, REVISION_EVENT, SNAPSHOT_EVENT } from "../core/wire";
-import type { Action, Response, Snapshot, Title } from "../core/wire";
+import type { Action, Response, Snapshot, StreamsSoFar, Title } from "../core/wire";
 import type { Transport } from "./transport";
 
 /**
@@ -62,6 +62,16 @@ export class ReadyLink implements HostLink {
       const title = revisedTitleOf(payload);
       if (title) {
         handler(title);
+      }
+    });
+  }
+
+  /** Follow the Streams the Host tells of as they arrive, on the same event. */
+  onStreams(handler: (soFar: StreamsSoFar) => void): () => void {
+    return this.follow<unknown>(REVISION_EVENT, (payload) => {
+      const soFar = streamsSoFarOf(payload);
+      if (soFar) {
+        handler(soFar);
       }
     });
   }

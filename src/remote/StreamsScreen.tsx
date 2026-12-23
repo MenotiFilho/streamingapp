@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { answeredStreams } from "../core/answers";
-import { explain, type ActionError } from "../core/errors";
+import { explain } from "../core/errors";
 import { addonLabel } from "../core/home";
 import {
   addonFilterChips,
@@ -15,10 +15,14 @@ import {
   streamsSubjectParts,
 } from "../core/marqueeStreams";
 import { useDrawnStreams } from "../core/react/useDrawnStreams";
+import { useFoundStreams } from "../core/react/useFoundStreams";
+import { addonTextShown } from "../core/controls";
+import { streamFactsRow, streamFullText } from "../core/streamFacts";
 import type { Session, SessionState } from "../core/session";
 import {
   playStreamAction,
 } from "../core/stream";
+import { waitingLine } from "../core/streamsArriving";
 import type { AddonStreams, Stream, Title, Video } from "../core/wire";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
@@ -27,6 +31,8 @@ import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
 import { streamsAsk } from "./streamsScreen";
+
+const NO_GROUPS: AddonStreams[] = [];
 
 export type StreamsScreenProps = {
   title: Title;
@@ -50,12 +56,10 @@ export function StreamsScreen({
   pop,
   onOpened,
 }: StreamsScreenProps) {
-  const [waiting, setWaiting] = useState(true);
-  const [failure, setFailure] = useState<ActionError | null>(null);
-  const [groups, setGroups] = useState<AddonStreams[]>([]);
   const [selectedAddon, setSelectedAddon] = useState<string | null>(null);
   const [retryingAddons, setRetryingAddons] = useState<Set<string>>(() => new Set());
   const [opening, setOpening] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const alive = useRef(true);
   useEffect(() => {
@@ -65,32 +69,9 @@ export function StreamsScreen({
     };
   }, []);
 
-  const key = `${title.type}:${video.id}`;
-  const asked = useRef<string | null>(null);
-
-  const load = useCallback(async () => {
-    setFailure(null);
-    setWaiting(true);
-    const outcome = await session.ask(streamsAsk(title, video));
-    if (!alive.current) {
-      return;
-    }
-    setWaiting(false);
-    if (outcome.error) {
-      setFailure(outcome.error);
-      return;
-    }
-    const answered = answeredStreams(outcome.response);
-    setGroups(answered);
-  }, [session, title, video]);
-
-  useEffect(() => {
-    if (asked.current === key) {
-      return;
-    }
-    asked.current = key;
-    void load();
-  }, [key, load]);
+  const found = useFoundStreams(session.ask, session.onStreams, title.type, video.id, attempt);
+  const groups = found.groups ?? NO_GROUPS;
+  const { failure } = found;
 
   const retryAddon = async (addonId: string) => {
     setRetryingAddons((prev) => new Set(prev).add(addonId));
@@ -107,7 +88,7 @@ export function StreamsScreen({
       return;
     }
     const answered = answeredStreams(outcome.response);
-    setGroups((current) => mergeRetriedAddonGroup(current, addonId, answered));
+    found.update((current) => mergeRetriedAddonGroup(current, addonId, answered));
   };
 
   const play = async (addon: string, stream: Stream) => {
@@ -127,6 +108,7 @@ export function StreamsScreen({
     }
   };
 
+  const ownText = addonTextShown(state.snapshot);
   const addons = state.snapshot?.addons ?? [];
   const activeAddon = resolveSelectedAddon(selectedAddon, groups);
   const chips = useMemo(() => addonFilterChips(groups, addons), [addons, groups]);
@@ -135,6 +117,7 @@ export function StreamsScreen({
     [activeAddon, groups],
   );
   const countSubtitle = streamsPanelSubtitle(groups, activeAddon, addons);
+  const owed = waitingLine(found.waiting.map((addon) => addonLabel(state.snapshot, addon)));
   const parts = streamsSubjectParts(title, null, video);
   const subjectParts =
     parts.heading !== parts.titleName
@@ -142,7 +125,8 @@ export function StreamsScreen({
       : [parts.titleName, parts.overline];
   const subjectSubtitle = subjectParts.filter(Boolean).join(" · ");
   const headerSubtitle = subjectSubtitle || countSubtitle;
-  const empty = activeAddon === null ? streamsEmptyState(groups) : null;
+  const empty =
+    activeAddon === null && found.waiting.length === 0 ? streamsEmptyState(groups) : null;
   const drawn = useDrawnStreams(visibleGroups, activeAddon, (addon, stream) =>
     isPlayingStream(state.snapshot?.playback, addon, video, stream),
   );
@@ -162,24 +146,33 @@ export function StreamsScreen({
         onBack={pop ?? onOpened}
       />
 
-      {waiting ? (
-        <p className="mq-remote-waiting" role="status" data-testid="streams-loading">
-          Looking for Streams…
-        </p>
+      {/* Always there, so a screen reader hears it change and nothing else. */}
+      <p className="mq-remote-visually-hidden" role="status" data-testid="streams-waiting">
+        {owed}
+      </p>
+
+      {found.groups === null && !failure ? (
+        <div className="mq-remote-waiting" data-testid="streams-loading">
+          <p role="status">Looking for Streams…</p>
+          {owed ? <p className="mq-remote-waiting-note">{owed}</p> : null}
+        </div>
       ) : failure ? (
         <div className="mq-remote-streams-body" data-testid="streams-failure">
           <EmptyState
             icon="triangle-alert"
             title="Could not load Streams"
             body={explain(failure)}
-            action={{ label: "Try again", onPress: () => void load() }}
+            action={{ label: "Try again", onPress: () => setAttempt((held) => held + 1) }}
           />
         </div>
       ) : (
         <div className="mq-remote-streams-body">
           {subjectSubtitle ? (
-            <p className="mq-remote-title-meta-note" data-testid="streams-summary">
-              {countSubtitle}
+            <p
+              className="mq-remote-title-meta-note mq-remote-streams-summary"
+              data-testid="streams-summary"
+            >
+              {owed ?? countSubtitle}
             </p>
           ) : null}
 
@@ -235,9 +228,15 @@ export function StreamsScreen({
                         const details =
                           [view.peers, view.size, view.source].filter(Boolean).join(" · ") ||
                           null;
-                        const tierKind: "4k" | "hd" =
-                          view.tier?.toUpperCase() === "4K" ? "4k" : "hd";
-                        const qualityLabel = view.tier ?? "HD";
+                        const facts = streamFactsRow(stream, {
+                          ownText,
+                          addon: addonName,
+                          preferred: state.snapshot?.preferences,
+                        });
+                        const tier = facts ? facts.tier : view.tier;
+                        const tierKind: "4k" | "hd" = tier?.toUpperCase() === "4K" ? "4k" : "hd";
+                        // A standard row says no resolution it did not read.
+                        const qualityLabel = tier ?? (facts ? "" : "HD");
 
                         return (
                           <li
@@ -251,6 +250,8 @@ export function StreamsScreen({
                               tier={tierKind}
                               quality={qualityLabel}
                               name={view.name}
+                              facts={facts}
+                              fullText={ownText ? undefined : streamFullText(stream)}
                               details={details}
                               marks={view.marks}
                               playing={playing}

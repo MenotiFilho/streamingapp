@@ -732,3 +732,135 @@ fn a_host_tells_its_player_the_stored_appearance_at_startup() {
         "both language lists, the appearance, and the buffer before any Stream is opened"
     );
 }
+
+/// What the Player was told about the picture's covered bottom (#432).
+fn covers(player: &FixturePlayer) -> Vec<f64> {
+    player
+        .tellings()
+        .into_iter()
+        .filter_map(|telling| match telling {
+            Telling::PictureCovered { bottom } => Some(bottom),
+            _ => None,
+        })
+        .collect()
+}
+
+fn cover(fixture: &mut Fixture, bottom: f64) -> Vec<Snapshot> {
+    published(
+        fixture,
+        &serde_json::json!({ "type": "cover_picture", "bottom": bottom }),
+    )
+}
+
+#[test]
+fn covering_the_picture_tells_the_player_once_and_publishes_nothing() {
+    let mut fixture = playing();
+
+    assert!(cover(&mut fixture, 0.2).is_empty());
+    assert!(cover(&mut fixture, 0.2).is_empty());
+    assert!(cover(&mut fixture, 0.0).is_empty());
+
+    assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}
+
+#[test]
+fn covering_the_picture_is_kept_within_a_bound() {
+    let mut fixture = playing();
+
+    cover(&mut fixture, 0.9);
+    cover(&mut fixture, -1.0);
+
+    assert_eq!(covers(&fixture.player), vec![0.4, 0.0]);
+}
+
+#[test]
+fn covering_the_picture_writes_nothing_to_the_store() {
+    let player = Arc::new(FixturePlayer::new());
+    let fetcher = Arc::new(FixtureFetcher::new());
+    let provider = Arc::new(AddonProvider::new(fetcher.clone()));
+    let store = Arc::new(InMemoryStore::new());
+    let host = Host::new(
+        store.clone() as Arc<dyn Store>,
+        fetcher,
+        Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+        provider,
+        player.clone(),
+        Arc::new(FixtureClock::new()),
+    )
+    .expect("a Host over a store starts");
+    let mut fixture = Fixture { host, player };
+    fixture
+        .host
+        .dispatch(action(&a_chosen_stream()))
+        .expect("choosing a playable candidate should work");
+    let preferences = store.read_preferences().expect("preferences");
+    let progress = store.read_watch_progress().expect("progress");
+
+    cover(&mut fixture, 0.2);
+
+    assert_eq!(covers(&fixture.player), vec![0.2]);
+    assert_eq!(store.read_preferences().expect("preferences"), preferences);
+    assert_eq!(store.read_watch_progress().expect("progress"), progress);
+}
+
+#[test]
+fn nothing_is_covered_while_nothing_plays_and_that_is_no_refusal() {
+    let mut fixture = fixture();
+
+    cover(&mut fixture, 0.2);
+    cover(&mut fixture, 0.0);
+
+    assert!(covers(&fixture.player).is_empty());
+}
+
+#[test]
+fn stopping_uncovers_the_picture() {
+    let mut fixture = playing();
+    cover(&mut fixture, 0.2);
+
+    published(
+        &mut fixture,
+        &serde_json::json!({ "type": "stop_playback" }),
+    );
+
+    assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}
+
+#[test]
+fn opening_another_stream_uncovers_the_picture() {
+    let mut fixture = playing();
+    cover(&mut fixture, 0.2);
+
+    published(&mut fixture, &a_chosen_stream());
+
+    assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}
+
+#[test]
+fn a_stream_that_ends_uncovers_the_picture() {
+    let mut fixture = playing();
+    cover(&mut fixture, 0.2);
+
+    fixture.player.now_reporting(Observation {
+        state: PlaybackState::Ended,
+        ..report()
+    });
+    fixture.host.sample().expect("the end is a change");
+
+    assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}
+
+#[test]
+fn a_stream_that_fails_uncovers_the_picture() {
+    let mut fixture = playing();
+    cover(&mut fixture, 0.2);
+
+    fixture.player.now_reporting(Observation {
+        state: PlaybackState::Idle,
+        failure: Some("the file could not be read".to_owned()),
+        ..Observation::idle()
+    });
+    fixture.host.sample().expect("the failure is a change");
+
+    assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}

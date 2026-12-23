@@ -707,6 +707,10 @@ pub enum Telling {
     Autocrop,
     /// Override the picture's shape.
     Aspect(Aspect),
+    /// How much of the picture's bottom, as a fraction of its height, the
+    /// client's controls cover: the Player keeps its subtitles above that. `0`
+    /// puts them back (#432).
+    PictureCovered { bottom: f64 },
     /// The Subtitle languages, as the Player's first guess at a subtitle track.
     /// Empty clears it. The Host chooses the Track itself; this only makes the
     /// first frame usually right (ADR-0041).

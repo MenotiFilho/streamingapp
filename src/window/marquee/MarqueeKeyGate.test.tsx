@@ -55,6 +55,7 @@ function fakeWindowLink(initial: Snapshot | null) {
       };
     },
     onRevision: () => () => {},
+    onStreams: () => () => {},
     state: () => ({
       kind: "ready",
       device: { id: "win", name: "This window", pairedAt: 0 },

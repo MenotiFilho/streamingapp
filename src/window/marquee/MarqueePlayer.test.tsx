@@ -7,10 +7,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { AUTOPLAY_SWITCH_LABEL } from "../../core/controls";
 import { pictureNote } from "../../core/playback";
 import { STALL_GRACE_MS } from "../../core/stall";
-import { SNAPSHOT_EVENT } from "../../core/wire";
+import { REVISION_EVENT, SNAPSHOT_EVENT } from "../../core/wire";
 import type {
   Action,
   AddonStreams,
+  StreamsSoFar,
   AutoplaySnapshot,
   PlaybackSnapshot,
   Response,
@@ -82,6 +83,7 @@ const NOTHING_SAID: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [
     {
@@ -311,7 +313,9 @@ function fakeHost(
   } = {},
 ) {
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = [];
-  const listeners = new Map<string, (event: { payload: Snapshot }) => void>();
+  const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
+  const emit = (event: string, payload: unknown) =>
+    listeners.get(event)?.forEach((listener) => listener({ payload }));
   let current = initial;
 
   const transport: Transport = {
@@ -344,12 +348,10 @@ function fakeHost(
       return { snapshots: [], answer: null } as T;
     },
     listen: async <T,>(event: string, handler: (event: { payload: T }) => void) => {
-      const listener = handler as (event: { payload: Snapshot }) => void;
-      listeners.set(event, listener);
+      const listener = handler as (event: { payload: unknown }) => void;
+      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
       return () => {
-        if (listeners.get(event) === listener) {
-          listeners.delete(event);
-        }
+        listeners.get(event)?.delete(listener);
       };
     },
   };
@@ -359,7 +361,11 @@ function fakeHost(
     invocations,
     publish(next: Snapshot) {
       current = next;
-      listeners.get(SNAPSHOT_EVENT)?.({ payload: next });
+      emit(SNAPSHOT_EVENT, next);
+    },
+    /** Tell of Streams as they arrive, as a Host still asking does. */
+    tell(soFar: StreamsSoFar) {
+      emit(REVISION_EVENT, { streams_so_far: soFar });
     },
   };
 }
@@ -369,7 +375,28 @@ function actions(
 ): Action[] {
   return invocations
     .filter(({ command }) => command === "dispatch")
-    .map(({ args }) => (args?.envelope as { action: Action }).action);
+    .map(({ args }) => (args?.envelope as { action: Action }).action)
+    // What the window says about its own controls, unasked: see `covered`.
+    .filter((action) => action.type !== "cover_picture");
+}
+
+/** The covered fractions the window told the Host, in order. */
+function covered(
+  invocations: Array<{ command: string; args?: Record<string, unknown> }>,
+): number[] {
+  return invocations
+    .map(({ args }) => (args?.envelope as { action: Action } | undefined)?.action)
+    .flatMap((action) => (action?.type === "cover_picture" ? [action.bottom] : []));
+}
+
+/** jsdom lays nothing out: the seek bar's top stands for the controls'. */
+function layOutControls() {
+  const rect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.classList.contains("mq-player-seek")
+      ? ({ ...rect.call(this), top: window.innerHeight * 0.75 } as DOMRect)
+      : rect.call(this);
+  });
 }
 
 async function renderMarqueePlayer(
@@ -944,20 +971,18 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
     fireEvent.click(screen.getByRole("button", { name: "Streams" }));
     const dialog = await screen.findByRole("dialog", { name: "Streams" });
 
-    const playingRow = await within(dialog).findByRole("button", {
-      name: new RegExp(PLAYING_STREAM.filename!),
-    });
+    const playingRow = await within(dialog).findByTitle(new RegExp(PLAYING_STREAM.filename!));
     expect(playingRow).toHaveAttribute("aria-current", "true");
     expect(within(dialog).getByText("Comet did not answer")).toBeInTheDocument();
     expect(within(dialog).queryByRole("heading", { name: "Comet" })).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(
-      await within(dialog).findByRole("button", { name: /Severance\.S02E03\.1080p\.WEB\.mkv/ }),
+      await within(dialog).findByTitle(/Severance\.S02E03\.1080p\.WEB\.mkv/),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "Comet" })).toBeInTheDocument();
 
-    const altRow = within(dialog).getByRole("button", { name: new RegExp(ALT_STREAM.filename!) });
+    const altRow = within(dialog).getByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(altRow);
 
     await waitFor(() => {
@@ -1003,6 +1028,29 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
     rect.mockRestore();
   }, 20_000);
 
+  test("3c. Streams: names who is waited for and takes the first group meanwhile (#437)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "find_streams", gate } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Streams" }));
+    const dialog = await screen.findByRole("dialog", { name: "Streams" });
+    await act(async () =>
+      host.tell({
+        video: { type: "series", id: "tt11280740:2:3" },
+        groups: [{ addon: "torrentio", streams: [ALT_STREAM], failure: null }],
+        waiting: ["comet"],
+      }),
+    );
+
+    expect(within(dialog).getByText(ALT_STREAM.filename!)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("streams-waiting")).toHaveTextContent("Waiting for Comet");
+    expect(within(dialog).queryByTestId("streams-none")).not.toBeInTheDocument();
+    await act(async () => release());
+  });
+
   test("3b. Streams: closing the panel while switch_stream is pending does not pop the player Level", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -1023,9 +1071,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Streams" }));
     const dialog = await screen.findByRole("dialog", { name: "Streams" });
-    const altRow = await within(dialog).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const altRow = await within(dialog).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(altRow);
 
     await waitFor(() =>
@@ -1087,9 +1133,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
 
     fireEvent.click(within(dialog).getByTestId("osd-episode-tt11280740:1:1"));
     const streamsDialog = await screen.findByRole("dialog", { name: "Streams" });
-    const cand = await within(streamsDialog).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const cand = await within(streamsDialog).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(cand);
 
     await waitFor(() =>
@@ -1379,9 +1423,7 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
     );
 
     const picker = await screen.findByTestId("streams");
-    const cand = await within(picker).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const cand = await within(picker).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(cand);
     await waitFor(() =>
       expect(actions(host.invocations)).toContainEqual({
@@ -2114,9 +2156,7 @@ describe("Marquee Player OSD — panels", () => {
     });
 
     fireEvent.click(
-      await within(streams).findByRole("button", {
-        name: new RegExp(ALT_STREAM.filename!),
-      }),
+      await within(streams).findByTitle(new RegExp(ALT_STREAM.filename!)),
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Streams" })).not.toBeInTheDocument(),
@@ -2905,5 +2945,56 @@ describe("the docked transport, where the picture is elsewhere", () => {
 
     expect(screen.queryByTestId("dock-autoplay-keep-watching")).not.toBeInTheDocument();
     expect(screen.queryByTestId("dock-autoplay-cancel")).not.toBeInTheDocument();
+  });
+});
+
+describe("Marquee Player — subtitles rise above the controls", () => {
+  const passTime = (ms: number) =>
+    act(async () => {
+      vi.advanceTimersByTime(ms);
+      await Promise.resolve();
+    });
+
+  test("says what the controls cover while they are up, and nothing once they go", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    layOutControls();
+    const host = await renderMarqueePlayer();
+    expect(covered(host.invocations)).toEqual([0, 0.25]);
+
+    await passTime(OSD_IDLE_MS);
+    expect(covered(host.invocations)).toEqual([0, 0.25, 0]);
+
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    await act(async () => {});
+    expect(covered(host.invocations)).toEqual([0, 0.25, 0, 0.25]);
+  });
+
+  test("uncovers when the player leaves", async () => {
+    layOutControls();
+    const host = await renderMarqueePlayer();
+
+    await act(async () => {
+      host.publish({ ...NOTHING_SAID, revision: 10 });
+    });
+
+    expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument();
+    expect(covered(host.invocations).at(-1)).toBe(0);
+  });
+
+  test("cannot leave the subtitle up when the controls come and go faster than the Host answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    layOutControls();
+    let answer = () => {};
+    const gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "cover_picture", gate } });
+
+    await passTime(OSD_IDLE_MS);
+    await act(async () => answer());
+    await act(async () => {});
+
+    expect(covered(host.invocations).at(-1)).toBe(0);
+    expect(covered(host.invocations)).toEqual([0]);
   });
 });
