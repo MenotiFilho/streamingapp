@@ -479,6 +479,7 @@ impl HostView {
             | ValidatedAction::SetUpNextPlayback(_)
             | ValidatedAction::SetAutoplay(_)
             | ValidatedAction::SetArmEnabled(_)
+            | ValidatedAction::SetShowAddonText(_)
             | ValidatedAction::CancelAutoplay
             | ValidatedAction::SetFeaturedCatalog { .. }
             | ValidatedAction::ClearFeaturedCatalog

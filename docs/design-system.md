@@ -420,10 +420,19 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 
 ### Rows and panels
 
-- **Stream row** 848×128: a tier box (lavender for 4K, 1080p on surface-3), the
-  name as the Addon gave it, the details (peers, size, source) with icons, the
-  marks the name declares, and a play disc. The Stream playing now takes a
-  lavender outline and a **PLAYING** badge.
+- **Stream row** 848×128: a tier box (lavender for 4K, 1080p on surface-3) and a
+  play disc; the Stream playing now takes a lavender outline and a **PLAYING**
+  badge. A **standard row** (*amended 2026-12-23, #438*) leads with what tells
+  two Streams apart (§9): the resolution in the tier box, then *source · HDR*,
+  then *audio · size*, then **Cached** or **Not cached** and the release name.
+  Otherwise it is drawn with the Addon's own text: the name as the Addon gave
+  it, the details (peers, size, source) with icons and the marks the name
+  declares.
+- **A Stream's whole text** (#438) is one step from its row. In the window the
+  focused row's is at the foot of the panel, up to five lines in a fixed room, so
+  no press is needed and no row moves; under a pointer it is the row's tooltip.
+  On the phone a row has a second control, *Full text*, that opens it under the
+  row, because a tap on the row plays.
 - **Track / option row** 372×64: a title, a detail line, and a lavender check when
   chosen.
 - **List row** 880×76: an icon, a label, and either a value with a chevron or a
@@ -516,8 +525,16 @@ Marks:
   (`--mq-ok`) on an episode card. **Progress**: a lavender bar on a 28% white
   track.
 - **UP NEXT**: the accent badge on a wide card.
-- **Quality and source**: the Addon's own words, verbatim, as the stream row's
-  name and marks; never re-worded or re-ranked.
+- **Quality and source** (*amended 2026-12-23, #438*): a stream row shows what
+  was read from the Addon's words, always in this order: resolution, source
+  (BluRay REMUX, REMUX, BluRay, WEB-DL, WEBRip, WEB, HDTV, DVD, CAM, TS, TC,
+  SCR), HDR (Dolby Vision, HDR10+, HDR10, HLG, HDR), audio, size. Nothing is
+  guessed: what was not read is left out, and a Title's words are never read as
+  attributes. A row is standard when a resolution or a source was read;
+  otherwise, and for every Stream under the Host preference *Show the Addon's
+  own text* (off by default), it is the Addon's words, verbatim. The debrid mark
+  is shown where the Addon marks it. The words are never lost (§8, *A Stream's
+  whole text*) and Streams are never re-ranked.
 - **Failure**: the danger tint, the warning icon and the Host's reason verbatim
   (`addon_unreachable`).
 - **Waiting**: the spinner only where something is Stalled; a Stream that is

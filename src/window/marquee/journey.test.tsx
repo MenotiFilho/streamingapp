@@ -110,6 +110,7 @@ const SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "series", id: "top" } },

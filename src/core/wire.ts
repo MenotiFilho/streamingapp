@@ -85,6 +85,8 @@ export type Snapshot = {
      * (`true`) is the default; links already kept still work when off.
      */
     armEnabled: boolean;
+    /** Draw Streams with the Addon's own text, not standard rows (#438). */
+    showAddonText: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -797,6 +799,7 @@ export type Action =
   // Whether anime ids may be looked up through ARM when opening a Title
   // (ADR-0049). Links already kept still work when switched off.
   | { type: "set_arm_enabled"; enabled: boolean }
+  | { type: "set_show_addon_text"; show: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).

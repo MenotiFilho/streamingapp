@@ -16,6 +16,8 @@ import {
 } from "../core/marqueeStreams";
 import { useDrawnStreams } from "../core/react/useDrawnStreams";
 import { useFoundStreams } from "../core/react/useFoundStreams";
+import { addonTextShown } from "../core/controls";
+import { streamFactsRow, streamFullText } from "../core/streamFacts";
 import type { Session, SessionState } from "../core/session";
 import {
   playStreamAction,
@@ -106,6 +108,7 @@ export function StreamsScreen({
     }
   };
 
+  const ownText = addonTextShown(state.snapshot);
   const addons = state.snapshot?.addons ?? [];
   const activeAddon = resolveSelectedAddon(selectedAddon, groups);
   const chips = useMemo(() => addonFilterChips(groups, addons), [addons, groups]);
@@ -225,9 +228,11 @@ export function StreamsScreen({
                         const details =
                           [view.peers, view.size, view.source].filter(Boolean).join(" · ") ||
                           null;
-                        const tierKind: "4k" | "hd" =
-                          view.tier?.toUpperCase() === "4K" ? "4k" : "hd";
-                        const qualityLabel = view.tier ?? "HD";
+                        const facts = streamFactsRow(stream, { ownText, addon: addonName });
+                        const tier = facts ? facts.tier : view.tier;
+                        const tierKind: "4k" | "hd" = tier?.toUpperCase() === "4K" ? "4k" : "hd";
+                        // A standard row says no resolution it did not read.
+                        const qualityLabel = tier ?? (facts ? "" : "HD");
 
                         return (
                           <li
@@ -241,6 +246,8 @@ export function StreamsScreen({
                               tier={tierKind}
                               quality={qualityLabel}
                               name={view.name}
+                              facts={facts}
+                              fullText={ownText ? undefined : streamFullText(stream)}
                               details={details}
                               marks={view.marks}
                               playing={playing}

@@ -111,6 +111,14 @@ rule opening a Title already follows).
 
 ## The Addon's words are kept verbatim
 
+**Amended 2026-12-23 (#438).** The wire and the Host are as below: the words
+arrive verbatim, nothing is parsed there, nothing is re-ranked. The clients now
+*read* them to draw a row: resolution, source, HDR, audio and size, by the pure
+`streamFacts` of the shared core (`src/core`, ADR-0035 §1). It is a way of
+drawing and decides nothing the Host owns, so no Stream answer changes. It never
+guesses, the whole text stays one step away, and the Host preference *Show the
+Addon's own text* turns it off on every client (`docs/design-system.md` §9).
+
 `name` is the Addon's own line for the candidate — AIOStreams' formatter writes
 the badges into it (`[RD+]`, `1080p`, `4k DV | HDR`) — and it arrives exactly as
 sent, newlines and all; the window draws its lines as badges. The description is

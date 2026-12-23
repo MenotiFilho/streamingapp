@@ -514,6 +514,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       upNextPlayback: "direct",
       autoplay: true,
       armEnabled: true,
+      showAddonText: false,
     },
     addons: [
       {
@@ -1030,6 +1031,10 @@ async function dispatch(action: Action): Promise<Response> {
     case "set_autoplay":
       return change((state) => ({
         preferences: { ...state.preferences, autoplay: action.autoplay },
+      }));
+    case "set_show_addon_text":
+      return change((state) => ({
+        preferences: { ...state.preferences, showAddonText: action.show },
       }));
     case "set_arm_enabled":
       return change((state) => ({

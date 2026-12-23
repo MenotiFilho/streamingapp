@@ -384,6 +384,13 @@ export function autoplayOn(snapshot: Pick<Snapshot, "preferences"> | null): bool
 /** The ARM anime-linking switch label, shared across both clients (ADR-0049). */
 export const ARM_SWITCH_LABEL = "Link anime through ARM";
 
+export const ADDON_TEXT_SWITCH_LABEL = "Show the Addon's own text";
+
+/** Whether Streams are drawn in the Addon's own words; off until the Host says (#438). */
+export function addonTextShown(snapshot: Pick<Snapshot, "preferences"> | null): boolean {
+  return snapshot?.preferences.showAddonText ?? false;
+}
+
 /** Default for `PreferencesSnapshot.armEnabled` before a Snapshot arrives. */
 export const ARM_ENABLED_DEFAULT = true;
 

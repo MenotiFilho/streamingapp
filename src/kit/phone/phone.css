@@ -1131,6 +1131,49 @@
   height: 28px;
 }
 
+/* A standard row's last line: the debrid mark, then the release name. */
+.mq-ph-stream-release {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mq-text-faint);
+  font-size: var(--mq-remote-text-caption-sm);
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-ph-stream-group {
+  position: relative;
+  min-width: 0;
+}
+
+/* The second control, over the row's lower right corner, clear of its words. */
+.mq-ph-stream[data-more="true"] .mq-ph-stream-marks {
+  right: 48px;
+}
+
+.mq-ph.mq-ph-stream-more {
+  position: absolute;
+  top: 70px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--mq-remote-radius-12);
+  color: var(--mq-text-muted);
+}
+
+.mq-ph-stream-text {
+  margin: 0;
+  padding: 8px 12px 4px;
+  color: var(--mq-text-muted);
+  font-size: var(--mq-remote-text-caption-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .mq-ph-notice {
   display: flex;
   align-items: center;

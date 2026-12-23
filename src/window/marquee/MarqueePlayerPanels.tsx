@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsPresent } from "motion/react";
 
 import { answeredStreams, answeredTitle } from "../../core/answers";
-import { AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../../core/controls";
+import { addonTextShown, AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../../core/controls";
 import { episodesOf, seriesAction, seriesRef } from "../../core/episodes";
 import { explain, type ActionError } from "../../core/errors";
 import { addonLabel } from "../../core/home";
@@ -21,6 +21,7 @@ import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { useFoundStreams } from "../../core/react/useFoundStreams";
 import { waitingLine } from "../../core/streamsArriving";
 import { playStreamAction, streamsSubject } from "../../core/stream";
+import { streamFactsRow, streamFullText } from "../../core/streamFacts";
 import { groupAnswerNote } from "../../core/streamsList";
 import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
@@ -33,6 +34,7 @@ import { Panel, PanelColumn } from "../../kit/Panel";
 import { SizeStepper } from "../../kit/SizeStepper";
 import { StatList, StatRow } from "../../kit/StatRow";
 import { StreamRow } from "../../kit/StreamRow";
+import { StreamTextStrip } from "../../kit/StreamTextStrip";
 import { Switch } from "../../kit/Switch";
 import { SyncControl } from "../../kit/SyncControl";
 import { TrackOption } from "../../kit/TrackOption";
@@ -730,6 +732,8 @@ function StreamsPanel({
     currentVideo !== null &&
     isPlayingStream(playback, addon, currentVideo, stream);
   const drawn = useDrawnStreams(found.groups ?? NO_STREAM_GROUPS, videoId, isPlaying);
+  const ownText = addonTextShown(snapshot);
+  const listed = drawn.groups.some((group) => group.streams.length > 0);
 
   return (
     <Panel
@@ -738,6 +742,7 @@ function StreamsPanel({
       title="Streams"
       subtitle={owed ?? subtitle}
       onClose={pop}
+      footer={!ownText && listed ? <StreamTextStrip /> : null}
     >
       {/* Always there, so a screen reader hears it change and nothing else. */}
       <p className="mq-visually-hidden" role="status" data-testid="streams-waiting">
@@ -802,6 +807,8 @@ function StreamsPanel({
                         <StreamRow
                           key={`${group.addon}:${index}`}
                           name={row.name}
+                          facts={streamFactsRow(stream, { ownText, addon: label })}
+                          fullText={ownText ? undefined : streamFullText(stream)}
                           tier={row.tier}
                           peers={row.peers}
                           size={row.size}

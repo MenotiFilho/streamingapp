@@ -10,6 +10,7 @@ import {
   formatPairedDetail,
   languagesSummary,
   preferenceListEntries,
+  preferenceSwitchAction,
   streamBufferSummary,
   subtitleAppearanceSummary,
   upNextPlaybackLabel,
@@ -68,6 +69,7 @@ const BASE_SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -106,7 +108,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(featuredCatalogSummary({ ...BASE_SNAPSHOT, featuredCatalog: null })).toBe("None");
   });
 
-  test("builds the nine Preferences rows with Autoplay and ARM inline and sub-levels on the rest", () => {
+  test("builds the ten Preferences rows with its three switches inline and sub-levels on the rest", () => {
     const entries = preferenceListEntries(BASE_SNAPSHOT);
     expect(entries.map((entry) => entry.id)).toEqual([
       "subtitle-languages",
@@ -118,7 +120,15 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       "stream-buffer",
       "torrent-cache",
       "arm-enabled",
+      "addon-text",
     ]);
+    expect(entries[9]).toEqual({
+      kind: "switch",
+      id: "addon-text",
+      icon: "info",
+      label: "Show the Addon's own text",
+      checked: false,
+    });
     expect(entries[3]).toEqual({
       kind: "switch",
       id: "autoplay",
@@ -142,6 +152,21 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       kind: "sublevel",
       value: "2 GB",
       subLevel: "stream-buffer",
+    });
+  });
+
+  test("each inline switch sends its own Action", () => {
+    expect(preferenceSwitchAction("autoplay", false)).toEqual({
+      type: "set_autoplay",
+      autoplay: false,
+    });
+    expect(preferenceSwitchAction("arm-enabled", false)).toEqual({
+      type: "set_arm_enabled",
+      enabled: false,
+    });
+    expect(preferenceSwitchAction("addon-text", true)).toEqual({
+      type: "set_show_addon_text",
+      show: true,
     });
   });
 

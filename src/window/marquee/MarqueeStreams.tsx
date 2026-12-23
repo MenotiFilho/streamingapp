@@ -17,6 +17,8 @@ import {
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
 import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { useFoundStreams } from "../../core/react/useFoundStreams";
+import { addonTextShown } from "../../core/controls";
+import { streamFactsRow, streamFullText } from "../../core/streamFacts";
 import { groupAnswerNote } from "../../core/streamsList";
 import { waitingLine } from "../../core/streamsArriving";
 import type { OpenablePreview } from "../../core/title";
@@ -30,6 +32,7 @@ import { GroupLabel } from "../../kit/GroupLabel";
 import { IconButton } from "../../kit/IconButton";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
+import { StreamTextStrip } from "../../kit/StreamTextStrip";
 import { useShell } from "../context";
 import { focusAndReveal } from "../reveal";
 import { useStreamChoice } from "../streamChoice";
@@ -162,6 +165,7 @@ export function MarqueeStreamsScreen({
   );
   const [selectedAddon, setSelectedAddon] = useState<string | null>(null);
   const groups = answered ?? NO_GROUPS;
+  const ownText = addonTextShown(snapshot);
 
   const addons = snapshot?.addons ?? [];
   const activeAddon = resolveSelectedAddon(selectedAddon, groups);
@@ -224,6 +228,7 @@ export function MarqueeStreamsScreen({
       video={video}
       subtitle={subtitle}
       onBack={pop}
+      footer={!ownText && drawn.groups.some((g) => g.streams.length > 0) ? <StreamTextStrip /> : null}
     >
       {loading ? (
         <p className="mq-streams-loading" role="status" data-testid="streams-loading">
@@ -314,6 +319,8 @@ export function MarqueeStreamsScreen({
                       >
                         <StreamRow
                           name={view.name}
+                          facts={streamFactsRow(stream, { ownText, addon: addonName })}
+                          fullText={ownText ? undefined : streamFullText(stream)}
                           tier={view.tier}
                           peers={view.peers}
                           size={view.size}
@@ -379,6 +386,7 @@ function MarqueeStreamsShell({
   video,
   subtitle,
   onBack,
+  footer,
   children,
 }: {
   rootRef?: Ref<HTMLElement>;
@@ -387,6 +395,7 @@ function MarqueeStreamsShell({
   video: Video;
   subtitle?: string;
   onBack: () => void;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const subject = streamsSubjectParts(title, preview, video);
@@ -453,6 +462,7 @@ function MarqueeStreamsShell({
           data-region="streams-panel"
           data-kind="branch"
           data-label="Streams"
+          footer={footer}
         >
           {children}
         </Panel>

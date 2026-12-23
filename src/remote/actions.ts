@@ -25,6 +25,7 @@ export const REMOTE_ACTIONS = [
   "set_up_next_playback",
   "set_autoplay",
   "set_arm_enabled",
+  "set_show_addon_text",
   "cancel_autoplay",
   "set_featured_catalog",
   "clear_featured_catalog",

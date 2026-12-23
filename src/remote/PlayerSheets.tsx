@@ -43,6 +43,8 @@ import { controlState, PhoneButton } from "../kit/phone/controls";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
+import { addonTextShown } from "../core/controls";
+import { streamFactsRow, streamFullText } from "../core/streamFacts";
 import { SizeStepper } from "../kit/SizeStepper";
 import { StatList, StatRow } from "../kit/StatRow";
 import { SyncControl } from "../kit/SyncControl";
@@ -387,6 +389,7 @@ function StreamsSheet({
   }
 
   const empty = found.waiting.length === 0 ? streamsEmptyState(groups) : null;
+  const ownText = addonTextShown(state.snapshot);
   const video: Video | null = playback.nowPlaying
     ? {
         id: playback.nowPlaying.video.id,
@@ -432,12 +435,15 @@ function StreamsSheet({
                 <GroupLabel>{name}</GroupLabel>
                 {group.streams.map((stream, index) => {
                   const row = streamRowView(stream);
+                  const facts = streamFactsRow(stream, { ownText, addon: name });
                   return (
                     <PhoneStreamRow
                       key={index}
-                      tier={row.tier === "4K" ? "4k" : "hd"}
-                      quality={row.tier ?? "HD"}
+                      tier={(facts ? facts.tier : row.tier) === "4K" ? "4k" : "hd"}
+                      quality={facts ? (facts.tier ?? "") : (row.tier ?? "HD")}
                       name={row.name}
+                      facts={facts}
+                      fullText={ownText ? undefined : streamFullText(stream)}
                       details={
                         [row.peers && `${row.peers} peers`, row.size, row.source]
                           .filter(Boolean)
