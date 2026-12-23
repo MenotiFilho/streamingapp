@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import tmdbLogo from "../../assets/tmdb-logo.svg";
 import { explain, type ActionError } from "../../core/errors";
+import { inputModality } from "../../core/inputModality";
 import {
   PREFERENCE_SUB_LEVELS,
   formatPairedDetail,
@@ -75,6 +76,7 @@ function SettingsFrame({
           data-testid="settings-categories"
           data-region="settings-categories"
           data-kind="branch"
+          data-entry="current"
           data-label="Settings categories"
         >
           {SETTINGS_CATEGORIES.map((category) => (
@@ -100,6 +102,10 @@ function SettingsFrame({
   );
 }
 
+/** The category of the section the Settings screen shows. */
+const SHOWN_CATEGORY =
+  '[data-testid="settings-screen"] [data-region="settings-categories"] [aria-current="page"]';
+
 /**
  * Marquee Settings (`19.jpg`–`27.jpg`, `docs/design-system.md` §8):
  * - Four categories (`Credentials`, `Preferences`, `Remote devices`, `About/Credits`).
@@ -108,8 +114,37 @@ function SettingsFrame({
  *   restores focus to the row that opened it.
  */
 export function MarqueeSettings() {
-  const { push, pop } = useShell();
+  const { push, pop, setBaseIntentHandler } = useShell();
   const [category, setCategory] = useState<SettingsCategoryId>("preferences");
+  const chosenFromSubLevel = useRef(false);
+
+  // Choosing a section from a sub-level takes the opener away with its list, so
+  // the chosen category takes focus (#448).
+  useEffect(() => {
+    if (!chosenFromSubLevel.current) {
+      return;
+    }
+    chosenFromSubLevel.current = false;
+    focusAndReveal(document.querySelector<HTMLElement>(SHOWN_CATEGORY));
+  });
+
+  // Back from a section's controls goes up to its category before leaving
+  // Settings. A pointer user sees no focus to move, so Back leaves at once.
+  useEffect(
+    () =>
+      setBaseIntentHandler((intent) => {
+        if (
+          intent !== "back" ||
+          inputModality() !== "navigation" ||
+          !document.activeElement?.closest('[data-region="settings-pane"]')
+        ) {
+          return false;
+        }
+        focusAndReveal(document.querySelector<HTMLElement>(SHOWN_CATEGORY));
+        return true;
+      }),
+    [setBaseIntentHandler],
+  );
 
   const openSubLevel = (subId: PreferenceSubLevelId) => {
     const meta = PREFERENCE_SUB_LEVELS[subId];
@@ -122,6 +157,7 @@ export function MarqueeSettings() {
           <SettingsFrame
             activeCategory="preferences"
             onSelectCategory={(next) => {
+              chosenFromSubLevel.current = true;
               setCategory(next);
               pop();
             }}

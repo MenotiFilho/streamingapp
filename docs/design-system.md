@@ -298,6 +298,10 @@ measurements below are its own.
   passes clicks through to the content. In navigation, Left from content lands on the item of the
   destination being shown (`aria-current="page"`), not the nearest one; Right
   returns to where the content was left.
+- **Settings**: a column of four categories beside the pane of the chosen one.
+  Coming into the column, from the rail or from the pane, lands on the category
+  being shown. In navigation, Back goes up one level at a time: a sub-level, then
+  the pane's controls, then the category, then out of Settings (#448).
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
