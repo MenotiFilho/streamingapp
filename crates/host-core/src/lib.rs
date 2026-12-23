@@ -54,6 +54,7 @@ mod idle;
 mod library;
 mod log;
 mod meta;
+mod paired_devices;
 mod pairing;
 mod playback;
 mod preferences;
@@ -105,6 +106,7 @@ pub use library::{Library, LibraryEntry};
 pub use meta::{
     next_video, ordered_videos, previous_video, MetaError, Title, TitleKey, Video, MAX_META_BYTES,
 };
+pub use paired_devices::PairedDevices;
 pub use pairing::{InvalidPairingCode, PairingCode, PAIRING_CODE_LEN};
 pub use playback::{
     Aspect, Buffered, Chapter, ChapterStep, ChosenStream, Control, Crop, CropRectangle, Episode,

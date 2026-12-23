@@ -90,6 +90,10 @@ impl Surface for Fixture {
         self.door.device(token)
     }
 
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.door.device_id(token)
+    }
+
     fn connected(&self, device: &DeviceId) {
         if let Some(snapshot) = self.door.connected(device) {
             self.broadcast.publish(&snapshot);
@@ -1148,6 +1152,37 @@ fn a_revoked_devices_command_is_not_taken_before_a_snapshot_would_have_cut_it_of
         fixture.snapshot().preferences.subtitle_languages.is_empty(),
         "and nothing it asked for happened"
     );
+}
+
+#[test]
+fn a_push_and_its_token_check_do_not_wait_for_the_host() {
+    let (fetcher, entered_rx) =
+        BlockingFetcher::new(FixtureFetcher::new().serving(MANIFEST_URL, MANIFEST));
+    let (fixture, server) = server_over_fetcher(fetcher.clone());
+    let mut phone = Client::connect(&server);
+    phone.hello(None);
+    pair(&mut phone, &fixture, "Phone");
+    let mut television = Client::connect(&server);
+    television.hello(None);
+    pair(&mut television, &fixture, "Television");
+    let mut published = fixture.snapshot();
+    published.revision += 1_000;
+
+    // A change that is out on the network holds the Host's lock.
+    let release = fetcher.gate(MANIFEST_URL);
+    phone.send(json!({
+        "version": WIRE_VERSION,
+        "id": 10,
+        "command": { "type": "add_addon", "url": MANIFEST_URL },
+    }));
+    entered_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the change enters its fetch");
+
+    fixture.broadcast.publish(&published);
+    television.snapshot_where(|snapshot| snapshot["revision"] == json!(published.revision));
+
+    release.send(()).expect("release the change");
 }
 
 #[test]

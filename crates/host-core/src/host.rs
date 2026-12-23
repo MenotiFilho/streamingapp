@@ -13,6 +13,7 @@ use crate::giveup::GiveUp;
 use crate::idle::Idle;
 use crate::library::LibraryCache;
 use crate::meta::{self, Title, TitleKey, Video};
+use crate::paired_devices::PairedDevices;
 use crate::pairing::PairingCode;
 use crate::playback::{
     ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, Source,
@@ -155,6 +156,8 @@ pub struct Host {
     /// How much of the picture's bottom the Player was last told is covered.
     picture_covered: f64,
     state: State,
+    /// The state's devices, readable without the Host's lock (#458).
+    paired: PairedDevices,
     revision: u64,
     /// Pages the Addons have already answered, so that a re-request inside the
     /// Addon's own `cacheMaxAge` never reaches the network. Shared with every
@@ -327,6 +330,8 @@ impl Host {
             // that was restarted is a Host whose screen nobody was reading.
             PairingCode::generate(),
         );
+        let paired = PairedDevices::default();
+        paired.follow(state.devices());
         let picture = player.picture();
         // The two language lists the owner stored are told to the Player once,
         // before anything is opened: they are the Player's first guess at a
@@ -376,6 +381,7 @@ impl Host {
             version: None,
             picture_covered: 0.0,
             state,
+            paired,
             revision: 0,
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
@@ -502,6 +508,11 @@ impl Host {
     /// been revoked matches nothing, which is what revocation means.
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.state.device_for(token).map(|device| device.summary())
+    }
+
+    /// The paired devices, for a caller that checks tokens without the Host.
+    pub fn paired_devices(&self) -> PairedDevices {
+        self.paired.clone()
     }
 
     /// Note that a connection was accepted as this Device, answering the
@@ -1086,6 +1097,8 @@ impl Host {
         })?;
 
         self.state = next;
+        // Only after the store kept it, and before the Response leaves.
+        self.paired.follow(self.state.devices());
         self.revision += 1;
         if retry_watch_migration && watch_migrate::has_candidates(self.state.watch()) {
             self.watch_migration_pending = true;

@@ -118,6 +118,10 @@ pub trait Surface: Send + Sync + 'static {
     /// and a connection should not be believed about itself.
     fn device(&self, token: &DeviceToken) -> Option<DeviceSummary>;
 
+    /// Which Device a token names now, as [`Surface::device`] would, but never
+    /// waiting for the Host: this is the check on every push and command (#458).
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId>;
+
     /// The state as it stands — what a client that has just connected, or just
     /// reconnected, is owed.
     fn snapshot(&self) -> Snapshot;
@@ -466,13 +470,11 @@ struct Paired {
 }
 
 impl Paired {
-    /// Whether the Host still knows this device. Asked of the Host rather than
+    /// Whether the Host still knows this device. Asked each time rather than
     /// remembered, so that a revoke is noticed at the next command and the next
     /// Snapshot rather than at some later convenience.
     fn still_known(&self, surface: &dyn Surface) -> bool {
-        surface
-            .device(&self.token)
-            .is_some_and(|device| device.id == self.id)
+        surface.device_id(&self.token).as_ref() == Some(&self.id)
     }
 }
 
@@ -502,7 +504,7 @@ fn push(
             // A connection that has not paired is not told what is playing.
             continue;
         };
-        // Asked of the Host now rather than remembered from the greeting: a
+        // Asked now rather than remembered from the greeting: a
         // revoke is a change, and a connection holding a token that no longer
         // names a device is not a connection any more.
         if paired.still_known(&**surface) {
@@ -1156,6 +1158,10 @@ mod tests {
             Some(self.device.clone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(self.device.id.clone())
+        }
+
         fn connected(&self, _device: &DeviceId) {}
 
         fn snapshot(&self) -> Snapshot {
@@ -1458,6 +1464,10 @@ mod tests {
             Some(phone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
+        }
+
         fn connected(&self, _device: &DeviceId) {}
 
         fn snapshot(&self) -> Snapshot {
@@ -1628,6 +1638,10 @@ mod tests {
             Some(phone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
+        }
+
         fn connected(&self, _device: &DeviceId) {}
 
         fn snapshot(&self) -> Snapshot {
@@ -1778,6 +1792,10 @@ mod tests {
 
         fn device(&self, _token: &DeviceToken) -> Option<DeviceSummary> {
             Some(phone())
+        }
+
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
         }
 
         fn connected(&self, _device: &DeviceId) {}

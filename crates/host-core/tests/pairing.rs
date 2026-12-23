@@ -293,3 +293,54 @@ fn a_device_that_is_gone_has_no_connection_to_stamp() {
 
     assert_eq!(host.connected(&gone), None);
 }
+
+/// The structure the wire checks tokens against, without the Host's lock (#458).
+#[test]
+fn the_paired_devices_follow_every_pairing_revocation_and_restart() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut host = host_over(store.clone());
+    let paired = host.paired_devices();
+    let (phone, phone_token) = pair(&mut host, "Phone");
+    let (television, television_token) = pair(&mut host, "Television");
+    assert_eq!(paired.id_for(&phone_token), Some(phone.id.clone()));
+    assert_eq!(
+        paired.id_for(&television_token),
+        Some(television.id.clone())
+    );
+
+    host.dispatch(action(&format!(
+        r#"{{"type":"revoke_device","id":"{}"}}"#,
+        phone.id
+    )))
+    .expect("a paired device is revoked");
+    assert_eq!(paired.id_for(&phone_token), None);
+    assert_eq!(
+        paired.id_for(&television_token),
+        Some(television.id.clone())
+    );
+    drop(host);
+
+    let reopened = host_over(store).paired_devices();
+    assert_eq!(reopened.id_for(&television_token), Some(television.id));
+    assert_eq!(reopened.id_for(&phone_token), None);
+}
+
+#[test]
+fn a_change_the_store_refuses_leaves_the_paired_devices_as_they_were() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut host = host_over(store.clone());
+    let paired = host.paired_devices();
+    let (phone, token) = pair(&mut host, "Phone");
+    store.failing_writes();
+
+    let refused = host
+        .dispatch(action(&format!(
+            r#"{{"type":"revoke_device","id":"{}"}}"#,
+            phone.id
+        )))
+        .expect_err("the store refuses every write");
+    assert!(matches!(refused, ActionError::Store { .. }));
+
+    assert_eq!(paired.id_for(&token), Some(phone.id.clone()));
+    assert_eq!(host.device(&token), Some(phone));
+}

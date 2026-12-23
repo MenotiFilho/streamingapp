@@ -234,6 +234,17 @@ adapter to know which sockets hold which tokens, which is the registry again);
 **trusting the connection's own recollection of having paired** (which is what
 lets one Action through after a revoke).
 
+(Amended 2026-12-23, #458.) **The check does not wait for the Host.** A change
+holds the Host's lock across its network fetch, and every other connection's push
+and command waited behind it for this lookup. The Devices' ids and token digests
+are now also held in `PairedDevices`, behind a lock of its own. The Host is its
+one writer and writes it from its state, after the store has kept a change and
+before the Response leaves, so it is the same single answer and not the session
+registry rejected below: it knows no connection. `Surface::device_id` asks it. A
+greeting still asks the Host, for the Device it welcomes. A command that arrives
+while a revocation is still being written passes the check, as one that arrived
+just before it did.
+
 ## 7. A reconnect is a greeting, and it is answered with current state
 
 `ClientFrame::Hello { token }` is answered by `ServerFrame::Welcome { device }`,

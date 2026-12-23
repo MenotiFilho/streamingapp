@@ -27,6 +27,7 @@ use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
 use crate::host::{account, Drained, Host};
 use crate::log::millis;
+use crate::paired_devices::PairedDevices;
 use crate::response::Response;
 use crate::snapshot::{Serving, Snapshot};
 
@@ -56,12 +57,15 @@ pub struct HostDoor {
     host: Arc<Mutex<Host>>,
     /// Held across one push, so two never write the account out of order.
     pushing: Arc<Mutex<()>>,
+    /// The Host's own list, read without `host` (#458).
+    paired: PairedDevices,
 }
 
 impl HostDoor {
     /// Wrap a Host in the one lock every client reaches it through.
     pub fn new(host: Host) -> Self {
         Self {
+            paired: host.paired_devices(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
         }
@@ -309,6 +313,11 @@ impl HostDoor {
     /// The device a presented token belongs to, or nothing (#31).
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.host.lock().expect(POISONED).device(token)
+    }
+
+    /// The same, as far as the id, without waiting for the Host (#458).
+    pub fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.paired.id_for(token)
     }
 }
 

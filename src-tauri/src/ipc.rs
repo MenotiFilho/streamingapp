@@ -104,6 +104,11 @@ impl HostHandle {
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.0.device(token)
     }
+
+    /// The same, without waiting for the Host (#458).
+    pub fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.0.device_id(token)
+    }
 }
 
 /// The state as it stands — what a window that has just loaded is owed.
@@ -209,6 +214,10 @@ impl Surface for WireSurface {
 
     fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.app.state::<HostHandle>().device(token)
+    }
+
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.app.state::<HostHandle>().device_id(token)
     }
 
     fn snapshot(&self) -> Snapshot {
