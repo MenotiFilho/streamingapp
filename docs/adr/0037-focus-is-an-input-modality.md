@@ -231,6 +231,15 @@ did one that appeared while content mounted under a pointer at rest.
 
 The decision is `railHeldByPointer` in `src/core/homeHero.ts`.
 
+## Amendment (#447, 2026-12-23): a click on a destination lets the rail go
+
+#402 holds the open panel while the pointer is over it. A click on a destination
+now closes it at once, even with the pointer at rest there: the choice was made,
+and the panel was covering the page it chose. Hover opens it again only after the
+pointer has left the collapsed strip, or the window, and come back
+(`railDismissalStands`). The choice also takes focus into the page, invisibly in
+pointer modality; hover still moves none.
+
 ## Amendment (2026-12-20, #411): carousels are pointer manipulation
 
 A sideways track (a Home or Search row, a Title's seasons and episodes) answers
