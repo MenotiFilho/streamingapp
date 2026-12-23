@@ -314,7 +314,7 @@ export type Track = {
   selected: boolean;
   default: boolean;
   forced: boolean;
-  /** The container's SDH flag. Carried for the Host's own ranking; nothing draws it. */
+  /** The container's SDH flag: the Host ranks with it and a Track's name says it. */
   hearingImpaired: boolean;
 };
 

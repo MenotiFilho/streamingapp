@@ -496,6 +496,12 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   for the control whose menu is open. It has no motion. Under the pointer an icon
   button gains a glass wash over its own fill, and the volume level shows its
   knob. Hover never moves focus.
+- **Subtitles & audio** *(amended 2026-12-23, #442)*: Sync and Size sit in the
+  Subtitles column, under the Tracks. The panel grows with them up to the top
+  bar; past that the Tracks scroll, with a fade on a cut edge. The menu opens on the active
+  Track, on **Off** only where subtitles are off. A Track is led by its language,
+  then *hearing impaired* or *forced*; its own title is the second line where it
+  says more. The preview in Settings draws what mpv draws by default.
 - **Opening**: the Title's logo filling in, or its name over a bar. **Stalled**:
   the spinner, a lavender third of a ring.
 - **Up next** and **Still watching?** cards sit at the bottom right.

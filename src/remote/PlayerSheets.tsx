@@ -176,7 +176,7 @@ function Options({
   );
 }
 
-/** Subtitles and audio, then the subtitle's sync and size (`P4`, ADR-0044 §4–5). */
+/** Subtitles with their sync and size, then audio (`P4`, ADR-0044 §4–5, #442). */
 function SubtitlesSheet(props: SheetProps) {
   const { playback, state, take, pending } = props;
   const subtitles = marqueeSubtitleOptions(playback);
@@ -196,14 +196,6 @@ function SubtitlesSheet(props: SheetProps) {
         take={take}
         pending={pending}
       />
-      <GroupLabel>Audio</GroupLabel>
-      <Options
-        label="Audio tracks"
-        options={audio.options}
-        note={audio.emptyNote}
-        take={take}
-        pending={pending}
-      />
       <GroupLabel>Sync</GroupLabel>
       <SyncControl
         seconds={playback.subtitleDelay ?? 0}
@@ -214,6 +206,14 @@ function SubtitlesSheet(props: SheetProps) {
         scale={scale}
         pending={resizing}
         onChange={(next) => take({ type: "set_subtitle_scale", scale: next })}
+      />
+      <GroupLabel>Audio</GroupLabel>
+      <Options
+        label="Audio tracks"
+        options={audio.options}
+        note={audio.emptyNote}
+        take={take}
+        pending={pending}
       />
     </>
   );

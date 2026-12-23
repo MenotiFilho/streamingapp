@@ -399,6 +399,49 @@ function layOutControls() {
   });
 }
 
+/**
+ * jsdom lays nothing out: the panel's two columns, one row to each region's
+ * controls, and every region as large as what it holds.
+ */
+function layOutPanel(...columns: HTMLElement[]) {
+  const boxes = new Map<Element, DOMRect>();
+  columns.forEach((column, at) => {
+    let line = 0;
+    let region: Element | null = null;
+    let across = 0;
+    for (const control of column.querySelectorAll("[data-focusable]")) {
+      const row = control.closest('[data-kind="row"]');
+      if (row && row === region) {
+        across += 1;
+      } else {
+        line += 1;
+        across = 0;
+        region = row;
+      }
+      boxes.set(control, new DOMRect(at * 500 + across * 90, line * 70, 80, 60));
+    }
+  });
+  const rect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const own = boxes.get(this);
+    if (own) {
+      return own;
+    }
+    const held = [...boxes].filter(([control]) => this.contains(control)).map(([, box]) => box);
+    if (held.length === 0) {
+      return rect.call(this);
+    }
+    const left = Math.min(...held.map((box) => box.left));
+    const top = Math.min(...held.map((box) => box.top));
+    return new DOMRect(
+      left,
+      top,
+      Math.max(...held.map((box) => box.right)) - left,
+      Math.max(...held.map((box) => box.bottom)) - top,
+    );
+  });
+}
+
 async function renderMarqueePlayer(
   overrides: Partial<PlaybackSnapshot> = {},
   extra: {
@@ -905,6 +948,53 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
       });
     });
     expect(within(sizeGroup).getByRole("button", { name: "Larger" })).toBeDisabled();
+  });
+
+  test("1a. Audio & Subtitles opens on the active subtitle Track", async () => {
+    const tracks = playback().tracks.map((held) =>
+      held.kind === "subtitle" ? { ...held, selected: held.id === 4 } : held,
+    );
+    await renderMarqueePlayer({ tracks });
+
+    fireEvent.click(screen.getByRole("button", { name: "Audio & Subtitles" }));
+    const dialog = await screen.findByRole("dialog", { name: "Audio & Subtitles" });
+
+    const subs = within(dialog).getByRole("group", { name: "Subtitles" });
+    await waitFor(() =>
+      expect(within(subs).getByRole("button", { name: /English/ })).toHaveFocus(),
+    );
+  });
+
+  test("1b. Audio & Subtitles opens on Off when subtitles are off", async () => {
+    const tracks = playback().tracks.map((held) =>
+      held.kind === "subtitle" ? { ...held, selected: false } : held,
+    );
+    await renderMarqueePlayer({ tracks });
+
+    fireEvent.click(screen.getByRole("button", { name: "Audio & Subtitles" }));
+    const dialog = await screen.findByRole("dialog", { name: "Audio & Subtitles" });
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: /Off/ })).toHaveFocus(),
+    );
+  });
+
+  test("1c. Sync and Size are with the subtitles and the D-pad walks down to them", async () => {
+    await renderMarqueePlayer();
+    fireEvent.click(screen.getByRole("button", { name: "Audio & Subtitles" }));
+    const dialog = await screen.findByRole("dialog", { name: "Audio & Subtitles" });
+    const subs = within(dialog).getByRole("group", { name: "Subtitles" });
+    const sync = within(subs).getByRole("group", { name: "Subtitle sync" });
+    const size = within(subs).getByRole("group", { name: "Subtitle size" });
+    const audio = within(dialog).getByRole("group", { name: "Audio" });
+    expect(within(audio).queryByRole("group", { name: "Subtitle size" })).toBeNull();
+
+    layOutPanel(subs, audio);
+    act(() => within(subs).getByRole("button", { name: /English/ }).focus());
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(sync).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(size).toContainElement(document.activeElement as HTMLElement);
   });
 
   test("2. Picture: Aspect, Crop, Autocrop, and NO Statistics", async () => {

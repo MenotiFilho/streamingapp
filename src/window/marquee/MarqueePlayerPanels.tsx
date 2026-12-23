@@ -27,7 +27,7 @@ import { seasonName } from "../../core/title";
 import type { Action, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
 import { Button } from "../../kit/Button";
-import { centreInTrack } from "../../kit/centreInTrack";
+import { centreInColumn, centreInTrack, cutEdges } from "../../kit/centreInTrack";
 import { Chip } from "../../kit/Chip";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { Panel, PanelColumn } from "../../kit/Panel";
@@ -39,6 +39,7 @@ import { Switch } from "../../kit/Switch";
 import { SyncControl } from "../../kit/SyncControl";
 import { TrackOption } from "../../kit/TrackOption";
 import { Carousel } from "../carousel/Carousel";
+import { focusAndReveal } from "../reveal";
 import { useShell, type NewShellLevel } from "../context";
 import { EPISODES_EMPTY, EPISODES_LOOKING, playingVideoId } from "../episodesMenu";
 import "./player.css";
@@ -184,52 +185,67 @@ function AudioSubtitlesPanel({
 }) {
   const subs = marqueeSubtitleOptions(playback);
   const audio = marqueeAudioOptions(playback);
+  const subtitleList = useRef<HTMLDivElement | null>(null);
+
+  // Said on the list's frame and not in state: a scroll renders nothing.
+  const markCuts = useCallback(() => {
+    const list = subtitleList.current;
+    if (list?.parentElement) {
+      const { above, below } = cutEdges(list);
+      list.parentElement.toggleAttribute("data-more-above", above);
+      list.parentElement.toggleAttribute("data-more-below", below);
+    }
+  }, []);
+
+  useEffect(() => {
+    markCuts();
+  });
+  useEffect(() => {
+    const list = subtitleList.current;
+    if (!list || typeof ResizeObserver !== "function") {
+      return;
+    }
+    const resized = new ResizeObserver(markCuts);
+    resized.observe(list);
+    return () => resized.disconnect();
+  }, [markCuts]);
+
+  // The menu opens on the Track that is on: Off only where none is.
+  useEffect(() => {
+    const on = subtitleList.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    focusAndReveal(on);
+    centreInColumn(on ?? null);
+  }, []);
 
   return (
     <Panel placement="floating" split aria-label="Audio & Subtitles">
       <PanelColumn title="Subtitles">
         <div
-          className="mq-panel-col-region"
+          className="mq-panel-col-region mq-panel-col-region--subtitles"
           data-region="panel-subtitles"
           data-kind="branch"
           data-label="Subtitles"
         >
-          {subs.options.map((option) => (
-            <TrackOption
-              key={option.key}
-              title={option.title}
-              detail={option.detail}
-              selected={option.selected}
-              onSelect={() => void take(option.action)}
-            />
-          ))}
-          {subs.emptyNote ? <p className="mq-panel-note">{subs.emptyNote}</p> : null}
-        </div>
-      </PanelColumn>
-
-      <PanelColumn title="Audio">
-        <div
-          className="mq-panel-col-region"
-          data-region="panel-audio-col"
-          data-kind="branch"
-          data-label="Audio"
-        >
-          <div
-            className="mq-panel-list-region"
-            data-region="panel-audio"
-            data-kind="branch"
-            data-label="Audio tracks"
-          >
-            {audio.options.map((option) => (
-              <TrackOption
-                key={option.key}
-                title={option.title}
-                detail={option.detail}
-                selected={option.selected}
-                onSelect={() => void take(option.action)}
-              />
-            ))}
-            {audio.emptyNote ? <p className="mq-panel-note">{audio.emptyNote}</p> : null}
+          <div className="mq-panel-list-fade">
+            <div
+              ref={subtitleList}
+              className="mq-panel-list-region mq-panel-list-region--scrolls"
+              data-region="panel-subtitle-tracks"
+              data-kind="branch"
+              data-label="Subtitle tracks"
+              onScroll={markCuts}
+            >
+              {subs.options.map((option) => (
+                <TrackOption
+                  key={option.key}
+                  title={option.title}
+                  detail={option.detail}
+                  selected={option.selected}
+                  onSelect={() => void take(option.action)}
+                />
+              ))}
+              {subs.emptyNote ? <p className="mq-panel-note">{subs.emptyNote}</p> : null}
+            </div>
           </div>
 
           <p className="mq-panel-subhead">Sync</p>
@@ -257,6 +273,26 @@ function AudioSubtitlesPanel({
               onChange={(scale) => void take({ type: "set_subtitle_scale", scale })}
             />
           </div>
+        </div>
+      </PanelColumn>
+
+      <PanelColumn title="Audio">
+        <div
+          className="mq-panel-col-region"
+          data-region="panel-audio"
+          data-kind="branch"
+          data-label="Audio"
+        >
+          {audio.options.map((option) => (
+            <TrackOption
+              key={option.key}
+              title={option.title}
+              detail={option.detail}
+              selected={option.selected}
+              onSelect={() => void take(option.action)}
+            />
+          ))}
+          {audio.emptyNote ? <p className="mq-panel-note">{audio.emptyNote}</p> : null}
         </div>
       </PanelColumn>
     </Panel>
