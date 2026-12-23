@@ -150,8 +150,9 @@ export type ActionError = {
 /**
  * The failures a client names itself. They happen before the Host could refuse
  * anything — a transport that never reached it, an answer missing the page its
- * Action asked for, or a connection lost before the Reply to a Change — so they are not part of the Host's vocabulary and
- * carry the client's own words (ADR-0020's failure rule, kept honest).
+ * Action asked for, or a connection lost before the Reply to a Change — so they
+ * are not part of the Host's vocabulary and carry the client's own words
+ * (ADR-0020's failure rule, kept honest).
  */
 export const CLIENT_ERROR_KINDS = ["unreachable", "answer", "interrupted"] as const;
 
