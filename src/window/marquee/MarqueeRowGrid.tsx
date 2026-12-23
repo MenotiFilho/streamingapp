@@ -11,6 +11,7 @@ import {
   type RowGridSource,
 } from "../../core/rowGrid";
 import { wideCardNote } from "../../core/homeHero";
+import { yearOf } from "../../core/homeProgramme";
 import { watchedFilmKeysOf } from "../../core/title";
 import type { ContinueEntry, MetaPreview } from "../../core/wire";
 import { AddonNotice } from "../../kit/AddonNotice";
@@ -81,6 +82,8 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
 
   const view = rowGridView(source, { snapshot, home: homeRows, feeds, search });
   const { cards } = view;
+  // A Search grid names its cards as its row does.
+  const captioned = source.kind.startsWith("search-");
   const more = () =>
     rowGridMore(source, { home, feeds: session.feeds, searchCatalogs: session.searchCatalogs });
 
@@ -207,6 +210,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                   onClick={() => openMeta(meta)}
                 />
+                {captioned ? <CardCaption title={meta.name} note={yearOf(meta)} /> : null}
               </li>
             ))}
           </ul>
