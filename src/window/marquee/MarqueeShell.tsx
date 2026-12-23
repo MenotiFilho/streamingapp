@@ -91,12 +91,15 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       }
       setClosing(true);
       const response = await takeAction(action);
-      if (response === null) {
+      // Refused, or a later Stream's Snapshot overtook the idle one: nothing is
+      // left to hold the player away for.
+      const stopped = response?.snapshots.at(-1)?.revision ?? Infinity;
+      if (response === null || (session.getState().snapshot?.revision ?? 0) > stopped) {
         setClosing(false);
       }
       return response;
     },
-    [takeAction],
+    [session, takeAction],
   );
 
   useEffect(() => {

@@ -258,7 +258,7 @@ function answerFor(action: Action): unknown {
   }
 }
 
-function fakeHost(initial: Snapshot = SNAPSHOT) {
+function fakeHost(initial: Snapshot = SNAPSHOT, stop?: Promise<Snapshot[]>) {
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = [];
   const listeners = new Map<string, (event: { payload: Snapshot }) => void>();
   let current = initial;
@@ -270,6 +270,9 @@ function fakeHost(initial: Snapshot = SNAPSHOT) {
         return current as T;
       }
       const action = (args?.envelope as { action: Action }).action;
+      if (stop && action.type === "stop_playback") {
+        return { snapshots: await stop, answer: null } as T;
+      }
       return { snapshots: [], answer: answerFor(action) } as T;
     },
     listen: async <T,>(event: string, handler: (event: { payload: T }) => void) => {
@@ -441,6 +444,45 @@ describe("the Marquee journey", () => {
     back();
 
     await waitFor(() => expect(screen.getByTestId("title-choose-stream")).toHaveFocus());
+  }, JOURNEY_TIMEOUT_MS);
+
+  const HALF_WATCHED: Snapshot = { ...SNAPSHOT, continueWatching: [RESUMABLE] };
+
+  test("a Stop answered after the person has moved leaves focus where they put it", async () => {
+    const host = fakeHost(HALF_WATCHED);
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-main"));
+    await host.publish({ ...HALF_WATCHED, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.getByTestId("title-main")).toHaveFocus());
+    act(() => screen.getByTestId("title-choose-stream").focus());
+    await host.publish({ ...HALF_WATCHED, revision: 3 });
+
+    expect(screen.getByTestId("title-choose-stream")).toHaveFocus();
+  }, JOURNEY_TIMEOUT_MS);
+
+  test("a Stream begun before the Stop is answered has its player", async () => {
+    let answer!: (snapshots: Snapshot[]) => void;
+    const stopped = new Promise<Snapshot[]>((resolve) => {
+      answer = resolve;
+    });
+    const host = fakeHost(HALF_WATCHED, stopped);
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-main"));
+    await host.publish({ ...HALF_WATCHED, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+    activate(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+
+    // The next Stream's Snapshot overtakes the idle one, which is then dropped.
+    await host.publish({ ...HALF_WATCHED, revision: 4, playback: PLAYING });
+    await act(async () => answer([{ ...HALF_WATCHED, revision: 3 }]));
+
+    expect(await screen.findByTestId("shell-player")).toBeInTheDocument();
   }, JOURNEY_TIMEOUT_MS);
 
   test("the rail routes every destination, stays live beside a Settings part, and Back returns Home", async () => {

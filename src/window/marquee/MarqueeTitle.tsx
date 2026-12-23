@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { actionKey } from "../../core/actionKey";
 import { answeredTitle } from "../../core/answers";
@@ -147,14 +147,17 @@ export function MarqueeTitleScreen({
 
   // Coming back from a Stream played over this page, focus goes to Resume. It
   // waits for the Host's Stop, which is what writes Resume, and for the page to
-  // be the one on top: a Streams list over it keeps its row (#431).
+  // be the one on top: a Streams list over it keeps its row (#431). Whoever moved
+  // focus on the page while it waited keeps it.
   const screen = useRef<HTMLElement>(null);
   const mainButton = useRef<HTMLButtonElement>(null);
   const playedOver = useRef(false);
+  const waitedOn = useRef<Element | null>(null);
   const underPlayer = levelExists(PLAYER_LEVEL);
   const stillPlaying = snapshot !== null && pictureBehind(snapshot.playback, false);
   if (underPlayer) {
     playedOver.current = true;
+    waitedOn.current = null;
   }
   useLayoutEffect(() => {
     if (!playedOver.current || underPlayer || stillPlaying) {
@@ -164,8 +167,20 @@ export function MarqueeTitleScreen({
       return;
     }
     playedOver.current = false;
-    if (press?.kind === "resume") {
+    const moved = waitedOn.current !== null && waitedOn.current !== document.activeElement;
+    if (press?.kind === "resume" && !moved) {
       focusAndReveal(mainButton.current);
+    }
+  });
+  // After the frame has handed focus back to the page, which is what is waited on.
+  useEffect(() => {
+    if (
+      playedOver.current &&
+      !underPlayer &&
+      waitedOn.current === null &&
+      !screen.current?.closest("[inert]")
+    ) {
+      waitedOn.current = document.activeElement;
     }
   });
 
