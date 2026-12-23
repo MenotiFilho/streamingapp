@@ -94,7 +94,10 @@ export type Region = {
   rect: Rect;
   /** The focusable controls inside it, in DOM order. */
   itemRects: Rect[];
-  /** For a rail: the item of the destination being shown, if the page marks one. */
+  /**
+   * The item standing for what is shown — the rail's destination, a column's
+   * section — if the page marks one.
+   */
   current?: number;
 };
 
@@ -875,21 +878,20 @@ export function decideMove(
   lastContent: Focus | null = null,
 ): MoveDecision {
   const decision = decideGeometry(measured, focus, direction, rules, lastContent);
-  // Crossing into a rail from content lands on the destination being shown,
-  // by whichever path found the rail; a rail with no current item keeps the
-  // geometric landing.
-  if (decision.kind !== "crossed" || measured.regions[focus.regionId]?.kind === "rail") {
+  // Crossing into a region that marks a current item lands on it, by whichever
+  // path found the region (#398, #448); otherwise the geometric landing stands.
+  if (decision.kind !== "crossed" || decision.regionId === focus.regionId) {
     return decision;
   }
   const entered = measured.regions[decision.regionId];
-  if (entered?.kind !== "rail" || entered.current === undefined) {
+  if (entered?.current === undefined) {
     return decision;
   }
   return {
     ...decision,
     index: clampIndex(entered.current, entered.itemRects.length),
-    landedBy: "the destination being shown",
-    why: `${decision.why}; the rail takes it at the current destination`,
+    landedBy: "the item being shown",
+    why: `${decision.why}; ${entered.label} takes it at its current item`,
   };
 }
 
