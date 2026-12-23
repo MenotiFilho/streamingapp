@@ -256,6 +256,15 @@ function readingOf(tags: ReadonlyArray<string>): Reading {
   };
 }
 
+/** The first place that says any; its plain `HDR` takes the kind a later one names. */
+function hdrOf(readings: ReadonlyArray<Reading>): string[] {
+  const hdr = readings.find((reading) => reading.hdr.length > 0)?.hdr ?? [];
+  const kinds = readings
+    .map((reading) => reading.hdr.filter((name) => name.startsWith("HDR10")))
+    .find((names) => names.length > 0);
+  return kinds ? hdr.flatMap((name) => (name === "HDR" ? kinds : [name])) : hdr;
+}
+
 function audioOf(readings: ReadonlyArray<Reading>): string | null {
   const [first, ...rest] = readings.find((reading) => reading.codecs.length > 0)?.codecs ?? [];
   const atmos = readings.some((reading) => reading.atmos) ? "Atmos" : null;
@@ -314,7 +323,7 @@ function read(stream: Stream): StreamFacts {
   return {
     resolution: readings.find((reading) => reading.resolution)?.resolution ?? null,
     source: readings.find((reading) => reading.source)?.source ?? null,
-    hdr: readings.find((reading) => reading.hdr.length > 0)?.hdr ?? [],
+    hdr: hdrOf(readings),
     audio: audioOf(readings),
     size: sizeOf(stream),
     cached: cachedOf(stream.name ?? ""),

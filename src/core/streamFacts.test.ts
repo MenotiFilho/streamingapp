@@ -235,3 +235,18 @@ describe("the release name of a standard row", () => {
     expect(releaseName("🎬")).toBe("🎬");
   });
 });
+
+describe("a badge that says only HDR", () => {
+  const hdr = (name: string, description: string) =>
+    streamFacts(stream({ name, description })).hdr;
+
+  it("takes the kind another place names, and nothing the badge denies", () => {
+    expect(hdr("Addon\n4k DV | HDR", "The.General.1926.2160p.DV.HDR10.TrueHD-GRP")).toEqual([
+      "Dolby Vision",
+      "HDR10",
+    ]);
+    expect(hdr("Addon\n4k HDR", "The.General.1926.2160p.HDR10+.TrueHD-GRP")).toEqual(["HDR10+"]);
+    expect(hdr("Addon\n4k HDR", "The.General.1926.2160p.WEB-DL-GRP")).toEqual(["HDR"]);
+    expect(hdr("Addon\n4k DV", "The.General.1926.2160p.HDR10-GRP")).toEqual(["Dolby Vision"]);
+  });
+});
