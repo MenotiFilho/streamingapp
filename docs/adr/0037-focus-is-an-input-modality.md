@@ -259,3 +259,34 @@ the mouse directly, and so is pointer modality's:
   button down, and the left arrow sits clear of its 120px strip.
 
 The decisions are `src/window/carousel/carousel.ts`.
+
+## Amendment (2026-12-23, #487): a carousel's row slides only at its edge
+
+§3 centred the axis a move used. Along a row that slid every card on every step,
+and after **More** it centred the first new card in one frame, so the person lost
+their place. On x, a carousel's track (`.mq-carousel-track`) now has one rule,
+whatever the frame's mode:
+
+- **The least movement that shows the whole card with the row's room**: the
+  room the first and last cards already have (the track's own padding, never
+  under `REVEAL_MARGIN`). A card inside it scrolls nothing. A card cut at the
+  edge, or in the room, is not inside it, and that includes the one Up or Down
+  lands on: the focus model still chooses by geometry, and the row moves for it.
+- **It glides** through the carousel's own glide (the panel spring) when a person
+  walked there: a move in a direction, or a later focus in a row that has
+  already shown a card (**More**). A row just drawn, or come back to, is placed
+  at once. Reduced motion places every time.
+- **Focus moves at once.** While a row glides, its cards are measured where it
+  will rest them (`measureRect`), so a press mid-glide is judged as a press at
+  rest. A new reveal goes on from the goal. A glide replaced mid-way is never so
+  far behind that the focused card is wholly outside the row.
+- A reveal's glide gives way to the wheel, a press, `Tab` and any other write of
+  `scrollLeft`, not to the keys and focus moves that cause the next reveal.
+
+y is unchanged, and so are grids, lists and the Remote. A reveal that names its
+mode (the cut-off first press of §4) keeps its own instant, minimal move.
+
+Rejected: **centring and only animating it** (the whole row still moves on every
+step); **the browser's smooth scroll** (a second scroll system, whose
+destination cannot be read while it runs); **finishing the glide at each press**
+(the row would jump a card before every slide).

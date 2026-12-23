@@ -320,3 +320,25 @@ export function wheelScroll(
 export function glideOwnsTrack(written: number, scrollLeft: number): boolean {
   return Math.abs(scrollLeft - written) <= EDGE_EPSILON;
 }
+
+// ---------------------------------------------------------------------------
+// A row following focus (#487)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether a reveal glides or places the row at once. A move in a direction
+ * glides. Any other reveal glides only in a row that has already shown a card
+ * (*More*): a row just drawn, or come back to, is placed.
+ */
+export function revealGlides(walked: boolean, shownBefore: boolean): boolean {
+  return walked || shownBefore;
+}
+
+/**
+ * Where a glide that replaces a running one starts from. Presses faster than
+ * the spring would leave the row further behind each time and the focused card
+ * off screen, so it is never more than `reach` short of where it is going.
+ */
+export function glideFrom(scrollLeft: number, to: number, reach: number): number {
+  return Math.min(Math.max(scrollLeft, to - reach), to + reach);
+}

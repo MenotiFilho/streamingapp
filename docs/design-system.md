@@ -236,7 +236,9 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
 **What moves:**
 
 - A **focused card** scales on the quick spring. Its outline and shadow fade in
-  with it. A row scrolls to keep the focused card in view on the panel spring.
+  with it. A row holds still while focus walks the cards inside its margins, and
+  slides on the panel spring only as far as it takes to show the next one whole
+  with those margins. A page drawn or come back to places its rows at once.
 - The **rail** widens and shows its labels on the panel spring when focus enters
   it, and the dim behind it fades.
 - The **hero** cross-fades between titles on its beat. When it switches to
@@ -252,9 +254,10 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
 - An **Addon row that moves** rides along the list on the panel spring while it is
   in its moving state.
 - A **carousel** that is let go of, or whose arrow is pressed, glides on the panel
-  spring and comes to rest with a card at the leading margin. A glide gives way at
-  once to focus, a key, the wheel or a press. Under reduced motion it does not
-  glide: the track jumps.
+  spring and comes to rest with a card at the leading margin. That glide gives way
+  at once to focus, a key, the wheel or a press. The glide that follows focus gives
+  way to the wheel, a press or `Tab`, and the next focus move goes on from it.
+  Under reduced motion neither glides: the track jumps.
 - Progress fills, the volume and the seek bar stay CSS.
 
 **What does not move:** text does not animate in or stagger, the page does not
@@ -375,8 +378,8 @@ to three genres separated by dots.
 Every sideways track (a Home row, a Search row, a Title's seasons and episodes, the
 seasons over the player's Episodes list) is a carousel, with the same hands on it.
 Seasons never wrap: they take one line, on the phone too, and it opens with the
-season being watched in the middle. It keeps its own scroll, so the D-pad's
-reveal and the Tab key work as they always did.
+season being watched in the middle. It keeps its own scroll, which the D-pad's
+reveal moves the least it can (§6) and the Tab key as the browser does.
 
 - **Drag** with the mouse, with inertia. The track follows the pointer from where
   it was pressed, a fling carries on, and it comes to rest with a card at the
