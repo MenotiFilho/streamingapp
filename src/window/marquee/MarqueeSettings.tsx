@@ -483,7 +483,9 @@ function MarqueeStremioAccount() {
       <TextField
         id="settings-stremio-email"
         label="Stremio email"
-        type="email"
+        // Not `type="email"`: it hides the caret from the on-screen keyboard.
+        inputMode="email"
+        autoCapitalize="none"
         placeholder="you@example.com"
         value={email}
         onChange={setEmail}

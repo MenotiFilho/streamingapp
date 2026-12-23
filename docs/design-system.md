@@ -478,6 +478,26 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   the Host's reason verbatim, and Try again.
 - **Empty state**: a glyph disc, a title, one line and one action, centred.
 
+### On-screen keyboard
+
+*(#440)* The pad's A on a focused text field opens it, in the window only; a
+click, Enter and a real keyboard never do. It is a sheet at the foot (dense panel,
+radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide with
+8px between them; it rises with a floating panel's motion.
+
+- **Pages**: letters (with a digits row, ç, `.` and `@`), *Signs* and *Accents*,
+  each five rows with the same last row: the two other pages, caret left, *Space*,
+  caret right, *Delete* and *Submit* (lavender, the primary action). It opens on
+  *g*. *Shift* stays on until pressed again, and is lavender while on.
+- **Focus** stays in the field, which keeps its caret and its white focus, so a
+  real keyboard goes on typing into it. The key the pad is on is white with ink.
+  Rows stop at their ends, and the first and last rows are walls.
+- **Pad**: A presses, B closes back onto the field, held directions and a held
+  *Delete* repeat, letters do not. A press elsewhere with the mouse also closes it.
+- **The field stays in sight**: where the keyboard would cover it, the screen
+  rises just enough, 24px clear.
+- **A password** is never written on it: there is no preview of any field.
+
 ### Player
 
 - **Top bar**: back, the Title and the episode, the Stream's marks (resolution,

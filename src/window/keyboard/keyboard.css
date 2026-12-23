@@ -1,0 +1,75 @@
+/*
+ * The on-screen keyboard (#440): a glass sheet at the foot of the window. Its
+ * keys are controls (design system §5), except that the focus stays in the
+ * field, so the key the pad is on is drawn from `data-focused`.
+ */
+
+/* The screen rises when the field would be under the keyboard. */
+.mq-frame {
+  transition: translate var(--mq-motion-panel) var(--mq-ease);
+}
+
+.mq-keyboard {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--mq-u) * 8);
+  width: fit-content;
+  margin: 0 auto;
+  padding: calc(var(--mq-u) * 24) calc(var(--mq-u) * 28) calc(var(--mq-u) * 28);
+  border-radius: var(--mq-radius-28) var(--mq-radius-28) 0 0;
+  background: var(--mq-panel-bg-dense);
+  backdrop-filter: blur(var(--mq-blur-panel));
+  box-shadow: var(--mq-shadow-sheet);
+  font-family: var(--mq-font);
+}
+
+.mq-keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--mq-u) * 8);
+}
+
+.mq-keyboard-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--mq-u) * (var(--key-units) * 104 - 8));
+  height: calc(var(--mq-u) * 60);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mq-radius-14);
+  background: var(--mq-glass);
+  color: var(--mq-white);
+  font-family: inherit;
+  font-size: var(--mq-text-control);
+  font-weight: var(--mq-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mq-keyboard-key[data-key="submit"] {
+  background: var(--mq-accent);
+  color: var(--mq-ink);
+}
+
+/* Shift on is a state, not focus: it says so whatever chose it. */
+.mq-keyboard-key[aria-pressed="true"] {
+  background: var(--mq-accent);
+  color: var(--mq-ink);
+}
+
+/* There is no right arrow in the set: the left one, turned round. */
+.mq-keyboard-key[data-key="caret-right"] svg {
+  rotate: 180deg;
+}
+
+html[data-input="navigation"] .mq-keyboard-key[data-focused] {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  box-shadow: var(--mq-shadow-sm);
+}
