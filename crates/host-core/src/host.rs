@@ -7,7 +7,7 @@ use crate::autoplay::{self, Pending};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
 use crate::clock::Clock;
-use crate::device::{Device, DeviceSummary, DeviceToken};
+use crate::device::{Device, DeviceId, DeviceSummary, DeviceToken};
 use crate::fetcher::Fetcher;
 use crate::giveup::GiveUp;
 use crate::idle::Idle;
@@ -502,6 +502,22 @@ impl Host {
     /// been revoked matches nothing, which is what revocation means.
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.state.device_for(token).map(|device| device.summary())
+    }
+
+    /// Note that a connection was accepted as this Device, answering the
+    /// Snapshot that owes. A store that refuses the date costs the date and
+    /// nothing else: the connection is already in (#459).
+    pub fn connected(&mut self, id: &DeviceId) -> Option<Snapshot> {
+        if !self.state.has_device(id) {
+            return None;
+        }
+        match self.commit(Change::DeviceConnected(id.clone()), None) {
+            Ok(response) => response.snapshots.into_iter().next(),
+            Err(error) => {
+                tracing::warn!(%error, "could not keep when a Device connected");
+                None
+            }
+        }
     }
 
     /// The Host as one question sees it: the Addon list frozen now, and the

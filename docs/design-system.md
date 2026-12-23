@@ -681,7 +681,9 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   cells, the Host's address and Pair. A code typed or pasted in full is sent by
   itself, once; a refused one waits for an edit or a press on Pair, because
   attempts are limited. A scanned code is filled in and waits for Pair
-  (ADR-0017 §3).
+  (ADR-0017 §3). A phone pairs under a name read off its browser and system
+  (*Chrome on Android*, else *Phone*). One the Host has disconnected says so
+  here until it pairs again; a first visit does not. *(#459.)*
 - **The TMDB key gate** follows the same quiet, single-panel form in both
   clients when the Host holds no key (on the Remote, after pairing; never while
   the first Snapshot is still pending): the mark, *Add your TMDB key*, a short
@@ -691,6 +693,10 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   nothing; window chrome (fullscreen, close) stays live on the desktop. All
   colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Remote devices** is a Settings leaf, not a seventh destination.
+- **A device row**, in both clients, says the name and, under it, *Paired 12 Nov
+  2026 · Last connected today* (*yesterday*, or a date). A device that has not
+  connected shows no second half. The revoke confirmation keeps the name in its
+  title and repeats that line before the consequence. *(#459.)*
 - **The Pairing card** carries a QR code of the page's address, dark on a white
   tile in both clients: the one light surface, because cameras need it.
 

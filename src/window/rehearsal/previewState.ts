@@ -36,11 +36,13 @@ export const PREVIEW_DEVICES: readonly DeviceSummary[] = [
     id: "preview-living-room",
     name: "Living room (preview)",
     pairedAt: Date.UTC(2026, 9, 28, 21, 40),
+    lastConnectedAt: null,
   },
   {
     id: "preview-study",
     name: "Study (preview)",
     pairedAt: Date.UTC(2026, 9, 29, 9, 12),
+    lastConnectedAt: null,
   },
 ];
 

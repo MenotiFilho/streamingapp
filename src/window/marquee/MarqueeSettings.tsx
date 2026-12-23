@@ -5,7 +5,8 @@ import { explain, type ActionError } from "../../core/errors";
 import { inputModality } from "../../core/inputModality";
 import {
   PREFERENCE_SUB_LEVELS,
-  formatPairedDetail,
+  formatDeviceDetail,
+  revokeConsequence,
   preferenceListEntries,
   preferenceSwitchAction,
   type PreferenceSwitchId,
@@ -544,7 +545,7 @@ function RemoteDevicesPane() {
         action: { type: "revoke_device", id: device.id },
         onConfirmed: () =>
           setRehome({ removed: device.id, previous: devices[index - 1]?.id ?? null }),
-        body: "The device's token stops working immediately. Every other paired device keeps working.",
+        body: revokeConsequence(device, Date.now()),
       }),
     );
   };
@@ -600,7 +601,7 @@ function RemoteDevicesPane() {
               >
                 <DeviceRow
                   name={device.name}
-                  detail={formatPairedDetail(device.pairedAt)}
+                  detail={formatDeviceDetail(device, Date.now())}
                   onRevoke={() => revoke(device, index)}
                 />
               </li>

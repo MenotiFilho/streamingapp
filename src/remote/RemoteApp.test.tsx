@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { explain } from "../core/errors";
 import type { HostLink } from "../core/link";
@@ -111,6 +111,55 @@ describe("the Remote's app", () => {
         expect(link.state()).toEqual({ kind: "ready", device: PHONE }),
       );
       expect(sentPairings(host)).toHaveLength(1);
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  test("a phone names itself by its browser and system when it pairs", async () => {
+    const agent = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue(
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+      );
+    const { host, link, release } = openLink(false);
+    const view = render(<RemoteApp link={link} />);
+    try {
+      const code = await screen.findByLabelText("Pairing code");
+      fireEvent.change(code, { target: { value: PAIRING_CODE } });
+
+      await waitFor(() =>
+        expect(sentPairings(host)).toEqual([
+          { type: "pair_device", code: PAIRING_CODE, name: "Chrome on Android" },
+        ]),
+      );
+    } finally {
+      view.unmount();
+      release();
+      agent.mockRestore();
+    }
+  });
+
+  test("a revoked phone's gate says the Host disconnected it, and a first visit does not", async () => {
+    const disconnected = /disconnected by the Host/;
+    const first = openLink(false);
+    const firstView = render(<RemoteApp link={first.link} />);
+    try {
+      await screen.findByLabelText("Pairing code");
+      expect(screen.queryByText(disconnected)).not.toBeInTheDocument();
+    } finally {
+      firstView.unmount();
+      first.release();
+    }
+
+    const { host, link, release } = openLink(true);
+    await host.connect();
+    const view = render(<RemoteApp link={link} />);
+    try {
+      await act(() => host.revoke());
+
+      expect(screen.getByText(disconnected)).toBeInTheDocument();
     } finally {
       view.unmount();
       release();

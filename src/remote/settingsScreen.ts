@@ -20,6 +20,7 @@ import {
   TMDB_KEY_FIELD_PLACEHOLDER,
   tmdbKeyRequest,
 } from "../core/tmdbGate";
+import { revokeConsequence } from "../core/marqueeSettings";
 import type { Action, DeviceSummary } from "../core/wire";
 import type { RemotePayload } from "./levels";
 
@@ -203,12 +204,13 @@ export const REVOKE = "Revoke";
 
 /** The question a Revoke press pushes; the token leaves only on the answer. */
 export function revokeLevel(
-  device: Pick<DeviceSummary, "id" | "name">,
+  device: DeviceSummary,
+  now: number,
 ): NewLevel<RemotePayload> {
   return confirmLevel({
     id: `confirm-revoke-${device.id}`,
     title: `Revoke ${device.name}?`,
-    body: "The device's token stops working immediately. Every other paired device keeps working.",
+    body: revokeConsequence(device, now),
     confirmLabel: REVOKE,
     action: { type: "revoke_device", id: device.id },
   });

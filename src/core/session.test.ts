@@ -151,7 +151,7 @@ function flush(): Promise<void> {
 }
 
 const PAIR: Action = { type: "pair_device", code: "4K7Q2M", name: "Phone" };
-const DEVICE: DeviceSummary = { id: "device-1", name: "Phone", pairedAt: 1_700_000_000_000 };
+const DEVICE: DeviceSummary = { id: "device-1", name: "Phone", pairedAt: 1_700_000_000_000, lastConnectedAt: null };
 
 describe("the Session", () => {
   test("subscribes before it asks the link where things stand", async () => {

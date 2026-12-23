@@ -81,8 +81,8 @@ const LET_GO = 4000;
 /** The pairing gate's words, in the two cases a connection can be unpaired. */
 const PAIR_FIRST =
   "Enter the pairing code the Host is showing, and this device is in.";
-const PAIR_AGAIN =
-  "This device is not paired with the Host any more. Pair it again.";
+const DISCONNECTED =
+  "This phone was disconnected by the Host. Pair it again to use it.";
 
 /** A failure the Host never heard about, shaped as the one kind of failure a link raises. */
 function unreachable(detail: string): ActionError {
@@ -651,22 +651,23 @@ export class WebSocketLink implements HostLink {
   /**
    * The greeting's answer: the Device this connection is, or nothing.
    *
-   * Nothing means the token it presented — if it presented one — names no
-   * Device any more, so the token is forgotten and the pairing gate is what the
-   * person sees. A first connect with no token lands here too, which is the
-   * same gate with the same job.
+   * Nothing for a token it presented means that token names no Device any more:
+   * the Host disconnected it. With none presented it is a first visit, unless
+   * the store still remembers a disconnection.
    */
   private onWelcome(device: unknown): void {
     if (isRecord(device)) {
       this.setState({ kind: "ready", device: device as DeviceSummary });
       return;
     }
-    const presented = this.options.tokens.read() !== null;
-    this.options.tokens.clear();
+    const { tokens } = this.options;
+    if (tokens.read() !== null) {
+      tokens.disconnect();
+    }
     this.latest = null;
     this.setState({
       kind: "unpaired",
-      notice: presented ? PAIR_AGAIN : PAIR_FIRST,
+      notice: tokens.disconnected() ? DISCONNECTED : PAIR_FIRST,
     });
   }
 
@@ -739,9 +740,9 @@ export class WebSocketLink implements HostLink {
     }
 
     if (error.kind === "unpaired") {
-      this.options.tokens.clear();
+      this.options.tokens.disconnect();
       this.latest = null;
-      this.setState({ kind: "unpaired", notice: PAIR_AGAIN });
+      this.setState({ kind: "unpaired", notice: DISCONNECTED });
       return;
     }
     if (error.kind === "unsupported_version") {

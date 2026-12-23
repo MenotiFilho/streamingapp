@@ -216,6 +216,13 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 15,
         sql: "ALTER TABLE watch_progress ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;",
     },
+    Migration {
+        // When the Host last accepted a connection as this Device (#459), in the
+        // form `paired_at` takes. A Device paired before has none until it
+        // connects.
+        version: 16,
+        sql: "ALTER TABLE devices ADD COLUMN last_connected_at INTEGER;",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.

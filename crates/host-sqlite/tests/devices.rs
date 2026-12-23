@@ -142,3 +142,24 @@ fn a_row_whose_digest_is_not_a_digest_is_unreadable_rather_than_a_device() {
         "a digest this Host would not have written is reported, not read: {refused:?}"
     );
 }
+
+#[test]
+fn a_devices_last_connection_round_trips_and_keeps_its_place() {
+    let store = SqliteStore::open_in_memory().expect("an in-memory store opens");
+    let phone = device("phone1", "Phone", 1_000);
+    store
+        .write_device(&phone)
+        .expect("the store takes a device");
+    store
+        .write_device(&device("tv1", "Television", 2_000))
+        .expect("the store takes a device");
+
+    let connected = phone.with_last_connected(Some(3_000));
+    store
+        .write_device(&connected)
+        .expect("the store takes a connection");
+
+    let read = store.read_devices().expect("the store reads back");
+    assert_eq!(read[0], connected);
+    assert_eq!(read[1].last_connected_at(), None);
+}

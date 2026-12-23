@@ -19,7 +19,7 @@ function fakeLink(held: Snapshot) {
     onSnapshot: () => () => {},
     onRevision: () => () => {},
     onStreams: () => () => {},
-    state: () => ({ kind: "ready", device: { id: "win", name: "This window", pairedAt: 0 } }),
+    state: () => ({ kind: "ready", device: { id: "win", name: "This window", pairedAt: 0, lastConnectedAt: null } }),
     onState: () => () => {},
     close: () => {},
   };

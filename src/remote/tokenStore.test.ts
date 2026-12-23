@@ -29,12 +29,17 @@ describe("the Device token's store", () => {
     expect(tokens.read()).toBe("a-token");
   });
 
-  test("a cleared token reads as nothing", () => {
-    const tokens = storageTokenStore(memoryStorage({ [TOKEN_KEY]: "a-token" }));
+  test("a disconnect forgets the token, and is remembered until the next pairing", () => {
+    const storage = memoryStorage({ [TOKEN_KEY]: "a-token" });
+    expect(storageTokenStore(storage).disconnected()).toBe(false);
 
-    tokens.clear();
+    storageTokenStore(storage).disconnect();
 
-    expect(tokens.read()).toBeNull();
+    const visit = storageTokenStore(storage);
+    expect(visit.read()).toBeNull();
+    expect(visit.disconnected()).toBe(true);
+    visit.write("another");
+    expect(storageTokenStore(storage).disconnected()).toBe(false);
   });
 
   test("a storage that refuses reads as no token and keeps the pairing for the visit", () => {
@@ -53,6 +58,8 @@ describe("the Device token's store", () => {
 
     expect(tokens.read()).toBeNull();
     expect(() => tokens.write("a-token")).not.toThrow();
-    expect(() => tokens.clear()).not.toThrow();
+    expect(() => tokens.disconnect()).not.toThrow();
+    // Still known for this visit.
+    expect(tokens.disconnected()).toBe(true);
   });
 });
