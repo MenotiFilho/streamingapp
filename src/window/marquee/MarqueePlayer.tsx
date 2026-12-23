@@ -452,7 +452,7 @@ export function MarqueePlayer() {
       wake("key");
       const steps = marqueeChaptersPanel(playback);
       const disabled = intent === "next_chapter" ? steps.nextDisabled : steps.previousDisabled;
-      // A step past either end would end the Stream.
+      // Where the Chapters panel offers no step, neither does the pad.
       if (!disabled) {
         void take({ type: intent });
       }
