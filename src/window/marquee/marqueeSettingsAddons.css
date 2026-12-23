@@ -306,7 +306,9 @@
   justify-content: center;
   width: 100%;
   max-width: calc(var(--mq-u) * 880);
-  height: calc(var(--mq-u) * 400);
+  flex: none;
+  min-height: calc(var(--mq-u) * 400);
+  padding-top: calc(var(--mq-u) * 56);
   overflow: hidden;
   border-radius: var(--mq-radius-20);
   background:
@@ -320,24 +322,16 @@
   left: calc(var(--mq-u) * 16);
 }
 
-.mq-subtitle-preview-scrim {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: calc(var(--mq-u) * 160);
-  background: linear-gradient(to top, rgb(0 0 0 / 0.65), transparent);
-  pointer-events: none;
-}
-
+/* Typeface, weight, outline and shadow are mpv's defaults (`previewCue`);
+   the line height is Arial's cell, which libass stacks lines by. */
 .mq-subtitle-preview-line {
   position: relative;
-  z-index: 1;
-  margin: 0 calc(var(--mq-u) * 32) calc(var(--mq-u) * 28);
-  font-weight: var(--mq-weight-semibold);
-  line-height: 1.3;
+  margin: 0 calc(var(--mq-u) * 20) calc(var(--mq-u) * 28);
+  font-family: sans-serif;
+  font-weight: 400;
+  line-height: 1.117;
+  paint-order: stroke fill;
   text-align: center;
-  text-shadow: 0 calc(var(--mq-u) * 2) calc(var(--mq-u) * 4) rgb(0 0 0 / 0.9);
 }
 
 /* --------------------------------------------------------------------------

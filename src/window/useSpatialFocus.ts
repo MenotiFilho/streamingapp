@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import {
   DEFAULT_RULES,
@@ -18,6 +18,7 @@ import {
   type Intent,
 } from "../core/input";
 import { inputModality, markNavigation } from "../core/inputModality";
+import { ScreenKeyboardContext } from "./keyboard/screenKeyboard";
 import { firstFocusable, focusOf, readLevel } from "./layout";
 import { focusLanded, onRevealed, reveal, scriptFocusOptions, type RevealAxis } from "./reveal";
 import { useGamepad } from "./useGamepad";
@@ -36,7 +37,7 @@ export type SpatialFocusOptions = {
    * Up/Down ladder and its volume. Return true when the level took it, and the
    * focus engine leaves the intent alone.
    */
-  onIntent?: (intent: Intent) => boolean;
+  onIntent?: (intent: Intent, repeats?: number) => boolean;
   /** The edge rules this level uses; the settled defaults when omitted. */
   rules?: Rules;
 };
@@ -70,6 +71,10 @@ export function useSpatialFocus({
   backRef.current = onBack;
   const intentRef = useRef(onIntent);
   intentRef.current = onIntent;
+  /** The on-screen keyboard, where the shell mounted one (#440). */
+  const keyboard = useContext(ScreenKeyboardContext);
+  const keyboardRef = useRef(keyboard);
+  keyboardRef.current = keyboard;
 
   /** For each level, where each region was last left. */
   const regions = useRef(new Map<string, Record<string, number | undefined>>());
@@ -340,12 +345,17 @@ export function useSpatialFocus({
     }
   };
 
-  const run = (intent: Intent, source: "key" | "pad" = "pad") => {
+  const run = (intent: Intent, source: "key" | "pad" = "pad", repeats = 0) => {
     // Directional intents and any gamepad/D-pad input enter navigation modality
     // (#392, ADR-0037); keyboard Back keeps the current modality so Escape in
     // pointer mode does not force following mode.
     if (source === "pad" || intent !== "back") {
       markNavigation();
+    }
+    // Only the pad opens the on-screen keyboard, and while it is open the
+    // pad is all its own.
+    if (source === "pad" && keyboardRef.current?.take(intent)) {
+      return;
     }
     if (intent === "back") {
       backRef.current();
@@ -353,7 +363,7 @@ export function useSpatialFocus({
     }
     // The level on top gets the first word: the player's Up/Down ladder and its
     // volume are not geometry, and its own answer is the one that holds.
-    if (intentRef.current?.(intent)) {
+    if (intentRef.current?.(intent, repeats)) {
       return;
     }
     if (intent === "activate") {
@@ -361,6 +371,14 @@ export function useSpatialFocus({
       if (active instanceof HTMLElement && active.hasAttribute("data-focusable")) {
         active.click();
       }
+      return;
+    }
+    // The pad and the keys ask the focused control for its menu the way a right
+    // click does; a control with none does nothing.
+    if (intent === "menu") {
+      document.activeElement?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
       return;
     }
     // Anything the level did not claim and the engine has no use for — a
@@ -399,7 +417,24 @@ export function useSpatialFocus({
       if (event.defaultPrevented) {
         return;
       }
-      const intent = keyIntent(event.key, isTypingTarget(document.activeElement));
+      // Under the on-screen keyboard a real one types as ever; only the keys
+      // that would leave the field are held back, and Escape closes it.
+      if (keyboardRef.current?.isOpen()) {
+        if (event.key === "Escape" || event.key === "GoBack") {
+          event.preventDefault();
+          keyboardRef.current.close();
+          return;
+        }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          return;
+        }
+      }
+      const intent = keyIntent(
+        event.key,
+        isTypingTarget(document.activeElement),
+        event.shiftKey,
+      );
       if (!intent) {
         return;
       }
@@ -495,7 +530,10 @@ export function useSpatialFocus({
     };
   }, []);
 
-  useGamepad((intent) => runRef.current(intent));
+  useGamepad(
+    (intent, repeats) => runRef.current(intent, "pad", repeats),
+    (intent) => keyboardRef.current?.repeats(intent) ?? REPEATABLE.has(intent),
+  );
 
   return { enterPage };
 }

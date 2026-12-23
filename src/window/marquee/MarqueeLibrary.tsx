@@ -111,7 +111,9 @@ function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
       <TextField
         id="mq-stremio-email"
         label="Stremio email"
-        type="email"
+        // Not `type="email"`: it hides the caret from the on-screen keyboard.
+        inputMode="email"
+        autoCapitalize="none"
         placeholder="you@example.com"
         value={email}
         onChange={setEmail}

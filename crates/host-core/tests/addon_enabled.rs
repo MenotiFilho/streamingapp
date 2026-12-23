@@ -922,6 +922,7 @@ fn a_disabled_addon_is_not_read_in_the_background() {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 1_000,
     };
     let fetcher = Arc::new(FixtureFetcher::new().serving(ADDON_A_MOVIE_META_URL, MOVIE_META));
@@ -1116,6 +1117,7 @@ fn progress_from_addon_a(video: &str, watched: bool) -> WatchProgress {
         watched,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 1_000,
     }
 }

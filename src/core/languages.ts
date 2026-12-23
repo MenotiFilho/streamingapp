@@ -60,3 +60,63 @@ export function englishName(tag: string): string {
   const known = [...LANGUAGES, ...PLAIN_LANGUAGES].find((language) => language.tag === tag);
   return known?.english ?? tag;
 }
+
+/**
+ * The codes a Track's tag may carry that no list entry spells, as the Host's
+ * own table reads them (`host-core`, `tracks.rs`).
+ */
+const TAG_ALIASES: Record<string, string> = {
+  pob: "pt-BR",
+  "es-mx": "es-419",
+  "zh-cn": "zh-Hans",
+  "zh-sg": "zh-Hans",
+  chs: "zh-Hans",
+  "zh-tw": "zh-Hant",
+  "zh-hk": "zh-Hant",
+  cht: "zh-Hant",
+  iw: "he",
+  in: "id",
+  nb: "no",
+  nob: "no",
+  nn: "no",
+  nno: "no",
+};
+
+/** Tags that say there is no one language to name. */
+const NO_LANGUAGE = new Set(["und", "mul", "mis", "zxx"]);
+
+export type TagLanguage = {
+  /** As the interface names it; the tag itself where no list has the language. */
+  name: string;
+  /** Every other way the lists write it, for telling a title that repeats it. */
+  also: string[];
+};
+
+function entry(tag: string): Language | undefined {
+  return [...LANGUAGES, ...PLAIN_LANGUAGES].find((held) => held.tag.toLowerCase() === tag);
+}
+
+/**
+ * The language a Track's tag names (`eng`, `por-BR`, `pob`), or null where the
+ * file named none.
+ */
+export function tagLanguage(tag: string | null): TagLanguage | null {
+  const written = tag?.trim().replace(/_/g, "-") ?? "";
+  const lower = written.toLowerCase();
+  if (!lower || NO_LANGUAGE.has(lower)) {
+    return null;
+  }
+  const [primary = "", region] = (TAG_ALIASES[lower] ?? lower).toLowerCase().split("-");
+  const base = (TAG_ALIASES[primary] ?? primary).toLowerCase();
+  const plain = [...LANGUAGES, ...PLAIN_LANGUAGES].find(
+    (held) => !held.tag.includes("-") && (held.tag === base || held.words.includes(base)),
+  );
+  const found =
+    entry((TAG_ALIASES[lower] ?? lower).toLowerCase()) ??
+    (plain && region ? entry(`${plain.tag}-${region}`) : undefined) ??
+    plain;
+  if (!found) {
+    return { name: written, also: [] };
+  }
+  return { name: found.name, also: [found.english, found.tag, ...found.words, ...(plain?.words ?? [])] };
+}

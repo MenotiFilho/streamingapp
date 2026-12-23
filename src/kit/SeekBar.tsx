@@ -5,7 +5,8 @@
  * shows above it; a pointer over the bar shows the frame under the pointer.
  *
  * A pointer drag or a held key moves the playhead at once (`onScrub`) and asks
- * for one seek when it is let go (`onCommit`). `onPoint` names the moment whose
+ * for one seek when it is let go (`onCommit`). A held Left or Right grows its
+ * step (`heldSeekTarget`). `onPoint` names the moment whose
  * Seek preview should be drawn, and the client answers with `still`; where there
  * is none the time and the Chapter stand alone (ADR-0028).
  *
@@ -18,28 +19,45 @@
  *
  * Left, Right, Page Up, Page Down, Home and End are the bar's while it has
  * focus; Up and Down are left to the focus engine. A pad has no key event, so a
- * client routes its Left and Right here with `seekKeyTarget`.
+ * client tells its Left and Right to `hold`, which draws and commits them as a
+ * held key is.
  */
 
 import {
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type Ref,
 } from "react";
 
 import { REPEAT_AFTER_MS, REPEAT_EVERY_MS } from "../core/input";
 import { inputModality } from "../core/inputModality";
 import { bufferedSpan, chapterMarks, remainingTime, timelineFraction } from "../core/osd";
 import { formatTime } from "../core/playback";
+import { heldSeekTarget } from "../core/seek";
 import type { Buffered, Chapter } from "../core/wire";
 import { isFocusVisible } from "./controlsFocus";
 import { forcedFocus } from "./ppParts";
-import { clampSeconds, secondsAt, seekable, seekKeyTarget, SEEK_STEP_SECONDS } from "./seekMath";
+import { clampSeconds, secondsAt, seekable, seekKeyTarget } from "./seekMath";
+
+/** A pad's held Left or Right, told to the bar. */
+export type SeekHold = {
+  /** The press. The client has already asked for its ten seconds. */
+  press: (direction: -1 | 1) => void;
+  /** A repeat of the hold: the playhead moves and nothing is asked. */
+  repeat: (direction: -1 | 1, repeats: number) => void;
+  /** The button let go: one seek to where the playhead got. */
+  release: (direction: -1 | 1) => void;
+  /** Forget the hold, asking nothing. */
+  drop: () => void;
+};
 
 export type SeekBarProps = {
+  hold?: Ref<SeekHold>;
   /** Where playback is, in seconds; `null` while the Host has no number. */
   position: number | null;
   duration: number | null;
@@ -56,14 +74,13 @@ export type SeekBarProps = {
   onScrub?: (seconds: number) => void;
   /** The moment whose preview is drawn, or `null` when none is. */
   onPoint?: (seconds: number | null) => void;
-  /** Seconds one Left or Right press moves. */
-  step?: number;
   focused?: boolean;
   disabled?: boolean;
   label?: string;
 };
 
 export function SeekBar({
+  hold,
   position,
   duration,
   buffered = null,
@@ -73,7 +90,6 @@ export function SeekBar({
   onCommit,
   onScrub,
   onPoint,
-  step = SEEK_STEP_SECONDS,
   focused,
   disabled = false,
   label = "Position",
@@ -84,7 +100,9 @@ export function SeekBar({
   /** The pending seek, readable by the event that follows before a render. */
   const pending = useRef<number | null>(null);
   const dragging = useRef(false);
-  const held = useRef({ first: 0, last: 0 });
+  /** Where the pad's press landed, while its button is down. */
+  const pressed = useRef<{ direction: -1 | 1; at: number } | null>(null);
+  const held = useRef({ first: 0, last: 0, repeats: 0 });
   const track = useRef<HTMLSpanElement | null>(null);
 
   const live = !disabled && seekable(duration);
@@ -116,6 +134,7 @@ export function SeekBar({
 
   const drop = () => {
     pending.current = null;
+    pressed.current = null;
     dragging.current = false;
     setScrub(null);
   };
@@ -128,6 +147,33 @@ export function SeekBar({
     }
   };
 
+  useImperativeHandle(hold, () => ({
+    press: (direction) => {
+      const from = pending.current ?? position;
+      commit();
+      if (live && from !== null) {
+        pressed.current = { direction, at: heldSeekTarget(from, direction, 0, duration) };
+      }
+    },
+    repeat: (direction, repeats) => {
+      const press = pressed.current;
+      if (live && press?.direction === direction) {
+        const from = pending.current ?? press.at;
+        const target = heldSeekTarget(from, direction, repeats, duration);
+        // Held against an end: there is nothing to draw or to ask.
+        if (target !== from) {
+          move(target);
+        }
+      }
+    },
+    release: (direction) => {
+      if (pressed.current?.direction === direction) {
+        commit();
+      }
+    },
+    drop,
+  }));
+
   const pointed = (event: PointerEvent): number | null => {
     const rect = track.current?.getBoundingClientRect();
     return rect ? secondsAt(event.clientX, rect, duration) : null;
@@ -137,7 +183,8 @@ export function SeekBar({
     if (!live) {
       return;
     }
-    const target = seekKeyTarget(event.key, pending.current ?? position ?? 0, duration, step);
+    const from = pending.current ?? position ?? 0;
+    let target = seekKeyTarget(event.key, from, duration);
     if (target === null) {
       return;
     }
@@ -154,8 +201,13 @@ export function SeekBar({
         return;
       }
       held.current.last = now;
+      held.current.repeats += 1;
     } else {
-      held.current = { first: now, last: now };
+      held.current = { first: now, last: now, repeats: 0 };
+    }
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const direction = event.key === "ArrowLeft" ? -1 : 1;
+      target = heldSeekTarget(from, direction, held.current.repeats, duration);
     }
     move(target);
   };

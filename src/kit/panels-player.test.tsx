@@ -391,6 +391,31 @@ describe("SeekBar", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(1102);
   });
 
+  it("grows the step while a key is held, and a new press is ten seconds again", () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const { bar, onScrub, onCommit } = setup({ position: 1000, duration: 7200 });
+    const press = (key: string, at: number, repeat = false) => {
+      clock.mockReturnValue(at);
+      fireEvent.keyDown(bar, { key, repeat });
+    };
+
+    press("ArrowRight", 1000);
+    for (let n = 1; n <= 7; n += 1) {
+      press("ArrowRight", 1400 + (n - 1) * 160, true);
+    }
+    // Six repeats of ten seconds after the press, then the first of thirty.
+    expect(onScrub).toHaveBeenLastCalledWith(1000 + 7 * 10 + 30);
+
+    // Turning round starts over, and so does letting go.
+    press("ArrowLeft", 3000);
+    expect(onScrub).toHaveBeenLastCalledWith(1090);
+    fireEvent.keyUp(bar, { key: "ArrowLeft" });
+    press("ArrowRight", 4000);
+    expect(onScrub).toHaveBeenLastCalledWith(1010);
+    fireEvent.keyUp(bar, { key: "ArrowRight" });
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves Up and Down to the focus engine", () => {
     const { bar, onScrub, onCommit } = setup();
 

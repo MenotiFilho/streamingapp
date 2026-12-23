@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { catalogKey, declaredCatalogs, keyOf, pageable } from "../core/browse";
 import type { Destination } from "../core/destinations";
+import { cardKey } from "../core/cardMenu";
 import { explain } from "../core/errors";
 import { addonLabel, continueArt, featuredRow } from "../core/home";
 import {
@@ -36,7 +37,7 @@ import { PhoneRowHeader } from "../kit/phone/PhoneRowHeader";
 import { PhoneWideCard } from "../kit/phone/PhoneWideCard";
 import { MoreCard } from "./MoreCard";
 import { PosterSlot } from "./PosterSlot";
-import { continueLevel, rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
+import { cardMenuLevel, continueLevel, rowGridLevel, titleLevelOf, type RemotePayload } from "./levels";
 
 export type HomeProps = {
   session: Session;
@@ -250,10 +251,10 @@ export function Home({ session, state, push, choose }: HomeProps) {
                   }
                 />
               </div>
-              <div className="mq-remote-track mq-remote-track--wide">
+              <div className="mq-remote-track mq-remote-track--wide" data-card-list>
                 {continueWatching.map((entry) => {
                   return (
-                    <div key={`${entry.title.type}/${entry.video.id}`} className="mq-remote-wide-slot">
+                    <div key={cardKey(entry.title)} className="mq-remote-wide-slot">
                       <PhoneWideCard
                         name={cardName(entry)}
                         art={continueArt(entry)}
@@ -262,6 +263,8 @@ export function Home({ session, state, push, choose }: HomeProps) {
                         progress={progressOf(entry)}
                         testId={`resume-${entry.video.id}`}
                         onPress={() => openContinue(entry)}
+                        cardKey={cardKey(entry.title)}
+                        onMenu={(card) => push(cardMenuLevel(entry, card))}
                       />
                       <PhoneCardCaption
                         title={cardName(entry)}

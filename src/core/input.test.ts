@@ -47,6 +47,7 @@ describe("the keyboard's intent table", () => {
       Escape: "back",
       Backspace: "back",
       GoBack: "back",
+      ContextMenu: "menu",
     });
   });
 
@@ -151,6 +152,26 @@ describe("the standard-mapping gamepad", () => {
       3: "volume_up",
       8: "back",
     });
+  });
+
+  test("Start asks for the focused control's menu, once per press (#457)", () => {
+    expect(PAD_BUTTONS[9]).toBe("menu");
+    expect(REPEATABLE.has("menu")).toBe(false);
+  });
+
+  test("the Menu key and Shift+F10 ask for it too, except in a text field", () => {
+    expect(keyIntent("ContextMenu", false)).toBe("menu");
+    expect(keyIntent("F10", false, true)).toBe("menu");
+    expect(keyIntent("F10", false)).toBeNull();
+    expect(keyIntent("ContextMenu", true)).toBeNull();
+    expect(keyIntent("F10", true, true)).toBeNull();
+  });
+
+  test("puts the previous and next chapter on the triggers, once per press", () => {
+    expect(PAD_BUTTONS[6]).toBe("previous_chapter");
+    expect(PAD_BUTTONS[7]).toBe("next_chapter");
+    expect(REPEATABLE.has("previous_chapter")).toBe(false);
+    expect(REPEATABLE.has("next_chapter")).toBe(false);
   });
 
   test("puts the volume on the right cluster's left and top faces, X and Y", () => {

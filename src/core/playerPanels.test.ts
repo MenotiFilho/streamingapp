@@ -492,7 +492,7 @@ describe("Marquee player panels", () => {
     ]);
     expect(subs.options[1]).toMatchObject({
       title: "Português (Brasil)",
-      detail: "In the file · SRT · pt-BR",
+      detail: null,
       selected: true,
     });
 
@@ -500,8 +500,105 @@ describe("Marquee player panels", () => {
     expect(audio.emptyNote).toBeNull();
     expect(audio.options[0]).toMatchObject({
       title: "English",
-      detail: "en · Dolby Digital+ Atmos",
+      detail: null,
       selected: true,
+    });
+  });
+
+  describe("how a Track is named", () => {
+    const named = (...tracks: Array<Partial<Track> & { id: number }>) =>
+      marqueeSubtitleOptions(
+        playback({ tracks: tracks.map((one) => track({ kind: "subtitle", ...one })) }),
+      )
+        .options.slice(1)
+        .map(({ title, detail }) => [title, detail]);
+
+    test("is led by its language as the interface names it, whatever code the file used", () => {
+      expect(
+        named(
+          { id: 1, language: "eng", title: "Commentary by the director" },
+          { id: 2, language: "pob" },
+          { id: 4, language: "ger" },
+          { id: 5, language: "es-MX" },
+          { id: 6, language: "fil" },
+        ),
+      ).toEqual([
+        ["English", "Commentary by the director"],
+        ["Português (Brasil)", null],
+        ["Deutsch", null],
+        ["Español (Latinoamérica)", null],
+        ["fil", null],
+      ]);
+    });
+
+    test("leaves out a title that only repeats the first line", () => {
+      expect(
+        named(
+          { id: 1, language: "eng", title: "English (SDH)" },
+          { id: 2, language: "fre", title: "French forced" },
+          { id: 3, language: "por-BR", title: "Português (BR)" },
+        ),
+      ).toEqual([
+        ["English · hearing impaired", null],
+        ["Français · forced", null],
+        ["Português (Brasil)", null],
+      ]);
+    });
+
+    test("says hearing impaired and forced from the flags", () => {
+      expect(
+        named(
+          { id: 1, language: "en", hearingImpaired: true },
+          { id: 2, language: "en", forced: true, title: "Signs & songs" },
+        ),
+      ).toEqual([
+        ["English · hearing impaired", null],
+        ["English · forced", "Signs & songs"],
+      ]);
+    });
+
+    test("says it from the title where no flag does", () => {
+      expect(
+        named(
+          { id: 1, language: "en", title: "Full [CC]" },
+          { id: 2, language: "es", title: "Forzados (Forced)" },
+          { id: 3, language: "en", title: "For the hard of hearing" },
+        ),
+      ).toEqual([
+        ["English · hearing impaired", "Full [CC]"],
+        ["Español · forced", "Forzados (Forced)"],
+        ["English · hearing impaired", "For the hard of hearing"],
+      ]);
+    });
+
+    test("leads with the title where there is no language", () => {
+      expect(
+        named(
+          { id: 1, title: "Signs" },
+          { id: 2, language: "und", title: "Full", hearingImpaired: true },
+          { id: 3 },
+        ),
+      ).toEqual([
+        ["Signs", null],
+        ["Full · hearing impaired", null],
+        ["Track 3", null],
+      ]);
+    });
+
+    test("keeps two Tracks of one language apart", () => {
+      expect(
+        named(
+          { id: 1, language: "por", codec: "subrip" },
+          { id: 2, language: "por", codec: "ass" },
+          { id: 3, language: "eng", codec: "subrip", embedded: false },
+          { id: 4, language: "eng", codec: "subrip", embedded: false },
+        ),
+      ).toEqual([
+        ["Português", "In the file · subrip"],
+        ["Português", "In the file · ass"],
+        ["English", "External · subrip · Track 3"],
+        ["English", "External · subrip · Track 4"],
+      ]);
     });
   });
 

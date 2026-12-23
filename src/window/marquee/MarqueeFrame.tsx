@@ -435,7 +435,8 @@ export function MarqueeFrame({
             level={level}
             hidden={index < topIndex}
             underPlayer={playerIndex >= 0 && index < playerIndex}
-            chrome={index === topIndex && !takeover}
+            // A menu is not a screen: Up from its first item stays in it (#457).
+            chrome={index === topIndex && !takeover && level.kind !== "popover"}
             attach={attachLevel}
           />
         ))}

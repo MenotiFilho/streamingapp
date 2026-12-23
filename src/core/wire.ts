@@ -314,7 +314,7 @@ export type Track = {
   selected: boolean;
   default: boolean;
   forced: boolean;
-  /** The container's SDH flag. Carried for the Host's own ranking; nothing draws it. */
+  /** The container's SDH flag: the Host ranks with it and a Track's name says it. */
   hearingImpaired: boolean;
 };
 
@@ -892,6 +892,10 @@ export type Action =
   // Video before it. A refusal to find a Stream is the client's cue to open the
   // Streams picker for the Up next.
   | { type: "play_up_next"; title: { type: string; id: string } }
+  // A Continue watching card's menu (#457): take the Title off the row until it
+  // is played again, or mark the Video on its card watched.
+  | { type: "remove_from_continue_watching"; title: { type: string; id: string } }
+  | { type: "mark_watched"; title: { type: string; id: string } }
   | { type: "set_paused"; paused: boolean }
   | { type: "seek"; target: SeekTarget }
   | { type: "stop_playback" }

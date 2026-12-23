@@ -37,7 +37,7 @@ export type WindowPayload = {
    * handles it — the player's own Up/Down ladder and its volume. Return true
    * when the level took it.
    */
-  onIntent?: (intent: Intent) => boolean;
+  onIntent?: (intent: Intent, repeats?: number) => boolean;
 };
 
 /** One pushed level, as the window holds it. */

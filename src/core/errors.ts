@@ -51,6 +51,7 @@ export const HOST_ERROR_KINDS = [
   "no_previous_episode",
   "no_up_next",
   "no_up_next_stream",
+  "not_on_continue_watching",
   "no_progress",
   "playback",
   "store",
@@ -290,6 +291,8 @@ export function explain(error: ActionError): string {
       return `The Host could not move to the previous episode${error.detail ? `: ${error.detail}` : ""}.`;
     case "no_up_next":
       return `The Host has no Up next to play${error.detail ? `: ${error.detail}` : ""}.`;
+    case "not_on_continue_watching":
+      return "This Title is no longer on Continue watching.";
     case "no_up_next_stream":
       // The client opens the Streams picker for that Video: the Host found no
       // Stream that continues the release, which is not a reason to stop.

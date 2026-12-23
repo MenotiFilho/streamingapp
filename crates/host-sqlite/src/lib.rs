@@ -80,8 +80,8 @@ fn upsert_watch_progress(
             "INSERT INTO watch_progress
                  (video_id, video_type, title_addon, title_id, title_type, title_name,
                   title_poster, title_background, title_logo, position, duration, watched,
-                  updated_at, stream_addon, binge_group)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                  updated_at, stream_addon, binge_group, dismissed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(video_id) DO UPDATE SET
                  video_type       = excluded.video_type,
                  title_addon      = excluded.title_addon,
@@ -96,7 +96,8 @@ fn upsert_watch_progress(
                  watched          = excluded.watched,
                  updated_at       = excluded.updated_at,
                  stream_addon     = excluded.stream_addon,
-                 binge_group      = excluded.binge_group",
+                 binge_group      = excluded.binge_group,
+                 dismissed        = excluded.dismissed",
             params![
                 progress.video.id,
                 progress.video.r#type,
@@ -113,6 +114,7 @@ fn upsert_watch_progress(
                 progress.updated_at,
                 progress.stream_addon.as_ref().map(AddonId::as_str),
                 progress.binge_group,
+                progress.dismissed,
             ],
         )
         .map(|_| ())
@@ -461,7 +463,7 @@ impl Store for SqliteStore {
             .prepare(
                 "SELECT video_type, video_id, title_addon, title_id, title_type, title_name,
                         title_poster, title_background, title_logo, position, duration, watched,
-                        updated_at, stream_addon, binge_group
+                        updated_at, stream_addon, binge_group, dismissed
                  FROM watch_progress ORDER BY updated_at DESC",
             )
             .map_err(StoreError::read)?;
@@ -483,6 +485,7 @@ impl Store for SqliteStore {
                     row.get::<_, i64>(12)?,
                     row.get::<_, Option<String>>(13)?,
                     row.get::<_, Option<String>>(14)?,
+                    row.get::<_, bool>(15)?,
                 ))
             })
             .map_err(StoreError::read)?;
@@ -508,6 +511,7 @@ impl Store for SqliteStore {
                 updated_at,
                 stream_addon,
                 binge_group,
+                dismissed,
             ) = row.map_err(StoreError::read)?;
 
             let video = VideoRef::parse(&video_type, &video_id).map_err(|_| StoreError::Read {
@@ -559,6 +563,7 @@ impl Store for SqliteStore {
                 watched: watched != 0,
                 stream_addon,
                 binge_group,
+                dismissed,
                 updated_at,
             });
         }

@@ -9,7 +9,7 @@ import { forcedFocus, u } from "./ppParts";
 
 export type TrackOptionProps = {
   title: string;
-  /** Where the track came from, or its format: `In the file · SRT`. */
+  /** A second line: a Track's own title, or what tells two apart. */
   detail?: string | null;
   selected?: boolean;
   focused?: boolean;

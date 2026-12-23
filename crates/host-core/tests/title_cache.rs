@@ -565,6 +565,7 @@ fn watched(index: usize) -> WatchProgress {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 0,
     }
 }
@@ -787,6 +788,7 @@ fn a_tmdb_copy_past_six_months_is_dropped_even_behind_watch_progress() {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 0,
     }]));
     let fetcher = Arc::new(

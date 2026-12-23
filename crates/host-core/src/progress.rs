@@ -202,6 +202,11 @@ pub struct WatchProgress {
     /// The release the Stream was binge-grouped by, where its Addon said — the
     /// other half of the continuity Playing Up next continues.
     pub binge_group: Option<String>,
+    /// Whether the owner removed the Title from Continue watching with this
+    /// write (ADR-0051). Only the Title's newest entry says it, and the next
+    /// play writes a newer one.
+    #[serde(default)]
+    pub dismissed: bool,
     /// When this was last written, in milliseconds since the Unix epoch.
     pub updated_at: i64,
 }
@@ -219,6 +224,7 @@ impl WatchProgress {
             watched: false,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }
@@ -257,6 +263,7 @@ impl WatchProgress {
             watched,
             stream_addon: self.stream_addon.clone(),
             binge_group: self.binge_group.clone(),
+            dismissed: self.dismissed,
             updated_at: at,
         }
     }
@@ -431,7 +438,7 @@ pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> 
 
     let mut entries = Vec::new();
     for card in cards {
-        if is_finished_film(card) {
+        if card.dismissed || is_finished_film(card) {
             continue;
         }
         // A Video still being watched is the card, whatever comes after it.
@@ -454,6 +461,58 @@ pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> 
         entries.push(up_next_entry(card, next, progress));
     }
     entries
+}
+
+/// The write that takes a Title off the row: its newest entry, rewound and
+/// dismissed. `None` where the Title has no entry at all.
+pub(crate) fn dismissal(
+    progress: &[WatchProgress],
+    title: &TitleRef,
+    now: i64,
+) -> Option<WatchProgress> {
+    let mut entry = newest(progress, title)?.clone();
+    entry.updated_at = now.max(entry.updated_at + 1);
+    entry.position = None;
+    entry.dismissed = true;
+    Some(entry)
+}
+
+/// The write that marks a card's Video watched. It becomes the Title's newest
+/// entry, so the row moves on from it as it does from any finished Video. A
+/// Video never played takes the Stream of the one before it, which is what
+/// Playing Up next continues.
+pub(crate) fn marked_watched(
+    progress: &[WatchProgress],
+    title: &TitleRef,
+    card: &ContinueEntry,
+    now: i64,
+) -> Option<WatchProgress> {
+    let previous = newest(progress, title)?;
+    let video = VideoRef::parse(&previous.video.r#type, &card.video.id).ok()?;
+    let at = now.max(previous.updated_at + 1);
+    let mut entry = progress
+        .iter()
+        .find(|entry| entry.video == video)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut entry = WatchProgress::starting(video, previous.title.clone(), None, at);
+            entry.stream_addon = previous.stream_addon.clone();
+            entry.binge_group = previous.binge_group.clone();
+            entry
+        });
+    entry.position = None;
+    entry.watched = true;
+    entry.dismissed = false;
+    entry.updated_at = at;
+    Some(entry)
+}
+
+/// The Title's latest write.
+fn newest<'a>(progress: &'a [WatchProgress], title: &TitleRef) -> Option<&'a WatchProgress> {
+    progress
+        .iter()
+        .filter(|entry| names(&entry.title, &title.r#type, &title.id))
+        .max_by_key(|entry| entry.updated_at)
 }
 
 /// The Videos of the cached Title a card names, where the cache holds one that
@@ -563,6 +622,7 @@ mod tests {
             watched: false,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: 1_000,
         }
     }
@@ -576,6 +636,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }
@@ -598,6 +659,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }

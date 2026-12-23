@@ -375,6 +375,12 @@ to three genres separated by dots.
   page — and disappears when nothing is left (Continue watching has no trailing
   card). **See all** stays in the row header for the pointer and `Tab`.
   *(Amended 2026-12-20; replaced the duplicate See all card.)*
+- **Card menu** (Continue watching, #457): *Remove from Continue watching*,
+  *Mark as watched* and *Details*. In the window it is the dropdown menu over
+  the card, on a dim, opened by a right click, the pad's Start, the Menu key or
+  `Shift+F10`; Back closes it onto the card. On the Remote a long press opens
+  the bottom sheet. After Remove or Mark, focus goes to the next card, else the
+  previous one, else the row above.
 
 ### Controls
 
@@ -472,13 +478,37 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   the Host's reason verbatim, and Try again.
 - **Empty state**: a glyph disc, a title, one line and one action, centred.
 
+### On-screen keyboard
+
+*(#440)* The pad's A on a focused text field opens it, in the window only; a
+click, Enter and a real keyboard never do. It is a sheet at the foot (dense panel,
+radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide with
+8px between them; it rises with a floating panel's motion.
+
+- **Pages**: letters (with a digits row, ç, `.` and `@`), *Signs* and *Accents*,
+  each five rows with the same last row: the two other pages, caret left, *Space*,
+  caret right, *Delete* and *Submit* (lavender, the primary action). It opens on
+  *g*. *Shift* stays on until pressed again, and is lavender while on.
+- **Focus** stays in the field, which keeps its caret and its white focus, so a
+  real keyboard goes on typing into it. The key the pad is on is white with ink.
+  Rows stop at their ends, and the first and last rows are walls.
+- **Pad**: A presses, B closes back onto the field, held directions and a held
+  *Delete* repeat, letters do not. A press elsewhere with the mouse also closes it.
+- **The field stays in sight**: where the keyboard would cover it, the screen
+  rises just enough, 24px clear.
+- **A password** is never written on it: there is no preview of any field.
+
 ### Player
 
 - **Top bar**: back, the Title and the episode, the Stream's marks (resolution,
   HDR, audio), and close.
 - **Seek bar**: the elapsed time, a track with buffered and played fills, chapter
   ticks in ink, a white playhead, and the time remaining. Focused, the bar
-  thickens and the frame under the playhead shows above it.
+  thickens and the frame under the playhead shows above it. *(Amended
+  2026-12-23, #441.)* A held Left or Right grows its step: 10 s, 30 s, 1 min,
+  5 min; a press is 10 s, and a held step stops 30 s short of the end. A hold,
+  on key or pad, moves the playhead and seeks once, when it is let go. On a pad
+  the triggers step by chapter.
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,
   details and full screen. The open menu's button is white. A film has no next
@@ -490,6 +520,12 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   for the control whose menu is open. It has no motion. Under the pointer an icon
   button gains a glass wash over its own fill, and the volume level shows its
   knob. Hover never moves focus.
+- **Subtitles & audio** *(amended 2026-12-23, #442)*: Sync and Size sit in the
+  Subtitles column, under the Tracks. The panel grows with them up to the top
+  bar; past that the Tracks scroll, with a fade on a cut edge. The menu opens on the active
+  Track, on **Off** only where subtitles are off. A Track is led by its language,
+  then *hearing impaired* or *forced*; its own title is the second line where it
+  says more. The preview in Settings draws what mpv draws by default.
 - **Opening**: the Title's logo filling in, or its name over a bar. **Stalled**:
   the spinner, a lavender third of a ring.
 - **Up next** and **Still watching?** cards sit at the bottom right.

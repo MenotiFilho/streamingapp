@@ -4,6 +4,7 @@ import {
   PREFERENCE_SUB_LEVELS,
   activeFeaturedKey,
   clampPreviewScale,
+  previewCue,
   featuredCatalogAction,
   featuredCatalogChoices,
   featuredCatalogSummary,
@@ -199,4 +200,10 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(clampPreviewScale(Number.NaN)).toBe(1);
     expect(clampPreviewScale(1.15)).toBe(1.15);
   });
+});
+
+test("the preview's line is sized as mpv draws it on a window 1080 units high", () => {
+  // 38 at 720 high, as a cell height; Arial's em is 0.895 of it.
+  expect(previewCue(1)).toEqual({ fontSize: 51, outline: 2.47 });
+  expect(previewCue(2)).toEqual({ fontSize: 102, outline: 4.95 });
 });

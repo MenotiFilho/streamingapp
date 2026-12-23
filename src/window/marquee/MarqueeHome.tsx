@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { cardKey } from "../../core/cardMenu";
 import {
   catalogKey,
   declaredCatalogs,
@@ -77,6 +78,7 @@ import { firstFocusable } from "../layout";
 import { useLookHints } from "../useLookHints";
 import { focusAndReveal } from "../reveal";
 import { Carousel } from "../carousel/Carousel";
+import { useCardMenu } from "./MarqueeCardMenu";
 import { useContinueOpener, useRowGridOpener } from "./MarqueeRowGrid";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeScreens";
 import { MarqueeMoreCard, useMoreFocus } from "./MarqueeMore";
@@ -103,6 +105,7 @@ export function MarqueeHome() {
     useShell();
   const { openTitle } = useTitleOpener();
   const openEntry = useContinueOpener();
+  const cardMenu = useCardMenu();
   const openGrid = useRowGridOpener();
   const look = useLookHints();
   const calm = useCalmMotion();
@@ -705,7 +708,7 @@ export function MarqueeHome() {
                 onOpen={openContinueGrid}
               />
             </div>
-            <Carousel as="ul" className="mq-row-track mq-row-track--wide">
+            <Carousel as="ul" className="mq-row-track mq-row-track--wide" data-card-list>
               {continueWatching.map((entry) => {
                 const hintTarget: LookHintTarget = {
                   addon: entry.title.addon,
@@ -713,9 +716,10 @@ export function MarqueeHome() {
                   id: entry.title.id,
                 };
                 return (
-                  <li key={`${entry.title.type}/${entry.video.id}`} className="mq-home-wide-item">
+                  <li key={cardKey(entry.title)} className="mq-home-wide-item">
                     <WideCard
                       {...cardFocusProps("home-continue", hintTarget, { kind: "continue", entry })}
+                      {...cardMenu(entry)}
                       name={entry.title.name}
                       backdrop={entry.title.background ?? null}
                       still={entry.video.thumbnail ?? null}

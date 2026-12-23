@@ -426,6 +426,7 @@ impl State {
                     None => Persist::Nothing,
                 }
             }
+            Change::EditWatch(entry) => Persist::Watch(Box::new(self.put_watch(*entry))),
             Change::SetPaused(paused) => {
                 self.playback.set_paused(paused);
                 self.touch(now)
@@ -691,6 +692,9 @@ pub(crate) enum Change {
         start: Option<f64>,
         switched: bool,
     },
+    /// A Continue watching card's menu wrote one entry: the Title removed from
+    /// the row, or the card's Video marked watched (ADR-0051).
+    EditWatch(Box<WatchProgress>),
     /// The Player was told to hold the picture or let it run. Like the change
     /// the credentials make, this is not something the store keeps — except the
     /// Watch progress written beside it.

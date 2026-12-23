@@ -66,6 +66,7 @@ fn watch_entry(
         watched,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at,
     }
 }

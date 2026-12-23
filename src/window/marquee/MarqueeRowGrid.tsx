@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
+import { cardKey } from "../../core/cardMenu";
 import { explain } from "../../core/errors";
 import { progressOf } from "../../core/library";
 import { levelPosterGridColumnsForViewport } from "../../core/marqueeLayout";
@@ -22,6 +23,7 @@ import { WideCard } from "../../kit/WideCard";
 import { useShell } from "../context";
 import { focusAndReveal } from "../reveal";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
+import { useCardMenu } from "./MarqueeCardMenu";
 import { MarqueeGridPort } from "./MarqueeGridPort";
 import { useMarqueeTitleOpener } from "./MarqueeTitle";
 import "./browse.css";
@@ -68,6 +70,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
   const { snapshot, session, home, back } = useShell();
   const { openTitle, openDiscoveredTitle } = useMarqueeTitleOpener();
   const openEntry = useContinueOpener();
+  const cardMenu = useCardMenu();
   const look = useLookHints();
   const homeRows = useSyncExternalStore(home.subscribe, home.getSnapshot);
   const feeds = useSyncExternalStore(session.feeds.subscribe, session.feeds.getSnapshot);
@@ -156,15 +159,17 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
             data-region="row-grid-cards"
             data-kind="grid"
             data-label={view.title}
+            data-card-list
           >
             {cards.entries.map((entry) => (
-              <li key={`${entry.title.type}/${entry.video.id}`} className="mq-poster-grid-item">
+              <li key={cardKey(entry.title)} className="mq-poster-grid-item">
                 <WideCard
                   {...lookHintHandlers(look, {
                     addon: entry.title.addon,
                     type: entry.title.type,
                     id: entry.title.id,
                   })}
+                  {...cardMenu(entry)}
                   data-grid-card
                   data-testid={`row-grid-resume-${entry.video.id}`}
                   name={entry.title.name}

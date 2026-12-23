@@ -30,3 +30,29 @@ export function centreInTrack(item: HTMLElement | null): void {
     width: item.offsetWidth,
   });
 }
+
+/** `centreInTrack` for a list that scrolls its own rows, up and down. */
+export function centreInColumn(item: HTMLElement | null): void {
+  const list = item?.parentElement;
+  const first = list?.firstElementChild;
+  if (!item || !list || !(first instanceof HTMLElement)) {
+    return;
+  }
+  list.scrollTop = centredScroll(
+    { clientWidth: list.clientHeight, scrollWidth: list.scrollHeight },
+    { left: item.offsetTop - first.offsetTop, width: item.offsetHeight },
+  );
+}
+
+/** The edges of a scrolling list that have more beyond them. */
+export function cutEdges(list: {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}): { above: boolean; below: boolean } {
+  // A scroll position is fractional under display scaling.
+  return {
+    above: list.scrollTop > 1,
+    below: list.scrollHeight - list.clientHeight - list.scrollTop > 1,
+  };
+}

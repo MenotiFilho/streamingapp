@@ -16,6 +16,7 @@ import { useSession } from "../../core/react/useSession";
 import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
+import { OnScreenKeyboard } from "../keyboard/OnScreenKeyboard";
 import { PLAYER_LEVEL, type Destination, type ShellLevel, type WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
 import { MarqueeDock, dockedTransport } from "./MarqueeDock";
@@ -43,10 +44,13 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
   snapshotRef.current = snapshot;
   const previousPlaybackState = useRef<PlaybackState | null>(null);
 
-  const playerIntent = useRef<((intent: Intent) => boolean) | null>(null);
-  const setIntentHandler = useCallback((handler: ((intent: Intent) => boolean) | null) => {
-    playerIntent.current = handler;
-  }, []);
+  const playerIntent = useRef<((intent: Intent, repeats?: number) => boolean) | null>(null);
+  const setIntentHandler = useCallback(
+    (handler: ((intent: Intent, repeats?: number) => boolean) | null) => {
+      playerIntent.current = handler;
+    },
+    [],
+  );
   const baseIntent = useRef<((intent: Intent) => boolean) | null>(null);
   const setBaseIntentHandler = useCallback(
     (handler: ((intent: Intent) => boolean) | null) => {
@@ -139,7 +143,7 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       kind: "player",
       payload: {
         render: () => <MarqueePlayer />,
-        onIntent: (intent) => playerIntent.current?.(intent) ?? false,
+        onIntent: (intent, repeats) => playerIntent.current?.(intent, repeats) ?? false,
       },
     };
     push(player);
@@ -290,19 +294,21 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
 
   return (
     <ShellContext.Provider value={value}>
-      {gate === "gate" ? (
-        <MarqueeKeyGate />
-      ) : (
-        <MarqueeFrame
-          destination={nav.destination}
-          onChooseDestination={choose}
-          levels={nav.levels}
-          onBack={back}
-          onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
-          screen={<MarqueeDestinationScreen destination={nav.destination} />}
-          dock={docked ? <MarqueeDock /> : null}
-        />
-      )}
+      <OnScreenKeyboard>
+        {gate === "gate" ? (
+          <MarqueeKeyGate />
+        ) : (
+          <MarqueeFrame
+            destination={nav.destination}
+            onChooseDestination={choose}
+            levels={nav.levels}
+            onBack={back}
+            onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
+            screen={<MarqueeDestinationScreen destination={nav.destination} />}
+            dock={docked ? <MarqueeDock /> : null}
+          />
+        )}
+      </OnScreenKeyboard>
 
       <div className="mq-alert-stack">
         {error ? (

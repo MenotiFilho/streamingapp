@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore, type Ref } from "react";
 
+import { cardKey } from "../core/cardMenu";
 import { explain } from "../core/errors";
 import { wideCardNote } from "../core/homeHero";
 import { cardName, progressOf } from "../core/library";
@@ -17,7 +18,7 @@ import { PhoneCardCaption } from "../kit/phone/PhoneCardCaption";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneWideCard } from "../kit/phone/PhoneWideCard";
 import { PosterSlot } from "./PosterSlot";
-import { continueLevel, titleLevelOf, type RemotePayload } from "./levels";
+import { cardMenuLevel, continueLevel, titleLevelOf, type RemotePayload } from "./levels";
 
 export type RowGridScreenProps = {
   source: RowGridSource;
@@ -89,10 +90,10 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
         ) : null}
 
         {cards.kind === "continue" ? (
-          <div className="mq-remote-wide-grid" data-testid="row-grid-cards">
+          <div className="mq-remote-wide-grid" data-testid="row-grid-cards" data-card-list>
             {cards.entries.map((entry) => {
               return (
-                <div key={`${entry.title.type}/${entry.video.id}`} className="mq-remote-wide-slot">
+                <div key={cardKey(entry.title)} className="mq-remote-wide-slot">
                   <PhoneWideCard
                     name={cardName(entry)}
                     art={continueArt(entry)}
@@ -101,6 +102,8 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
                     progress={progressOf(entry)}
                     testId={`row-grid-resume-${entry.video.id}`}
                     onPress={() => push(continueLevel(entry))}
+                    cardKey={cardKey(entry.title)}
+                    onMenu={(card) => push(cardMenuLevel(entry, card))}
                   />
                   <PhoneCardCaption title={cardName(entry)} note={wideCardNote(entry)} />
                 </div>
