@@ -192,6 +192,28 @@ describe("the Remote's link: a revised Title", () => {
     }
   });
 
+  test("what is told of Streams reaches its own followers, and no Title's (#437)", async () => {
+    const { host, link, release } = fakeLink(
+      { known: { device: PHONE, token: ISSUED_TOKEN } },
+      ISSUED_TOKEN,
+    );
+    try {
+      await host.connect();
+      const soFar = { video: { type: "movie", id: "tt1" }, groups: [], waiting: ["one"] };
+      const told: unknown[] = [];
+      const titles: Title[] = [];
+      link.onStreams((heard) => told.push(heard));
+      link.onRevision((title) => titles.push(title));
+
+      host.socket()?.deliver({ version: 2, revision: { streams_so_far: soFar } });
+
+      expect(told).toEqual([soFar]);
+      expect(titles).toEqual([]);
+    } finally {
+      release();
+    }
+  });
+
   test("a payload that is not a revision is ignored rather than guessed at", async () => {
     const { host, link, release } = fakeLink(
       { known: { device: PHONE, token: ISSUED_TOKEN } },

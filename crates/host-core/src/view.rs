@@ -38,7 +38,7 @@ use crate::provider::Provider;
 use crate::request::{
     CatalogRef, Extra, ResourceRequest, TitleRef, VideoRef, CATALOG, META, STREAM,
 };
-use crate::response::Answer;
+use crate::response::{Answer, StreamsSoFar};
 use crate::secret::{CredentialKind, SecretStore, TmdbKey};
 use crate::stream::AddonStreams;
 use crate::stremio::StremioApi;
@@ -369,7 +369,9 @@ impl HostView {
                 // Streams). A TMDB-keyed Video is asked of each Addon in the
                 // spelling that Addon declares (ADR-0020). The asks fan out and
                 // the groups come back in configured order, never completion
-                // order (ADR-0023).
+                // order (ADR-0023). Whoever can be told is told of each group
+                // as it arrives; the Answer is still the whole of them
+                // (ADR-0050).
                 let asked = self.asks_for(STREAM, video);
                 // An Addon that declares no spelling this Host can build is not
                 // asked: its group stays empty at its configured index, and it
@@ -390,6 +392,26 @@ impl HostView {
                     .enumerate()
                     .filter(|(_, asked)| asked.requested.is_some())
                     .collect();
+                // Held while telling, never while an Addon is asked, so what is
+                // told stays in the order it happened.
+                let waiting = Mutex::new(
+                    asks.iter()
+                        .map(|(_, asked)| asked.addon.id().clone())
+                        .collect::<Vec<_>>(),
+                );
+                let tell = |groups: Vec<AddonStreams>, waiting: &[AddonId]| {
+                    if let Some(sink) = revisions.filter(|_| !waiting.is_empty()) {
+                        sink.revise(Answer::StreamsSoFar(StreamsSoFar {
+                            video: video.clone(),
+                            groups,
+                            waiting: waiting.to_vec(),
+                        }));
+                    }
+                };
+                tell(
+                    Vec::new(),
+                    &waiting.lock().expect("nothing panics while telling"),
+                );
 
                 let answers = fan_out(&asks, |(index, asked)| {
                     let requested = asked
@@ -407,14 +429,17 @@ impl HostView {
                         started.elapsed(),
                         failure.as_ref().map_or("ok", ActionError::kind),
                     );
-                    (
-                        *index,
-                        AddonStreams {
-                            addon: asked.addon.id().clone(),
-                            streams,
-                            failure,
-                        },
-                    )
+                    let group = AddonStreams {
+                        addon: asked.addon.id().clone(),
+                        streams,
+                        failure,
+                    };
+                    let mut waiting = waiting.lock().expect("nothing panics while telling");
+                    waiting.retain(|addon| addon != asked.addon.id());
+                    if revisions.is_some() && !waiting.is_empty() {
+                        tell(vec![group.clone()], &waiting);
+                    }
+                    (*index, group)
                 });
                 for (index, group) in answers {
                     slots[index] = Some(group);

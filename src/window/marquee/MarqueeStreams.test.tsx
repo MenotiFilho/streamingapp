@@ -7,7 +7,8 @@ import { actionKey } from "../../core/actionKey";
 import { HomeStore } from "../../core/homeStore";
 import { ROW_BATCH } from "../../core/drawnRows";
 import { NO_CANDIDATES } from "../../core/streamsList";
-import type { Action, AddonManifest, AddonStreams, Snapshot, Stream, Title } from "../../core/wire";
+import type { Session } from "../../core/session";
+import type { Action, AddonManifest, AddonStreams, Snapshot, Stream, StreamsSoFar, Title } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type ShellContextValue } from "../context";
 import { quietSession } from "../session.testing";
 import { useSpatialFocus } from "../useSpatialFocus";
@@ -642,6 +643,93 @@ describe("MarqueeStreamsLoader focus", () => {
     await waitFor(() => expect(pressed).toBeEnabled());
     expect(pressed).toHaveFocus();
     expect(pressed).not.toHaveAttribute("data-opening");
+  });
+});
+
+describe("MarqueeStreamsLoader while Addons are still answering (#437)", () => {
+  function answering() {
+    const told = new Set<(soFar: StreamsSoFar) => void>();
+    const session = {
+      onStreams: (handler: (soFar: StreamsSoFar) => void) => {
+        told.add(handler);
+        return () => told.delete(handler);
+      },
+    } as unknown as Session;
+    let finish!: (groups: AddonStreams[]) => void;
+    const ask = vi.fn(
+      (_action: Action) =>
+        new Promise<ActionOutcome>((resolve) => {
+          finish = (streams) =>
+            resolve({ response: { snapshots: [], answer: { streams } }, error: null });
+        }),
+    );
+    const { value } = harness({ ask, session });
+    render(withShell(value, <MarqueeStreamsLoader title={SERIES} video={SERIES.videos[0]!} />));
+    return {
+      tell: (groups: AddonStreams[], waiting: string[]) =>
+        act(async () => {
+          for (const handler of told) {
+            handler({ video: { type: "series", id: "tt11280740:2:3" }, groups, waiting });
+          }
+        }),
+      finish: (groups: AddonStreams[]) => act(async () => finish(groups)),
+    };
+  }
+
+  const row = (testId: string) => within(screen.getByTestId(testId)).getByRole("button");
+  const shownGroups = () =>
+    screen.queryAllByTestId(/^streams-(torrentio|comet|mediafusion)$/).map((node) => node.dataset.testid);
+  const comet: AddonStreams = { addon: "comet", streams: [DIRECT_HD], failure: null };
+  const torrentio: AddonStreams = { addon: "torrentio", streams: [TORRENT_4K], failure: null };
+  const nothing: AddonStreams = { addon: "mediafusion", streams: [], failure: null };
+
+  it("names who is waited for, and says no Streams only once all have answered", async () => {
+    const { tell, finish } = answering();
+
+    await tell([], ["mediafusion", "comet"]);
+    await tell([nothing], ["comet"]);
+
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("Waiting for Comet");
+    expect(screen.queryByTestId("streams-none")).not.toBeInTheDocument();
+    expect(screen.getByTestId("streams-loading")).toBeInTheDocument();
+
+    await finish([nothing, { ...comet, streams: [] }]);
+
+    expect(screen.getByTestId("streams-none")).toBeInTheDocument();
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("");
+  });
+
+  it("opens with the first group and focuses it once; a later group goes below", async () => {
+    const { tell, finish } = answering();
+    screen.getByRole("button", { name: "Back" }).focus();
+
+    await tell([comet], ["torrentio", "mediafusion"]);
+    expect(row("candidate-comet-0")).toHaveFocus();
+    const focused = row("candidate-comet-0");
+
+    await tell([torrentio], ["mediafusion"]);
+    expect(focused).toHaveFocus();
+    expect(shownGroups()).toEqual(["streams-comet", "streams-torrentio"]);
+
+    await finish([torrentio, nothing, comet]);
+    expect(row("candidate-comet-0")).toBe(focused);
+    expect(focused).toHaveFocus();
+    expect(shownGroups()).toEqual(["streams-comet", "streams-torrentio", "streams-mediafusion"]);
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("");
+  });
+
+  it("leaves focus on Back or a filter chip when more arrive", async () => {
+    const { tell } = answering();
+    await tell([comet], ["torrentio", "mediafusion"]);
+
+    for (const control of [
+      screen.getByRole("button", { name: "Back" }),
+      screen.getByTestId("streams-filter-comet"),
+    ]) {
+      control.focus();
+      await tell([torrentio], ["mediafusion"]);
+      expect(control).toHaveFocus();
+    }
   });
 });
 

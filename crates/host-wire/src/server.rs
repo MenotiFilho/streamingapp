@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use host_core::{
     Action, ActionError, Answer, ClientFrame, DeviceId, DeviceSummary, DeviceToken, Response,
-    RevisionSink, ServerFrame, Snapshot,
+    RevisionSink, ServerFrame, Snapshot, VideoRef,
 };
 use tungstenite::protocol::{Message, Role, WebSocket};
 
@@ -608,6 +608,10 @@ impl Conversation<'_> {
                 // run on this connection's bounded worker pool and never hold up
                 // greetings, changes, pairing, pushed Snapshots or pings.
                 if let (true, Some(asker)) = (action.is_question(), self.paired.as_ref()) {
+                    // Asking for another Video's Streams leaves the one before.
+                    if let Action::FindStreams { video } = &action {
+                        self.owed.streams_of = Some(video.clone());
+                    }
                     let job = QuestionJob {
                         id,
                         action,
@@ -749,6 +753,11 @@ impl AfterReply {
 
 impl RevisionSink for AfterReply {
     fn revise(&self, answer: Answer) {
+        // Told while the question is still out: waiting for its Reply would
+        // make it no news at all (ADR-0050).
+        if matches!(answer, Answer::StreamsSoFar(_)) {
+            return self.onward.revise(answer);
+        }
         let mut held = self.held.lock().expect("nothing panics while revising");
         match held.as_mut() {
             Some(waiting) => waiting.push(answer),
@@ -765,6 +774,9 @@ impl RevisionSink for AfterReply {
 /// replaced when the connection stops being that device and dropped when the
 /// connection ends, and either abandons whatever was queued or undelivered.
 struct Owed {
+    /// The Video this connection last asked the Streams of: only it is told
+    /// how that question is going (ADR-0050).
+    streams_of: Option<VideoRef>,
     replies: Receiver<ServerFrame>,
     revisions: Receiver<Answer>,
     asking: Asking,
@@ -783,6 +795,7 @@ impl Owed {
         let (reply_sender, replies) = mpsc::channel();
         let (revision_sender, revisions) = mpsc::channel();
         Self {
+            streams_of: None,
             replies,
             revisions,
             asking: Asking {
@@ -814,15 +827,23 @@ fn send_owed(
     paired: &Option<Arc<Paired>>,
     socket: &mut WebSocket<TcpStream>,
 ) -> io::Result<bool> {
-    // Taken before the Replies are read: a question's revisions are queued
+    // Taken before the Replies are read: a question's revised Titles are queued
     // after its Reply, so the Reply of each one taken here has been written
-    // already or is read below, and goes first.
-    let revised: Vec<_> = owed
+    // already or is read below, and goes first. What a question tells while it
+    // is still asking goes ahead of its Reply (ADR-0050).
+    let (so_far, revised): (Vec<_>, Vec<_>) = owed
         .revisions
         .try_iter()
-        .map(|answer| ServerFrame::Revision(Box::new(answer)))
-        .collect();
-    for frame in owed.replies.try_iter().chain(revised) {
+        .partition(|answer| matches!(answer, Answer::StreamsSoFar(_)));
+    let frame = |answer| ServerFrame::Revision(Box::new(answer));
+    let so_far = so_far.into_iter().filter(|answer| {
+        matches!(answer, Answer::StreamsSoFar(told) if Some(&told.video) == owed.streams_of.as_ref())
+    });
+    for frame in so_far
+        .map(frame)
+        .chain(owed.replies.try_iter())
+        .chain(revised.into_iter().map(frame))
+    {
         let known = paired
             .as_ref()
             .is_some_and(|paired| paired.still_known(&**surface));
@@ -1070,6 +1091,7 @@ impl Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use host_core::{AddonId, StreamsSoFar, VideoRef};
 
     use std::io::{Read, Write};
 
@@ -1689,5 +1711,110 @@ mod tests {
         assert!(send_owed(&surface, &owed, &paired, &mut host).expect("both are written"));
         assert_eq!(next_frame(&mut client)["id"], 10);
         assert!(next_frame(&mut client).get("revision").is_some());
+    }
+
+    /// What a Host tells of a `find_streams` while it is still asking.
+    fn so_far(video: &str, waiting: &str) -> Answer {
+        Answer::StreamsSoFar(StreamsSoFar {
+            video: VideoRef::parse("movie", video).expect("a Video"),
+            groups: Vec::new(),
+            waiting: vec![AddonId::parse(waiting).expect("an Addon id")],
+        })
+    }
+
+    fn find(id: u64, video: &str) -> Value {
+        json!({ "version": WIRE_VERSION, "id": id, "command": {
+            "type": "find_streams", "video": { "type": "movie", "id": video },
+        } })
+    }
+
+    /// A Host that tells of each question as it arrives and holds the Response.
+    struct Telling {
+        asked_tx: Sender<Arc<dyn RevisionSink>>,
+        gate_rx: Mutex<Receiver<()>>,
+    }
+
+    impl Surface for Telling {
+        fn dispatch(
+            &self,
+            action: Action,
+            revisions: Arc<dyn RevisionSink>,
+        ) -> Result<Response, ActionError> {
+            let Action::FindStreams { video } = action else {
+                unreachable!("only Streams are asked for");
+            };
+            revisions.revise(so_far(&video.id, "org.example.slow"));
+            let _ = self.asked_tx.send(revisions);
+            let _ = self.gate_rx.lock().expect("gate mutex").recv();
+            Ok(Response {
+                snapshots: Vec::new(),
+                answer: None,
+            })
+        }
+
+        fn device(&self, _token: &DeviceToken) -> Option<DeviceSummary> {
+            Some(phone())
+        }
+
+        fn snapshot(&self) -> Snapshot {
+            snapshot()
+        }
+    }
+
+    #[test]
+    fn streams_so_far_go_ahead_of_the_reply_and_stop_at_another_videos_question() {
+        let (asked_tx, asked) = mpsc::channel();
+        let (release, gate_rx) = mpsc::channel();
+        let (mut client, serving) = serve_one(
+            Arc::new(Telling {
+                asked_tx,
+                gate_rx: Mutex::new(gate_rx),
+            }),
+            PING_EVERY,
+        );
+        client.write_all(UPGRADE).expect("the request is sent");
+        let head = response_head(&mut client);
+        assert!(head.starts_with("HTTP/1.1 101"), "{head:?}");
+        let mut socket = WebSocket::from_raw_socket(client, Role::Client, None);
+        let hello = json!({ "version": WIRE_VERSION, "hello": { "token": "a".repeat(43) } });
+        for frame in [&hello, &find(10, "tt1")] {
+            socket
+                .send(Message::Text(frame.to_string().into()))
+                .expect("the Host is listening");
+        }
+        let first = asked.recv_timeout(Duration::from_secs(2)).expect("asked");
+
+        let told = std::iter::from_fn(|| Some(next_frame(&mut socket)))
+            .find(|frame| frame.get("revision").is_some() || frame.get("id").is_some())
+            .expect("something is owed");
+        assert_eq!(
+            told["revision"]["streams_so_far"]["waiting"][0], "org.example.slow",
+            "told while the question is still out: {told}"
+        );
+
+        socket
+            .send(Message::Text(find(11, "tt2").to_string().into()))
+            .expect("the Host is listening");
+        let _second = asked.recv_timeout(Duration::from_secs(2)).expect("asked");
+        first.revise(so_far("tt1", "org.example.slow"));
+        release.send(()).expect("release one");
+        release.send(()).expect("release the other");
+
+        let mut replies = 0;
+        let mut told = Vec::new();
+        while replies < 2 {
+            let frame = next_frame(&mut socket);
+            if let Some(video) = frame["revision"]["streams_so_far"]["video"]["id"].as_str() {
+                told.push(video.to_owned());
+            }
+            replies += usize::from(frame.get("response").is_some());
+        }
+        assert!(
+            !told.iter().any(|video| video == "tt1"),
+            "nothing more for the question it left: {told:?}"
+        );
+
+        drop(socket);
+        serving.join().expect("the connection's thread ends");
     }
 }

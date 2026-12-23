@@ -257,6 +257,7 @@ function mountRoom(respond?: Respond) {
     dispatch: (action) => host.dispatch(action),
     onSnapshot: (handler) => host.onSnapshot(handler),
     onRevision: (handler) => host.onRevision(handler),
+    onStreams: (handler) => host.onStreams(handler),
     state: () => state,
     onState: (handler) => host.onState(handler),
     close: () => host.close(),
@@ -633,6 +634,30 @@ describe("the Streams sheet", () => {
     ).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).toBeInTheDocument();
     expect(host.asked("find_streams")).toHaveLength(2);
+  });
+
+  test("names who is waited for and takes the first group meanwhile (#437)", async () => {
+    const { host, sheet } = await mountSheet("streams", {
+      respond: () => new Promise(() => {}),
+    });
+    await waitFor(() => expect(host.asked("find_streams")).toHaveLength(1));
+    const [{ video }] = host.asked("find_streams") as [Extract<Action, { type: "find_streams" }>];
+
+    await act(async () =>
+      host.tellStreams({ video, groups: [], waiting: ["torrentio", "comet"] }),
+    );
+    expect(within(sheet).queryByTestId("streams-none")).not.toBeInTheDocument();
+
+    await act(async () =>
+      host.tellStreams({
+        video,
+        groups: [{ addon: "torrentio", failure: null, streams: [OTHER] }],
+        waiting: ["comet"],
+      }),
+    );
+
+    expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).toBeEnabled();
+    expect(within(sheet).getByTestId("streams-waiting")).toHaveTextContent("Waiting for");
   });
 
   test("a lookup the Host refused offers Try again for the whole list", async () => {

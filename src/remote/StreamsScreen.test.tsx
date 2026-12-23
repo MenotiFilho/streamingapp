@@ -346,3 +346,52 @@ describe("a long list (#436)", () => {
     rect.mockRestore();
   });
 });
+
+describe("Streams while Addons are still answering (#437)", () => {
+  function answering() {
+    let finish!: (groups: AddonStreams[]) => void;
+    const mounted = mount(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = (groups) => resolve(answer(groups));
+        }),
+    );
+    return {
+      tell: (groups: AddonStreams[], waiting: string[]) =>
+        act(async () =>
+          mounted.host.tellStreams({ video: { type: "movie", id: "tt1" }, groups, waiting }),
+        ),
+      finish: (groups: AddonStreams[]) => act(async () => finish(groups)),
+    };
+  }
+
+  const shown = () =>
+    screen.queryAllByTestId(/^streams-(cinemeta|torrentio)$/).map((node) => node.dataset.testid);
+
+  test("names who is waited for, and says no Streams only once all have answered", async () => {
+    const { tell, finish } = answering();
+
+    await tell([], ["cinemeta", "torrentio"]);
+    await tell([group("cinemeta")], ["torrentio"]);
+
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("Waiting for Torrentio");
+    expect(screen.queryByTestId("streams-none")).not.toBeInTheDocument();
+
+    await finish([group("cinemeta"), group("torrentio")]);
+
+    expect(screen.getByTestId("streams-none")).toBeInTheDocument();
+    expect(screen.getByTestId("streams-waiting")).toHaveTextContent("");
+  });
+
+  test("shows the first group at once, and puts a later one below it", async () => {
+    const { tell, finish } = answering();
+
+    await tell([group("torrentio", [DIRECT])], ["cinemeta"]);
+    const first = screen.getByTestId("candidate-torrentio-0");
+
+    await finish([group("cinemeta", [OTHER]), group("torrentio", [DIRECT])]);
+
+    expect(screen.getByTestId("candidate-torrentio-0")).toBe(first);
+    expect(shown()).toEqual(["streams-torrentio", "streams-cinemeta"]);
+  });
+});

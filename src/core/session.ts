@@ -11,7 +11,7 @@ import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
 import { INITIAL_DISCOVER_FILTERS, type DiscoverFilterState } from "./marqueeDiscover";
 import { Selection } from "./selection";
-import type { Action, Response, Snapshot, Title } from "./wire";
+import type { Action, Response, Snapshot, StreamsSoFar, Title } from "./wire";
 
 /**
  * What one client holds about the Host (ADR-0035 §1).
@@ -74,6 +74,8 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   /** The screens following revised Titles the Host sends after a Reply. */
   private readonly revisionHandlers = new Set<(title: Title) => void>();
+  private readonly streamsTold = new Map<string, StreamsSoFar>();
+  private readonly streamsHandlers = new Set<(soFar: StreamsSoFar) => void>();
   private readonly inFlight = new InFlight<ActionOutcome>();
   /** How many callers hold the subscriptions, so StrictMode's mount/unmount shares them. */
   private holders = 0;
@@ -169,6 +171,7 @@ export class Session {
       this.stops = [
         this.link.onSnapshot((snapshot) => this.accept(snapshot)),
         this.link.onRevision((title) => this.revised(title)),
+        this.link.onStreams((soFar) => this.arriving(soFar)),
         this.link.onState((state) => this.follow(state)),
       ];
       this.follow(this.link.state());
@@ -213,6 +216,18 @@ export class Session {
     };
   };
 
+  /** Follow what the Host tells of the Streams this client is asking for. */
+  onStreams = (handler: (soFar: StreamsSoFar) => void): (() => void) => {
+    this.streamsHandlers.add(handler);
+    // A screen that joins a question already out is told what it missed.
+    for (const soFar of this.streamsTold.values()) {
+      handler(soFar);
+    }
+    return () => {
+      this.streamsHandlers.delete(handler);
+    };
+  };
+
   /** The state as it stands — one cached object, never a fresh Set per read. */
   getState = (): SessionState => this.current;
 
@@ -239,6 +254,7 @@ export class Session {
       try {
         return await this.send(action);
       } finally {
+        this.streamsTold.delete(key);
         this.setPending(key, false);
       }
     });
@@ -294,6 +310,18 @@ export class Session {
   private revised(title: Title): void {
     for (const handler of [...this.revisionHandlers]) {
       handler(title);
+    }
+  }
+
+  private arriving(soFar: StreamsSoFar): void {
+    // Kept only while the question is out, so nothing builds up.
+    const key = actionKey({ type: "find_streams", video: soFar.video });
+    if (this.current.pending.has(key)) {
+      const told = this.streamsTold.get(key)?.groups ?? [];
+      this.streamsTold.set(key, { ...soFar, groups: [...told, ...soFar.groups] });
+    }
+    for (const handler of [...this.streamsHandlers]) {
+      handler(soFar);
     }
   }
 

@@ -134,7 +134,7 @@ pub use request::{
     ResourceRequest, TitleRef, VideoRef, CATALOG, MAX_EXTRAS, META, SEARCH, SKIP, STREAM,
     SUBTITLES,
 };
-pub use response::{Answer, Response};
+pub use response::{Answer, Response, StreamsSoFar};
 pub use search::SearchRow;
 pub use secret::{
     CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
