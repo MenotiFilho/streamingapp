@@ -16,15 +16,13 @@ import { useSession } from "../../core/react/useSession";
 import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
-import type { Destination, ShellLevel, WindowPayload } from "../navigation";
+import { PLAYER_LEVEL, type Destination, type ShellLevel, type WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
 import { MarqueeDock, dockedTransport } from "./MarqueeDock";
 import { MarqueeFrame } from "./MarqueeFrame";
 import { MarqueeKeyGate } from "./MarqueeKeyGate";
 import { MarqueePlayer } from "./MarqueePlayer";
 import { MarqueeDestinationScreen, marqueeTitleLevelOf } from "./MarqueeScreens";
-
-const PLAYER_LEVEL = "player";
 
 /**
  * The Marquee window shell: connects the Session over `TauriLink` (or a test /
@@ -107,7 +105,9 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
     }
   }, [closing, playback]);
 
-  const playerActive = pictureBehind(playback, false);
+  // A Stop takes the player away as it is taken, not when the Host answers it:
+  // a refusal brings it back.
+  const playerActive = pictureBehind(playback, closing);
   const docked =
     playback !== null && dockedTransport(playback.state, playback.picture);
   const popover = nav.levels.find((level) => level.kind === "popover")?.id ?? null;
@@ -234,15 +234,14 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
     });
   }, [ask, playback?.state, playerActive, pushBefore, remove, snapshot, takeWithStop]);
 
-  const behind = pictureBehind(playback, closing);
   useEffect(() => {
-    document.body.classList.toggle("picture-behind", behind);
-    document.documentElement.classList.toggle("picture-behind", behind);
+    document.body.classList.toggle("picture-behind", playerActive);
+    document.documentElement.classList.toggle("picture-behind", playerActive);
     return () => {
       document.body.classList.remove("picture-behind");
       document.documentElement.classList.remove("picture-behind");
     };
-  }, [behind]);
+  }, [playerActive]);
 
   const value = useMemo(
     () => ({

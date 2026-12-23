@@ -382,6 +382,67 @@ describe("the Marquee journey", () => {
     await waitFor(() => expect(card, "the card the Title was opened from").toHaveFocus());
   }, JOURNEY_TIMEOUT_MS);
 
+  const RESUMABLE = {
+    video: SERIES.videos[0]!,
+    title: {
+      addon: "cinemeta",
+      id: SERIES.id,
+      type: "series",
+      name: SERIES.name,
+      poster: SERIES.poster,
+      background: SERIES.background,
+      logo: null,
+    },
+    position: 60,
+    duration: 2940,
+    watched: false,
+    upNext: false,
+  };
+
+  /** Home → Title → Choose stream → play, leaving the player on screen. */
+  async function playFromChooseStream() {
+    const host = fakeHost();
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-choose-stream"));
+    const candidate = within(await screen.findByTestId("candidate-torrentio-0")).getByRole(
+      "button",
+    );
+    activate(candidate);
+    await host.publish({ ...SNAPSHOT, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+    return { host, candidate };
+  }
+
+  test("after leaving a Stream that can be resumed, the Title's focus is on Resume", async () => {
+    const { host, candidate } = await playFromChooseStream();
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await host.publish({ ...SNAPSHOT, revision: 3, continueWatching: [RESUMABLE] });
+    await waitFor(() => expect(candidate, "the played row first (#431)").toHaveFocus());
+
+    back();
+
+    await waitFor(() => expect(screen.getByTestId("title-main")).toHaveFocus());
+    expect(screen.getByTestId("title-main")).toHaveTextContent("Resume");
+
+    // Once: the person's next move stands.
+    act(() => screen.getByTestId("title-choose-stream").focus());
+    await host.publish({ ...SNAPSHOT, revision: 4, continueWatching: [RESUMABLE] });
+    expect(screen.getByTestId("title-choose-stream")).toHaveFocus();
+  }, JOURNEY_TIMEOUT_MS);
+
+  test("after leaving a Stream with nothing to resume, the Title's focus is where it was", async () => {
+    const { host, candidate } = await playFromChooseStream();
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await host.publish({ ...SNAPSHOT, revision: 3 });
+    await waitFor(() => expect(candidate).toHaveFocus());
+    back();
+
+    await waitFor(() => expect(screen.getByTestId("title-choose-stream")).toHaveFocus());
+  }, JOURNEY_TIMEOUT_MS);
+
   test("the rail routes every destination, stays live beside a Settings part, and Back returns Home", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
