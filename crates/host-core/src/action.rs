@@ -420,7 +420,18 @@ pub enum Action {
         /// The Title to read ahead, by the type and id the card carries.
         title: TitleRef,
     },
+    /// How much of the picture's bottom, as a fraction of its height, the
+    /// window's controls cover right now; `0` when they are gone. A Change that
+    /// publishes and stores nothing (#432). Only the window that shows the
+    /// picture sends it. It waits for the change lock like any control, so it
+    /// can land late while slow work holds the lock (#463).
+    CoverPicture { bottom: f64 },
 }
+
+/// The most of the picture's height the Host will keep subtitles clear of: the
+/// player's controls are about a fifth, and past this a large subtitle would
+/// run out of the picture's top (#432).
+pub const MAX_PICTURE_COVERED: f64 = 0.4;
 
 /// The Action surface written down once: every variant's own `type` tag, and the
 /// list of them.
@@ -503,6 +514,7 @@ action_spellings! {
     Action::PreviousEpisode => "previous_episode",
     Action::StopPlayback => "stop_playback",
     Action::LookHint { .. } => "look_hint",
+    Action::CoverPicture { .. } => "cover_picture",
 }
 
 impl Action {
@@ -599,7 +611,8 @@ impl Action {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => false,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => false,
         }
     }
 
@@ -837,6 +850,15 @@ impl Action {
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
                 Ok(ValidatedAction::LookHint { addon, title })
             }
+            // Held to what the Host will do rather than refused: a window
+            // measuring its own layout is never something to raise an alert for.
+            Action::CoverPicture { bottom } => Ok(ValidatedAction::CoverPicture {
+                bottom: if bottom.is_finite() {
+                    bottom.clamp(0.0, MAX_PICTURE_COVERED)
+                } else {
+                    0.0
+                },
+            }),
         }
     }
 }
@@ -1093,6 +1115,9 @@ pub enum ValidatedAction {
         addon: Option<AddonId>,
         title: TitleRef,
     },
+    CoverPicture {
+        bottom: f64,
+    },
 }
 
 impl ValidatedAction {
@@ -1155,7 +1180,8 @@ impl ValidatedAction {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => false,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => false,
         }
     }
 
@@ -1220,7 +1246,8 @@ impl ValidatedAction {
             | Self::NextEpisode
             | Self::PreviousEpisode
             | Self::StopPlayback
-            | Self::LookHint { .. } => None,
+            | Self::LookHint { .. }
+            | Self::CoverPicture { .. } => None,
         }
     }
 }
@@ -2698,6 +2725,7 @@ mod tests {
         r#"{"type":"previous_episode"}"#,
         r#"{"type":"stop_playback"}"#,
         r#"{"type":"look_hint","addon":"community.example","title":{"type":"movie","id":"tt0133093"}}"#,
+        r#"{"type":"cover_picture","bottom":0.2}"#,
     ];
 
     /// The served Remote reads which Actions are questions when a connection

@@ -905,6 +905,10 @@ export type Action =
   // Snapshot. The Addon is the one that supplied the card, or null for a
   // Discovered Title.
   | { type: "look_hint"; addon: string | null; title: { type: string; id: string } }
+  // How much of the picture's bottom, as a fraction, the controls cover, so the
+  // Player keeps its subtitles above them; 0 when they are gone. Only the window
+  // that shows the picture sends it; it answers and publishes nothing (#432).
+  | { type: "cover_picture"; bottom: number }
   // Pairing and devices (#31). `pair_device` is the one Action an unpaired
   // connection may take; this window is the Host's own and is already in, so what
   // it sends is the revoke: one device's token is taken away and every other

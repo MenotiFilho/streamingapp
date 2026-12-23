@@ -487,7 +487,8 @@ impl HostView {
             | ValidatedAction::NextEpisode
             | ValidatedAction::PreviousEpisode
             | ValidatedAction::StopPlayback
-            | ValidatedAction::LookHint { .. } => {
+            | ValidatedAction::LookHint { .. }
+            | ValidatedAction::CoverPicture { .. } => {
                 return Err(ActionError::Malformed {
                     detail: "a change is not a question".to_owned(),
                 })

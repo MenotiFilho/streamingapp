@@ -369,7 +369,28 @@ function actions(
 ): Action[] {
   return invocations
     .filter(({ command }) => command === "dispatch")
-    .map(({ args }) => (args?.envelope as { action: Action }).action);
+    .map(({ args }) => (args?.envelope as { action: Action }).action)
+    // What the window says about its own controls, unasked: see `covered`.
+    .filter((action) => action.type !== "cover_picture");
+}
+
+/** The covered fractions the window told the Host, in order. */
+function covered(
+  invocations: Array<{ command: string; args?: Record<string, unknown> }>,
+): number[] {
+  return invocations
+    .map(({ args }) => (args?.envelope as { action: Action } | undefined)?.action)
+    .flatMap((action) => (action?.type === "cover_picture" ? [action.bottom] : []));
+}
+
+/** jsdom lays nothing out: the seek bar's top stands for the controls'. */
+function layOutControls() {
+  const rect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.classList.contains("mq-player-seek")
+      ? ({ ...rect.call(this), top: window.innerHeight * 0.75 } as DOMRect)
+      : rect.call(this);
+  });
 }
 
 async function renderMarqueePlayer(
@@ -2905,5 +2926,56 @@ describe("the docked transport, where the picture is elsewhere", () => {
 
     expect(screen.queryByTestId("dock-autoplay-keep-watching")).not.toBeInTheDocument();
     expect(screen.queryByTestId("dock-autoplay-cancel")).not.toBeInTheDocument();
+  });
+});
+
+describe("Marquee Player — subtitles rise above the controls", () => {
+  const passTime = (ms: number) =>
+    act(async () => {
+      vi.advanceTimersByTime(ms);
+      await Promise.resolve();
+    });
+
+  test("says what the controls cover while they are up, and nothing once they go", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    layOutControls();
+    const host = await renderMarqueePlayer();
+    expect(covered(host.invocations)).toEqual([0, 0.25]);
+
+    await passTime(OSD_IDLE_MS);
+    expect(covered(host.invocations)).toEqual([0, 0.25, 0]);
+
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    await act(async () => {});
+    expect(covered(host.invocations)).toEqual([0, 0.25, 0, 0.25]);
+  });
+
+  test("uncovers when the player leaves", async () => {
+    layOutControls();
+    const host = await renderMarqueePlayer();
+
+    await act(async () => {
+      host.publish({ ...NOTHING_SAID, revision: 10 });
+    });
+
+    expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument();
+    expect(covered(host.invocations).at(-1)).toBe(0);
+  });
+
+  test("cannot leave the subtitle up when the controls come and go faster than the Host answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    layOutControls();
+    let answer = () => {};
+    const gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "cover_picture", gate } });
+
+    await passTime(OSD_IDLE_MS);
+    await act(async () => answer());
+    await act(async () => {});
+
+    expect(covered(host.invocations).at(-1)).toBe(0);
+    expect(covered(host.invocations)).toEqual([0]);
   });
 });

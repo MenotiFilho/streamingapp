@@ -152,6 +152,8 @@ pub struct Host {
     serving: Option<Serving>,
     /// The running app's version, where the shell said one.
     version: Option<String>,
+    /// How much of the picture's bottom the Player was last told is covered.
+    picture_covered: f64,
     state: State,
     revision: u64,
     /// Pages the Addons have already answered, so that a re-request inside the
@@ -372,6 +374,7 @@ impl Host {
             picture,
             serving: None,
             version: None,
+            picture_covered: 0.0,
             state,
             revision: 0,
             cache: Arc::new(Mutex::new(CatalogCache::default())),
@@ -1291,6 +1294,10 @@ impl Host {
         if let Some(choice) = initial.subtitle {
             next.select(TrackKind::Subtitle, choice.track());
         }
+        // A Stream that ended or failed has no controls to clear (#432).
+        if !next.is_live() {
+            self.cover_picture(0.0);
+        }
         let failed_open = next.state() == PlaybackState::Idle;
         if failed_open {
             next.clear_torrent_status();
@@ -1984,12 +1991,20 @@ impl Host {
                 self.disarm_preview();
                 self.let_go_held_torrent();
                 self.released = false;
+                self.cover_picture(0.0);
                 Resolved::Change(Change::Stop)
             }
             ValidatedAction::LookHint { addon, title } => {
                 // Fire-and-forget: the queue holds the read, and nothing state
                 // publishes is touched (ADR-0038 §3, #278).
                 self.view().look_hint(addon, title);
+                Resolved::Silent
+            }
+            ValidatedAction::CoverPicture { bottom } => {
+                // Nothing to clear of anything where no Stream is up.
+                if self.state.playback().is_live() || bottom == 0.0 {
+                    self.cover_picture(bottom);
+                }
                 Resolved::Silent
             }
         })
@@ -2059,6 +2074,20 @@ impl Host {
             .map_err(|error| ActionError::Playback {
                 detail: error.to_string(),
             })
+    }
+
+    /// Tell the Player how much of the picture's bottom is covered, when that
+    /// changed. The Host's own note and nothing more: not published, not stored
+    /// (#432).
+    fn cover_picture(&mut self, bottom: f64) {
+        if bottom == self.picture_covered {
+            return;
+        }
+        match self.player.tell(Telling::PictureCovered { bottom }) {
+            Ok(()) => self.picture_covered = bottom,
+            // A subtitle left where it was is not worth an alert.
+            Err(error) => tracing::warn!(%error, "the Player did not move its subtitles"),
+        }
     }
 
     /// Arm the previewer for a Stream that is opening, and leave the ceiling
@@ -2389,6 +2418,7 @@ impl Host {
     /// that cannot be kept on disk ends this way — a full disk does not fix
     /// itself — and so does an engine that stopped twice (ADR-0042 §3, §5).
     fn end_with_failure(&mut self, sentence: String) -> Snapshot {
+        self.cover_picture(0.0);
         // The Player may already have lost the Stream; either way it is over.
         let _ = self.player.stop();
         self.disarm_preview();
@@ -2506,6 +2536,9 @@ impl Host {
                 self.torrent_engine.let_go(&previous);
             }
         }
+        // The Player keeps the position of its subtitles from one file to the
+        // next, so the Stream now open starts uncovered (#432).
+        self.cover_picture(0.0);
         // Whatever Stream this replaces, a torrent let go for being idle was the
         // last of it: the one now open is served, or direct, and not released.
         self.released = false;

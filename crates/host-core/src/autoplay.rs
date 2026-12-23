@@ -218,11 +218,16 @@ pub fn on_ended(next: Option<Video>, now_millis: i64, unattended: u32) -> Outcom
 /// unattended count.
 ///
 /// Any Change does — a pause, a seek, a volume, a play — and the questions a
-/// client asks to draw a screen are not Changes. The one exception is the look
-/// hint: it is a client warming a Title it is about to draw, whether or not
-/// anybody is looking, so it does not say a person is there (ADR-0038 §3).
+/// client asks to draw a screen are not Changes. Two Changes are exceptions,
+/// sent by a client on its own whether or not anybody is looking: the look hint
+/// warming a Title (ADR-0038 §3), and the covering of the picture, which the
+/// window also says as its controls hide (#432).
 pub(crate) fn attends(action: &ValidatedAction) -> bool {
-    !action.is_question() && !matches!(action, ValidatedAction::LookHint { .. })
+    !action.is_question()
+        && !matches!(
+            action,
+            ValidatedAction::LookHint { .. } | ValidatedAction::CoverPicture { .. }
+        )
 }
 
 /// The calendar day, in UTC, that this many milliseconds since the Unix epoch
@@ -494,6 +499,10 @@ mod tests {
             assert!(attends(&change(body)), "{body}");
         }
 
+        // The window says this on its own as the OSD comes and goes (#432).
+        assert!(!attends(&change(
+            r#"{"type":"cover_picture","bottom":0.0}"#
+        )));
         assert!(
             !attends(&change(
                 r#"{"type":"search","query":"matrix","kind":"movie","page":1}"#

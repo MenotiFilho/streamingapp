@@ -157,6 +157,13 @@ pub(crate) fn commands(telling: &Telling) -> Vec<(&'static str, Vec<String>)> {
             "set",
             vec!["video-aspect-override".to_owned(), value.to_string()],
         )],
+        // `sub-pos` lifts bottom subtitles of every kind and leaves alone the
+        // lines that place themselves (ADR-0024). 100 is their own place, and
+        // no preference of the person's is in it.
+        Telling::PictureCovered { bottom } => {
+            let position = ((1.0 - bottom) * 1000.0).round() / 10.0;
+            vec![("set", vec!["sub-pos".to_owned(), position.to_string()])]
+        }
         // The lists are mpv's first guess, each entry widened through the code
         // table. An empty list is an empty string, which is how mpv is told to
         // prefer nothing; the Host tells both once at startup and with every
@@ -487,6 +494,17 @@ mod tests {
                 !(*name == "set"
                     && arguments.first().map(String::as_str) == Some("sub-ass-override")),
                 "{telling:?} must not force the file's own styling"
+            );
+        }
+    }
+
+    #[test]
+    fn a_covered_bottom_is_mpvs_subtitle_position_and_nothing_of_the_persons() {
+        // `sub-pos` 100 is the subtitle's own place (#432).
+        for (bottom, position) in [(0.0, "100"), (0.2, "80"), (0.207, "79.3"), (0.4, "60")] {
+            assert_eq!(
+                commands(&Telling::PictureCovered { bottom }),
+                vec![("set", vec!["sub-pos".to_owned(), position.to_owned()])]
             );
         }
     }

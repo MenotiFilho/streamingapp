@@ -68,6 +68,8 @@ export const REMOTE_ACTIONS = [
   "previous_episode",
   "stop_playback",
   "look_hint",
+  // Declared and never sent: the picture is not on this device (ADR-0018 §2).
+  "cover_picture",
 ] as const satisfies readonly Action["type"][];
 
 /**

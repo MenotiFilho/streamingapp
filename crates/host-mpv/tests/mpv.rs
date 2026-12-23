@@ -908,6 +908,11 @@ fn subtitles_can_be_recoloured_and_scaled_without_overriding_their_own_styling()
             ))
             .unwrap_or_else(|error| panic!("mpv should accept sub-scale={scale}: {error}"));
     }
+    for bottom in [0.4, 0.207, 0.0] {
+        player
+            .tell(Telling::PictureCovered { bottom })
+            .unwrap_or_else(|error| panic!("mpv should accept sub-pos for {bottom}: {error}"));
+    }
 }
 
 #[test]
