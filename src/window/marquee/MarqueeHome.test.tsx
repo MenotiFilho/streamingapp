@@ -380,6 +380,77 @@ describe("Marquee Home hero rotation and actions", () => {
     expect(activeSlide()).toBe("tt2");
   });
 
+  const WATCHING = resumeEntry();
+
+  it("opens on Continue watching before the Addon answers, and keeps it when it does (#512)", async () => {
+    let settle: (outcome: ActionOutcome) => void = () => {};
+    const { take } = renderHome({
+      chosenDestination: false,
+      snapshot: { ...BASE_SNAPSHOT, continueWatching: [WATCHING] },
+      ask: (action) =>
+        action.type === "browse_catalog"
+          ? new Promise((resolve) => {
+              settle = resolve;
+            })
+          : Promise.resolve({ response: null, error: null }),
+    });
+    await flush();
+
+    expect(activeSlide()).toBe("tt10");
+    expect(screen.getByRole("button", { name: "Watch now" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    expect(take).toHaveBeenCalledWith({
+      type: "resume",
+      video: { type: "series", id: "tt10:2:4" },
+    });
+
+    await act(async () => settle(answer([catalogRow(FIVE)])));
+    await flush();
+    expect(activeSlide()).toBe("tt10");
+    fireEvent.click(screen.getByRole("button", { name: "Next title" }));
+    expect(activeSlide()).toBe("tt1");
+  });
+
+  it("draws no hero from Continue watching alone, with no Featured catalog", async () => {
+    renderHome({
+      snapshot: { ...BASE_SNAPSHOT, featuredCatalog: null, continueWatching: [WATCHING] },
+    });
+    await flush();
+    expect(screen.queryByTestId("marquee-hero")).toBeNull();
+  });
+
+  it("turns with its arrows, round both ends", async () => {
+    renderHome();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Previous title" }));
+    expect(activeSlide()).toBe("tt5");
+    fireEvent.click(screen.getByRole("button", { name: "Next title" }));
+    expect(activeSlide()).toBe("tt1");
+  });
+
+  it("turns with the D-pad from its actions, and lets Left out on the first title", async () => {
+    const { sendIntent } = renderHome();
+    await flush();
+    const turn = (name: string, intent: "left" | "right") => {
+      const button = screen.getByRole("button", { name });
+      act(() => button.focus());
+      let taken = false;
+      act(() => {
+        taken = sendIntent(intent);
+      });
+      expect(button).toHaveFocus();
+      return taken;
+    };
+    act(() => markNavigation());
+
+    expect(turn("Watch now", "left")).toBe(false);
+    expect(turn("Watch now", "right")).toBe(false);
+    expect(turn("Details", "right")).toBe(true);
+    expect(activeSlide()).toBe("tt2");
+    expect(turn("Watch now", "left")).toBe(true);
+    expect(activeSlide()).toBe("tt1");
+  });
+
   it("steps on horizontal swipe across the hero", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     renderHome();

@@ -6,6 +6,8 @@ import {
   MARQUEE_HERO_SLIDES,
   formatNavClock,
   heroDisplayFor,
+  heroPadStep,
+  heroSlides,
   heroMode,
   heroModeForFocus,
   heroRotatesInMode,
@@ -291,7 +293,7 @@ describe("Marquee hero mode, rotation and following focus", () => {
 
     const display = heroDisplayFor({
       mode: "following",
-      rotatingItem: meta(),
+      slide: { kind: "catalog", addon: "cinemeta", meta: meta() },
       target: { kind: "continue", entry },
       continueWatching: [entry],
       rows: [row],
@@ -316,7 +318,7 @@ describe("Marquee hero mode, rotation and following focus", () => {
     const portraitOnly = meta({ id: "tt9", background: null, posterShape: "poster" });
     const display = heroDisplayFor({
       mode: "following",
-      rotatingItem: null,
+      slide: null,
       target: { kind: "catalog", addon: "cinemeta", meta: portraitOnly },
       continueWatching: [],
       rows: [],
@@ -365,6 +367,89 @@ describe("Marquee hero mode, rotation and following focus", () => {
       kind: "resume",
       action: { type: "resume", video: { type: "series", id: "tmdb:1396:1:2" } },
     });
+  });
+});
+
+describe("what the window's hero turns through (#512)", () => {
+  const started = (id: string, overrides: Partial<ContinueEntry> = {}): ContinueEntry => {
+    const base = continueEntry(overrides);
+    return { ...base, title: { ...base.title, id, ...overrides.title } };
+  };
+  const featured = (...ids: string[]): Row => ({
+    addon: "cinemeta",
+    type: "series",
+    id: "top",
+    name: "Popular",
+    metas: ids.map((id) => meta({ id, type: "series" })),
+    offset: ids.length,
+    failure: null,
+    done: false,
+  });
+  const ids = (slides: ReturnType<typeof heroSlides>) =>
+    slides.map((slide) => (slide.kind === "continue" ? slide.entry.title.id : slide.meta.id));
+
+  it("opens on Continue watching while the Featured catalog is still being asked", () => {
+    const slides = heroSlides({ continueWatching: [started("a"), started("b")], featured: null });
+    expect(ids(slides)).toEqual(["a", "b"]);
+  });
+
+  it("goes on to the Featured catalog, and shows no Title twice", () => {
+    const slides = heroSlides({
+      continueWatching: ["a", "b", "c", "d"].map((id) => started(id)),
+      featured: featured("f1", "b", "f2", "f3", "f4", "f5", "f6"),
+    });
+    expect(ids(slides)).toEqual(["a", "b", "c", "f1", "f2", "f3", "f4"]);
+  });
+
+  it("leaves out an entry with no backdrop, and one already finished", () => {
+    const bare = started("bare");
+    const slides = heroSlides({
+      continueWatching: [
+        { ...bare, title: { ...bare.title, background: null } },
+        started("done", { watched: true }),
+        started("next", { watched: false, upNext: true, position: null }),
+      ],
+      featured: null,
+    });
+    expect(ids(slides)).toEqual(["next"]);
+  });
+
+  it("says where a Continue watching slide was left, before its facts are known", () => {
+    const entry = started("a");
+    const display = heroDisplayFor({
+      mode: "rotating",
+      slide: { kind: "continue", entry },
+      target: null,
+      continueWatching: [entry],
+      rows: [],
+    });
+    expect(display).toMatchObject({
+      mode: "rotating",
+      name: "The Last of Us",
+      backdrop: "https://images.test/tlou-bg.jpg",
+      meta: { runtime: wideCardNote(entry) },
+    });
+  });
+});
+
+describe("the D-pad on the hero's two actions (#512)", () => {
+  const step = (control: "watch" | "details", intent: "left" | "right" | "up", index: number) =>
+    heroPadStep({ control, intent, index, count: 3 });
+
+  it("turns back from Watch now and on from Details", () => {
+    expect(step("watch", "left", 2)).toBe(1);
+    expect(step("details", "right", 0)).toBe(1);
+  });
+
+  it("leaves the first title's Left to the rail, and stops on the last", () => {
+    expect(step("watch", "left", 0)).toBeNull();
+    expect(step("details", "right", 2)).toBeNull();
+  });
+
+  it("leaves the moves between the two actions, and Up, alone", () => {
+    expect(step("watch", "right", 1)).toBeNull();
+    expect(step("details", "left", 1)).toBeNull();
+    expect(step("watch", "up", 1)).toBeNull();
   });
 });
 

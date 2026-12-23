@@ -23,20 +23,24 @@ import {
 import { explain } from "../../core/errors";
 import { addonLabel, featuredRow } from "../../core/home";
 import {
-  MARQUEE_HERO_SLIDES,
   continueRowHeroTarget,
   heroDisplayFor,
   heroMode,
+  heroPadStep,
   heroRotatesInMode,
+  heroSlideTitle,
+  heroSlides,
   heroTransitionOnFocus,
   heroWatchIntent,
   homeRowRegionId,
   homeUsesPageLayout,
   marqueeHomeEmptyState,
+  resumeAction,
   shouldReturnToRotatingHero,
   topHomeRowId,
   wideCardNote,
   type HeroFocusTarget,
+  type HeroSlideItem,
   type MarqueeHeroMode,
 } from "../../core/homeHero";
 import {
@@ -63,6 +67,7 @@ import type { LookHintTarget } from "../../core/lookHint";
 import { offersSeeAll } from "../../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
 import { watchedFilmKeysOf } from "../../core/title";
+import type { ContinueEntry } from "../../core/wire";
 import { useInputModality } from "../../core/react/useInputModality";
 import { Button } from "../../kit/Button";
 import { CardCaption } from "../../kit/CardCaption";
@@ -93,10 +98,22 @@ import {
   rowOpacity,
 } from "./frame";
 
+const NO_ENTRIES: ContinueEntry[] = [];
+
+/** What Watch now resumes, or null when the slide's Title has to be opened. */
+function resumeOf(slide: HeroSlideItem, continueWatching: readonly ContinueEntry[]) {
+  if (slide.kind === "continue") {
+    return resumeAction(slide.entry);
+  }
+  const intent = heroWatchIntent(slide.meta, slide.addon, continueWatching);
+  return intent.kind === "resume" ? intent.action : null;
+}
+
 /**
  * Marquee Home (`01.jpg`–`03.jpg`, `docs/design-system.md` §8):
- * - Rotating Featured hero with Watch now + Details + HeroTicks, transitioning
- *   to Following focus when focus moves into Continue watching or Catalog rows.
+ * - Rotating hero, Continue watching first and then Featured (#512), with Watch
+ *   now + Details + HeroTicks, transitioning to Following focus when focus moves
+ *   into Continue watching or Catalog rows.
  * - Continue watching WideCards with Title wordmark (`logo`) and UP NEXT.
  * - Catalog Poster rows, plus Host empty and error states.
  */
@@ -118,6 +135,7 @@ export function MarqueeHome() {
   const shiftAnim = useRef<{ stop: () => void } | null>(null);
   const rowsShiftMv = useMotionValue(1);
   const watchNowButton = useRef<HTMLButtonElement | null>(null);
+  const detailsButton = useRef<HTMLButtonElement | null>(null);
   const focusedAtLaunch = useRef(false);
   const pendingHeroFocus = useRef(false);
   const drag = useRef<FeatureDrag>(FEATURE_DRAG_IDLE);
@@ -165,20 +183,21 @@ export function MarqueeHome() {
   }, [home, catalogFingerprint, featuredKey]);
 
   const featured = featuredRow(snapshot, visibleRows);
-  const featuredMetas = useMemo(
-    () => (featured?.metas ?? []).slice(0, MARQUEE_HERO_SLIDES),
-    [featured],
-  );
   const featuredDeclared =
     featuredKey !== null && catalogs.some((catalog) => catalogKey(catalog) === featuredKey);
+  const continueWatching = snapshot?.continueWatching ?? NO_ENTRIES;
+  const slides = useMemo(
+    () => (featuredDeclared ? heroSlides({ continueWatching, featured }) : []),
+    [continueWatching, featured, featuredDeclared],
+  );
   const heroPending = featuredKey !== null && featuredDeclared && !answered.has(featuredKey);
-  const hasFeatured = featuredMetas.length > 0;
-  const hasHeroStage = hasFeatured || heroPending || snapshot === null;
+  const hasSlides = slides.length > 0;
+  const hasHeroStage = hasSlides || heroPending || snapshot === null;
 
-  const activeIndex = clampItem(programme.index, featuredMetas.length);
-  const rotatingItem = featuredMetas[activeIndex] ?? null;
-  const currentHeroMode = heroMode(modality, hasFeatured, focusTarget);
-  const rotating = heroRotatesInMode(featuredMetas.length, currentHeroMode, programme.held);
+  const activeIndex = clampItem(programme.index, slides.length);
+  const slide = slides[activeIndex] ?? null;
+  const currentHeroMode = heroMode(modality, hasSlides, focusTarget);
+  const rotating = heroRotatesInMode(slides.length, currentHeroMode, programme.held);
   const progress = featureProgress(programme);
 
   const prevLayoutRef = useRef<{ page: boolean; heroMode: MarqueeHeroMode }>({
@@ -186,24 +205,38 @@ export function MarqueeHome() {
     heroMode: currentHeroMode,
   });
 
-  const continueWatching = snapshot?.continueWatching ?? [];
   const hasContinue = continueWatching.length > 0;
   const empty = marqueeHomeEmptyState(snapshot, catalogs.length);
 
-  // Reset the rotating programme when the Featured catalog itself changes.
+  // The programme starts over when the Featured catalog or what the hero opens on
+  // changes, and not when the Featured titles join Continue watching's.
+  const opensOn = slides[0] ? heroSlideTitle(slides[0]) : null;
   useEffect(() => {
     setProgramme(FEATURE_START);
-  }, [featuredKey, featuredMetas[0]?.id]);
+  }, [featuredKey, opensOn?.type, opensOn?.id]);
 
   useEffect(() => {
     if (!rotating) {
       return;
     }
     const timer = window.setInterval(() => {
-      setProgramme((current) => featureElapse(current, featuredMetas.length, FEATURE_CLOCK_MS));
+      setProgramme((current) => featureElapse(current, slides.length, FEATURE_CLOCK_MS));
     }, FEATURE_CLOCK_MS);
     return () => window.clearInterval(timer);
-  }, [rotating, featuredMetas.length]);
+  }, [rotating, slides.length]);
+
+  const jumpTo = useCallback(
+    (index: number) => {
+      setProgramme((current) => featureJump(current, slides.length, index));
+    },
+    [slides.length],
+  );
+
+  const step = (direction: -1 | 1) =>
+    setProgramme((current) => featureStepThrough(current, slides.length, direction));
+
+  const openSlide = (shown: HeroSlideItem) =>
+    shown.kind === "continue" ? openEntry(shown.entry) : openTitle(shown.addon, shown.meta);
 
   // Pressing Up from this row returns focus to the rotating hero's Watch now.
   const firstFocusableRowId = topHomeRowId({ continueWatching, rows: visibleRows });
@@ -214,6 +247,24 @@ export function MarqueeHome() {
       const activeRegion =
         active instanceof HTMLElement ? active.closest("[data-region]") : null;
       const activeRowId = activeRegion?.getAttribute("data-region") ?? null;
+      if (currentHeroMode === "rotating") {
+        const control =
+          active === null
+            ? null
+            : active === watchNowButton.current
+              ? "watch"
+              : active === detailsButton.current
+                ? "details"
+                : null;
+        const next =
+          control && heroPadStep({ control, intent, index: activeIndex, count: slides.length });
+        if (next === null) {
+          return false;
+        }
+        markNavigation();
+        jumpTo(next);
+        return true;
+      }
       if (intent !== "up" || currentHeroMode !== "following") {
         return false;
       }
@@ -234,7 +285,7 @@ export function MarqueeHome() {
       return true;
     });
     return clear;
-  }, [continueWatching, currentHeroMode, firstFocusableRowId, setBaseIntentHandler, visibleRows]);
+  }, [activeIndex, currentHeroMode, firstFocusableRowId, jumpTo, setBaseIntentHandler, slides.length]);
 
   const attachRow = useCallback((id: string) => (node: HTMLElement | null) => {
     if (node) {
@@ -296,7 +347,7 @@ export function MarqueeHome() {
         active instanceof HTMLElement &&
         (active === card.element || card.element.contains(active)),
     );
-    const following = currentHeroMode === "following" || (hasFeatured && hasCardFocus);
+    const following = currentHeroMode === "following" || (hasSlides && hasCardFocus);
     const prevHomeScrollTop = homeScrollTopRef.current;
     const seeded = navigationScrollTopFromPage({
       hasHeroStage,
@@ -328,7 +379,7 @@ export function MarqueeHome() {
       setFocusedRowId(card.rowId);
       setFocusTarget(card.heroTarget);
     }
-  }, [calm, currentHeroMode, hasFeatured, hasHeroStage, isPageLayout, rowsShiftMv]);
+  }, [calm, currentHeroMode, hasSlides, hasHeroStage, isPageLayout, rowsShiftMv]);
 
   // A row that rises past where rows rest fades out before the rows viewport's
   // edge (#492). Opacity, not a mask: a mask over the scrolling port doubles the
@@ -402,7 +453,7 @@ export function MarqueeHome() {
     if (!pendingHeroFocus.current) {
       return;
     }
-    if (currentHeroMode !== "rotating" || !hasFeatured) {
+    if (currentHeroMode !== "rotating" || !hasSlides) {
       pendingHeroFocus.current = false;
       return;
     }
@@ -411,16 +462,16 @@ export function MarqueeHome() {
     }
     pendingHeroFocus.current = false;
     focusAndReveal(watchNowButton.current);
-  }, [currentHeroMode, hasFeatured]);
+  }, [currentHeroMode, hasSlides]);
 
   const hasContent =
     empty !== null ||
-    hasFeatured ||
+    hasSlides ||
     continueWatching.length > 0 ||
     visibleRows.some((row) => row.metas.length > 0 || row.failure !== null);
 
   useEffect(() => {
-    if (chosenDestination || focusedAtLaunch.current || !hasContent || heroPending) {
+    if (chosenDestination || focusedAtLaunch.current || !hasContent || (heroPending && !hasSlides)) {
       return;
     }
     const first =
@@ -434,18 +485,11 @@ export function MarqueeHome() {
 
   const display = heroDisplayFor({
     mode: currentHeroMode,
-    rotatingItem,
+    slide,
     target: focusTarget,
     continueWatching,
     rows: visibleRows,
   });
-
-  const jumpTo = useCallback(
-    (index: number) => {
-      setProgramme((current) => featureJump(current, featuredMetas.length, index));
-    },
-    [featuredMetas.length],
-  );
 
   const onHeroPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (currentHeroMode !== "rotating" || (event.pointerType === "mouse" && event.button !== 0)) {
@@ -479,9 +523,8 @@ export function MarqueeHome() {
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     }
-    if (ended.direction !== null && featuredMetas.length > 1) {
-      const direction = ended.direction;
-      setProgramme((current) => featureStepThrough(current, featuredMetas.length, direction));
+    if (ended.direction !== null && slides.length > 1) {
+      step(ended.direction);
     }
     setProgramme(featureRelease);
   };
@@ -589,7 +632,7 @@ export function MarqueeHome() {
           data-region="home-hero"
           data-kind="branch"
           data-label="Featured"
-          data-active-slide={rotatingItem?.id}
+          data-active-slide={slide ? heroSlideTitle(slide).id : undefined}
           onPointerDown={onHeroPointerDown}
           onPointerMove={onHeroPointerMove}
           onPointerUp={endHeroDrag}
@@ -606,7 +649,7 @@ export function MarqueeHome() {
             meta={display.meta}
             synopsis={display.synopsis}
             actions={
-              rotatingItem && featured ? (
+              slide ? (
                 <>
                   <Button
                     ref={watchNowButton}
@@ -621,21 +664,18 @@ export function MarqueeHome() {
                       );
                     }}
                     onClick={() => {
-                      const intent = heroWatchIntent(
-                        rotatingItem,
-                        featured.addon,
-                        continueWatching,
-                      );
-                      if (intent.kind === "resume") {
-                        void take(intent.action);
+                      const resume = resumeOf(slide, continueWatching);
+                      if (resume) {
+                        void take(resume);
                       } else {
-                        openTitle(intent.addon, intent.preview);
+                        openSlide(slide);
                       }
                     }}
                   >
                     Watch now
                   </Button>
                   <Button
+                    ref={detailsButton}
                     kind="secondary"
                     size="lg"
                     icon="info"
@@ -646,7 +686,7 @@ export function MarqueeHome() {
                         heroTransitionOnFocus(current, { kind: "hero-action" }),
                       );
                     }}
-                    onClick={() => openTitle(featured.addon, rotatingItem)}
+                    onClick={() => openSlide(slide)}
                   >
                     Details
                   </Button>
@@ -654,13 +694,17 @@ export function MarqueeHome() {
               ) : undefined
             }
             ticks={
-              featuredMetas.length > 1
+              slides.length > 1
                 ? {
-                    count: featuredMetas.length,
+                    count: slides.length,
                     active: activeIndex,
                     progress,
-                    labels: featuredMetas.map((item) => `Show ${item.name}`),
+                    labels: slides.map(
+                      (each) =>
+                        `Show ${each.kind === "continue" ? each.entry.title.name : each.meta.name}`,
+                    ),
                     onSelect: jumpTo,
+                    onStep: step,
                   }
                 : undefined
             }

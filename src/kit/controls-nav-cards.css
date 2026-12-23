@@ -1105,7 +1105,47 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
 }
 
 .mq-hero-ticks-slot .mq-hero-ticks {
+  position: relative;
   display: flex;
+}
+
+/* An arrow past each end of the ticks, which stay where they are without them. */
+.mq-hero-arrow {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + var(--mq-u) * 18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--mq-u) * 52);
+  height: calc(var(--mq-u) * 52);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mq-radius-full);
+  background: color-mix(in srgb, var(--mq-surface) 88%, transparent);
+  color: var(--mq-white);
+  box-shadow: var(--mq-shadow-sm);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.mq-hero-arrow[data-direction="start"] svg {
+  transform: scaleX(-1);
+}
+
+.mq-hero-arrow[data-direction="end"] {
+  right: auto;
+  left: calc(100% + var(--mq-u) * 18);
+}
+
+.mq-hero-arrow:hover {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+}
+
+/* The D-pad turns the hero from its actions and cannot reach an arrow. */
+html[data-input="navigation"] .mq-hero-arrow {
+  visibility: hidden;
 }
 
 @keyframes mq-hero-appear {

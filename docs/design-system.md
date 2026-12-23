@@ -351,7 +351,22 @@ the frame time of a row change in WebKitGTK; nor a painted gradient, which canno
 fade over art that changes. The focused row, its heading and its focused card are
 never faded. Moving the mouse or scrolling
 returns Home to the page layout while keeping the visible rows aligned without a
-jump. The **meta line** is the IMDb badge, the rating, then year, runtime and up
+jump.
+
+**What it turns through** *(#512)*: up to three **Continue watching** entries that
+have a backdrop and are not finished, then the first five of the Featured catalog,
+no Title twice. The Host holds the first ones itself, so the hero is up before any
+Addon answers; the Featured ones join at the end without moving it. On a Continue
+watching title the meta line also says what the card does (*S2 E3 · 31 min left*)
+and **Watch now** resumes it. With no Featured catalog there is no hero.
+
+**Turning it**: with the mouse, a tick, a drag, or the 52px round **arrows** past
+each end of the ticks, which go round and are hidden in navigation modality. With
+the D-pad, Left on **Watch now** goes back and Right on **Details** goes on, the
+focus staying on the action; Left on the first title goes to the nav rail, and
+Right on the last does nothing.
+
+The **meta line** is the IMDb badge, the rating, then year, runtime and up
 to three genres separated by dots.
 
 ### Cards
