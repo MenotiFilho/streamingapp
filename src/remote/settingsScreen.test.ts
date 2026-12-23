@@ -147,7 +147,7 @@ describe("the Preferences leaf's Actions", () => {
 
 describe("revoking a device", () => {
   test("is a question named for the device, carrying revoke_device", () => {
-    const level = revokeLevel(PHONE);
+    const level = revokeLevel(PHONE, PHONE.pairedAt);
 
     expect(level.id).toBe(`confirm-revoke-${PHONE.id}`);
     expect(level.name).toBe(`Revoke ${PHONE.name}?`);

@@ -99,6 +99,10 @@ otherwise.
 | Overline | 14 / 800, tracking 1.2–1.6 | group labels (TORRENTIO), EPISODE 3 |
 | Badge | 14 / 700, tracking 0.4 | stream marks, IMDb, UP NEXT |
 
+The window's five smallest text tokens (label-sm, caption, caption-sm, overline,
+badge) stop at **12px** however small the unit gets: under that they cannot be
+read on a 1366×768 monitor (#452).
+
 The phone's scale is in §11.
 
 ### Faces on disk
@@ -165,7 +169,8 @@ width instead**, never a fixed `1920u` or `1792u` reference frame:
 - **Rows and poster grids** fill the width between `--mq-margin-rail` and
   `--mq-margin-full`: horizontal rows reveal more cards as the window widens, and
   poster grids add columns (`posterGridColumns` in `src/core/marqueeLayout.ts`)
-  while cards keep their `u` dimensions.
+  while cards keep their `u` dimensions. The room a whole column does not fit goes
+  into the gaps, so the outer cards sit on both margins.
 - **Form and list containers** (Search bar, Library sign-in, Addons form and
   list, Settings panes, Pairing card, device rows, account card, facts) keep a
   readable measure (`880u` for single-column rows, forms and cards; `1060u` for
@@ -360,6 +365,12 @@ Addon answers; the Featured ones join at the end without moving it. On a Continu
 watching title the meta line also says what the card does (*S2 E3 · 31 min left*)
 and **Watch now** resumes it. With no Featured catalog there is no hero.
 
+**The synopsis** *(#445)*: an empty description, or one that is only a rank
+(*#11*, *No. 11*), is no synopsis and is never drawn. When the Title the rotating
+hero is on has none, the client asks the Host for that Title, once per session,
+and draws its description; never for a row's card. It fades in where it sits, so
+nothing else moves. The phone's hero has no synopsis, so the Remote asks nothing.
+
 **Turning it**: with the mouse, a tick, a drag, or the 52px round **arrows** past
 each end of the ticks, which go round and are hidden in navigation modality. With
 the D-pad, Left on **Watch now** goes back and Right on **Details** goes on, the
@@ -368,6 +379,19 @@ Right on the last does nothing.
 
 The **meta line** is the IMDb badge, the rating, then year, runtime and up
 to three genres separated by dots.
+
+### Title page
+
+*(#450)*
+
+- **Synopsis**: whole where the page has room, up to twelve lines, and four on a
+  series, whose episodes stay in view. A cut one is a stop between Back and the
+  actions, with the row focus. A, Enter or a click opens its whole text in a
+  panel over a dim, where Up and Down scroll; Back, Escape or a click beside it
+  closes it onto the synopsis. One that fits is only text.
+- **Actions**: on a series that was not started, the control names the episode it
+  opens (*Choose stream · S1E1*; *Find Streams · S1E1* on the Remote).
+- **Time left** is written one way everywhere: *31 min left*, *2 h 20 min left*.
 
 ### Cards
 
@@ -414,6 +438,14 @@ to three genres separated by dots.
   after the last keystroke, and at once on Enter, which also asks again whatever
   failed. A lone Latin letter or digit waits for Enter, and an emptied field
   returns to the opening state. Rows arrive without taking focus from the field.
+- **Search results** (#449, both clients): every card has the Title's name, on
+  one line, and its year under it, in the rows and in their grids. The first row
+  is **Best match**: up to ten Titles whose name matches the query (exact, then
+  start, then whole word, then part; then each source's own order; films before
+  series), each Title once, and it opens an Addon's copy before TMDB's. It waits
+  for every answer, or 1.5 s after the first. From then on its cards do not move
+  and later answers only add at the end. With no match by name there is no row.
+  In the window, Down from the field lands on its first card.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.
@@ -460,7 +492,8 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 - **List row** 880×76: an icon, a label, and either a value with a chevron or a
   switch.
 - **Addon row** 880×112: logo tile, name, what it serves, version, and the
-  switch. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
+  switch. The tile holds the manifest's `logo`, whole, or the puzzle piece where
+  there is none or it does not load; the phone's row does the same. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
   details, move up, move down and remove. In its moving state it is lavender with
   a drag handle and the hint *Up and down to move · OK to place*.
 - **Ranked row**: the position in a lavender disc, the language, and up, down and
@@ -628,7 +661,7 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
 | Role | Value |
 |---|---|
 | Minimum target | 44px |
-| Tab bar | 64px of items over a 34px home-indicator inset; six items of 65px, glyph 24, label 11/600–800 |
+| Tab bar | 64px of items over a 34px home-indicator inset; six items of 65px, glyph 24, label 11/600–800; a solid surface, so nothing under it is read through |
 | Now-playing strip | 64px, 8px from the edges, radius 16, glass; the Title's poster (36×54), name, time left, −10s and play/pause, and a lavender progress line on its bottom edge |
 | Large header | 28/800 name, 13 subtitle |
 | Level header | back, the name 17/800, a subtitle 12 |
@@ -672,7 +705,12 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   still, the description under it, and Settings and Addon rows of 60–76px. Addons
   has an **Edit** mode with remove (red minus) and drag handles.
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
-  cells, the Host's address and Pair.
+  cells, the Host's address and Pair. A code typed or pasted in full is sent by
+  itself, once; a refused one waits for an edit or a press on Pair, because
+  attempts are limited. A scanned code is filled in and waits for Pair
+  (ADR-0017 §3). A phone pairs under a name read off its browser and system
+  (*Chrome on Android*, else *Phone*). One the Host has disconnected says so
+  here until it pairs again; a first visit does not. *(#459.)*
 - **The TMDB key gate** follows the same quiet, single-panel form in both
   clients when the Host holds no key (on the Remote, after pairing; never while
   the first Snapshot is still pending): the mark, *Add your TMDB key*, a short
@@ -682,6 +720,10 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   nothing; window chrome (fullscreen, close) stays live on the desktop. All
   colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Remote devices** is a Settings leaf, not a seventh destination.
+- **A device row**, in both clients, says the name and, under it, *Paired 12 Nov
+  2026 · Last connected today* (*yesterday*, or a date). A device that has not
+  connected shows no second half. The revoke confirmation keeps the name in its
+  title and repeats that line before the consequence. *(#459.)*
 - **The Pairing card** carries a QR code of the page's address, dark on a white
   tile in both clients: the one light surface, because cameras need it.
 

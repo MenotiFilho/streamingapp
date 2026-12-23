@@ -63,7 +63,7 @@
   position: absolute;
   top: calc(var(--mq-u) * 6);
   right: calc(var(--mq-u) * 8);
-  font-size: calc(var(--mq-u) * 14);
+  font-size: var(--mq-text-overline);
   line-height: 1;
   opacity: 0.72;
 }

@@ -493,10 +493,15 @@ impl Store for InMemoryStore {
             .devices
             .lock()
             .expect("the in-memory store is not poisoned");
-        // One row per device, in paired order: a device paired again — which is
-        // a device that paired a second time — keeps its place.
-        held.retain(|existing| existing.id() != device.id());
-        held.push(device.clone());
+        // One row per device, in paired order: a device written again keeps its
+        // place.
+        match held
+            .iter_mut()
+            .find(|existing| existing.id() == device.id())
+        {
+            Some(existing) => *existing = device.clone(),
+            None => held.push(device.clone()),
+        }
         Ok(())
     }
 

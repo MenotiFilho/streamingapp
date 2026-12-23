@@ -5,6 +5,9 @@
  */
 export const TOKEN_KEY = "streamingapp.device.token";
 
+/** Kept from a disconnection to the next pairing. */
+const DISCONNECTED_KEY = "streamingapp.device.disconnected";
+
 /**
  * Where a paired Device's token lives between visits.
  *
@@ -18,7 +21,9 @@ export type TokenStore = {
   /** Keep a token a pairing just issued. */
   write(token: string): void;
   /** Forget the token: the Host no longer knows this device. */
-  clear(): void;
+  disconnect(): void;
+  /** Whether that happened and the device has not paired since. */
+  disconnected(): boolean;
 };
 
 /** The three storage calls a token store needs; `localStorage` has them. */
@@ -33,6 +38,8 @@ export type TokenStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
  * that lasts until the tab closes; neither is an error the person must fix.
  */
 export function storageTokenStore(storage: TokenStorage): TokenStore {
+  // Also held here, for the visit, where the storage refuses.
+  let disconnected = false;
   return {
     read() {
       try {
@@ -42,17 +49,28 @@ export function storageTokenStore(storage: TokenStorage): TokenStore {
       }
     },
     write(token) {
+      disconnected = false;
       try {
+        storage.removeItem(DISCONNECTED_KEY);
         storage.setItem(TOKEN_KEY, token);
       } catch {
         // The pairing lasts for this visit.
       }
     },
-    clear() {
+    disconnect() {
+      disconnected = true;
       try {
         storage.removeItem(TOKEN_KEY);
+        storage.setItem(DISCONNECTED_KEY, "1");
       } catch {
-        // There was nothing this page could have kept.
+        // Remembered for this visit only.
+      }
+    },
+    disconnected() {
+      try {
+        return disconnected || storage.getItem(DISCONNECTED_KEY) !== null;
+      } catch {
+        return disconnected;
       }
     },
   };

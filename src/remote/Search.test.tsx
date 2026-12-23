@@ -582,4 +582,35 @@ describe("Search on Remote", () => {
       { type: "search", query: "Matrix", kind: "movie", page: 1 },
     ]);
   });
+
+  test("Best match shows a Title once, and survives a Title and Back", async () => {
+    const pushes: NewLevel<RemotePayload>[] = [];
+    const host = new FakeHost(WITH_KEY, (action: Action): Response => {
+      if (action.type === "search_catalogs") {
+        return {
+          snapshots: [],
+          answer: {
+            catalogs: [
+              catalogRow([hit("tt1", "Matrix")]),
+              { ...catalogRow([hit("tt1", "Matrix")]), addon: "other" },
+            ],
+          },
+        };
+      }
+      return { snapshots: [], answer: null };
+    });
+    render(<Room link={doorOf(host)} pushes={pushes} />);
+
+    await submitQuery("Matrix");
+    const row = await screen.findByTestId("search-row-best-match");
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+
+    fireEvent.click(within(row).getByTestId("best-match-card-movie:tt1"));
+    fireEvent.click(screen.getByRole("button", { name: "Back from Title" }));
+
+    expect(
+      within(screen.getByTestId("search-row-best-match")).getByTestId("best-match-card-movie:tt1"),
+    ).toBeInTheDocument();
+    expect(host.asked("search_catalogs")).toHaveLength(1);
+  });
 });

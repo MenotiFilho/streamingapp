@@ -12,8 +12,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use host_core::{
-    Action, ActionError, AddonProvider, DeviceSummary, DeviceToken, FetchError, Fetcher,
-    FixtureClock, FixtureFetcher, FixturePlayer, Host, HostDoor, InMemorySecretStore,
+    Action, ActionError, AddonProvider, Clock, DeviceId, DeviceSummary, DeviceToken, FetchError,
+    Fetcher, FixtureClock, FixtureFetcher, FixturePlayer, Host, HostDoor, InMemorySecretStore,
     InMemoryStore, Response, RevisionSink, Snapshot, WIRE_VERSION,
 };
 use host_wire::{Broadcast, Server, Surface, QUESTION_QUEUE, QUESTION_WORKERS};
@@ -88,6 +88,12 @@ impl Surface for Fixture {
 
     fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.door.device(token)
+    }
+
+    fn connected(&self, device: &DeviceId) {
+        if let Some(snapshot) = self.door.connected(device) {
+            self.broadcast.publish(&snapshot);
+        }
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -1009,6 +1015,30 @@ fn a_client_that_reconnects_is_told_the_state_as_it_stands() {
 }
 
 #[test]
+fn a_connection_is_stamped_once_when_it_is_accepted_as_a_device() {
+    let (fixture, server) = server();
+    let mut first = Client::connect(&server);
+    first.hello(None);
+    let (device, token) = pair(&mut first, &fixture, "Phone");
+    let last = |fixture: &Fixture| fixture.snapshot().devices[0].last_connected_at;
+    let paired_at = fixture.clock.now_millis();
+    // A command answered after the pairing: the connection has been taken.
+    first.command(2, json!({ "type": "set_autoplay", "autoplay": false }));
+    assert_eq!(last(&fixture), Some(paired_at), "pairing is a connection");
+    assert_eq!(fixture.snapshot().devices[0].id, device.id);
+
+    let later = fixture.clock.tick(60_000);
+    // Neither a message nor a greeting on the same connection is a new one.
+    first.hello(Some(&token));
+    first.command(3, json!({ "type": "set_autoplay", "autoplay": true }));
+    assert_eq!(last(&fixture), Some(paired_at));
+
+    let mut returned = Client::connect(&server);
+    returned.hello(Some(&token));
+    returned.snapshot_where(|snapshot| snapshot["devices"][0]["lastConnectedAt"] == json!(later));
+}
+
+#[test]
 fn revoking_one_device_cuts_it_off_and_leaves_the_other_working() {
     let (fixture, server) = server();
     let mut phone = Client::connect(&server);
@@ -1795,6 +1825,14 @@ impl Saturated {
         }
     }
 
+    /// What a greeting that changes who the connection is brings: the state,
+    /// then the Snapshot that says this Device just connected.
+    fn assert_caught_up_and_stamped(&mut self) {
+        for _ in 0..2 {
+            assert!(self.client.next().get("snapshot").is_some());
+        }
+    }
+
     /// Everything the Host still says before it hangs up, which must be that
     /// the device is not paired and nothing that answers a question.
     fn assert_cut_off_unanswered(&mut self) {
@@ -1854,7 +1892,7 @@ fn a_greeting_that_unpairs_drops_the_queued_questions_and_the_replies_owed() {
     // owed to it when it comes back.
     let token = saturated.token.clone();
     saturated.greet(Some(&token));
-    assert!(saturated.client.next().get("snapshot").is_some());
+    saturated.assert_caught_up_and_stamped();
     assert!(saturated.client.quiet(Duration::from_millis(500)));
 }
 
@@ -1874,7 +1912,7 @@ fn a_greeting_as_another_device_is_not_owed_the_first_devices_answers() {
 
     let welcome = saturated.greet(Some(&other_token));
     assert_eq!(welcome["welcome"]["device"]["name"], "Tablet");
-    assert!(saturated.client.next().get("snapshot").is_some());
+    saturated.assert_caught_up_and_stamped();
 
     saturated.release_workers();
     saturated.assert_the_queued_question_never_ran();

@@ -162,6 +162,33 @@ fn adding_an_addon_from_its_manifest_url_publishes_what_it_offers() {
 }
 
 #[test]
+fn an_addons_logo_is_published_and_one_without_has_no_field() {
+    const MARKED: &str = "https://marked.example.com/manifest.json";
+    let marked = r#"{"id":"org.example.marked","name":"Marked","version":"1.0.0",
+        "logo":"https://marked.example.com/logo.png",
+        "resources":["stream"],"types":["movie"],"catalogs":[]}"#;
+    let mut host = host_over(
+        Arc::new(InMemoryStore::new()),
+        FixtureFetcher::new().serving(MARKED, marked).serving(
+            STREMBOXD,
+            STREMBOXD_MANIFEST.replace("\"logo\"", "\"unused\""),
+        ),
+    );
+
+    added(&mut host, MARKED);
+    let published = added(&mut host, STREMBOXD);
+
+    let wire = serde_json::to_value(&published[0]).expect("a Snapshot serialises");
+    assert_eq!(
+        wire["addons"][0]["logo"],
+        "https://marked.example.com/logo.png"
+    );
+    assert!(wire["addons"][1].get("logo").is_none());
+    let read: Snapshot = serde_json::from_value(wire).expect("and reads back");
+    assert_eq!(read.addons, published[0].addons);
+}
+
+#[test]
 fn an_addon_that_knows_more_than_this_host_does_still_works() {
     let (mut host, _store, _fetcher) = host_with_recorded_addons();
 

@@ -157,7 +157,7 @@ pub struct InvalidAddonId {
 ///
 /// Only what the Host needs to show and to ask for later: who the Addon is, and
 /// what it says it offers. Fields the protocol allows but this Host has no use for
-/// yet — `description`, `logo`, `background`, `addonCatalogs`, the SDK's cache
+/// yet — `description`, `background`, `addonCatalogs`, the SDK's cache
 /// hints — are ignored rather than refused, so an Addon that knows more than this
 /// Host does still works.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +171,10 @@ pub struct Manifest {
     pub catalogs: Vec<Catalog>,
     pub id_prefixes: Vec<String>,
     pub behavior_hints: BehaviorHints,
+    /// The picture the Addon is drawn with, where it names a web address for one.
+    /// Absent in manifests stored before the Host read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
 }
 
 /// One resource an Addon provides, and how far it reaches.
@@ -367,6 +371,20 @@ impl Addon {
         &self.manifest_url
     }
 
+    /// The logo as clients may see it: none where its address repeats a part of
+    /// the manifest URL, which is a credential by presumption (ADR-0009).
+    pub fn public_logo(&self) -> Option<&str> {
+        let logo = self.manifest.logo.as_deref()?;
+        let url = Url::parse(&self.manifest_url.0).ok()?;
+        let folders = url.path().rsplit('/').skip(1);
+        let query = url.query().unwrap_or_default().split(['&', '=']);
+        // Under four characters it is a `v1`, not a key.
+        let repeats = folders
+            .chain(query)
+            .any(|part| part.len() >= 4 && logo.contains(part));
+        (!repeats).then_some(logo)
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
@@ -443,6 +461,7 @@ impl Manifest {
                 Some(value) => string_array(value, "idPrefixes")?,
             },
             behavior_hints: behavior_hints(object)?,
+            logo: logo(object),
         })
     }
 
@@ -599,6 +618,18 @@ fn required_string(object: &Map<String, Value>, path: &str) -> Result<String, Ma
         });
     }
     Ok(text)
+}
+
+/// The `logo`, or nothing: a picture is for show, so one the Host will not hold
+/// never refuses the Addon.
+fn logo(object: &Map<String, Value>) -> Option<String> {
+    let text = object.get("logo")?.as_str()?;
+    if text.len() > MAX_STRING_LEN {
+        return None;
+    }
+    let url = Url::parse(text).ok()?;
+    let web = matches!(url.scheme(), "http" | "https") && url.host_str().is_some();
+    web.then(|| text.to_owned())
 }
 
 /// A field that may be absent, or `null` for absent.
@@ -935,6 +966,82 @@ mod tests {
         assert_eq!(manifest.id_prefixes, vec!["tt"]);
         assert!(manifest.behavior_hints.configurable);
         assert!(!manifest.behavior_hints.configuration_required);
+    }
+
+    /// A minimal manifest carrying this `logo`.
+    fn with_logo(logo: serde_json::Value) -> String {
+        let mut manifest: serde_json::Value = serde_json::from_str(&minimal()).unwrap();
+        manifest["logo"] = logo;
+        manifest.to_string()
+    }
+
+    #[test]
+    fn a_logo_that_is_a_web_address_is_read() {
+        for logo in [
+            "https://example.com/logo.png",
+            "http://example.com/logo.png",
+        ] {
+            assert_eq!(parsed(&with_logo(logo.into())).logo.as_deref(), Some(logo));
+        }
+    }
+
+    #[test]
+    fn a_logo_that_repeats_a_part_of_the_manifest_url_is_not_published() {
+        let addon = |url: &str, logo: &str| {
+            Addon::new(
+                ManifestUrl::parse(url).unwrap(),
+                parsed(&with_logo(logo.into())),
+            )
+        };
+        let configured = "https://example.com/k3y-abc/manifest.json?token=s3cret-1";
+        for logo in [
+            "https://example.com/k3y-abc/logo.png",
+            "https://cdn.example.com/logo.png?for=k3y-abc",
+            "https://example.com/logo.png?token=s3cret-1",
+        ] {
+            assert_eq!(addon(configured, logo).public_logo(), None, "{logo}");
+        }
+
+        let open = "https://example.com/logo.png";
+        assert_eq!(addon(configured, open).public_logo(), Some(open));
+        assert_eq!(
+            addon("https://example.com/v1/manifest.json", open).public_logo(),
+            Some(open)
+        );
+    }
+
+    #[test]
+    fn a_logo_the_host_will_not_hold_is_no_logo() {
+        for logo in [
+            serde_json::json!(["not", "a", "string"]),
+            serde_json::json!(""),
+            serde_json::json!("https://"),
+            serde_json::json!("/logo.png"),
+            serde_json::json!("data:image/png;base64,AAAA"),
+            serde_json::json!("file:///logo.png"),
+            serde_json::json!(format!(
+                "https://example.com/{}",
+                "a".repeat(MAX_STRING_LEN)
+            )),
+        ] {
+            let body = with_logo(logo);
+
+            assert_eq!(parsed(&body).logo, None, "in {body}");
+        }
+    }
+
+    #[test]
+    fn a_stored_manifest_keeps_its_logo_and_one_without_still_reads() {
+        let kept = parsed(&with_logo("https://example.com/logo.png".into()));
+        let stored = serde_json::to_string(&kept).unwrap();
+        assert_eq!(serde_json::from_str::<Manifest>(&stored).unwrap(), kept);
+
+        let stored = serde_json::to_string(&parsed(&minimal())).unwrap();
+        assert!(!stored.contains("logo"));
+        assert_eq!(
+            serde_json::from_str::<Manifest>(&stored).unwrap().logo,
+            None
+        );
     }
 
     #[test]

@@ -1,8 +1,10 @@
 import { actionKey, repeats } from "./actionKey";
 import { withoutToken, type ActionOutcome } from "./answers";
+import { BestMatchStore } from "./bestMatchStore";
 import { CatalogSearchStore } from "./catalogSearch";
 import { asActionError, type ActionError } from "./errors";
 import { FeedStore } from "./feedStore";
+import { HeroSynopsisStore } from "./heroSynopsis";
 import { HomeStore } from "./homeStore";
 import { searchFeedKey, searchReads, SEARCH_KINDS } from "./search";
 import { SearchTyping } from "./searchTyping";
@@ -90,6 +92,9 @@ export class Session {
    */
   readonly home: HomeStore;
 
+  /** The hero's asked-for synopses, so no Title is asked twice (#445). */
+  readonly heroSynopses: HeroSynopsisStore;
+
   /**
    * Discover's and Search's feeds belong to the Session, like Home's rows: a
    * pushed Title or grid unmounts those screens on the Remote, and the return
@@ -110,12 +115,15 @@ export class Session {
   readonly searchCatalogs: CatalogSearchStore;
   /** How many cards each Search row draws, kept for Back. */
   readonly searchShown: ShownStore;
+  /** Each query's *Best match* cards, kept for Back. */
+  readonly searchBest = new BestMatchStore();
 
   constructor(
     private readonly link: HostLink,
     private readonly now: () => number = () => performance.now(),
   ) {
     this.home = new HomeStore(this.ask);
+    this.heroSynopses = new HeroSynopsisStore(this.ask);
     this.feeds = new FeedStore(this.ask);
     this.discoverGenre = new Selection<string | null>(null);
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
@@ -139,6 +147,7 @@ export class Session {
       }
       this.searched.delete(old);
       this.searchCatalogs.forget(old);
+      this.searchBest.forget(old);
       for (const { kind } of SEARCH_KINDS) {
         this.feeds.forget(searchFeedKey(old, kind));
       }

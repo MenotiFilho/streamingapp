@@ -122,17 +122,88 @@
   margin-top: calc(var(--mq-u) * 20);
 }
 
+.mq-title-synopsis-box {
+  position: relative;
+  max-width: calc(var(--mq-u) * 760);
+  margin-top: calc(var(--mq-u) * 14);
+}
+
+/* As many lines as the page has room for over the actions; a series keeps its
+ * episodes in view too. */
 .mq-title-synopsis {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  max-width: calc(var(--mq-u) * 760);
-  margin: calc(var(--mq-u) * 14) 0 0;
+  -webkit-line-clamp: 12;
+  margin: 0;
   color: var(--mq-text-muted);
   font-size: var(--mq-text-body);
   font-weight: var(--mq-weight-medium);
   line-height: var(--mq-leading-body);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-synopsis {
+  -webkit-line-clamp: 4;
+}
+
+/* The stop over a cut synopsis: a click or a press reads it whole. */
+.mq-title-synopsis-more {
+  position: absolute;
+  inset: calc(var(--mq-u) * -8) calc(var(--mq-u) * -12);
+  border: 0;
+  border-radius: var(--mq-radius-20);
+  background: transparent;
+  cursor: pointer;
+}
+
+.mq-level-shell[data-level-id="synopsis-panel"] {
+  overflow: hidden;
+  background: transparent;
+}
+
+.mq-synopsis-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mq-scrim-dim);
+  font-family: var(--mq-font);
+}
+
+.mq-synopsis-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 20);
+  width: calc(var(--mq-u) * 960);
+  max-height: 80%;
+  padding: calc(var(--mq-u) * 39);
+  border: calc(var(--mq-u) * 1) solid var(--mq-panel-border);
+  border-radius: var(--mq-radius-28);
+  background: var(--mq-surface);
+  color: var(--mq-text);
+}
+
+.mq-synopsis-heading {
+  margin: 0;
+  font-size: var(--mq-text-heading);
+  font-weight: var(--mq-weight-extrabold);
+}
+
+.mq-synopsis-text {
+  overflow-y: auto;
+  /* A bar would cut the focus ring; the last line, cut, says there is more. */
+  scrollbar-width: none;
+  min-height: 0;
+  padding: calc(var(--mq-u) * 12);
+  border-radius: var(--mq-radius-20);
+  color: var(--mq-text-muted);
+  font-size: var(--mq-text-body);
+  font-weight: var(--mq-weight-medium);
+  line-height: var(--mq-leading-body);
+  white-space: pre-line;
 }
 
 .mq-title-attribution {

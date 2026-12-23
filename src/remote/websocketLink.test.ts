@@ -18,6 +18,8 @@ import {
 import { LIVENESS } from "./liveness";
 import { WebSocketLink } from "./websocketLink";
 
+const DISCONNECTED = "This device was disconnected by the Host. Pair it again to use it.";
+
 /** An Action the fake Host answers. */
 const ACCEPTED: Action = { type: "preview", at: 12 };
 /** An Action the fake Host refuses. */
@@ -89,6 +91,37 @@ describe("the Remote's link: pairing", () => {
 
       expect(host.helloToken()).toBe(ISSUED_TOKEN);
       expect(link.state()).toEqual({ kind: "ready", device: PHONE });
+    } finally {
+      release();
+    }
+  });
+
+  test("a token the Host refuses says the Host disconnected the phone, until it pairs again", async () => {
+    // Revoked while away: the token is presented and names no Device.
+    const { host, link, release } = fakeLink({}, ISSUED_TOKEN);
+    try {
+      await host.connect();
+      expect(link.state()).toEqual({ kind: "unpaired", notice: DISCONNECTED });
+
+      // A later socket greets with no token, and is still not a first visit.
+      host.drop();
+      host.flush();
+      await host.connect();
+      expect(link.state()).toEqual({ kind: "unpaired", notice: DISCONNECTED });
+
+      await link.dispatch({ type: "pair_device", code: PAIRING_CODE, name: "Phone" });
+      expect(link.state().kind).toBe("ready");
+    } finally {
+      release();
+    }
+  });
+
+  test("a first visit says nothing of a disconnection", async () => {
+    const { host, link, release } = fakeLink();
+    try {
+      await host.connect();
+
+      expect(link.state()).not.toEqual({ kind: "unpaired", notice: DISCONNECTED });
     } finally {
       release();
     }
@@ -276,12 +309,11 @@ describe("the Remote's link: staying connected", () => {
       // more, and it says so before it hangs up.
       await host.revoke();
 
-      const state = link.state();
-      expect(state.kind).toBe("unpaired");
-      if (state.kind === "unpaired") {
-        expect(state.notice.length).toBeGreaterThan(0);
-      }
+      expect(link.state()).toEqual({ kind: "unpaired", notice: DISCONNECTED });
       expect(tokens.held()).toBeNull();
+      host.flush();
+      await host.connect();
+      expect(link.state()).toEqual({ kind: "unpaired", notice: DISCONNECTED });
     } finally {
       release();
     }

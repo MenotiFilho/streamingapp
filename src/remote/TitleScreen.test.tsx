@@ -737,3 +737,13 @@ describe("Answered Title view at hand scale", () => {
     await waitFor(() => expect(main).toBeEnabled());
   });
 });
+
+test("an unstarted series names the episode its control opens (#450)", () => {
+  render(<Harness host={new FakeHost(SNAPSHOT, answering(SERIES))} initialTitle={SERIES} />);
+
+  const choose = screen.getByTestId("title-choose-stream");
+  expect(choose).toHaveTextContent(`${FIND_STREAMS} · S1E1`);
+
+  fireEvent.click(screen.getByTestId("season-2"));
+  expect(choose).toHaveTextContent(`${FIND_STREAMS} · S2E1`);
+});

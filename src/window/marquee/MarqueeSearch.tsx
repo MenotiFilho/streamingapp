@@ -18,14 +18,18 @@ import {
   searchPromptCopy,
   searchTmdbRowNote,
 } from "../../core/marqueeSearch";
+import { useBestMatch } from "../../core/react/useBestMatch";
 import { useSearchTyping } from "../../core/react/useSearchTyping";
 import { offersSeeAll } from "../../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../../core/rowMore";
 import { searchFeedKey, type SearchKind } from "../../core/search";
 import { searchShownKey } from "../../core/shownStore";
+import { yearOf } from "../../core/homeProgramme";
 import { watchedFilmKeysOf } from "../../core/title";
 import type { CatalogRow, MetaPreview } from "../../core/wire";
+import type { BestCard } from "../../core/bestMatch";
 import { AddonNotice } from "../../kit/AddonNotice";
+import { CardCaption } from "../../kit/CardCaption";
 import { EmptyState } from "../../kit/EmptyState";
 import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
@@ -73,6 +77,7 @@ export function MarqueeSearch() {
   );
 
   const { draft, query: committed } = view;
+  const best = useBestMatch(session, snapshot, committed, !preview);
 
   useEffect(() => {
     if (snapshot === null || committed === null) {
@@ -150,6 +155,17 @@ export function MarqueeSearch() {
               </div>
             ) : (
               <>
+                {best.length > 0 ? (
+                  <BestMatchRow
+                    cards={best}
+                    watchedFilmKeys={watchedFilmKeys}
+                    look={look}
+                    onOpen={({ addon, meta }) =>
+                      addon === null ? void openDiscoveredTitle(meta) : openTitle(addon, meta)
+                    }
+                  />
+                ) : null}
+
                 <div data-testid="search-catalogs">
                   {catalogLoading && !catalogRows ? (
                     <p
@@ -239,6 +255,53 @@ export function MarqueeSearch() {
   );
 }
 
+/** The Titles that match by name, one card each, over every source's own row. */
+function BestMatchRow({
+  cards,
+  watchedFilmKeys,
+  look,
+  onOpen,
+}: {
+  cards: readonly BestCard[];
+  watchedFilmKeys: ReadonlySet<string>;
+  look: ReturnType<typeof useLookHints>;
+  onOpen: (open: BestCard["open"]) => void;
+}) {
+  return (
+    <section
+      className="mq-search-row"
+      data-testid="search-row-best-match"
+      data-region="search-row:best-match"
+      data-kind="row"
+      data-label="Best match"
+    >
+      <div className="mq-search-row-head">
+        <RowHeader title="Best match" />
+      </div>
+      <Carousel as="ul" className="mq-browse-track mq-browse-track--poster">
+        {cards.map(({ key, meta, open }) => (
+          <li key={key} className="mq-browse-track-item">
+            <Poster
+              {...lookHintHandlers(look, {
+                addon: open.addon,
+                type: open.meta.type,
+                id: open.meta.id,
+              })}
+              className="mq-browse-card"
+              data-testid={`best-match-card-${key}`}
+              name={meta.name}
+              poster={meta.poster}
+              watched={watchedFilmKeys.has(`${open.meta.type}:${open.meta.id}`)}
+              onClick={() => onOpen(open)}
+            />
+            <CardCaption title={meta.name} note={yearOf(meta)} />
+          </li>
+        ))}
+      </Carousel>
+    </section>
+  );
+}
+
 /** One Addon's Catalog row of a search: it has the one page, shown twenty at a time. */
 function CatalogSearchRow({
   row,
@@ -319,6 +382,7 @@ function CatalogSearchRow({
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 onClick={() => onOpen(meta)}
               />
+              <CardCaption title={meta.name} note={yearOf(meta)} />
             </li>
           ))}
           {more.card ? (
@@ -435,6 +499,7 @@ function TmdbSearchRow({
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 onClick={() => onOpen(meta)}
               />
+              <CardCaption title={meta.name} note={yearOf(meta)} />
             </li>
           ))}
           {more.card ? (

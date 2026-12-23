@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { useReducedMotion } from "../core/react/useReducedMotion";
+import { useArtChain } from "./cards";
 import { cx } from "./cx";
 import { FormsIconButton } from "./FormsButton";
 import { formsPanel } from "./formsMotion";
@@ -20,6 +21,8 @@ export type AddonRowProps = {
   serves: string;
   /** The Manifest's version. */
   version: string;
+  /** The Manifest's logo, where it names one. */
+  logo?: string;
   /** Whether the Host asks this Addon, as it last said. */
   enabled: boolean;
   /** Whether the row is being moved along the list. */
@@ -61,6 +64,7 @@ export function AddonRow({
   name,
   serves,
   version,
+  logo,
   enabled,
   moving = false,
   canMoveUp,
@@ -80,6 +84,7 @@ export function AddonRow({
   const servesId = `${id}-serves`;
   const versionId = `${id}-version`;
   const hintId = `${id}-hint`;
+  const [art, failArt] = useArtChain([logo]);
   const row = useRef<HTMLDivElement>(null);
   const rowFocus = useRowFocus();
   /** Whether the focus is in the row, or left it only for a question it asked. */
@@ -160,7 +165,11 @@ export function AddonRow({
         onClick={moving ? onPlace : onPress}
       >
         <span className="mq-c7-addon-tile">
-          <Icon name="puzzle" size="calc(var(--mq-u) * 34)" />
+          {art ? (
+            <img src={art} alt="" draggable={false} onError={() => failArt(art)} />
+          ) : (
+            <Icon name="puzzle" size="calc(var(--mq-u) * 34)" />
+          )}
         </span>
         <span className="mq-c7-addon-text">
           <span className="mq-c7-addon-name mq-c7-ellipsis">{name}</span>

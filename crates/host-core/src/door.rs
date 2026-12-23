@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
-use crate::device::{DeviceSummary, DeviceToken};
+use crate::device::{DeviceId, DeviceSummary, DeviceToken};
 use crate::host::{account, Drained, Host};
 use crate::log::millis;
 use crate::response::Response;
@@ -298,6 +298,12 @@ impl HostDoor {
     /// Tell the Host where its wire server answers, once it has bound.
     pub fn set_serving(&self, serving: Serving) {
         self.host.lock().expect(POISONED).set_serving(serving);
+    }
+
+    /// A connection was accepted as this Device: the Snapshot to publish, if
+    /// the date was kept (#459).
+    pub fn connected(&self, device: &DeviceId) -> Option<Snapshot> {
+        self.host.lock().expect(POISONED).connected(device)
     }
 
     /// The device a presented token belongs to, or nothing (#31).

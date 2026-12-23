@@ -8,6 +8,7 @@ import {
   heroDisplayFor,
   heroPadStep,
   heroSlides,
+  synopsisOf,
   heroMode,
   heroModeForFocus,
   heroRotatesInMode,
@@ -556,5 +557,43 @@ describe("the rail a click closed (#447)", () => {
     expect(railDismissalStands({ x: 60, strip: 120 })).toBe(true);
     expect(railDismissalStands({ x: 120, strip: 120 })).toBe(false);
     expect(railDismissalStands({ x: null, strip: 120 })).toBe(false);
+  });
+});
+
+describe("the hero's synopsis (#445)", () => {
+  it.each(["#11", "# 11", "#11.", "No. 11", "no 3", "11", "  #11  ", "", "   ", null])(
+    "takes %j for no synopsis",
+    (description) => {
+      expect(synopsisOf(description)).toBeNull();
+    },
+  );
+
+  it.each([
+    "#1 on the charts, a singer disappears.",
+    "11 years later, the war is over.",
+    "No. 7 is the house nobody enters.",
+    "1984: a clerk starts a diary.",
+  ])("keeps the sentence %j", (description) => {
+    expect(synopsisOf(description)).toBe(description);
+  });
+
+  const rank = meta({ id: "tt1", description: "#11" });
+  const shown = (description: string, found: ReadonlyMap<string, string>) =>
+    heroDisplayFor({
+      mode: "rotating",
+      slide: { kind: "catalog", addon: "cinemeta", meta: { ...rank, description } },
+      target: null,
+      continueWatching: [],
+      rows: [],
+      found,
+    })?.synopsis;
+
+  it("draws none for a rank the Host has said nothing better about", () => {
+    expect(shown("#11", new Map())).toBeNull();
+  });
+
+  it("draws what the Host said of this Title, and nothing it said of another", () => {
+    expect(shown("#11", new Map([["movie:tt1", "Its own."]]))).toBe("Its own.");
+    expect(shown("#11", new Map([["movie:tt2", "Another's."]]))).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { timeLeftLabel } from "./duration";
 import type { ActionError } from "./errors";
 import type { Action, ContinueEntry, MetaPreview, Title, UpNextPlayback, Video } from "./wire";
 import {
@@ -168,7 +169,7 @@ export type TitleMainAction =
     };
 
 /**
- * How much of a partly watched Video is left, in whole minutes, where the Host
+ * How much of a partly watched Video is left, where the Host
  * knows the Video's length: the Title's main control. A Video with no length is
  * resumed without claiming a time nobody said.
  */
@@ -181,8 +182,7 @@ function timeLeftOf(entry: ContinueEntry): string | null {
     return null;
   }
 
-  const minutes = Math.max(1, Math.round((entry.duration - entry.position) / 60));
-  return `${minutes} min left`;
+  return timeLeftLabel(entry.duration - entry.position);
 }
 
 /**

@@ -8,6 +8,7 @@
  */
 
 import { keyOf, type Row } from "./browse";
+import { formatShortDuration, timeLeftLabel } from "./duration";
 import { heroArt, type HeroSlide } from "./home";
 import { featureStep } from "./homeProgramme";
 import type { Intent } from "./input";
@@ -38,6 +39,20 @@ export type HeroSlideItem = HeroFocusTarget;
 /** A slide's Title, whichever way it came to be one. */
 export function heroSlideTitle(slide: HeroSlideItem): { type: string; id: string } {
   return slide.kind === "continue" ? slide.entry.title : slide.meta;
+}
+
+/**
+ * A description as a synopsis, or null where it says nothing: missing, blank, or
+ * only the item's rank, as some Catalogs send (#445).
+ */
+export function synopsisOf(description: string | null | undefined): string | null {
+  const rankOnly = /^\s*(?:(?:#|no\.?)\s*)?\d+\s*\.?\s*$/i;
+  return !description?.trim() || rankOnly.test(description) ? null : description;
+}
+
+/** The key a Title's asked-for synopsis is held under. */
+export function synopsisKey(title: { type: string; id: string }): string {
+  return `${title.type}:${title.id}`;
 }
 
 /**
@@ -339,6 +354,8 @@ export function heroDisplayFor(params: {
   target: HeroFocusTarget | null;
   continueWatching: readonly ContinueEntry[];
   rows: readonly Row[];
+  /** The synopses the Host was asked for, by `synopsisKey`. */
+  found?: ReadonlyMap<string, string>;
 }): HeroDisplay | null {
   const { slide, target, continueWatching, rows } = params;
   const mode = params.mode === "following" && target !== null ? "following" : "rotating";
@@ -346,6 +363,10 @@ export function heroDisplayFor(params: {
   if (!shown) {
     return null;
   }
+
+  // What was asked for stays, so a row landing late does not rewrite the text.
+  const asked =
+    mode === "rotating" ? params.found?.get(synopsisKey(heroSlideTitle(shown))) : undefined;
 
   if (shown.kind === "continue") {
     const { entry } = shown;
@@ -368,7 +389,7 @@ export function heroDisplayFor(params: {
               genres: matched?.genres ?? [],
             }
           : undefined,
-      synopsis: matched?.description ?? null,
+      synopsis: asked ?? synopsisOf(matched?.description),
     };
   }
 
@@ -389,7 +410,7 @@ export function heroDisplayFor(params: {
       runtime: null,
       genres: meta.genres,
     },
-    synopsis: meta.description,
+    synopsis: asked ?? synopsisOf(meta.description),
   };
 }
 
@@ -421,20 +442,6 @@ export function resumeAction(
   return entry.watched || entry.position === null
     ? null
     : { type: "resume", video: { type: entry.title.type, id: entry.video.id } };
-}
-
-/** Format a whole duration in Marquee's short caption style (`31 min`, `1 h 51 min`). */
-function formatShortDuration(seconds: number): string {
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours === 0) {
-    return `${minutes} min`;
-  }
-  if (minutes === 0) {
-    return `${hours} h`;
-  }
-  return `${hours} h ${minutes} min`;
 }
 
 function episodeTagOf(entry: ContinueEntry): string | null {
@@ -470,7 +477,7 @@ export function wideCardNote(entry: ContinueEntry): string {
     status = `${formatShortDuration(entry.position)} in`;
   } else {
     const remaining = Math.max(0, entry.duration - entry.position);
-    status = `${formatShortDuration(remaining)} left`;
+    status = timeLeftLabel(remaining);
   }
 
   return episode ? `${episode} · ${status}` : status;

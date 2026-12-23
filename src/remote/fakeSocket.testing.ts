@@ -26,6 +26,7 @@ export const PHONE: DeviceSummary = {
   id: "device-1",
   name: "Phone",
   pairedAt: 1_700_000_000_000,
+  lastConnectedAt: null,
 };
 
 /** The token a pairing issues: forty-three characters, as the Host mints them. */
@@ -385,14 +386,18 @@ export function memoryTokens(initial: string | null = null): TokenStore & {
   held: () => string | null;
 } {
   let token = initial;
+  let disconnected = false;
   return {
     read: () => token,
     write: (next) => {
       token = next;
+      disconnected = false;
     },
-    clear: () => {
+    disconnect: () => {
       token = null;
+      disconnected = true;
     },
+    disconnected: () => disconnected,
     held: () => token,
   };
 }

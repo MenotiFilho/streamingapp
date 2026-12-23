@@ -48,8 +48,10 @@
   min-width: 0;
 }
 
-.mq-addons-install-btn {
-  margin-top: calc(var(--mq-u) * 36);
+/* The input's box, under the field's label (22u) and gap (8u). */
+.mq-addons-form > button.mq-addons-install-btn {
+  height: calc(var(--mq-u) * 72);
+  margin-top: calc(var(--mq-u) * 30);
 }
 
 .mq-addons-list {

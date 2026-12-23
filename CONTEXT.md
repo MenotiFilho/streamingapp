@@ -433,8 +433,8 @@ stored.
 _Avoid_: PIN, passcode, QR
 
 **Device**:
-A client that has paired, known by a name and when it paired, and revocable on
-its own without disturbing the others. What the Host keeps of it is the digest of
+A client that has paired, known by a name, when it paired and when it last
+connected, and revocable on its own without disturbing the others. What the Host keeps of it is the digest of
 its token, never the token.
 _Avoid_: client (unqualified), session, peer
 

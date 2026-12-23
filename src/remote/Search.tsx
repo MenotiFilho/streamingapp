@@ -12,12 +12,14 @@ import {
   searchTmdbRowNote,
 } from "../core/marqueeSearch";
 import type { NewLevel } from "../core/navigation";
+import { useBestMatch } from "../core/react/useBestMatch";
 import { useSearchTyping } from "../core/react/useSearchTyping";
 import { offersSeeAll } from "../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
 import { searchFeedKey, type SearchKind } from "../core/search";
 import type { Session, SessionState } from "../core/session";
 import { searchShownKey } from "../core/shownStore";
+import { yearOf } from "../core/homeProgramme";
 import { watchedFilmKeysOf } from "../core/title";
 import type { MetaPreview } from "../core/wire";
 import { EmptyState } from "../kit/EmptyState";
@@ -52,6 +54,7 @@ export function Search({ session, state, push }: SearchProps) {
 
   const { draft, query: committed } = view;
   useSearchTyping(session.searchTyping);
+  const best = useBestMatch(session, snapshot, committed);
 
   useEffect(() => {
     if (
@@ -125,6 +128,27 @@ export function Search({ session, state, push }: SearchProps) {
             </div>
           ) : (
             <div className="mq-remote-search-results" data-testid="search-results">
+              {best.length > 0 ? (
+                <section className="mq-remote-row" data-testid="search-row-best-match">
+                  <div className="mq-remote-row-head">
+                    <PhoneRowHeader title="Best match" />
+                  </div>
+                  <div className="mq-remote-track">
+                    {best.map(({ key, meta, open }) => (
+                      <PosterSlot
+                        key={key}
+                        name={meta.name}
+                        poster={meta.poster}
+                        caption={{ year: yearOf(meta) }}
+                        testId={`best-match-card-${key}`}
+                        watched={watchedFilmKeys.has(`${open.meta.type}:${open.meta.id}`)}
+                        onPress={() => openTitle(open.addon, open.meta)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
               {catalogLoading && !catalogRows ? (
                 <p className="mq-remote-row-note" role="status" data-testid="search-catalogs-loading">
                   Searching every searchable Catalog…
@@ -195,6 +219,7 @@ export function Search({ session, state, push }: SearchProps) {
                             key={meta.id}
                             name={meta.name}
                             poster={meta.poster}
+                            caption={{ year: yearOf(meta) }}
                             testId={`search-card-${row.addon}-${meta.id}`}
                             watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                             onPress={() => openTitle(row.addon, meta)}
@@ -307,6 +332,7 @@ function TmdbSearchRow({
               key={meta.id}
               name={meta.name}
               poster={meta.poster}
+              caption={{ year: yearOf(meta) }}
               testId={`search-card-${kind}-${meta.id}`}
               watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
               onPress={() => onOpen(meta)}

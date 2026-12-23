@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, AddonProvider, Answer, DeviceSummary, DeviceToken, FixtureClock,
+    Action, ActionError, AddonProvider, Answer, DeviceId, DeviceSummary, DeviceToken, FixtureClock,
     FixtureFetcher, FixturePlayer, Host, InMemorySecretStore, InMemoryStore, Store, ACTION_VERSION,
 };
 
@@ -242,4 +242,54 @@ fn the_refusals_a_remote_client_reads_name_their_own_kinds() {
         .collect();
 
     assert_eq!(kinds, vec!["pairing", "unpaired", "unknown_device"]);
+}
+
+#[test]
+fn a_device_has_no_last_connection_until_it_connects_and_then_keeps_it() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut host = host_over(store.clone());
+    let (phone, token) = pair(&mut host, "Phone");
+    let (television, _) = pair(&mut host, "Television");
+    assert_eq!(phone.last_connected_at, None);
+
+    let published = host
+        .connected(&phone.id)
+        .expect("a connection is told to every client");
+
+    let at = published.devices[0]
+        .last_connected_at
+        .expect("the Host stamped the connection");
+    assert_eq!(published.devices[1], television, "only that Device moved");
+    drop(host);
+    let reopened = host_over(store);
+    assert_eq!(
+        reopened.device(&token).and_then(|d| d.last_connected_at),
+        Some(at),
+        "a restarted Host remembers it"
+    );
+    assert_eq!(
+        reopened.snapshot().devices[0].id,
+        phone.id,
+        "connecting does not move a Device in the list"
+    );
+}
+
+#[test]
+fn a_last_connection_the_store_refuses_leaves_the_device_paired() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut host = host_over(store.clone());
+    let (phone, token) = pair(&mut host, "Phone");
+    store.failing_writes();
+
+    assert_eq!(host.connected(&phone.id), None);
+    assert_eq!(host.device(&token), Some(phone));
+}
+
+#[test]
+fn a_device_that_is_gone_has_no_connection_to_stamp() {
+    let mut host = host_over(Arc::new(InMemoryStore::new()));
+
+    let gone = DeviceId::parse("deadbeef").expect("a device id");
+
+    assert_eq!(host.connected(&gone), None);
 }

@@ -36,6 +36,7 @@ import { Carousel } from "../carousel/Carousel";
 import { PLAYER_LEVEL } from "../navigation";
 import { focusAndReveal } from "../reveal";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
+import { MarqueeSynopsis } from "./MarqueeSynopsis";
 import "./title-streams.css";
 
 /**
@@ -194,6 +195,7 @@ export function MarqueeTitleScreen({
       data-region="title"
       data-kind="branch"
       data-label={name}
+      data-side={side.kind}
       aria-label={name}
     >
       <div className="mq-title-backdrop" aria-hidden="true">
@@ -248,7 +250,7 @@ export function MarqueeTitleScreen({
         />
 
         {title.description ? (
-          <p className="mq-title-synopsis">{title.description}</p>
+          <MarqueeSynopsis name={name} text={title.description} />
         ) : null}
 
         {suppliedBy || unmappedOf(title) ? (
@@ -294,7 +296,9 @@ export function MarqueeTitleScreen({
                 autoFocus={initialFocus === "choose-stream"}
                 onClick={() => openStreams(chooseStream.video)}
               >
-                Choose stream
+                {chooseStream.episode
+                  ? `Choose stream · ${chooseStream.episode}`
+                  : "Choose stream"}
               </Button>
             ) : null}
           </div>

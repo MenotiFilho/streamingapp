@@ -120,7 +120,8 @@
   --mq-tracking-overline-wide: calc(var(--mq-u) * 1.6);
   --mq-tracking-badge: calc(var(--mq-u) * 0.4);
 
-  /* Window scale (1920x1080 reference frame, §3). */
+  /* Window scale (1920x1080 reference frame, §3). The smallest five stop at
+     12px: under that they cannot be read on a 1366x768 monitor. */
   --mq-text-display: calc(var(--mq-u) * 56);
   --mq-text-screen-title: calc(var(--mq-u) * 44);
   --mq-text-heading: calc(var(--mq-u) * 36);
@@ -129,11 +130,11 @@
   --mq-text-body: calc(var(--mq-u) * 22);
   --mq-text-control: calc(var(--mq-u) * 20);
   --mq-text-label: calc(var(--mq-u) * 18);
-  --mq-text-label-sm: calc(var(--mq-u) * 17);
-  --mq-text-caption: calc(var(--mq-u) * 16);
-  --mq-text-caption-sm: calc(var(--mq-u) * 15);
-  --mq-text-overline: calc(var(--mq-u) * 14);
-  --mq-text-badge: calc(var(--mq-u) * 14);
+  --mq-text-label-sm: max(calc(var(--mq-u) * 17), 12px);
+  --mq-text-caption: max(calc(var(--mq-u) * 16), 12px);
+  --mq-text-caption-sm: max(calc(var(--mq-u) * 15), 12px);
+  --mq-text-overline: max(calc(var(--mq-u) * 14), 12px);
+  --mq-text-badge: max(calc(var(--mq-u) * 14), 12px);
 
   /*
    * Remote / phone hand scale (390x844 reference frame, §11).

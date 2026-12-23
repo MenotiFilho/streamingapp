@@ -32,7 +32,7 @@ import {
 } from "./controls";
 import { FOLLOW_THE_FILE, languageName } from "./languages";
 import { SETTINGS_LEVEL_PREFIX } from "./settingsRegister";
-import type { Action, Snapshot, UpNextPlayback } from "./wire";
+import type { Action, Snapshot, UpNextPlayback, DeviceSummary } from "./wire";
 
 export type PreferenceSubLevelId =
   | "subtitle-languages"
@@ -142,14 +142,47 @@ export function featuredCatalogSummary(
   return `${catalogLabel} · ${addonLabel}`;
 }
 
-/** Paired-at detail string for `DeviceRow` (`Paired 12 Nov 2026`). */
-export function formatPairedDetail(milliseconds: number): string {
-  const formatted = new Intl.DateTimeFormat("en-GB", {
+/** A date as the device list prints it: `12 Nov 2026`. */
+function deviceDate(milliseconds: number): string {
+  return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
   }).format(new Date(milliseconds));
-  return `Paired ${formatted}`;
+}
+
+/** Paired-at detail string for `DeviceRow` (`Paired 12 Nov 2026`). */
+export function formatPairedDetail(milliseconds: number): string {
+  return `Paired ${deviceDate(milliseconds)}`;
+}
+
+type DeviceDates = Pick<DeviceSummary, "pairedAt" | "lastConnectedAt">;
+
+/**
+ * What tells one Device from another of the same name: when it paired and, once
+ * it has connected, when it last did.
+ */
+export function formatDeviceDetail(device: DeviceDates, now: number): string {
+  const paired = formatPairedDetail(device.pairedAt);
+  const at = device.lastConnectedAt;
+  if (at === null) {
+    return paired;
+  }
+  const day = new Date(at).toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const said =
+    day === new Date(now).toDateString()
+      ? "today"
+      : day === yesterday.toDateString()
+        ? "yesterday"
+        : deviceDate(at);
+  return `${paired} · Last connected ${said}`;
+}
+
+/** What the revoke question says under the Device's name. */
+export function revokeConsequence(device: DeviceDates, now: number): string {
+  return `${formatDeviceDetail(device, now)}. The device's token stops working immediately. Every other paired device keeps working.`;
 }
 
 export type PreferenceSwitchId = "autoplay" | "arm-enabled" | "addon-text";

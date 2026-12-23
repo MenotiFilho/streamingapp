@@ -451,14 +451,14 @@ button.mq-pp-iconbtn.mq-pp-panel-close {
  * -------------------------------------------------------------------------- */
 
 .mq-pp-group-label {
-  height: calc(var(--mq-u) * 19);
+  height: max(calc(var(--mq-u) * 19), 1.25em);
   margin: 0;
   overflow: hidden;
   color: var(--mq-text-faint);
   font-size: var(--mq-text-overline);
   font-weight: var(--mq-weight-extrabold);
   letter-spacing: var(--mq-tracking-overline-wide);
-  line-height: calc(var(--mq-u) * 19);
+  line-height: max(calc(var(--mq-u) * 19), 1.25em);
   text-transform: uppercase;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -817,7 +817,7 @@ button.mq-pp-track:disabled {
   color: var(--mq-text-faint);
   font-size: var(--mq-text-overline);
   font-weight: var(--mq-weight-medium);
-  line-height: calc(var(--mq-u) * 19);
+  line-height: max(calc(var(--mq-u) * 19), 1.25em);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

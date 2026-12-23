@@ -235,6 +235,21 @@ describe("PhoneHero, cards, captions and row headers", () => {
   });
 });
 
+describe("PhoneAddonRow's logo", () => {
+  it("shows the Addon's logo, and today's icon once it fails to load", () => {
+    const logo = "https://example.com/logo.png";
+    render(
+      <PhoneAddonRow name="One" summary="Streams" logo={logo} enabled onToggle={vi.fn()} onOpen={vi.fn()} />,
+    );
+    const image = document.querySelector("img")!;
+    expect(image).toHaveAttribute("src", logo);
+    expect(image).toHaveAttribute("alt", "");
+
+    fireEvent.error(image);
+    expect(document.querySelector("img")).toBeNull();
+  });
+});
+
 describe("PhoneSeekBar, PhoneTransport, VolumeBox, RemoteMenus, and PhoneSwitchRow", () => {
   it("commits a seek once when the finger lifts and discards cancelled drags", () => {
     const onSeek = vi.fn();

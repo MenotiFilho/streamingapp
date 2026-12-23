@@ -50,7 +50,10 @@
 .mq-poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, calc(var(--mq-u) * 208));
+  /* The room a whole column does not fit goes into the gaps, so the outer cards
+     sit on the page's margins. */
   column-gap: var(--mq-row-gap);
+  justify-content: space-between;
   row-gap: calc(var(--mq-u) * 40);
   list-style: none;
   margin: 0;

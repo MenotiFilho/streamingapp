@@ -163,6 +163,20 @@ describe("the reference-frame scaling unit, radii, depth and motion lock", () =>
     expect(unit).toBe("max(0.5px, calc(min(1vw, 1.7777778vh) / 19.2))");
   });
 
+  it("never draws the smallest window text under 12px", () => {
+    for (const [name, size] of [
+      ["label-sm", 17],
+      ["caption", 16],
+      ["caption-sm", 15],
+      ["overline", 14],
+      ["badge", 14],
+    ]) {
+      expect(readDeclaration(tokensCss, `--mq-text-${name}`)).toBe(
+        `max(calc(var(--mq-u) * ${size}), 12px)`,
+      );
+    }
+  });
+
   it("declares the focus scale factors for poster, wide and episode cards", () => {
     expect(readNumberToken(tokensCss, "--mq-scale-poster")).toBe(1.08);
     expect(readNumberToken(tokensCss, "--mq-scale-wide")).toBe(1.07);

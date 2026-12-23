@@ -375,6 +375,16 @@ impl State {
                 self.pairing = next_code;
                 Persist::Device(device)
             }
+            // Stamped in place, so the list keeps the order they paired in.
+            Change::DeviceConnected(id) => {
+                match self.devices.iter_mut().find(|device| device.id() == &id) {
+                    Some(device) => {
+                        *device = device.clone().with_last_connected(Some(now));
+                        Persist::Device(Box::new(device.clone()))
+                    }
+                    None => Persist::Nothing,
+                }
+            }
             // The device leaves the list, and with it the token it held: a token
             // that matches no device matches nothing, so there is nothing else to
             // take away.
@@ -670,6 +680,8 @@ pub(crate) enum Change {
         device: Box<Device>,
         next_code: PairingCode,
     },
+    /// The Host accepted a connection as this Device.
+    DeviceConnected(DeviceId),
     /// A paired device's token was taken away by name.
     RevokeDevice(DeviceId),
     /// A Stream was chosen and the Player agreed to open it, so the Host is on
@@ -750,7 +762,8 @@ pub(crate) enum Persist {
     /// and a Video and is many times the width of the two words the other
     /// variants carry.
     Watch(Box<WatchProgress>),
-    /// A device was paired: the store keeps it, and it is what is to be written.
+    /// A device was paired or connected: the store keeps it, and it is what is
+    /// to be written.
     Device(Box<Device>),
     /// A device was revoked: the store drops the row it was in.
     RemoveDevice(DeviceId),

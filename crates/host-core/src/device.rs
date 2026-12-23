@@ -30,7 +30,7 @@ const TOKEN_BYTES: usize = 32;
 const TOKEN_LEN: usize = 43;
 
 /// A device the Host has paired: the id it is revoked by, the name it was paired
-/// under, the digest of its token, and when it paired.
+/// under, the digest of its token, when it paired and when it last connected.
 ///
 /// The token itself is deliberately not here — [`Device::matches`] is the only
 /// thing that needs it, and it asks a digest.
@@ -40,6 +40,7 @@ pub struct Device {
     name: DeviceName,
     digest: TokenDigest,
     paired_at: i64,
+    last_connected_at: Option<i64>,
 }
 
 impl Device {
@@ -53,6 +54,7 @@ impl Device {
             name,
             digest: token.digest(),
             paired_at,
+            last_connected_at: None,
         };
         (device, token)
     }
@@ -66,6 +68,16 @@ impl Device {
             name,
             digest,
             paired_at,
+            last_connected_at: None,
+        }
+    }
+
+    /// The same device, last connected at `at`: what a connection leaves behind,
+    /// and what a store reads back with the rest.
+    pub fn with_last_connected(self, at: Option<i64>) -> Self {
+        Self {
+            last_connected_at: at,
+            ..self
         }
     }
 
@@ -85,6 +97,10 @@ impl Device {
         self.paired_at
     }
 
+    pub fn last_connected_at(&self) -> Option<i64> {
+        self.last_connected_at
+    }
+
     /// Whether this device is the one `token` was issued to. The comparison is
     /// over digests, so a token that was never issued matches nothing.
     pub fn matches(&self, token: &DeviceToken) -> bool {
@@ -98,6 +114,7 @@ impl Device {
             id: self.id.clone(),
             name: self.name.clone(),
             paired_at: self.paired_at,
+            last_connected_at: self.last_connected_at,
         }
     }
 }
@@ -111,6 +128,9 @@ pub struct DeviceSummary {
     pub name: DeviceName,
     /// Milliseconds since the epoch, so a client can say how long ago.
     pub paired_at: i64,
+    /// When the Host last accepted a connection as this Device, in the same
+    /// form; nothing until it has.
+    pub last_connected_at: Option<i64>,
 }
 
 /// A device's own id, which is what revokes it.
@@ -378,6 +398,7 @@ mod tests {
                 "id": device.id().as_str(),
                 "name": "Phone",
                 "pairedAt": 1_700_000_000_000_i64,
+                "lastConnectedAt": null,
             }),
         );
     }
