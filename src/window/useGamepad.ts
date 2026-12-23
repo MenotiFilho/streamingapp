@@ -11,11 +11,12 @@ export { REPEATABLE };
  * to listen to.
  *
  * The first press of a held direction fires at once; holding it fires again
- * after `REPEAT_AFTER`, then every `REPEAT_EVERY`. A pad that is not in the
+ * after `REPEAT_AFTER`, then every `REPEAT_EVERY`, each call saying which repeat
+ * of the hold it is (0 for the press). A pad that is not in the
  * standard mapping is ignored rather than guessed at — its button indexes are
  * device-specific (research #49).
  */
-export function useGamepad(onIntent: (intent: Intent) => void) {
+export function useGamepad(onIntent: (intent: Intent, repeats: number) => void) {
   const latest = useRef(onIntent);
   latest.current = onIntent;
 
@@ -27,6 +28,7 @@ export function useGamepad(onIntent: (intent: Intent) => void) {
     let frame = 0;
     const held = new Map<Intent, boolean>();
     const next = new Map<Intent, number>();
+    const repeats = new Map<Intent, number>();
 
     const poll = (now: number) => {
       let found: Gamepad | null = null;
@@ -46,13 +48,16 @@ export function useGamepad(onIntent: (intent: Intent) => void) {
         if (!held.get(intent)) {
           held.set(intent, true);
           next.set(intent, now + REPEAT_AFTER_MS);
-          latest.current(intent);
+          repeats.set(intent, 0);
+          latest.current(intent, 0);
           continue;
         }
         const due = next.get(intent) ?? 0;
         if (REPEATABLE.has(intent) && now >= due) {
           next.set(intent, now + REPEAT_EVERY_MS);
-          latest.current(intent);
+          const count = (repeats.get(intent) ?? 0) + 1;
+          repeats.set(intent, count);
+          latest.current(intent, count);
         }
       }
 

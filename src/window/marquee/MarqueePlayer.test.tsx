@@ -2354,7 +2354,7 @@ function fakePad() {
   };
 }
 
-const PAD = { x: 2, y: 3, up: 12, left: 14 };
+const PAD = { x: 2, y: 3, lt: 6, rt: 7, up: 12, left: 14, right: 15 };
 
 describe("Marquee Player OSD — the pad", () => {
   // The OSD's own clock, and the pad poll's frames.
@@ -2449,6 +2449,69 @@ describe("Marquee Player OSD — the pad", () => {
     });
 
     expect(actions(host.invocations)).toContainEqual({ type: "set_volume", level: 65 });
+  });
+
+  test("Right held on the seek bar grows the step, and releasing it starts over", async () => {
+    fakePadClock();
+    const hold = fakePad();
+    const host = await renderMarqueePlayer({ state: "paused", position: 1000, duration: 7200 });
+    act(() => screen.getByRole("slider", { name: "Position" }).focus());
+
+    await hold(PAD.right, true);
+    expect(sentOf(host, "seek")).toEqual([{ type: "seek", target: { kind: "by", seconds: 10 } }]);
+
+    // Six more repeats of ten seconds, then the first of thirty.
+    for (let n = 0; n < 7; n += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(n === 0 ? 400 : 176);
+        await Promise.resolve();
+      });
+    }
+    expect(sentOf(host, "seek").at(-1)).toEqual({
+      type: "seek",
+      target: { kind: "to", seconds: 1100 },
+    });
+
+    await hold(PAD.right, false);
+    await hold(PAD.left, true);
+    expect(sentOf(host, "seek").at(-1)).toEqual({
+      type: "seek",
+      target: { kind: "by", seconds: -10 },
+    });
+  });
+
+  test("the triggers step by chapter", async () => {
+    fakePadClock();
+    const hold = fakePad();
+    const host = await renderMarqueePlayer({ chapter: 1 });
+
+    await hold(PAD.rt, true);
+    await hold(PAD.rt, false);
+    await hold(PAD.lt, true);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(actions(host.invocations)).toEqual([
+      { type: "next_chapter" },
+      { type: "previous_chapter" },
+    ]);
+  });
+
+  test("the triggers do nothing without chapters, or past either end of them", async () => {
+    fakePadClock();
+    const hold = fakePad();
+    const host = await renderMarqueePlayer({ chapters: [], chapter: null });
+    await hold(PAD.rt, true);
+    await hold(PAD.lt, true);
+    expect(actions(host.invocations)).toEqual([]);
+    await hold(PAD.rt, false);
+    await hold(PAD.lt, false);
+
+    await act(async () => {
+      host.publish(snapshotOf(10, { chapter: 0 }));
+      await Promise.resolve();
+    });
+    await hold(PAD.lt, true);
+    expect(actions(host.invocations)).toEqual([]);
   });
 
   test("the volume buttons are the player's own, and are still while a panel is open", async () => {

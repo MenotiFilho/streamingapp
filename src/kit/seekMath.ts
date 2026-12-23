@@ -4,8 +4,10 @@
  * so `SeekBar` and the volume level in `PlayerControls` decide nothing in JSX.
  */
 
-/** One Left/Right press, the same step as the −10s and +10s transport buttons. */
-export const SEEK_STEP_SECONDS = 10;
+import { SEEK_STEP_SECONDS } from "../core/seek";
+
+export { SEEK_STEP_SECONDS };
+
 /** One Page Up/Page Down press. */
 export const SEEK_PAGE_SECONDS = 60;
 

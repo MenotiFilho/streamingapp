@@ -30,6 +30,8 @@ import { usePreview } from "../../core/react/usePreview";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { useStallShown } from "../../core/react/useStallShown";
 import { playingName } from "../../core/playback";
+import { marqueeChaptersPanel } from "../../core/playerPanels";
+import { heldSeekTarget, SEEK_STEP_SECONDS } from "../../core/seek";
 import type { Session } from "../../core/session";
 import {
   offersNextEpisode,
@@ -50,7 +52,7 @@ import { UpNextCard } from "../../kit/UpNextCard";
 import { fade, panel } from "../../kit/motion";
 import { openingPhase } from "../../kit/openingPhase";
 import type { PlayerMenuId } from "../../kit/playerMenus";
-import { SEEK_STEP_SECONDS, seekable } from "../../kit/seekMath";
+import { seekable } from "../../kit/seekMath";
 import { useShell } from "../context";
 import { episodesMenuVisible } from "../episodesMenu";
 import { FOCUSABLE } from "../layout";
@@ -144,6 +146,8 @@ export function MarqueePlayer() {
   const rememberedTop = useRef<HTMLElement | null>(null);
   const pendingStop = useRef<Exclude<MarqueePlayerStop, "picture"> | null>(null);
   const steppingRef = useRef(false);
+  /** Where a held pad seek has got to, ahead of the Snapshot's position. */
+  const padSeek = useRef<number | null>(null);
   const sawOpening = useRef(false);
   const initialFocused = useRef(false);
   const wheel = useRef<{ level: number | null; timer: ReturnType<typeof setTimeout> | null }>({
@@ -414,13 +418,44 @@ export function MarqueePlayer() {
     [take, view],
   );
 
-  const handleIntent = (intent: Intent): boolean => {
+  // A press is a distance, as the on-screen buttons send it; the repeats of a
+  // hold name the place, which the Snapshot may not have caught up with.
+  const seekByPad = (direction: -1 | 1, repeats: number) => {
+    const duration = view?.duration ?? null;
+    const position = repeats === 0 ? (view?.position ?? null) : (padSeek.current ?? view?.position ?? null);
+    const target =
+      position !== null && seekable(duration)
+        ? heldSeekTarget(position, direction, repeats, duration)
+        : null;
+    padSeek.current = target;
+    if (repeats === 0) {
+      void take({ type: "seek", target: { kind: "by", seconds: direction * SEEK_STEP_SECONDS } });
+    } else if (target !== null && target !== position) {
+      void take({ type: "seek", target: { kind: "to", seconds: target } });
+    }
+  };
+
+  const handleIntent = (intent: Intent, repeats = 0): boolean => {
     if (intent === "volume_up" || intent === "volume_down") {
       wake("key");
       if (!canControl) {
         return false;
       }
       nudgeVolume(intent === "volume_up" ? VOLUME_STEP : -VOLUME_STEP);
+      return true;
+    }
+
+    if (intent === "previous_chapter" || intent === "next_chapter") {
+      if (!canTransport || !playback || playback.chapters.length === 0) {
+        return false;
+      }
+      wake("key");
+      const steps = marqueeChaptersPanel(playback);
+      const disabled = intent === "next_chapter" ? steps.nextDisabled : steps.previousDisabled;
+      // A step past either end would end the Stream.
+      if (!disabled) {
+        void take({ type: intent });
+      }
       return true;
     }
 
@@ -434,10 +469,7 @@ export function MarqueePlayer() {
       // Gamepad Left/Right while SeekBar is focused steps playback; keyboard
       // arrows were already handled and prevented by SeekBar's own key handler.
       if (visible && stopOf(document.activeElement) === "seek" && canSeek) {
-        void take({
-          type: "seek",
-          target: { kind: "by", seconds: intent === "left" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS },
-        });
+        seekByPad(intent === "left" ? -1 : 1, repeats);
         return true;
       }
       return false;

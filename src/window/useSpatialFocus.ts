@@ -36,7 +36,7 @@ export type SpatialFocusOptions = {
    * Up/Down ladder and its volume. Return true when the level took it, and the
    * focus engine leaves the intent alone.
    */
-  onIntent?: (intent: Intent) => boolean;
+  onIntent?: (intent: Intent, repeats?: number) => boolean;
   /** The edge rules this level uses; the settled defaults when omitted. */
   rules?: Rules;
 };
@@ -340,7 +340,7 @@ export function useSpatialFocus({
     }
   };
 
-  const run = (intent: Intent, source: "key" | "pad" = "pad") => {
+  const run = (intent: Intent, source: "key" | "pad" = "pad", repeats = 0) => {
     // Directional intents and any gamepad/D-pad input enter navigation modality
     // (#392, ADR-0037); keyboard Back keeps the current modality so Escape in
     // pointer mode does not force following mode.
@@ -353,7 +353,7 @@ export function useSpatialFocus({
     }
     // The level on top gets the first word: the player's Up/Down ladder and its
     // volume are not geometry, and its own answer is the one that holds.
-    if (intentRef.current?.(intent)) {
+    if (intentRef.current?.(intent, repeats)) {
       return;
     }
     if (intent === "activate") {
@@ -495,7 +495,7 @@ export function useSpatialFocus({
     };
   }, []);
 
-  useGamepad((intent) => runRef.current(intent));
+  useGamepad((intent, repeats) => runRef.current(intent, "pad", repeats));
 
   return { enterPage };
 }

@@ -22,7 +22,9 @@ export type Intent =
   | "activate"
   | "back"
   | "volume_up"
-  | "volume_down";
+  | "volume_down"
+  | "previous_chapter"
+  | "next_chapter";
 
 /**
  * The keyboard column. Enter and Space are deliberately absent: they are the
@@ -42,7 +44,7 @@ export const KEY_INTENTS: Readonly<Record<string, Intent>> = {
 /**
  * The pad's button column, for a pad in the standard mapping. Indices are the
  * standard mapping's own: 12–15 are the D-pad, 0 is A, 1 is B, 2 is X, 3 is Y,
- * 8 is Back. The two unused faces become the player's volume: a pad has no
+ * 8 is Back, and 6 and 7, the triggers, step by chapter. The two unused faces become the player's volume: a pad has no
  * other way to ask for it, and a keyboard's own volume keys never reach the
  * page (research #49).
  */
@@ -55,6 +57,8 @@ export const PAD_BUTTONS: Readonly<Record<number, Intent>> = {
   1: "back",
   2: "volume_down",
   3: "volume_up",
+  6: "previous_chapter",
+  7: "next_chapter",
   8: "back",
 };
 
