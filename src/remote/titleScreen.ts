@@ -1,6 +1,6 @@
 import type { NewLevel } from "../core/navigation";
 import {
-  discoveredKeyOf,
+  discoveredTitleAction,
   openTitleAction,
   type TitlePreview,
 } from "../core/title";
@@ -35,10 +35,7 @@ export function titleOpenAction(card: RemoteTitle): Action | null {
     );
   }
 
-  const key = discoveredKeyOf(card.id);
-  return key === null
-    ? null
-    : { type: "open_discovered_title", key, kind: card.type };
+  return discoveredTitleAction(card.id, card.type);
 }
 
 /**

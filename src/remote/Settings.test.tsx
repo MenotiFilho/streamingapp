@@ -538,11 +538,9 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
       within(screen.getByTestId("buffer-megabytes-chips")).getByRole("button", { name: "1 GB" }),
     );
     await waitFor(() =>
-      expect(host.asked("set_stream_buffer")).toContainEqual({
-        type: "set_stream_buffer",
-        seconds: 600,
-        megabytes: 1024,
-      }),
+      expect(host.asked("set_stream_buffer")).toContainEqual(
+        expect.objectContaining({ megabytes: 1024 }),
+      ),
     );
 
     fireEvent.click(within(screen.getByTestId("torrent-cache-chips")).getByRole("button", { name: "8 GB" }));

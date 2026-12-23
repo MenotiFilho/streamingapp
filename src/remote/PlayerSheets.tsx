@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { actionKey } from "../core/actionKey";
-import { answeredStreams } from "../core/answers";
 import { episodesOf } from "../core/episodes";
 import { explain, type ActionError } from "../core/errors";
 import { addonLabel } from "../core/home";
 import {
   isPlayingStream,
-  mergeRetriedAddonGroup,
+  mergeRetryOutcome,
   streamRowView,
   streamsEmptyState,
 } from "../core/marqueeStreams";
@@ -43,7 +42,7 @@ import { controlState, PhoneButton } from "../kit/phone/controls";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneStreamRow } from "../kit/phone/PhoneStreamRow";
-import { addonTextShown } from "../core/controls";
+import { addonTextShown, subtitleScaleRequest } from "../core/controls";
 import { streamFactsRow, streamFullText } from "../core/streamFacts";
 import { SizeStepper } from "../kit/SizeStepper";
 import { StatList, StatRow } from "../kit/StatRow";
@@ -205,7 +204,7 @@ function SubtitlesSheet(props: SheetProps) {
       <SizeStepper
         scale={scale}
         pending={resizing}
-        onChange={(next) => take({ type: "set_subtitle_scale", scale: next })}
+        onChange={(next) => take(subtitleScaleRequest(next))}
       />
       <GroupLabel>Audio</GroupLabel>
       <Options
@@ -323,13 +322,7 @@ function StreamsSheet({
       return next;
     });
     // Dropped where the Video changed meanwhile.
-    found.update((current) =>
-      error
-        ? current.map((group) =>
-            group.addon === addon ? { addon, streams: [], failure: error } : group,
-          )
-        : mergeRetriedAddonGroup(current, addon, answeredStreams(response)),
-    );
+    found.update((current) => mergeRetryOutcome(current, addon, { response, error }));
   };
 
   const choose = async (addon: string, stream: Stream) => {

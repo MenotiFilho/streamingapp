@@ -7,7 +7,7 @@
  * the manifest's, and its own id prefixes where it declares any.
  */
 
-import type { AddonManifest, LibraryEntry, MetaPreview } from "./wire";
+import type { Action, AddonManifest, Library, LibraryEntry, MetaPreview } from "./wire";
 import type { ActionError } from "./errors";
 
 /**
@@ -68,4 +68,21 @@ export function libraryExpired(failure: ActionError | null): boolean {
     failure?.kind === "library" &&
     (failure.detail ?? "").includes("Session does not exist")
   );
+}
+
+/** Both clients trim the address; the password goes as typed, spaces and all. */
+export function stremioSignIn(email: string, password: string): Action {
+  return { type: "sign_in_stremio", email: email.trim(), password };
+}
+
+/**
+ * The failure a read is answered with, whether the link refused the ask or the
+ * answer carried its own: both are the Host's words, and neither is an empty
+ * account (ADR-0029).
+ */
+export function libraryFailure(
+  answer: Library | null,
+  refused: ActionError | null,
+): ActionError | null {
+  return refused ?? answer?.failure ?? null;
 }

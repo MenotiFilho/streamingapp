@@ -13,7 +13,7 @@ import {
 import { pictureBehind } from "../../core/playback";
 import { useRevisedTitle } from "../../core/react/useRevisedTitle";
 import {
-  discoveredKeyOf,
+  discoveredTitleAction,
   labelOf,
   nameOf,
   openTitleAction,
@@ -508,14 +508,11 @@ export function useMarqueeTitleOpener() {
 
   const openDiscoveredTitle = useCallback(
     async (preview: OpenablePreview) => {
-      const key = discoveredKeyOf(preview.id);
-      if (!key) {
+      const action = discoveredTitleAction(preview.id, preview.type);
+      if (!action) {
         return;
       }
-      await openWith(
-        { type: "open_discovered_title", key, kind: preview.type },
-        preview,
-      );
+      await openWith(action, preview);
     },
     [openWith],
   );

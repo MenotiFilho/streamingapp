@@ -317,6 +317,43 @@ export function formatTorrentCache(megabytes: number): string {
   return preset ? preset.label : formatBufferMegabytes(megabytes);
 }
 
+/** The look-ahead and the memory that look-ahead may take, always as a pair. */
+export type StreamBuffer = Snapshot["preferences"]["streamBuffer"];
+
+/** One press moves one half of the pair and keeps the other. */
+export function bufferAfter(held: StreamBuffer, change: Partial<StreamBuffer>): StreamBuffer {
+  return { ...held, ...change };
+}
+
+/** One Action carries the pair, so the Host cannot half-apply it (ADR-0026). */
+export function bufferRequest(pair: StreamBuffer): Action {
+  return { type: "set_stream_buffer", ...pair };
+}
+
+export function subtitleColorRequest(color: string): Action {
+  return { type: "set_subtitle_color", color };
+}
+
+export function subtitleScaleRequest(scale: number): Action {
+  return { type: "set_subtitle_scale", scale };
+}
+
+/** What Settings draws of the Host's preferences, defaults standing in before a Snapshot. */
+export function heldPreferences(snapshot: Pick<Snapshot, "preferences"> | null) {
+  const preferences = snapshot?.preferences;
+  return {
+    subtitleColor: preferences?.subtitleColor ?? "#FFFFFF",
+    subtitleScale: preferences?.subtitleScale ?? SUBTITLE_SCALE_DEFAULT,
+    streamBuffer: preferences?.streamBuffer ?? {
+      seconds: STREAM_BUFFER_DEFAULT_SECONDS,
+      megabytes: STREAM_BUFFER_DEFAULT_MEGABYTES,
+    },
+    torrentCacheMegabytes:
+      preferences?.torrentCache.megabytes ?? TORRENT_CACHE_DEFAULT_MEGABYTES,
+    upNextPlayback: preferences?.upNextPlayback ?? "direct",
+  };
+}
+
 /** The one Action a Torrent cache press sends, for both clients. */
 export function torrentCacheRequest(megabytes: number): Action {
   return { type: "set_torrent_cache", megabytes };

@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import {
   AUTOPLAY_SWITCH_LABEL,
-  STREAM_BUFFER_DEFAULT_MEGABYTES,
-  STREAM_BUFFER_DEFAULT_SECONDS,
   STREAM_BUFFER_MEGABYTES,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
-  TORRENT_CACHE_DEFAULT_MEGABYTES,
   TORRENT_CACHE_HEAD,
   TORRENT_CACHE_MEGABYTES,
   TORRENT_FETCH_NOTE,
@@ -20,6 +17,9 @@ import {
   formatBufferMegabytes,
   formatBufferSeconds,
   formatTorrentCache,
+  heldPreferences,
+  subtitleColorRequest,
+  subtitleScaleRequest,
   torrentCachePreset,
   torrentCacheRequest,
 } from "../core/controls";
@@ -27,8 +27,7 @@ import { explain, type ActionError } from "../core/errors";
 import { down, rows, tick, untick, up, type LanguageKind } from "../core/languageList";
 import {
   FOLLOW_THE_FILE,
-  FOLLOW_THE_FILE_AUDIO_LINE,
-  FOLLOW_THE_FILE_SUBTITLE_LINE,
+  followTheFileLine,
 } from "../core/languages";
 import {
   PREFERENCE_SUB_LEVELS,
@@ -44,6 +43,7 @@ import {
 } from "../core/marqueeSettings";
 import type { NewLevel } from "../core/navigation";
 import { useLanguageList } from "../core/react/useLanguageList";
+import { useStreamBuffer } from "../core/react/useStreamBuffer";
 import type { Session, SessionState } from "../core/session";
 import {
   LICENCE,
@@ -581,8 +581,7 @@ function LanguagesSubLevel({
     (action) => session.ask(action),
   );
   const view = rows(list);
-  const followDetail =
-    kind === "subtitle" ? FOLLOW_THE_FILE_SUBTITLE_LINE : FOLLOW_THE_FILE_AUDIO_LINE;
+  const followDetail = followTheFileLine(kind);
 
   return (
     <section
@@ -661,8 +660,7 @@ function SubtitleAppearanceSubLevel({
   pop: () => void;
 }) {
   const meta = PREFERENCE_SUB_LEVELS["subtitle-appearance"];
-  const heldColor = state.snapshot?.preferences.subtitleColor ?? "#FFFFFF";
-  const heldScale = state.snapshot?.preferences.subtitleScale ?? 1;
+  const { subtitleColor: heldColor, subtitleScale: heldScale } = heldPreferences(state.snapshot);
   const [error, setError] = useState<ActionError | null>(null);
   const otherColor = unknownColorLabel(heldColor);
   const previewScale = clampPreviewScale(heldScale);
@@ -702,7 +700,7 @@ function SubtitleAppearanceSubLevel({
             <Chip
               key={choice.color}
               selected={colorSelected(heldColor, choice.color)}
-              onClick={() => void pick({ type: "set_subtitle_color", color: choice.color })}
+              onClick={() => void pick(subtitleColorRequest(choice.color))}
             >
               {choice.label}
             </Chip>
@@ -714,7 +712,7 @@ function SubtitleAppearanceSubLevel({
         <div data-testid="subtitle-size-stepper">
           <SizeStepper
             scale={heldScale}
-            onChange={(scale) => void pick({ type: "set_subtitle_scale", scale })}
+            onChange={(scale) => void pick(subtitleScaleRequest(scale))}
           />
         </div>
         <p className="mq-remote-large-subtitle">From 25% to 300%, in steps of 5%.</p>
@@ -739,33 +737,13 @@ function StreamBufferSubLevel({
   pop: () => void;
 }) {
   const meta = PREFERENCE_SUB_LEVELS["stream-buffer"];
-  const publishedBuffer = state.snapshot?.preferences.streamBuffer ?? {
-    seconds: STREAM_BUFFER_DEFAULT_SECONDS,
-    megabytes: STREAM_BUFFER_DEFAULT_MEGABYTES,
-  };
-  const [bufferDraft, setBufferDraft] = useState(publishedBuffer);
-
-  useEffect(() => {
-    setBufferDraft(publishedBuffer);
-  }, [publishedBuffer.seconds, publishedBuffer.megabytes]);
-
-  const [bufferError, setBufferError] = useState<ActionError | null>(null);
+  const {
+    buffer,
+    error: bufferError,
+    pick: pickBuffer,
+  } = useStreamBuffer(state.snapshot, (action) => session.ask(action));
   const [torrentError, setTorrentError] = useState<ActionError | null>(null);
-  const heldTorrentCache =
-    state.snapshot?.preferences.torrentCache.megabytes ?? TORRENT_CACHE_DEFAULT_MEGABYTES;
-
-  const pickBuffer = async (seconds: number, megabytes: number) => {
-    setBufferError(null);
-    const next = { seconds, megabytes };
-    setBufferDraft(next);
-    const outcome = await session.ask({ type: "set_stream_buffer", ...next });
-    if (outcome.error) {
-      setBufferError(outcome.error);
-    }
-    if (outcome.error || outcome.interrupted) {
-      setBufferDraft(publishedBuffer);
-    }
-  };
+  const heldTorrentCache = heldPreferences(state.snapshot).torrentCacheMegabytes;
 
   const pickTorrentCache = async (megabytes: number) => {
     setTorrentError(null);
@@ -791,14 +769,14 @@ function StreamBufferSubLevel({
           {STREAM_BUFFER_SECONDS.map((choice) => (
             <Chip
               key={choice.seconds}
-              selected={bufferDraft.seconds === choice.seconds}
-              onClick={() => void pickBuffer(choice.seconds, bufferDraft.megabytes)}
+              selected={buffer.seconds === choice.seconds}
+              onClick={() => void pickBuffer({ seconds: choice.seconds })}
             >
               {choice.label}
             </Chip>
           ))}
-          {!bufferSecondsPreset(bufferDraft.seconds) ? (
-            <Chip selected>{formatBufferSeconds(bufferDraft.seconds)}</Chip>
+          {!bufferSecondsPreset(buffer.seconds) ? (
+            <Chip selected>{formatBufferSeconds(buffer.seconds)}</Chip>
           ) : null}
         </div>
 
@@ -807,14 +785,14 @@ function StreamBufferSubLevel({
           {STREAM_BUFFER_MEGABYTES.map((choice) => (
             <Chip
               key={choice.megabytes}
-              selected={bufferDraft.megabytes === choice.megabytes}
-              onClick={() => void pickBuffer(bufferDraft.seconds, choice.megabytes)}
+              selected={buffer.megabytes === choice.megabytes}
+              onClick={() => void pickBuffer({ megabytes: choice.megabytes })}
             >
               {choice.label}
             </Chip>
           ))}
-          {!bufferMegabytesPreset(bufferDraft.megabytes) ? (
-            <Chip selected>{formatBufferMegabytes(bufferDraft.megabytes)}</Chip>
+          {!bufferMegabytesPreset(buffer.megabytes) ? (
+            <Chip selected>{formatBufferMegabytes(buffer.megabytes)}</Chip>
           ) : null}
         </div>
 
@@ -863,7 +841,7 @@ function UpNextSubLevel({
   const snapshot = state.snapshot;
   const meta = PREFERENCE_SUB_LEVELS["up-next"];
   const heldAutoplay = autoplayOn(snapshot);
-  const heldPlayback = snapshot?.preferences.upNextPlayback ?? "direct";
+  const heldPlayback = heldPreferences(snapshot).upNextPlayback;
   const featuredChoices = featuredCatalogChoices(snapshot);
   const currentFeatured = activeFeaturedKey(snapshot);
   const [error, setError] = useState<ActionError | null>(null);
@@ -890,7 +868,7 @@ function UpNextSubLevel({
         <PhoneSwitchRow
           label={AUTOPLAY_SWITCH_LABEL}
           checked={heldAutoplay}
-          onChange={(enabled) => void send({ type: "set_autoplay", autoplay: enabled })}
+          onChange={(enabled) => void send(preferenceSwitchAction("autoplay", enabled))}
         />
 
         <GroupLabel>When Play is pressed on an Up next</GroupLabel>

@@ -6,7 +6,7 @@
  * which position a person's press names and when the press is a wall.
  */
 
-import type { AddonManifest } from "./wire";
+import type { Action, AddonManifest, Response } from "./wire";
 
 /** A plain list of words, or the word that says there are none. */
 export function joinOrNone(items: readonly string[]): string {
@@ -88,4 +88,27 @@ export function addStatusText(outcome: AddOutcome): string {
     return `That manifest is already configured as ${outcome.name}; the Host refreshed that Addon instead of adding a second one.`;
   }
   return "That manifest is already configured; the Host refreshed that Addon instead of adding a second one.";
+}
+
+/**
+ * The Action a submit asks for, or null where there is nothing to ask: an empty
+ * or whitespace field is not a manifest, and the Host is never sent a guess.
+ */
+export function addRequest(value: string): Action | null {
+  const url = value.trim();
+  return url === "" ? null : { type: "add_addon", url };
+}
+
+/**
+ * What a successful add did, read from the Snapshot its answer carried.
+ *
+ * `before` is the register at the moment of the press, so an Addon the Host
+ * already knew reads as a refresh rather than as a failed add that cleared the
+ * field. An answer with no Snapshot has nothing honest to say.
+ */
+export function addOutcomeAfter(
+  before: readonly AddonManifest[],
+  response: Response | null,
+): AddOutcome | null {
+  return addOutcome(before, response?.snapshots.at(-1)?.addons ?? null);
 }
