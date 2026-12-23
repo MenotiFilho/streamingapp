@@ -55,9 +55,9 @@ export type RevealAxis = "x" | "y" | "both";
  * the same reason the nearest policy does: the head is what a person needs.
  *
  * This is the window's navigation rule under `data-reveal="center"`: what is
- * being read stays in the middle of the room, except along a carousel's row. With `axis: "x"` the vertical
- * scroll is the minimal one, and `"y"` the reverse: a horizontal move must not
- * recentre a two-line title vertically.
+ * being read stays in the middle of the room, except along a carousel's row.
+ * With `axis: "x"` the vertical scroll is the minimal one, and `"y"` the
+ * reverse: a horizontal move must not recentre a two-line title vertically.
  */
 export function centeredOffsets(
   viewport: Rect,
