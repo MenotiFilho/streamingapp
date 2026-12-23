@@ -183,6 +183,36 @@ describe("Search on Remote", () => {
     expect(host.actions).toEqual([]);
   });
 
+  test("searches after the pause, and the results leave focus in the field", async () => {
+    const { host } = mount({
+      respond: () => ({
+        snapshots: [],
+        answer: { catalogs: [catalogRow([hit("tt1", "Matrix")])] },
+      }),
+    });
+    const input = await screen.findByRole("searchbox");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "Matrix" } });
+    expect(host.actions).toEqual([]);
+
+    expect(await screen.findByTestId("search-card-cinemeta-tt1")).toBeInTheDocument();
+    expect(document.activeElement).toBe(input);
+  });
+
+  test("a search still waiting when the screen is left is not asked", async () => {
+    const { host, view } = mount();
+    const input = await screen.findByRole("searchbox");
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(input, { target: { value: "Matrix" } });
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(host.actions).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("queries search_catalogs plus TMDB Movies and Series rows with More", async () => {
     const { host, pushes } = mount({
       snapshot: WITH_KEY,

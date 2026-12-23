@@ -7,6 +7,8 @@ import { Icon } from "./icons";
 export type SearchFieldProps = {
   value: string;
   onChange: (next: string) => void;
+  /** What an input method is composing, or null once it has ended. */
+  onCompose?: (composing: string | null) => void;
   placeholder?: string;
   /** The accessible name; the placeholder when omitted. */
   label?: string;
@@ -23,6 +25,7 @@ export type SearchFieldProps = {
 export function SearchField({
   value,
   onChange,
+  onCompose,
   placeholder = "Search movies and series",
   label,
   autoFocus,
@@ -50,6 +53,13 @@ export function SearchField({
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onCompositionStart={() => onCompose?.("")}
+        onCompositionUpdate={(event) => onCompose?.(event.data)}
+        onCompositionEnd={(event) => {
+          onCompose?.(null);
+          // No change event follows the end, and the text is only now final.
+          onChange(event.currentTarget.value);
+        }}
         autoFocus={autoFocus}
         autoComplete="off"
         spellCheck={false}

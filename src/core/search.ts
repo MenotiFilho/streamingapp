@@ -52,11 +52,10 @@ export function searchAsk({ query, kind, page }: SearchPage): Action {
 }
 
 /**
- * The query a submit asks, or null when there is nothing to ask.
+ * The query a field's words ask, or null when there is nothing to ask.
  *
- * The bar submits and never asks per keystroke, so an empty or blank field is
- * not a question about every Title in the world: it sends nothing at all. One
- * copy for both clients, so the window's submit and the Remote's cannot drift.
+ * An empty or blank field is not a question about every Title in the world: it
+ * sends nothing at all. When it is asked is `searchTyping.ts`'s rule.
  */
 export function queryOf(draft: string): string | null {
   const query = draft.trim();

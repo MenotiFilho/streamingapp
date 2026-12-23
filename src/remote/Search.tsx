@@ -12,9 +12,10 @@ import {
   searchTmdbRowNote,
 } from "../core/marqueeSearch";
 import type { NewLevel } from "../core/navigation";
+import { useSearchTyping } from "../core/react/useSearchTyping";
 import { offersSeeAll } from "../core/rowGrid";
 import { pressMore, ROW_MORE_STEP, rowMore } from "../core/rowMore";
-import { queryOf, searchFeedKey, type SearchKind } from "../core/search";
+import { searchFeedKey, type SearchKind } from "../core/search";
 import type { Session, SessionState } from "../core/session";
 import { searchShownKey } from "../core/shownStore";
 import { watchedFilmKeysOf } from "../core/title";
@@ -50,7 +51,7 @@ export function Search({ session, state, push }: SearchProps) {
   );
 
   const { draft, query: committed } = view;
-  const setDraft = (next: string) => session.searchView.set({ draft: next, query: committed });
+  useSearchTyping(session.searchTyping);
 
   useEffect(() => {
     if (
@@ -74,11 +75,7 @@ export function Search({ session, state, push }: SearchProps) {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const query = queryOf(draft);
-    if (query === null) {
-      return;
-    }
-    session.searchView.set({ draft, query });
+    session.searchTyping.submit();
   };
 
   const openTitle = (addon: string | null, meta: MetaPreview) => {
@@ -117,7 +114,8 @@ export function Search({ session, state, push }: SearchProps) {
               label="Search for a Title"
               placeholder="Search movies and series"
               value={draft}
-              onChange={setDraft}
+              onChange={session.searchTyping.type}
+              onCompose={session.searchTyping.compose}
             />
           </form>
 

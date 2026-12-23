@@ -348,7 +348,11 @@ to three genres separated by dots.
 - **Badge**: neutral (glass), accent, IMDb and danger.
 - **Switch** 60×34: lavender with an ink knob when on.
 - **Search field** and **text field** (72px, radius 18 or full). A field's label
-  sits above it.
+  sits above it. The search field has one clear control, its own.
+- **Search as you type** (#439, both clients): the query is asked about 400 ms
+  after the last keystroke, and at once on Enter, which also asks again whatever
+  failed. A lone Latin letter or digit waits for Enter, and an emptied field
+  returns to the opening state. Rows arrive without taking focus from the field.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.

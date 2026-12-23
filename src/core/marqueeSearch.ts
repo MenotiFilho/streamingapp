@@ -99,7 +99,7 @@ export function searchTmdbRowNote(
   }
 }
 
-/** Initial prompt before a person submits a search query. */
+/** Initial prompt before a person has searched for anything. */
 export function searchPromptCopy(): { title: string; body: string } {
   return {
     title: "Search for a Title",
