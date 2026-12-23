@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { SNAPSHOT_EVENT, type Action, type ContinueEntry, type Snapshot } from "../../core/wire";
 import { NOTHING } from "../../remote/fakeSocket.testing";
@@ -151,6 +151,24 @@ describe("the Continue watching card's menu", () => {
 
       await waitFor(() => expect(menu()).toBeNull());
       expect(card("tt2")).toHaveFocus();
+    }
+  });
+
+  test("the window's own strip is out of the D-pad's reach while it is open", async () => {
+    const page = document.documentElement;
+    Object.defineProperty(document, "fullscreenEnabled", { value: true, configurable: true });
+    Object.defineProperty(page, "requestFullscreen", { value: vi.fn(), configurable: true });
+    try {
+      await show();
+      expect(screen.getByTestId("window-chrome")).toBeInTheDocument();
+
+      await openOn("tt1");
+      await screen.findByRole("menu");
+
+      expect(screen.queryByTestId("window-chrome")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, "fullscreenEnabled");
+      Reflect.deleteProperty(page, "requestFullscreen");
     }
   });
 

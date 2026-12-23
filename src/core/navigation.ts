@@ -18,8 +18,8 @@ import { DESTINATIONS, type Destination } from "./destinations";
 /**
  * One pushed level. `kind` is what Back needs to know beyond "pop it": a
  * `player` level is the one Back stops, and every other level is a surface the
- * client can put away. A `popover` is the player's own furniture — an icon's
- * menu — and paints above the player rather than beside it.
+ * client can put away. A `popover` is a small menu, a player icon's or a
+ * card's: it paints above what it was opened on rather than beside it.
  */
 export type Level<P> = {
   id: string;
