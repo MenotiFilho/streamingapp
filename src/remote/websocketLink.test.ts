@@ -18,7 +18,7 @@ import {
 import { LIVENESS } from "./liveness";
 import { WebSocketLink } from "./websocketLink";
 
-const DISCONNECTED = "This phone was disconnected by the Host. Pair it again to use it.";
+const DISCONNECTED = "This device was disconnected by the Host. Pair it again to use it.";
 
 /** An Action the fake Host answers. */
 const ACCEPTED: Action = { type: "preview", at: 12 };

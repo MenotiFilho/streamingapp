@@ -155,7 +155,7 @@ function PairingGate({
     ({
       type: "pair_device",
       code: entry.trim(),
-      name: deviceName(navigator.userAgent),
+      name: deviceName(navigator.userAgent, navigator.maxTouchPoints),
     }) as const;
   const waiting = sessionState.pending.has(actionKey(pairing(code)));
   const pair = (entry: string) => {

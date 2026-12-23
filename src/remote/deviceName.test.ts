@@ -39,6 +39,12 @@ describe("a device's name, from its user agent", () => {
     expect(deviceName(userAgent)).toBe(name);
   });
 
+  test("an iPad that calls itself a Mac is known by its touch screen", () => {
+    const desktop = `${MAC} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15`;
+    expect(deviceName(desktop, 5)).toBe("Safari on iPad");
+    expect(deviceName(desktop, 0)).toBe("Safari on macOS");
+  });
+
   test("one half known is used alone, and nothing known is Phone", () => {
     expect(deviceName("Mozilla/5.0 (PlayStation; PlayStation 5) Chrome/100.0")).toBe("Chrome");
     expect(deviceName(`${IPHONE} Mobile/15E148`)).toBe("iPhone");

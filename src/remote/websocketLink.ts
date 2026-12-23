@@ -82,7 +82,7 @@ const LET_GO = 4000;
 const PAIR_FIRST =
   "Enter the pairing code the Host is showing, and this device is in.";
 const DISCONNECTED =
-  "This phone was disconnected by the Host. Pair it again to use it.";
+  "This device was disconnected by the Host. Pair it again to use it.";
 
 /** A failure the Host never heard about, shaped as the one kind of failure a link raises. */
 function unreachable(detail: string): ActionError {

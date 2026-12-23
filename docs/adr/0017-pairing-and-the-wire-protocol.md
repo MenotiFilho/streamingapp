@@ -153,7 +153,7 @@ The spec puts paired-device tokens in the non-secret SQLite store rather than th
 secret store; storing a digest is a deliberate step past the letter of that and is
 how the store stays a defensible place for them. A copy of the database is then a
 list of which devices paired, not a list of live keys, and no Snapshot has a field
-a token could occupy — `DeviceSummary` is an id, a name and a timestamp, and the
+a token could occupy — `DeviceSummary` is an id, a name and its two dates, and the
 existing walk over every Snapshot field name still passes. What the spec asked for
 is kept exactly where it matters: revocation is still a database row going away,
 and nothing about it moved into the keyring.

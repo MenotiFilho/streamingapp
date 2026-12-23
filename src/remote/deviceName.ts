@@ -24,12 +24,14 @@ const SYSTEMS: ReadonlyArray<readonly [string, RegExp]> = [
   ["Linux", /Linux/],
 ];
 
-export function deviceName(userAgent: string): string {
+/** `touchPoints` finds the iPad: it says it is a Mac, and no Mac has a touch screen. */
+export function deviceName(userAgent: string, touchPoints = 0): string {
   const named = (list: typeof BROWSERS) => list.find(([, mark]) => mark.test(userAgent))?.[0];
   // Safari's mark is also the old Android browser's, which is not Safari.
   const found = named(BROWSERS);
   const browser = found === "Safari" && !/Macintosh|iPhone|iPad|iPod/.test(userAgent) ? undefined : found;
-  const system = named(SYSTEMS);
+  const said = named(SYSTEMS);
+  const system = said === "macOS" && touchPoints > 1 ? "iPad" : said;
   if (browser && system) {
     return `${browser} on ${system}`;
   }
