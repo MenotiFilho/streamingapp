@@ -235,6 +235,23 @@ export async function toggleFullscreen(): Promise<void> {
 }
 
 /**
+ * Take the window out of fullscreen where it is in it, and say whether it was.
+ * It asks the window now: the published fact can trail a change made outside.
+ */
+export async function leaveFullscreen(): Promise<boolean> {
+  let now = false;
+  try {
+    now = (await hostWindow()?.isFullscreen()) ?? browserFullscreen();
+  } catch {
+    // The window refused this read: take it as windowed.
+  }
+  if (now) {
+    await toggleFullscreen();
+  }
+  return now;
+}
+
+/**
  * The shared fullscreen fact, as a hook. `supported` says whether this page has
  * a window it can put fullscreen — Tauri's window, or the browser's own document
  * on the Vite dev page; `toggle` reads the window rather than a remembered
