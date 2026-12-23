@@ -652,6 +652,17 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
 }
 
 #[test]
+fn a_snapshot_carries_the_version_the_host_was_told_it_is() {
+    let untold = serde_json::to_value(host().snapshot()).expect("a Snapshot serializes");
+    assert_eq!(untold.get("hostVersion"), None, "nothing is made up");
+
+    let told = host().with_version("0.1.810");
+    let published = serde_json::to_value(told.snapshot()).expect("a Snapshot serializes");
+
+    assert_eq!(published["hostVersion"], "0.1.810");
+}
+
+#[test]
 fn no_field_a_snapshot_carries_could_hold_a_credential() {
     // Ahead of the Addon, then the Addon: every field a Snapshot can carry is in
     // this walk, including the ones an Addon brought with it.

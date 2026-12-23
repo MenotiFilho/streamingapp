@@ -97,6 +97,9 @@ Both clients share one disable rule:
 - **Prev** is greyed when `episode` is null (a film) or `season == 1 && episode == 1`;
 - **Next** is greyed only when `episode` is null (a film).
 
+(Amended 2026-12-23, #433: the window's player draws no Next for a film, rather
+than a grey one that can never be pressed. The Remote still greys it.)
+
 Beyond that the controls are live. An episode that turns out to have no neighbour —
 the Addon's list ends, or begins at it — returns `no_previous_episode` /
 `no_next_episode`, shown where the refusal is raised. A numbered "S1E1" can be wrong

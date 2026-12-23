@@ -142,6 +142,8 @@ export type Snapshot = {
    * absent where none is on, or none the Host knows.
    */
   firewallCommand?: string;
+  /** The version of the running app; absent where nothing told the Host. */
+  hostVersion?: string;
 };
 
 /**

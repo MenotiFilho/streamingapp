@@ -102,7 +102,8 @@ also fetch:
 - `add_addon` fetches and parses a manifest, and holds the lock across it;
 - `sample` may fetch subtitle fallbacks, and is the shell's clock rather than a
   client's Action;
-- `pull_remote` talks to Stremio's account service;
+- account sync is no longer one of these: a change only queues it, and it
+  runs off the lock (#455, [ADR-0016](0016-optional-stremio-account-sync.md) §7);
 - playback changes (`play_stream`, `resume`, `next_episode`,
   `previous_episode`, and every control) open, stop or tell the Player.
 

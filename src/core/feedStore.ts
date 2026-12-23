@@ -97,6 +97,16 @@ export class FeedStore extends SnapshotStore<FeedSnapshot> {
     this.send(key, action);
   }
 
+  /** Drop a settled row; a later `read` asks its first page again. */
+  forget(key: string): void {
+    if (this.running.has(key) || !this.rows.delete(key)) {
+      return;
+    }
+    this.started.delete(key);
+    this.nextAsks.delete(key);
+    this.publish();
+  }
+
   private send(key: string, action: Action): void {
     this.running.set(key, action);
     this.publish();

@@ -3,6 +3,7 @@ import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { HomeStore } from "../../core/homeStore";
+import { rightOf } from "../gridMove.testing";
 import { quietSession } from "../session.testing";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import type { Action, AddonManifest, LibraryEntry, Snapshot } from "../../core/wire";
@@ -275,6 +276,10 @@ describe("Marquee Library boundary contracts", () => {
         .getAllByRole("button")
         .map((card) => card.dataset.testid),
     ).toEqual(["library-card-tt0903747", "library-card-tt0133093"]);
+    // The grid's lines read as one: Right takes the next card and ends on the last.
+    const [head, tail] = within(grid).getAllByRole("button");
+    expect(rightOf(head!)).toBe(tail);
+    expect(rightOf(tail!)).toBeNull();
     expect(screen.queryByTestId("library-gate")).not.toBeInTheDocument();
   });
 

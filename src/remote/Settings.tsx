@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { version as packageVersion } from "../../package.json";
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import {
   AUTOPLAY_SWITCH_LABEL,
@@ -120,7 +119,7 @@ export function Settings({ state, push }: SettingsProps) {
       case "remote-devices":
         return `${pairedCount} paired`;
       case "about":
-        return `v${packageVersion}`;
+        return snapshot?.hostVersion ? `v${snapshot.hostVersion}` : "";
     }
   };
 
@@ -197,7 +196,7 @@ export function SettingsLeaf({
       ) : category === "remote-devices" ? (
         <DevicesLeaf state={state} deviceId={deviceId} push={push} />
       ) : (
-        <AboutLeaf />
+        <AboutLeaf version={state.snapshot.hostVersion} />
       )}
     </section>
   );
@@ -491,7 +490,7 @@ function DevicesLeaf({
   );
 }
 
-function AboutLeaf() {
+function AboutLeaf({ version }: { version?: string }) {
   return (
     <div className="mq-remote-body" data-testid="about-leaf">
       <div className="mq-remote-about-tmdb">
@@ -503,12 +502,14 @@ function AboutLeaf() {
         <p className="mq-remote-about-copy">{TMDB_NOTICE}</p>
       </div>
 
-      <div className="mq-remote-facts-card">
-        <div className="mq-remote-fact-row" data-testid="about-version">
-          <span className="mq-remote-fact-label">streamingapp</span>
-          <span className="mq-remote-fact-value">{`v${packageVersion}`}</span>
+      {version ? (
+        <div className="mq-remote-facts-card">
+          <div className="mq-remote-fact-row" data-testid="about-version">
+            <span className="mq-remote-fact-label">streamingapp</span>
+            <span className="mq-remote-fact-value">{`v${version}`}</span>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <h2 className="mq-remote-section-title">Licences</h2>
       <p className="mq-remote-about-copy">{LICENCE}</p>

@@ -91,6 +91,11 @@ pub struct Snapshot {
     /// it: opening a port is the owner's to decide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firewall_command: Option<String>,
+    /// The version of the running app, as its shell told the Host: a release
+    /// numbers itself when it is built, so no client can know it by itself.
+    /// Absent where nothing told the Host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_version: Option<String>,
 }
 
 /// Where a Host answers remote clients, as the shell that bound it found out.
@@ -214,6 +219,8 @@ impl Snapshot {
     /// `picture` is the Player's answer to where it draws: a fact about the
     /// machine the Host was built on, like which backend holds a credential, and
     /// not something any Action changes.
+    // Each is something a Snapshot is read off that the state does not hold.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(
         state: &State,
         cached: &[CachedTitle],
@@ -222,6 +229,7 @@ impl Snapshot {
         picture: Picture,
         serving: Option<&Serving>,
         autoplay: Option<AutoplaySnapshot>,
+        host_version: Option<&str>,
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
         playback.autoplay = autoplay;
@@ -288,6 +296,7 @@ impl Snapshot {
                 .unwrap_or_default(),
             named_address: serving.and_then(|serving| serving.named_address.clone()),
             firewall_command: serving.and_then(|serving| serving.firewall_command.clone()),
+            host_version: host_version.map(str::to_owned),
         }
     }
 }

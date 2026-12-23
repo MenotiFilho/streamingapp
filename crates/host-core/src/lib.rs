@@ -126,7 +126,7 @@ pub use preview::{
 };
 pub use progress::{
     continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
-    FINISHED_TAIL, PROGRESS_EVERY,
+    CREDITS_WINDOW, FINISHED_FRACTION, FINISHED_MAX_TAIL, FINISHED_MIN_TAIL, PROGRESS_EVERY,
 };
 pub use provider::{AddonProvider, FixtureProvider, Provider};
 pub use request::{

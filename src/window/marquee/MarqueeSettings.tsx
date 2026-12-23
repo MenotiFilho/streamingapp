@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { version as appVersion } from "../../../package.json";
 import tmdbLogo from "../../assets/tmdb-logo.svg";
 import { explain, type ActionError } from "../../core/errors";
 import {
@@ -578,6 +577,9 @@ function RemoteDevicesPane() {
 }
 
 function AboutPane() {
+  const { snapshot } = useShell();
+  const version = snapshot?.hostVersion;
+
   return (
     <div className="mq-settings-pane-inner" data-testid="settings-pane-about">
       <h2 className="mq-settings-cat-title">About/Credits</h2>
@@ -594,14 +596,16 @@ function AboutPane() {
         </p>
       </div>
 
-      <dl className="mq-facts">
-        <div className="mq-facts-row">
-          <dt className="mq-facts-term">streamingapp</dt>
-          <dd className="mq-facts-value" data-testid="app-version">
-            {versionLabel(appVersion)}
-          </dd>
-        </div>
-      </dl>
+      {version ? (
+        <dl className="mq-facts">
+          <div className="mq-facts-row">
+            <dt className="mq-facts-term">streamingapp</dt>
+            <dd className="mq-facts-value" data-testid="app-version">
+              {versionLabel(version)}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
 
       <div className="mq-settings-section">
         <h3 className="mq-settings-section-title">Licences</h3>

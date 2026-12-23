@@ -658,6 +658,16 @@ describe("the search field", () => {
     );
   }
 
+  test("leaves clearing to its own control: the engine is given no search input to add one to", () => {
+    render(<SearchField value="dune" onChange={() => {}} />);
+    const box = screen.getByRole("searchbox", { name: "Search movies and series" });
+
+    // A `type="search"` input brings the engine's own clear beside ours.
+    expect(box).not.toHaveAttribute("type", "search");
+    expect(box).toHaveAttribute("enterkeyhint", "search");
+    expect(screen.getAllByRole("button", { name: /clear/i })).toHaveLength(1);
+  });
+
   test("takes what is typed, and clearing empties it with the focus back in the box", () => {
     const onChange = vi.fn();
     render(<Search onChange={onChange} />);

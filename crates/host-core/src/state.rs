@@ -510,7 +510,12 @@ impl State {
     pub(crate) fn refresh_watch(&mut self, now: i64, force: bool) -> Option<WatchProgress> {
         let video = self.playback.chosen()?.now_playing.video.clone();
         let stored = self.watch.iter().find(|entry| entry.video == video)?;
-        let next = stored.playing(self.playback.position(), self.playback.duration(), now);
+        let next = stored.playing(
+            self.playback.position(),
+            self.playback.duration(),
+            self.playback.chapters(),
+            now,
+        );
 
         if !force && !next.worth_writing(stored) {
             return None;

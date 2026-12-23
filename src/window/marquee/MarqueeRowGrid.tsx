@@ -151,7 +151,12 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
         ) : null}
 
         {cards.kind === "continue" ? (
-          <ul className="mq-wide-grid">
+          <ul
+            className="mq-wide-grid"
+            data-region="row-grid-cards"
+            data-kind="grid"
+            data-label={view.title}
+          >
             {cards.entries.map((entry) => (
               <li key={`${entry.title.type}/${entry.video.id}`} className="mq-poster-grid-item">
                 <WideCard
@@ -175,7 +180,12 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
             ))}
           </ul>
         ) : view.count > 0 ? (
-          <ul className="mq-poster-grid">
+          <ul
+            className="mq-poster-grid"
+            data-region="row-grid-cards"
+            data-kind="grid"
+            data-label={view.title}
+          >
             {cards.metas.map((meta) => (
               <li key={meta.id} className="mq-poster-grid-item">
                 <Poster
