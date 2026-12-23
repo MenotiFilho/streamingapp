@@ -990,7 +990,8 @@ enum Outcome {
 /// at its own pace, and one that has gone away must not hold the others back.
 /// And a slot rather than a queue: a Snapshot is the whole state, so the newest
 /// one a connection has not sent is all it will ever send, and a publish
-/// replaces what was waiting. A connection whose thread is held in a write — a
+/// replaces what was waiting, unless it is older: publishers run on several
+/// threads and may arrive out of order. A connection whose thread is held in a write — a
 /// phone that froze its page while the Host was playing, its socket's buffers
 /// full — then holds one Snapshot, not every one published until it lets go.
 ///
@@ -1030,7 +1031,13 @@ impl Broadcast {
             let Some(slot) = slot.upgrade() else {
                 return false;
             };
-            *slot.lock().expect("nothing panics while holding a slot") = Some(snapshot.clone());
+            let mut held = slot.lock().expect("nothing panics while holding a slot");
+            if held
+                .as_ref()
+                .is_none_or(|held| snapshot.revision >= held.revision)
+            {
+                *held = Some(snapshot.clone());
+            }
             true
         });
     }
@@ -1256,6 +1263,62 @@ mod tests {
         assert!(
             subscription.take().is_none(),
             "nothing older is queued behind the newest"
+        );
+    }
+
+    #[test]
+    fn an_older_snapshot_published_late_does_not_replace_the_one_waiting() {
+        // Publishing happens after the change lock is released, on several
+        // threads, so revision 10 can be published after 11.
+        let broadcast = Broadcast::new();
+        let subscription = broadcast.subscribe();
+        let mut published = snapshot();
+
+        published.revision = 11;
+        broadcast.publish(&published);
+        published.revision = 10;
+        broadcast.publish(&published);
+
+        assert_eq!(
+            subscription.take().map(|snapshot| snapshot.revision),
+            Some(11)
+        );
+    }
+
+    #[test]
+    fn a_snapshot_of_the_same_revision_replaces_the_one_waiting() {
+        let broadcast = Broadcast::new();
+        let subscription = broadcast.subscribe();
+        let mut published = snapshot();
+
+        published.revision = 11;
+        broadcast.publish(&published);
+        published.devices = vec![phone()];
+        broadcast.publish(&published);
+
+        assert_eq!(
+            subscription.take().map(|snapshot| snapshot.devices),
+            Some(vec![phone()])
+        );
+    }
+
+    #[test]
+    fn a_slot_that_was_taken_accepts_whatever_comes_next() {
+        // The client refuses a revision older than the one it holds, so the
+        // Host does not remember what it has sent.
+        let broadcast = Broadcast::new();
+        let subscription = broadcast.subscribe();
+        let mut published = snapshot();
+
+        published.revision = 11;
+        broadcast.publish(&published);
+        assert!(subscription.take().is_some());
+        published.revision = 10;
+        broadcast.publish(&published);
+
+        assert_eq!(
+            subscription.take().map(|snapshot| snapshot.revision),
+            Some(10)
         );
     }
 
