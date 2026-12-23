@@ -4,7 +4,7 @@ import { Button } from "./Button";
 
 /** Windows asks by itself the first time, so there is nothing to type there. */
 const WINDOWS_STEPS = [
-  "1. Use the same network as this computer.",
+  "1. Use the same network as the computer that runs the app.",
   "2. When Windows asks, allow the app on private networks.",
   "3. Turn off a VPN on either one.",
 ];
