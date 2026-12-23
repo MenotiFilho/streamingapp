@@ -1,3 +1,4 @@
+import { ROWS_AHEAD } from "../../core/drawnRows";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { Profiler, StrictMode } from "react";
@@ -968,6 +969,39 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
       expect(screen.queryByRole("dialog", { name: "Streams" })).not.toBeInTheDocument();
     });
   });
+
+  test("3a. Streams: a long list draws the Stream playing, wherever it stands (#436)", async () => {
+    const streams: Stream[] = Array.from({ length: 400 }, (_, index) => ({
+      ...ALT_STREAM,
+      filename: `other-${index}.mkv`,
+    }));
+    streams[299] = PLAYING_STREAM;
+    // jsdom lays nothing out: every row is below the fold.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ bottom: 100_000 } as DOMRect);
+    await renderMarqueePlayer(
+      {},
+      {
+        respond: (action) =>
+          action.type === "find_streams"
+            ? {
+                snapshots: [],
+                answer: { streams: [{ addon: "torrentio", streams, failure: null }] },
+              }
+            : null,
+      },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Streams" }));
+    const dialog = await screen.findByRole("dialog", { name: "Streams" });
+    await within(dialog).findByText(PLAYING_STREAM.filename!);
+
+    const drawn = dialog.querySelectorAll("[data-grid-card]");
+    expect(drawn).toHaveLength(300 + ROWS_AHEAD);
+    expect(drawn[299]).toHaveAttribute("aria-current", "true");
+    rect.mockRestore();
+  }, 20_000);
 
   test("3b. Streams: closing the panel while switch_stream is pending does not pop the player Level", async () => {
     let release!: () => void;

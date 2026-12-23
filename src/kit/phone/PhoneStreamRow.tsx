@@ -39,6 +39,7 @@ export function PhoneStreamRow({
       type="button"
       className="mq-ph mq-ph-stream mq-focus-row"
       data-focusable
+      data-grid-card
       data-playing={playing || undefined}
       aria-current={playing ? "true" : undefined}
       disabled={disabled}

@@ -15,6 +15,7 @@ import {
   streamsSubjectParts,
 } from "../../core/marqueeStreams";
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
+import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { groupAnswerNote } from "../../core/streamsList";
 import type { OpenablePreview } from "../../core/title";
 import type { AddonStreams, Title, Video } from "../../core/wire";
@@ -219,8 +220,18 @@ export function MarqueeStreamsScreen({
   );
   const subtitle = streamsPanelSubtitle(groups, activeAddon, addons);
   const empty = activeAddon === null ? streamsEmptyState(groups) : null;
+  const drawn = useDrawnStreams(visibleGroups, activeAddon, (addon, stream) =>
+    isPlayingStream(snapshot?.playback, addon, video, stream),
+  );
 
-  const screen = useRef<HTMLElement>(null);
+  const screen = useRef<HTMLElement | null>(null);
+  const rootRef = useCallback(
+    (node: HTMLElement | null) => {
+      screen.current = node;
+      drawn.ref.current = node;
+    },
+    [drawn.ref],
+  );
   // Layout effects, so focus is placed before the engine, seeing the loading
   // panel's control gone, puts it on the first control of the level.
   // Once per list: a filter change must leave focus on its chip.
@@ -242,7 +253,7 @@ export function MarqueeStreamsScreen({
 
   return (
     <MarqueeStreamsShell
-      rootRef={screen}
+      rootRef={rootRef}
       title={title}
       preview={preview}
       video={video}
@@ -275,7 +286,8 @@ export function MarqueeStreamsScreen({
           <EmptyState icon="film" title={empty.title} body={empty.body} />
         </div>
       ) : (
-        visibleGroups.map((group) => {
+        drawn.groups.map((group, place) => {
+          const total = visibleGroups[place]!.streams.length;
           const addonName = addonLabel(snapshot, group.addon);
           const note = groupAnswerNote(group);
           const showLabel = group.streams.length > 0 || note !== null;
@@ -305,6 +317,8 @@ export function MarqueeStreamsScreen({
                       <li
                         key={index}
                         data-testid={`candidate-${group.addon}-${index}`}
+                        aria-posinset={index + 1}
+                        aria-setsize={total}
                       >
                         <StreamRow
                           name={view.name}

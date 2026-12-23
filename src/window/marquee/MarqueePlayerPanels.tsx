@@ -17,6 +17,7 @@ import {
   marqueeSpeedOptions,
   marqueeSubtitleOptions,
 } from "../../core/playerPanels";
+import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { playStreamAction, streamsSubject } from "../../core/stream";
 import { groupAnswerNote } from "../../core/streamsList";
 import { seasonName } from "../../core/title";
@@ -752,9 +753,22 @@ function StreamsPanel({
       }
     : null;
 
+  const isPlaying = (addon: string, stream: Stream) =>
+    !episodeTarget &&
+    currentVideo !== null &&
+    isPlayingStream(playback, addon, currentVideo, stream);
+  const drawn = useDrawnStreams(
+    lookup.kind === "answered" ? lookup.groups : [],
+    videoId,
+    isPlaying,
+  );
+
   return (
     <Panel placement="side" title="Streams" subtitle={subtitle} onClose={pop}>
       <div
+        ref={(node) => {
+          drawn.ref.current = node;
+        }}
         className="mq-panel-streams-groups"
         data-region="panel-streams"
         data-kind="branch"
@@ -779,7 +793,7 @@ function StreamsPanel({
             No configured Addon offers Streams for this Video.
           </p>
         ) : (
-          lookup.groups.map((group) => {
+          drawn.groups.map((group) => {
             const label = addonLabel(snapshot, group.addon);
             const answerNote = groupAnswerNote(group);
             const showLabel = group.streams.length > 0 || answerNote !== null;
@@ -805,10 +819,7 @@ function StreamsPanel({
                   <div className="mq-panel-streams-list">
                     {group.streams.map((stream, index) => {
                       const row = streamRowView(stream);
-                      const playing =
-                        !episodeTarget &&
-                        currentVideo !== null &&
-                        isPlayingStream(playback, group.addon, currentVideo, stream);
+                      const playing = isPlaying(group.addon, stream);
                       return (
                         <StreamRow
                           key={`${group.addon}:${index}`}
