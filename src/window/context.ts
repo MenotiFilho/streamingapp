@@ -74,11 +74,11 @@ export type ShellContextValue = {
   home: HomeStore;
   /**
    * Hand the shell the player's own handler for an intent that is not Back —
-   * its Up/Down ladder and its volume. The player rewrites it on every render
-   * with the one that matches the screen; the level the shell built reads it
-   * through a ref, so the level never has to be rebuilt.
+   * its Up/Down ladder, its volume and its chapters. The player rewrites it on
+   * every render with the one that matches the screen; the level the shell
+   * built reads it through a ref, so the level never has to be rebuilt.
    */
-  setIntentHandler: (handler: ((intent: Intent) => boolean) | null) => void;
+  setIntentHandler: (handler: ((intent: Intent, repeats?: number) => boolean) | null) => void;
   /**
    * The base screen's first look at an intent, where it needs one — the
    * feature's Left/Right stepping is the same for the D-pad and the arrow keys,

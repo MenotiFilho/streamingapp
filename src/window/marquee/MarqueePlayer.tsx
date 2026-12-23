@@ -30,6 +30,8 @@ import { usePreview } from "../../core/react/usePreview";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { useStallShown } from "../../core/react/useStallShown";
 import { playingName } from "../../core/playback";
+import { marqueeChaptersPanel } from "../../core/playerPanels";
+import { SEEK_STEP_SECONDS } from "../../core/seek";
 import type { Session } from "../../core/session";
 import {
   offersNextEpisode,
@@ -42,7 +44,7 @@ import { Button } from "../../kit/Button";
 import { Opening } from "../../kit/Opening";
 import { PlayerControls, type PlayerControlId } from "../../kit/PlayerControls";
 import { PlayerTopBar } from "../../kit/PlayerTopBar";
-import { SeekBar } from "../../kit/SeekBar";
+import { SeekBar, type SeekHold } from "../../kit/SeekBar";
 import { Spinner } from "../../kit/Spinner";
 import { StillWatchingCard } from "../../kit/StillWatchingCard";
 import { Switch } from "../../kit/Switch";
@@ -50,13 +52,14 @@ import { UpNextCard } from "../../kit/UpNextCard";
 import { fade, panel } from "../../kit/motion";
 import { openingPhase } from "../../kit/openingPhase";
 import type { PlayerMenuId } from "../../kit/playerMenus";
-import { SEEK_STEP_SECONDS, seekable } from "../../kit/seekMath";
+import { seekable } from "../../kit/seekMath";
 import { useShell } from "../context";
 import { episodesMenuVisible } from "../episodesMenu";
 import { FOCUSABLE } from "../layout";
 import { Refusal } from "../Refusal";
 import { usePreviewData } from "../rehearsal/previewData";
 import { focusAndReveal } from "../reveal";
+import { onPadRelease } from "../useGamepad";
 import { leaveFullscreen, useFullscreen } from "../useFullscreen";
 import { useOsdVisibility } from "../useOsdVisibility";
 import { POPOVER_RISE_PX } from "./frame";
@@ -144,6 +147,7 @@ export function MarqueePlayer() {
   const rememberedTop = useRef<HTMLElement | null>(null);
   const pendingStop = useRef<Exclude<MarqueePlayerStop, "picture"> | null>(null);
   const steppingRef = useRef(false);
+  const seekHold = useRef<SeekHold>(null);
   const sawOpening = useRef(false);
   const initialFocused = useRef(false);
   const wheel = useRef<{ level: number | null; timer: ReturnType<typeof setTimeout> | null }>({
@@ -243,6 +247,19 @@ export function MarqueePlayer() {
   const view = usePlaybackView(session, visible || counting);
   const stallUp = useStallShown(playback?.stalled ?? false);
   const preview = usePreview(view?.streamKey ?? null, ask);
+
+  useEffect(
+    () =>
+      onPadRelease((intent) => {
+        if (intent === "left" || intent === "right") {
+          seekHold.current?.release(intent === "left" ? -1 : 1);
+        }
+      }),
+    [],
+  );
+  // A hold belongs to the Stream it began on.
+  const streamKey = view?.streamKey ?? null;
+  useEffect(() => () => seekHold.current?.drop(), [streamKey]);
 
   const canControl = view?.controllable ?? false;
   const canTransport = view?.transportable ?? false;
@@ -414,13 +431,38 @@ export function MarqueePlayer() {
     [take, view],
   );
 
-  const handleIntent = (intent: Intent): boolean => {
+  // A press is a distance, as the on-screen buttons send it, and is sent at
+  // once. A hold only moves the bar's playhead, which seeks once when let go.
+  const seekByPad = (direction: -1 | 1, repeats: number) => {
+    if (repeats > 0) {
+      seekHold.current?.repeat(direction, repeats);
+      return;
+    }
+    seekHold.current?.press(direction);
+    void take({ type: "seek", target: { kind: "by", seconds: direction * SEEK_STEP_SECONDS } });
+  };
+
+  const handleIntent = (intent: Intent, repeats = 0): boolean => {
     if (intent === "volume_up" || intent === "volume_down") {
       wake("key");
       if (!canControl) {
         return false;
       }
       nudgeVolume(intent === "volume_up" ? VOLUME_STEP : -VOLUME_STEP);
+      return true;
+    }
+
+    if (intent === "previous_chapter" || intent === "next_chapter") {
+      if (!canTransport || !playback || playback.chapters.length === 0) {
+        return false;
+      }
+      wake("key");
+      const steps = marqueeChaptersPanel(playback);
+      const disabled = intent === "next_chapter" ? steps.nextDisabled : steps.previousDisabled;
+      // Where the Chapters panel offers no step, neither does the pad.
+      if (!disabled) {
+        void take({ type: intent });
+      }
       return true;
     }
 
@@ -434,10 +476,7 @@ export function MarqueePlayer() {
       // Gamepad Left/Right while SeekBar is focused steps playback; keyboard
       // arrows were already handled and prevented by SeekBar's own key handler.
       if (visible && stopOf(document.activeElement) === "seek" && canSeek) {
-        void take({
-          type: "seek",
-          target: { kind: "by", seconds: intent === "left" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS },
-        });
+        seekByPad(intent === "left" ? -1 : 1, repeats);
         return true;
       }
       return false;
@@ -777,6 +816,7 @@ export function MarqueePlayer() {
                   data-player-stop="seek"
                 >
                   <SeekBar
+                    hold={seekHold}
                     position={view.position}
                     duration={view.duration}
                     buffered={playback.buffered}

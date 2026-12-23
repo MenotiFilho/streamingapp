@@ -167,6 +167,13 @@ describe("the standard-mapping gamepad", () => {
     expect(keyIntent("F10", true, true)).toBeNull();
   });
 
+  test("puts the previous and next chapter on the triggers, once per press", () => {
+    expect(PAD_BUTTONS[6]).toBe("previous_chapter");
+    expect(PAD_BUTTONS[7]).toBe("next_chapter");
+    expect(REPEATABLE.has("previous_chapter")).toBe(false);
+    expect(REPEATABLE.has("next_chapter")).toBe(false);
+  });
+
   test("puts the volume on the right cluster's left and top faces, X and Y", () => {
     expect(PAD_BUTTONS[2]).toBe("volume_down");
     expect(PAD_BUTTONS[3]).toBe("volume_up");

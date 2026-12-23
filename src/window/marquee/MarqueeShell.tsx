@@ -44,10 +44,13 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
   snapshotRef.current = snapshot;
   const previousPlaybackState = useRef<PlaybackState | null>(null);
 
-  const playerIntent = useRef<((intent: Intent) => boolean) | null>(null);
-  const setIntentHandler = useCallback((handler: ((intent: Intent) => boolean) | null) => {
-    playerIntent.current = handler;
-  }, []);
+  const playerIntent = useRef<((intent: Intent, repeats?: number) => boolean) | null>(null);
+  const setIntentHandler = useCallback(
+    (handler: ((intent: Intent, repeats?: number) => boolean) | null) => {
+      playerIntent.current = handler;
+    },
+    [],
+  );
   const baseIntent = useRef<((intent: Intent) => boolean) | null>(null);
   const setBaseIntentHandler = useCallback(
     (handler: ((intent: Intent) => boolean) | null) => {
@@ -140,7 +143,7 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
       kind: "player",
       payload: {
         render: () => <MarqueePlayer />,
-        onIntent: (intent) => playerIntent.current?.(intent) ?? false,
+        onIntent: (intent, repeats) => playerIntent.current?.(intent, repeats) ?? false,
       },
     };
     push(player);
