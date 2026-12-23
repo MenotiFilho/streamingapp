@@ -48,6 +48,15 @@ function pendingOf(pending: ReadonlySet<string>, action: Action): boolean {
 }
 
 /**
+ * Whether a Next episode control is drawn at all: a film has no episodes. An
+ * episode with no next one keeps it, since only the Host's answer to the press
+ * can say so (ADR-0021).
+ */
+export function offersNextEpisode(view: Pick<PlaybackView, "episode">): boolean {
+  return view.episode !== null;
+}
+
+/**
  * The controls, in the order the two players arrange them.
  *
  * The transport trio is greyed while the Stream is not transportable: an open

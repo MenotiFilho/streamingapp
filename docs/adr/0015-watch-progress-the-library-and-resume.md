@@ -148,21 +148,28 @@ library); **keying the entry by the Addon a Stream came from** (a state rather
 than a Title's identity, and it would lose the card and the unplayable rule the
 acceptance criteria are written against).
 
-## Finished is the end or the last thirty seconds of it
+## Finished is the end, the credits, or the last twentieth
 
-A Video counts as watched when playback reaches its end, or when it stops within
-[`FINISHED_TAIL`](../../crates/host-core/src/progress.rs) — thirty seconds — of
-it. A person who stops in the credits has watched the thing, and an entry left
-"partly watched" at 99.8% would offer a resume point two seconds from the end.
-The `ended` state is not required for this: the position and the duration answer
-it, which is also what makes a Stream killed at the credits count.
+A Video counts as watched when playback reaches its end, or when it stops inside
+the Stream's tail. The tail starts at the last chapter where that chapter is
+plausibly the credits: not the only one, and starting within the final tenth.
+Otherwise it is the last twentieth. Either way it is never less than thirty
+seconds nor more than ten minutes
+([`finished`](../../crates/host-core/src/progress.rs)). A person who stops in the
+credits has watched the thing, and credits last minutes: a tail of thirty seconds
+alone, which this replaces (#443), left finished films on Continue watching with
+four minutes to go. The `ended` state is not required: the position, the duration
+and the chapters answer it, which is also what makes a Stream killed at the
+credits count. A position pulled from the Stremio account comes with no chapters
+and takes the twentieth. Autoplay is not moved by this: its countdown still
+starts only when the Stream has ended.
 
-The tail is a named constant with a boundary test rather than a number in an
-expression, so the rule has one place if it ever needs a second opinion.
+The bounds are named constants with boundary tests, so the rule has one place.
 
 Rejected: **only `ended` counts** (killed at the credits is finished by any
 account); **a fraction such as 90%** (for a forty-seven-minute episode that is
-four minutes early, which is a resume point, not an ending).
+nearly five minutes early, which is a resume point, not an ending); **requiring a
+chapter named as credits** (containers name chapters unreliably, or not at all).
 
 ## An entry is keyed by the Video, and a series' episodes are separate entries
 

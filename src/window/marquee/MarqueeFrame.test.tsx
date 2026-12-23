@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { markNavigation, markPointer } from "../../core/inputModality";
 import { FADE_FALLBACK } from "../../kit/motion";
+import { ScreenCovered } from "../context";
 import type { Destination, ShellLevel } from "../navigation";
 import { CHROME_CLEARANCE } from "../reveal";
 import {
@@ -108,6 +109,28 @@ describe("Marquee frame decisions (ADR-0032)", () => {
     expect(DESTINATION_FADE_SECONDS).toBe(0.24);
     expect(destinationTransition()).toMatchObject({ duration: 0.24 });
     expect(FADE_FALLBACK).toBe(0.14);
+  });
+
+  test("tells the base screen when a level covers it", () => {
+    function Probe() {
+      return <output data-testid="covered">{String(useContext(ScreenCovered))}</output>;
+    }
+    const frame = (levels: ShellLevel[]) => (
+      <MarqueeFrame
+        destination="search"
+        onChooseDestination={() => {}}
+        levels={levels}
+        onBack={() => {}}
+        screen={<Probe />}
+      />
+    );
+    const view = render(frame([]));
+    expect(screen.getByTestId("covered").textContent).toBe("false");
+
+    view.rerender(
+      frame([{ id: "title", name: "Title", kind: "overlay", payload: { render: () => <div /> } }]),
+    );
+    expect(screen.getByTestId("covered").textContent).toBe("true");
   });
 
   test("distinguishes pushed overlays, popovers, player takeovers and Settings leaves", () => {

@@ -15,11 +15,17 @@
 //! has no Answer to answer with and no askers, and fills the cache; either kind
 //! of read that moves Continue watching is the drain's Snapshot to publish
 //! (#274, #277, ADR-0038 §3).
+//!
+//! Account sync waits here too, on its own list: a push and a pull reach the
+//! account, so neither runs under the change lock (#455). They are run one at a
+//! time and apart from the Title jobs, so a slow account holds up no refresh.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use crate::addon::AddonId;
 use crate::meta::{Title, TitleKey};
+use crate::progress::WatchProgress;
 use crate::request::TitleRef;
 use crate::response::Answer;
 use crate::title_cache::TitleSource;
@@ -112,10 +118,33 @@ pub(crate) struct Job {
     pub(crate) askers: Vec<Arc<dyn RevisionSink>>,
 }
 
+/// One Title whose Watch progress is owed to the account.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Push {
+    /// Which signing in this was queued under: a result for another account
+    /// than the one held now is dropped.
+    pub(crate) epoch: u64,
+    pub(crate) r#type: String,
+    pub(crate) title: String,
+    /// The Title's entries as they stood when the push became owed: what the
+    /// account is told. A Stream that replaces another starts a newer, blank
+    /// entry before the push runs, and that is not what was left (#315).
+    pub(crate) watch: Vec<WatchProgress>,
+}
+
+/// One piece of account sync.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SyncJob {
+    Push(Push),
+    Pull { epoch: u64 },
+}
+
 /// The work waiting to run, oldest first. One Title is one job.
 #[derive(Default)]
 pub(crate) struct BackgroundQueue {
     jobs: Vec<Job>,
+    pushes: VecDeque<Push>,
+    pull: Option<u64>,
 }
 
 impl BackgroundQueue {
@@ -145,6 +174,39 @@ impl BackgroundQueue {
             return;
         }
         self.jobs.push(job);
+    }
+
+    /// Queue one push. One waits per Title, the newest. A push already taken is
+    /// no longer waiting, and what arrives after it queues again.
+    pub(crate) fn enqueue_push(&mut self, push: Push) {
+        match self
+            .pushes
+            .iter_mut()
+            .find(|held| held.r#type == push.r#type && held.title == push.title)
+        {
+            Some(held) => *held = push,
+            None => self.pushes.push_back(push),
+        }
+    }
+
+    pub(crate) fn enqueue_pull(&mut self, epoch: u64) {
+        self.pull = Some(epoch);
+    }
+
+    /// The oldest push waiting.
+    pub(crate) fn take_push(&mut self) -> Option<Push> {
+        self.pushes.pop_front()
+    }
+
+    /// The pull waiting.
+    pub(crate) fn take_pull(&mut self) -> Option<SyncJob> {
+        self.pull.take().map(|epoch| SyncJob::Pull { epoch })
+    }
+
+    /// Drop the sync queued for an account that is no longer held.
+    pub(crate) fn clear_sync(&mut self) {
+        self.pushes.clear();
+        self.pull = None;
     }
 
     /// Take everything waiting, so the caller can run it with no queue lock
@@ -183,6 +245,38 @@ mod tests {
             },
             askers: vec![asker],
         }
+    }
+
+    fn push(epoch: u64, title: &str) -> Push {
+        Push {
+            epoch,
+            r#type: "series".to_owned(),
+            title: title.to_owned(),
+            watch: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn two_waiting_pushes_for_one_title_collapse_to_the_newest() {
+        let mut queue = BackgroundQueue::default();
+        queue.enqueue_push(push(1, "tt1"));
+        queue.enqueue_push(push(1, "tt2"));
+        queue.enqueue_push(push(2, "tt1"));
+
+        assert_eq!(queue.take_push(), Some(push(2, "tt1")));
+        assert_eq!(queue.take_push(), Some(push(1, "tt2")));
+        assert_eq!(queue.take_push(), None);
+    }
+
+    #[test]
+    fn a_push_already_taken_does_not_swallow_a_newer_one() {
+        let mut queue = BackgroundQueue::default();
+        queue.enqueue_push(push(1, "tt1"));
+        let running = queue.take_push();
+        queue.enqueue_push(push(1, "tt1"));
+
+        assert_eq!(running, Some(push(1, "tt1")));
+        assert_eq!(queue.take_push(), Some(push(1, "tt1")));
     }
 
     #[test]

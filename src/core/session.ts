@@ -4,6 +4,8 @@ import { CatalogSearchStore } from "./catalogSearch";
 import { asActionError, type ActionError } from "./errors";
 import { FeedStore } from "./feedStore";
 import { HomeStore } from "./homeStore";
+import { searchFeedKey, searchReads, SEARCH_KINDS } from "./search";
+import { SearchTyping } from "./searchTyping";
 import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
@@ -37,9 +39,15 @@ export type SessionState = {
 export type SearchView = {
   /** The field's text, kept with the query so Back returns to what was typed. */
   draft: string;
-  /** The query whose rows are on screen, or null before the first submit. */
+  /** The query whose rows are on screen, or null before one is asked. */
   query: string | null;
 };
+
+/**
+ * How many queries' rows the Session keeps. Every pause while typing is a
+ * query, so without a bound they would pile up for as long as the client runs.
+ */
+const SEARCHES_KEPT = 20;
 
 /** Search before a person has asked anything. */
 export const EMPTY_SEARCH_VIEW: SearchView = { draft: "", query: null };
@@ -92,6 +100,10 @@ export class Session {
   readonly discoverFilters: Selection<DiscoverFilterState>;
   /** Search's field and committed query. */
   readonly searchView: Selection<SearchView>;
+  /** When what is typed there becomes the query. */
+  readonly searchTyping: SearchTyping;
+  /** The queries whose rows are held, oldest first. */
+  private readonly searched = new Set<string>();
   /** The keyless Search arm's one answer per query. */
   readonly searchCatalogs: CatalogSearchStore;
   /** How many cards each Search row draws, kept for Back. */
@@ -108,6 +120,39 @@ export class Session {
     this.searchView = new Selection<SearchView>(EMPTY_SEARCH_VIEW);
     this.searchCatalogs = new CatalogSearchStore(this.ask);
     this.searchShown = new ShownStore();
+    this.searchTyping = new SearchTyping(this.searchView, (query) => this.retrySearch(query));
+    this.searchView.subscribe(() => this.keepRecentSearches());
+  }
+
+  private keepRecentSearches(): void {
+    const { query } = this.searchView.get();
+    if (query === null) {
+      return;
+    }
+    this.searched.delete(query);
+    this.searched.add(query);
+    for (const old of this.searched) {
+      if (this.searched.size <= SEARCHES_KEPT) {
+        break;
+      }
+      this.searched.delete(old);
+      this.searchCatalogs.forget(old);
+      for (const { kind } of SEARCH_KINDS) {
+        this.feeds.forget(searchFeedKey(old, kind));
+      }
+    }
+  }
+
+  private retrySearch(query: string): void {
+    const answer = this.searchCatalogs.answer(query);
+    if (answer.failure || answer.rows?.some((row) => row.failure)) {
+      this.searchCatalogs.retry(query);
+    }
+    for (const { key } of searchReads(query)) {
+      if (this.feeds.feed(key).failure) {
+        this.feeds.more(key);
+      }
+    }
   }
 
   /**

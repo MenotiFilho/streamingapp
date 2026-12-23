@@ -98,12 +98,11 @@ fn fixture(stremio: FixtureStremio, at: i64) -> Fixture {
 }
 
 fn sign_in(fixture: &mut Fixture) -> Result<(), ActionError> {
-    fixture
-        .host
-        .dispatch(action(&json!({
-            "type": "sign_in_stremio", "email": "me@example.org", "password": "hunter2"
-        })))
-        .map(|_| ())
+    fixture.host.dispatch(action(&json!({
+        "type": "sign_in_stremio", "email": "me@example.org", "password": "hunter2"
+    })))?;
+    fixture.host.sync();
+    Ok(())
 }
 
 fn account() -> FixtureStremio {
@@ -123,6 +122,7 @@ fn play(fixture: &mut Fixture, video: &str) {
                         "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing");
+    fixture.host.sync();
 }
 
 fn watching(fixture: &mut Fixture, position: f64, at: i64) {
@@ -131,6 +131,7 @@ fn watching(fixture: &mut Fixture, position: f64, at: i64) {
         .now_reporting(Observation::playing(position, 2820.0));
     fixture.clock.set(at);
     fixture.host.sample().expect("a new report");
+    fixture.host.sync();
 }
 
 fn remote(video: &str, offset_ms: i64, watched: &[usize]) -> Value {
@@ -156,6 +157,7 @@ fn pause(fixture: &mut Fixture) {
         .host
         .dispatch(action(&json!({ "type": "set_paused", "paused": true })))
         .expect("pausing");
+    fixture.host.sync();
 }
 
 fn held(fixture: &Fixture) -> RemoteItem {
@@ -178,6 +180,7 @@ fn with_sync_off_the_host_works_and_asks_stremio_nothing() {
     f.host
         .dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    f.host.sync();
     f.host.shutdown();
     assert!(f.host.pull_remote().is_none());
 
@@ -291,6 +294,7 @@ fn on_open_remote_progress_newer_than_the_local_record_is_merged_in() {
     f.host
         .dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    f.host.sync();
 
     sign_in(&mut f).expect("signing in pulls");
 
@@ -310,6 +314,7 @@ fn synced_watch_progress_groups_into_continue_watching_like_local_progress() {
     f.host
         .dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    f.host.sync();
 
     sign_in(&mut f).expect("signing in pulls");
 
@@ -369,6 +374,7 @@ fn on_stop_and_on_exit_local_progress_is_pushed() {
     f.host
         .dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    f.host.sync();
     assert_eq!(held(&f).offset_seconds(), Some(700.0), "stop pushes");
 
     play(&mut f, "tt0903747:1:3");
@@ -423,6 +429,7 @@ fn play_movie(fixture: &mut Fixture, id: &str, name: &str) {
                         "playback": { "kind": "direct", "url": EPISODE } },
         })))
         .expect("playing movie");
+    fixture.host.sync();
 }
 
 fn held_for(fixture: &Fixture, id: &str) -> Option<RemoteItem> {
@@ -453,6 +460,7 @@ fn on_ended_sample_pushes_that_title_once_and_not_on_later_ticks() {
     });
     f.clock.set(NEWER + 20);
     let ended = f.host.sample().expect("reaching Ended publishes");
+    f.host.sync();
     assert!(
         ended.playback.autoplay.is_some(),
         "Autoplay's countdown runs beside the push, and asks Stremio nothing of its own"
@@ -527,6 +535,7 @@ fn a_play_action_replacing_a_loaded_stream_pushes_the_replaced_title() {
     f.host
         .dispatch(action(&json!({ "type": "next_episode" })))
         .expect("next_episode plays 1:2");
+    f.host.sync();
 
     let series = held_for(&f, "tt0903747").expect("replaced 1:1 was pushed");
     assert_eq!(series.video_id(), Some("tt0903747:1:1"));
@@ -538,6 +547,7 @@ fn a_play_action_replacing_a_loaded_stream_pushes_the_replaced_title() {
     f.host
         .dispatch(action(&json!({ "type": "previous_episode" })))
         .expect("previous_episode plays 1:1");
+    f.host.sync();
 
     let series = held_for(&f, "tt0903747").expect("replaced 1:2 was pushed");
     assert_eq!(series.video_id(), Some("tt0903747:1:2"));
@@ -552,6 +562,7 @@ fn a_play_action_replacing_a_loaded_stream_pushes_the_replaced_title() {
             "video": { "type": "movie", "id": "tt0133093" },
         })))
         .expect("resuming movie");
+    f.host.sync();
 
     let series = held_for(&f, "tt0903747").expect("replaced 1:1 was pushed on resume");
     assert_eq!(series.video_id(), Some("tt0903747:1:1"));
@@ -568,6 +579,7 @@ fn a_play_action_replacing_a_loaded_stream_pushes_the_replaced_title() {
             "title": { "type": "series", "id": "tt0903747" },
         })))
         .expect("playing up next for Breaking Bad");
+    f.host.sync();
 
     let movie = held_for(&f, "tt0133093").expect("replaced movie was pushed on play_up_next");
     assert_eq!(movie.offset_seconds(), Some(250.0));
@@ -592,6 +604,7 @@ fn a_play_from_idle_with_nothing_loaded_pushes_nothing_extra() {
     f.host
         .dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    f.host.sync();
     let after_stop = f.stremio.calls().len();
 
     f.clock.set(NEWER + 20);
@@ -615,6 +628,7 @@ fn a_play_from_idle_with_nothing_loaded_pushes_nothing_extra() {
     });
     f.clock.set(NEWER + 30);
     f.host.sample().expect("failure publishes");
+    f.host.sync();
     let after_failure = f.stremio.calls().len();
 
     f.clock.set(NEWER + 40);
@@ -640,11 +654,13 @@ fn with_no_account_ended_and_replace_ask_stremio_nothing() {
     });
     f.clock.set(NEWER + 20);
     f.host.sample().expect("reaching Ended publishes");
+    f.host.sync();
 
     f.clock.set(NEWER + 30);
     f.host
         .dispatch(action(&json!({ "type": "next_episode" })))
         .expect("next_episode works with no account");
+    f.host.sync();
 
     f.clock.set(NEWER + 40);
     play_movie(&mut f, "tt0133093", "The Matrix");
@@ -803,6 +819,7 @@ fn play_tmdb_movie(host: &mut Host) {
                     "playback": { "kind": "direct", "url": EPISODE } },
     })))
     .expect("playing tmdb movie");
+    host.sync();
 }
 
 fn play_tmdb_episode(host: &mut Host, video: &str) {
@@ -816,6 +833,7 @@ fn play_tmdb_episode(host: &mut Host, video: &str) {
                     "playback": { "kind": "direct", "url": EPISODE } },
     })))
     .expect("playing tmdb episode");
+    host.sync();
 }
 
 fn sign_in_host(host: &mut Host) {
@@ -823,6 +841,7 @@ fn sign_in_host(host: &mut Host) {
         "type": "sign_in_stremio", "email": "me@example.org", "password": "hunter2"
     })))
     .expect("signing in");
+    host.sync();
 }
 
 #[test]
@@ -849,8 +868,10 @@ fn tmdb_film_syncs_both_directions_under_imdb_id_with_no_source_addon() {
     player.now_reporting(Observation::playing(300.0, 8160.0));
     clock.set(OLDER + 10);
     host.sample().expect("watch progress recorded");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    host.sync();
 
     // Pull: remote tt0133093 (newer) merges into local tmdb:603.
     sign_in_host(&mut host);
@@ -869,8 +890,10 @@ fn tmdb_film_syncs_both_directions_under_imdb_id_with_no_source_addon() {
     player.now_reporting(Observation::playing(2400.0, 8160.0));
     clock.set(NEWER + 10);
     host.sample().expect("watch progress recorded");
+    host.sync();
     host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
         .expect("pausing pushes");
+    host.sync();
 
     let items = stremio.stored();
     assert_eq!(
@@ -906,8 +929,10 @@ fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
     player.now_reporting(Observation::playing(100.0, 2820.0));
     clock.set(OLDER + 10);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    host.sync();
 
     // Pull: remote 1:1 watched marks tmdb:1396:1:1 watched, remote 1:2 lands as tmdb:1396:1:2.
     sign_in_host(&mut host);
@@ -939,8 +964,10 @@ fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
     player.now_reporting(Observation::playing(2810.0, 2820.0));
     clock.set(NEWER + 10);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping pushes");
+    host.sync();
 
     let items = stremio.stored();
     assert_eq!(items.len(), 1);
@@ -993,8 +1020,10 @@ fn unlinked_pulled_item_links_via_external_ids_without_querying_unrelated_librar
     player.now_reporting(Observation::playing(100.0, 8160.0));
     clock.set(OLDER + 10);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping");
+    host.sync();
 
     sign_in_host(&mut host);
 
@@ -1053,18 +1082,23 @@ fn movie_and_series_sharing_a_tmdb_number_sync_independently() {
                     "playback": { "kind": "direct", "url": EPISODE } },
     })))
     .expect("movie plays");
+    host.sync();
     player.now_reporting(Observation::playing(100.0, 6000.0));
     clock.set(OLDER + 10);
     host.sample().expect("movie progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("movie stops");
+    host.sync();
 
     play_tmdb_episode(&mut host, "tmdb:1396:1:1");
     player.now_reporting(Observation::playing(200.0, 2820.0));
     clock.set(OLDER + 20);
     host.sample().expect("series progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("series stops");
+    host.sync();
 
     // Pull merges each into its own type without cross-contamination.
     sign_in_host(&mut host);
@@ -1088,8 +1122,10 @@ fn movie_and_series_sharing_a_tmdb_number_sync_independently() {
     player.now_reporting(Observation::playing(1500.0, 2820.0));
     clock.set(NEWER + 10);
     host.sample().expect("series progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("series stops and pushes");
+    host.sync();
 
     let stored = stremio.stored();
     let series_remote = RemoteItem::parse(
@@ -1129,10 +1165,13 @@ fn tmdb_title_with_no_imdb_id_is_not_pushed_and_never_errors() {
     player.now_reporting(Observation::playing(500.0, 8160.0));
     clock.set(NEWER + 10);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
         .expect("pausing does not error when no tt id exists");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping does not error when no tt id exists");
+    host.sync();
     host.shutdown();
 
     assert!(stremio.stored().is_empty(), "nothing pushed with no tt id");
@@ -1158,16 +1197,20 @@ fn push_learns_imdb_id_from_external_ids_and_never_writes_tmdb_id() {
     player.now_reporting(Observation::playing(420.0, 8160.0));
     clock.set(NEWER + 10);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping pushes film");
+    host.sync();
 
     // Push series (learns tt0903747 from /external_ids).
     play_tmdb_episode(&mut host, "tmdb:1396:1:2");
     player.now_reporting(Observation::playing(2810.0, 2820.0));
     clock.set(NEWER + 20);
     host.sample().expect("progress");
+    host.sync();
     host.dispatch(action(&json!({ "type": "stop_playback" })))
         .expect("stopping pushes series");
+    host.sync();
 
     let stored = stremio.stored();
     assert_eq!(stored.len(), 2);

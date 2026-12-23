@@ -167,6 +167,58 @@ button.mq-pp-iconbtn:disabled {
   cursor: default;
 }
 
+/*
+ * A pointer adds a glass wash over whatever the kind draws; focus and an open
+ * menu replace the whole background, so they stay white. Hover never moves
+ * focus (ADR-0037).
+ */
+button.mq-pp-iconbtn[data-kind]:where(:hover:not(:disabled)) {
+  background-image: linear-gradient(var(--mq-glass), var(--mq-glass));
+}
+
+/*
+ * The name of a player control that draws only a glyph, taken from its
+ * accessible name; the empty alternative text keeps it from being read twice.
+ */
+.mq-pp-controls .mq-pp-iconbtn,
+.mq-pp-topbar .mq-pp-iconbtn {
+  position: relative;
+}
+
+html[data-input="navigation"]
+  :is(.mq-pp-controls, .mq-pp-topbar)
+  :is(.mq-pp-iconbtn, .mq-pp-volume):not([data-open="true"]):focus::after,
+:is(.mq-pp-controls, .mq-pp-topbar)
+  :is(.mq-pp-iconbtn, .mq-pp-volume):not([data-open="true"]):is(
+    :hover,
+    :focus-visible,
+    [data-focused="true"]
+  )::after {
+  content: attr(aria-label);
+  content: attr(aria-label) / "";
+  position: absolute;
+  top: var(--mq-pp-name-top, auto);
+  bottom: var(--mq-pp-name-bottom, calc(100% + var(--mq-u) * 8));
+  left: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  border-radius: var(--mq-radius-10);
+  padding: calc(var(--mq-u) * 6) calc(var(--mq-u) * 12);
+  background: var(--mq-pp-chip-bg);
+  color: var(--mq-text);
+  font-size: var(--mq-text-caption);
+  font-weight: var(--mq-weight-bold);
+  line-height: calc(var(--mq-u) * 22);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The top bar is against the top edge: its names hang below. */
+.mq-pp-topbar {
+  --mq-pp-name-top: calc(100% + var(--mq-u) * 8);
+  --mq-pp-name-bottom: auto;
+}
+
 .mq-pp-badge {
   display: inline-flex;
   flex: none;
@@ -468,6 +520,11 @@ button.mq-pp-stream:disabled {
   cursor: default;
 }
 
+/* The pressed row stays readable while the others dim. */
+button.mq-pp-stream[data-opening="true"]:disabled {
+  opacity: 1;
+}
+
 .mq-pp-stream-tier {
   position: absolute;
   top: calc(var(--mq-u) * 18);
@@ -541,6 +598,12 @@ button.mq-pp-stream:disabled {
   gap: calc(var(--mq-u) * 8);
   height: calc(var(--mq-u) * 28);
   overflow: hidden;
+}
+
+/* The Opening… badge leads, so long marks cannot clip it. */
+.mq-pp-stream[data-opening="true"] .mq-pp-stream-marks > .mq-badge {
+  flex: none;
+  order: -1;
 }
 
 /* Marks stop short of the PLAYING badge. */
@@ -1030,6 +1093,7 @@ html[data-input="navigation"] .mq-pp-seek:focus .mq-pp-seek-playhead,
   transition: opacity var(--mq-motion-fade) var(--mq-ease);
 }
 
+.mq-pp-volume:hover .mq-pp-volume-knob,
 html[data-input="navigation"] .mq-pp-volume:focus .mq-pp-volume-knob,
 .mq-pp-volume:focus-visible .mq-pp-volume-knob,
 .mq-pp-volume[data-focused="true"] .mq-pp-volume-knob {

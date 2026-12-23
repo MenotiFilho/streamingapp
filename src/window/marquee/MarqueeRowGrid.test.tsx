@@ -11,6 +11,7 @@ import type {
   Snapshot,
   Title,
 } from "../../core/wire";
+import { rightOf } from "../gridMove.testing";
 import { readLevel } from "../layout";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
@@ -286,6 +287,9 @@ describe("a Home Catalog row's See all", () => {
     expect(await within(grid()).findByTestId("row-grid-card-tt24")).toBeInTheDocument();
     expect(within(grid()).getByRole("heading", { name: "Popular" })).toBeInTheDocument();
     expect(within(grid()).getByTestId("row-grid-card-tt0")).toHaveFocus();
+    const card = (id: string) => within(grid()).getByTestId(`row-grid-card-${id}`);
+    expect(rightOf(card("tt0"))).toBe(card("tt1"));
+    expect(rightOf(card("tt24"))).toBeNull();
     expect(host.sent("browse_catalog")).toContainEqual({
       type: "browse_catalog",
       addon: "cinemeta",
@@ -372,6 +376,8 @@ describe("Continue watching's See all", () => {
     const orphan = await within(grid()).findByTestId("row-grid-resume-tt2");
     expect(orphan).toBeEnabled();
     expect(orphan).toHaveAccessibleName("Title tt2");
+    expect(rightOf(within(grid()).getByTestId("row-grid-resume-tt1"))).toBe(orphan);
+    expect(rightOf(orphan)).toBeNull();
     activate(within(grid()).getByTestId("row-grid-resume-tt1"));
     expect(host.sent("open_title")).toEqual([
       { type: "open_title", addon: "cinemeta", title: { type: "movie", id: "tt1" } },
