@@ -145,6 +145,18 @@ describe("adding a manifest", () => {
     expect(host.asked("add_addon")).toHaveLength(1);
   });
 
+  test("an interrupted add keeps the pasted value and says nothing", async () => {
+    const { host } = mount({ respond: () => ({ kind: "interrupted" }) });
+    await openAddons();
+
+    const field = await submitManifest("https://example.com/manifest.json");
+
+    await waitFor(() => expect(host.asked("add_addon")).toHaveLength(1));
+    await flush();
+    expect(field).toHaveValue("https://example.com/manifest.json");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   test("a new Addon clears the field and says which arrived", async () => {
     const { host } = mount({ respond: () => changed([CINEMETA]) });
     await openAddons();

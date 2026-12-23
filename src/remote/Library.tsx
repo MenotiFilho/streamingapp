@@ -235,6 +235,9 @@ function StremioSignInForm({
     setPending(true);
     const outcome = await session.ask(action);
     setPending(false);
+    if (outcome.interrupted) {
+      return;
+    }
     if (outcome.error) {
       setError(outcome.error);
       return;

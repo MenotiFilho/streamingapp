@@ -60,6 +60,10 @@ export function Addons({ session, state, push }: AddonsProps) {
     setAdding(true);
     const outcome = await session.ask(action);
     setAdding(false);
+    // Not known to have landed: the list will say, and the address is kept.
+    if (outcome.interrupted) {
+      return;
+    }
     if (outcome.error) {
       setAddError(outcome.error);
       return;

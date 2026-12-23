@@ -179,6 +179,54 @@ describe("Credentials leaf (P14)", () => {
     expect(document.body.innerHTML).not.toContain("hunter2");
   });
 
+  test("an interrupted TMDB key or sign-in keeps what was typed and says nothing", async () => {
+    const { host } = mount({
+      snapshot: WITH_SETTINGS,
+      respond: () => ({ kind: "interrupted" }),
+    });
+    await openSettings();
+    const leaf = await openCategory(CREDENTIALS);
+
+    const key = within(leaf).getByLabelText(TMDB_FIELD_LABEL);
+    fireEvent.change(key, { target: { value: "the-key" } });
+    fireEvent.click(within(leaf).getByRole("button", { name: TMDB_REPLACE_KEY }));
+    const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
+    fireEvent.change(within(leaf).getByLabelText(STREMIO_EMAIL_LABEL), {
+      target: { value: "user@example.com" },
+    });
+    fireEvent.change(password, { target: { value: "hunter2" } });
+    fireEvent.click(within(leaf).getByRole("button", { name: STREMIO_SIGN_IN }));
+
+    await waitFor(() => expect(host.asked("sign_in_stremio")).toHaveLength(1));
+    await waitFor(() => expect(password).toBeEnabled());
+    expect(key).toHaveValue("the-key");
+    expect(password).toHaveValue("hunter2");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("an interrupted language change puts the Host's list back, with no alert", async () => {
+    const { host } = mount({
+      snapshot: {
+        ...WITH_SETTINGS,
+        preferences: { ...WITH_SETTINGS.preferences, subtitleLanguages: ["pt-BR", "en"] },
+      },
+      respond: () => ({ kind: "interrupted" }),
+    });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    fireEvent.click(within(screen.getByTestId("pref-row-subtitle-languages")).getByRole("button"));
+    const chosen = await screen.findByTestId("language-chosen-subtitle");
+    const enRow = within(chosen).getByRole("group", { name: "English" });
+    fireEvent.click(within(enRow).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(host.asked("set_subtitle_languages")).toHaveLength(1));
+    await waitFor(() =>
+      expect(within(chosen).getByRole("group", { name: "English" })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   test("a refused TMDB key shows the Host's words and keeps the draft", async () => {
     const refusal: ActionError = { kind: "tmdb_key_refused" };
     const { host } = mount({ snapshot: WITH_SETTINGS, respond: () => refusal });

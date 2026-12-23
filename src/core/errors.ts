@@ -149,11 +149,11 @@ export type ActionError = {
 
 /**
  * The failures a client names itself. They happen before the Host could refuse
- * anything — a transport that never reached it, or an answer missing the page
- * its Action asked for — so they are not part of the Host's vocabulary and
+ * anything — a transport that never reached it, an answer missing the page its
+ * Action asked for, or a connection lost before the Reply to a Change — so they are not part of the Host's vocabulary and
  * carry the client's own words (ADR-0020's failure rule, kept honest).
  */
-export const CLIENT_ERROR_KINDS = ["unreachable", "answer"] as const;
+export const CLIENT_ERROR_KINDS = ["unreachable", "answer", "interrupted"] as const;
 
 /** Every kind an `ActionError` can be: the Host's refusals and the client's own failures. */
 const ACTION_ERROR_KINDS: readonly string[] = [...HOST_ERROR_KINDS, ...CLIENT_ERROR_KINDS];
@@ -331,6 +331,8 @@ export function explain(error: ActionError): string {
       return `The Host already has ${error.limit} questions waiting from this device — wait for some answers, then try again.`;
     case "unreachable":
       return `The window could not reach the Host${error.detail ? `: ${error.detail}` : ""}.`;
+    case "interrupted":
+      return "The connection dropped before the Host answered.";
     case "answer":
       return `The Host answered without the page that was asked for${error.detail ? `: ${error.detail}` : ""}.`;
   }

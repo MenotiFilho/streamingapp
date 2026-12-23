@@ -53,5 +53,16 @@
     "previous_episode",
     "stop_playback",
     "look_hint"
+  ],
+  "questions": [
+    "browse_catalog",
+    "search_catalogs",
+    "discover",
+    "search",
+    "open_title",
+    "open_discovered_title",
+    "find_streams",
+    "preview",
+    "library"
   ]
 }

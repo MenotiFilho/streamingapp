@@ -241,6 +241,9 @@ function CredentialsLeaf({
     setTmdbBusy(true);
     const outcome = await session.ask(action);
     setTmdbBusy(false);
+    if (outcome.interrupted) {
+      return;
+    }
     if (outcome.error) {
       setTmdbError(outcome.error);
       return;
@@ -258,6 +261,9 @@ function CredentialsLeaf({
     setStremioBusy(true);
     const outcome = await session.ask(action);
     setStremioBusy(false);
+    if (outcome.interrupted) {
+      return;
+    }
     if (outcome.error) {
       setStremioError(outcome.error);
       return;
@@ -755,6 +761,8 @@ function StreamBufferSubLevel({
     const outcome = await session.ask({ type: "set_stream_buffer", ...next });
     if (outcome.error) {
       setBufferError(outcome.error);
+    }
+    if (outcome.error || outcome.interrupted) {
       setBufferDraft(publishedBuffer);
     }
   };

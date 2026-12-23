@@ -222,6 +222,9 @@ function TmdbKeyGate({ session }: { session: Session }) {
     setSaving(true);
     const outcome = await session.ask(action);
     setSaving(false);
+    if (outcome.interrupted) {
+      return;
+    }
     if (outcome.error) {
       setError(outcome.error);
       inputRef.current?.focus();
