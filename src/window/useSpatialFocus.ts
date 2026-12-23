@@ -14,6 +14,7 @@ import {
   keyIntent,
   REPEAT_AFTER_MS,
   REPEAT_EVERY_MS,
+  REPEATABLE,
   type Intent,
 } from "../core/input";
 import { inputModality, markNavigation } from "../core/inputModality";
@@ -400,6 +401,11 @@ export function useSpatialFocus({
       }
       const intent = keyIntent(event.key, isTypingTarget(document.activeElement));
       if (!intent) {
+        return;
+      }
+      // One press, one Back, as the pad has it: held, it would run through the steps.
+      if (event.repeat && !REPEATABLE.has(intent)) {
+        event.preventDefault();
         return;
       }
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();

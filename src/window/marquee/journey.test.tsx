@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { markNavigation, markPointer } from "../../core/inputModality";
 import { SNAPSHOT_EVENT } from "../../core/wire";
 import type {
   Action,
@@ -526,11 +527,16 @@ describe("the Marquee journey", () => {
       ).not.toBeInTheDocument(),
     );
 
+    // Out to the rail, then to Home and into it (#491).
+    act(() => markNavigation());
+    back();
+    expect(within(rail).getByRole("button", { name: "Addons" })).toHaveFocus();
     back();
     expect(await screen.findByTestId("home-screen")).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(rail).getByRole("button", { name: "Home" })).toHaveFocus(),
+      expect(screen.getByTestId("home-screen").contains(document.activeElement)).toBe(true),
     );
+    markPointer();
   }, JOURNEY_TIMEOUT_MS);
 
   test("a Stream that failed to open is said beside Home, with no player", async () => {

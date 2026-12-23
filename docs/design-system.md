@@ -203,7 +203,20 @@ open does the same (#447). While the page has nothing to focus yet, the chosen
 item holds focus with the rail shut, and the content takes it on arrival unless
 the person moved or clicked first. A click closes the rail even while the
 pointer rests on it, and it opens again only after the pointer leaves the
-collapsed strip and returns. When focus is shown, it follows three
+collapsed strip and returns.
+
+**Back at a page's root** (#491, 2026-12-23). A Level, menu or dialog closes
+first, and a page takes its own step first (an open filter menu, a Settings pane
+going up to its section, an Addon being moved). With none left, Back moves focus
+to the rail, on the open destination, and a second Back opens Home and goes into
+its content as choosing Home does. On the rail on Home it does nothing, and it
+never quits the app. Right from the rail still returns to the control the page
+was left on. A page with nothing to focus leaves focus on the rail, so Back acts
+from there. The rail is a step only while focus is shown: in pointer modality
+(`Escape` after a mouse click) Back goes straight to Home. A held key or button
+takes one step.
+
+When focus is shown, it follows three
 rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
