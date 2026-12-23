@@ -371,6 +371,20 @@ impl Addon {
         &self.manifest_url
     }
 
+    /// The logo as clients may see it: none where its address repeats a part of
+    /// the manifest URL, which is a credential by presumption (ADR-0009).
+    pub fn public_logo(&self) -> Option<&str> {
+        let logo = self.manifest.logo.as_deref()?;
+        let url = Url::parse(&self.manifest_url.0).ok()?;
+        let folders = url.path().rsplit('/').skip(1);
+        let query = url.query().unwrap_or_default().split(['&', '=']);
+        // Under four characters it is a `v1`, not a key.
+        let repeats = folders
+            .chain(query)
+            .any(|part| part.len() >= 4 && logo.contains(part));
+        (!repeats).then_some(logo)
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
@@ -606,7 +620,6 @@ fn required_string(object: &Map<String, Value>, path: &str) -> Result<String, Ma
     Ok(text)
 }
 
-/// A field that may be absent, or `null` for absent.
 /// The `logo`, or nothing: a picture is for show, so one the Host will not hold
 /// never refuses the Addon.
 fn logo(object: &Map<String, Value>) -> Option<String> {
@@ -619,6 +632,7 @@ fn logo(object: &Map<String, Value>) -> Option<String> {
     web.then(|| text.to_owned())
 }
 
+/// A field that may be absent, or `null` for absent.
 fn optional_string(
     object: &Map<String, Value>,
     path: &str,
@@ -969,6 +983,31 @@ mod tests {
         ] {
             assert_eq!(parsed(&with_logo(logo.into())).logo.as_deref(), Some(logo));
         }
+    }
+
+    #[test]
+    fn a_logo_that_repeats_a_part_of_the_manifest_url_is_not_published() {
+        let addon = |url: &str, logo: &str| {
+            Addon::new(
+                ManifestUrl::parse(url).unwrap(),
+                parsed(&with_logo(logo.into())),
+            )
+        };
+        let configured = "https://example.com/k3y-abc/manifest.json?token=s3cret-1";
+        for logo in [
+            "https://example.com/k3y-abc/logo.png",
+            "https://cdn.example.com/logo.png?for=k3y-abc",
+            "https://example.com/logo.png?token=s3cret-1",
+        ] {
+            assert_eq!(addon(configured, logo).public_logo(), None, "{logo}");
+        }
+
+        let open = "https://example.com/logo.png";
+        assert_eq!(addon(configured, open).public_logo(), Some(open));
+        assert_eq!(
+            addon("https://example.com/v1/manifest.json", open).public_logo(),
+            Some(open)
+        );
     }
 
     #[test]

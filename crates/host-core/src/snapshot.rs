@@ -140,7 +140,7 @@ impl AddonSnapshot {
             catalogs,
             id_prefixes,
             behavior_hints,
-            logo,
+            logo: _,
         } = addon.manifest().clone();
         Self {
             id,
@@ -151,7 +151,7 @@ impl AddonSnapshot {
             catalogs,
             id_prefixes,
             behavior_hints,
-            logo,
+            logo: addon.public_logo().map(str::to_owned),
             enabled: addon.is_enabled(),
         }
     }
