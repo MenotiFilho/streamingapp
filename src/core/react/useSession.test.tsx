@@ -91,6 +91,7 @@ function fakeHost(answer: () => Promise<Response> = async () => ({ snapshots: []
       };
     },
     onRevision: () => () => {},
+    onStreams: () => () => {},
     state: () => state,
     onState: (handler) => {
       order.push("onState");

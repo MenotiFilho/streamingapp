@@ -498,6 +498,24 @@ mod tests {
     }
 
     #[test]
+    fn what_is_told_of_streams_travels_as_a_revision_and_names_who_is_owed() {
+        let told = Answer::StreamsSoFar(crate::response::StreamsSoFar {
+            video: crate::request::VideoRef::parse("movie", "tt0133093").expect("a Video"),
+            groups: Vec::new(),
+            waiting: vec![crate::addon::AddonId::parse("org.example.slow").expect("an id")],
+        });
+
+        assert_eq!(
+            ServerFrame::Revision(Box::new(told)).to_value(),
+            json!({ "version": WIRE_VERSION, "revision": { "streams_so_far": {
+                "video": { "type": "movie", "id": "tt0133093" },
+                "groups": [],
+                "waiting": ["org.example.slow"],
+            } } }),
+        );
+    }
+
+    #[test]
     fn an_unpaired_connection_may_only_attempt_to_pair() {
         assert!(permitted(
             &Action::PairDevice {

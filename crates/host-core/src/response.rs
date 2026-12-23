@@ -14,11 +14,13 @@
 
 use serde::Serialize;
 
+use crate::addon::AddonId;
 use crate::catalog::CatalogRow;
 use crate::device::{DeviceSummary, DeviceToken};
 use crate::discover::DiscoverRow;
 use crate::library::Library;
 use crate::meta::Title;
+use crate::request::VideoRef;
 use crate::search::SearchRow;
 use crate::snapshot::Snapshot;
 use crate::stream::AddonStreams;
@@ -149,6 +151,10 @@ pub enum Answer {
     /// The Streams a Video can be played as: one group per Addon that answered
     /// the `stream` request, in the configured order.
     Streams(Vec<AddonStreams>),
+    /// Part of a `find_streams` answer, sent to the asker while other Addons are
+    /// still being waited for (ADR-0050). The Response still carries the whole
+    /// of [`Answer::Streams`].
+    StreamsSoFar(StreamsSoFar),
     /// The still of one moment of the Stream playing, for a timeline tooltip
     /// (ADR-0028). `at` is the moment the client asked about, echoed so a client
     /// that coalesces its asks knows which one this answers; `image` is a JPEG in
@@ -172,4 +178,17 @@ pub enum Answer {
         device: DeviceSummary,
         token: DeviceToken,
     },
+}
+
+/// What has arrived of one `find_streams` question, and who is still owed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamsSoFar {
+    /// The Video asked about, so a client can tell which question this is.
+    pub video: VideoRef,
+    /// The groups that arrived since the last one sent: each Addon's once.
+    pub groups: Vec<AddonStreams>,
+    /// The Addons not heard from yet, in the configured order. Never empty:
+    /// the last answer is the Response.
+    pub waiting: Vec<AddonId>,
 }

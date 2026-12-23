@@ -7,10 +7,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { AUTOPLAY_SWITCH_LABEL } from "../../core/controls";
 import { pictureNote } from "../../core/playback";
 import { STALL_GRACE_MS } from "../../core/stall";
-import { SNAPSHOT_EVENT } from "../../core/wire";
+import { REVISION_EVENT, SNAPSHOT_EVENT } from "../../core/wire";
 import type {
   Action,
   AddonStreams,
+  StreamsSoFar,
   AutoplaySnapshot,
   PlaybackSnapshot,
   Response,
@@ -311,7 +312,9 @@ function fakeHost(
   } = {},
 ) {
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = [];
-  const listeners = new Map<string, (event: { payload: Snapshot }) => void>();
+  const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
+  const emit = (event: string, payload: unknown) =>
+    listeners.get(event)?.forEach((listener) => listener({ payload }));
   let current = initial;
 
   const transport: Transport = {
@@ -344,12 +347,10 @@ function fakeHost(
       return { snapshots: [], answer: null } as T;
     },
     listen: async <T,>(event: string, handler: (event: { payload: T }) => void) => {
-      const listener = handler as (event: { payload: Snapshot }) => void;
-      listeners.set(event, listener);
+      const listener = handler as (event: { payload: unknown }) => void;
+      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
       return () => {
-        if (listeners.get(event) === listener) {
-          listeners.delete(event);
-        }
+        listeners.get(event)?.delete(listener);
       };
     },
   };
@@ -359,7 +360,11 @@ function fakeHost(
     invocations,
     publish(next: Snapshot) {
       current = next;
-      listeners.get(SNAPSHOT_EVENT)?.({ payload: next });
+      emit(SNAPSHOT_EVENT, next);
+    },
+    /** Tell of Streams as they arrive, as a Host still asking does. */
+    tell(soFar: StreamsSoFar) {
+      emit(REVISION_EVENT, { streams_so_far: soFar });
     },
   };
 }
@@ -1023,6 +1028,29 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
     expect(drawn[299]).toHaveAttribute("aria-current", "true");
     rect.mockRestore();
   }, 20_000);
+
+  test("3c. Streams: names who is waited for and takes the first group meanwhile (#437)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "find_streams", gate } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Streams" }));
+    const dialog = await screen.findByRole("dialog", { name: "Streams" });
+    await act(async () =>
+      host.tell({
+        video: { type: "series", id: "tt11280740:2:3" },
+        groups: [{ addon: "torrentio", streams: [ALT_STREAM], failure: null }],
+        waiting: ["comet"],
+      }),
+    );
+
+    expect(within(dialog).getByText(ALT_STREAM.filename!)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("streams-waiting")).toHaveTextContent("Waiting for Comet");
+    expect(within(dialog).queryByTestId("streams-none")).not.toBeInTheDocument();
+    await act(async () => release());
+  });
 
   test("3b. Streams: closing the panel while switch_stream is pending does not pop the player Level", async () => {
     let release!: () => void;

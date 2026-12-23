@@ -72,6 +72,7 @@ function fakeLink(initial: Snapshot) {
     },
     onSnapshot: () => () => {},
     onRevision: () => () => {},
+    onStreams: () => () => {},
     state: () => state,
     onState: () => () => {},
     close: () => {},

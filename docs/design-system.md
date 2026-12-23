@@ -440,6 +440,12 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 - **Streams screen**: Back at the top left, where the Title's is, and the side
   panel, which has no close of its own there. The screen stays as it is while the
   Addons are asked: only what the panel holds changes when they answer.
+- **Streams arriving** (picker, player panel and Remote, #437): the list opens
+  with the first Addon that has Streams, and focus goes to its first row. Later
+  groups go below the ones shown, so nothing on screen moves. One line in the
+  subtitle's place names the Addons still asked. Addons with nothing to play, or
+  that failed, come last, once all have answered; only then can the list say it
+  is empty.
 - **A long Stream list** (picker, player panel and Remote) draws 60 rows, and
   60 more as focus or scroll nears the end. The Stream playing is drawn wherever
   it stands, and the counts are always the whole list's.

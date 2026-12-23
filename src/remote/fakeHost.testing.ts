@@ -1,6 +1,6 @@
 import type { ActionError } from "../core/errors";
 import type { HostLink, LinkState } from "../core/link";
-import type { Action, Response, Snapshot, Title } from "../core/wire";
+import type { Action, Response, Snapshot, StreamsSoFar, Title } from "../core/wire";
 
 /**
  * The Host's one door, faked for a screen's component test (ADR-0032).
@@ -19,6 +19,7 @@ export class FakeHost implements HostLink {
   private held: Snapshot;
   private readonly snapshotHandlers = new Set<(snapshot: Snapshot) => void>();
   private readonly revisionHandlers = new Set<(title: Title) => void>();
+  private readonly streamsHandlers = new Set<(soFar: StreamsSoFar) => void>();
   private readonly stateHandlers = new Set<(state: LinkState) => void>();
   /** One identity for the ready link, as a real link's state is cached. */
   private readonly linkState: LinkState = { kind: "ready", device: null };
@@ -57,6 +58,13 @@ export class FakeHost implements HostLink {
     };
   }
 
+  onStreams(handler: (soFar: StreamsSoFar) => void): () => void {
+    this.streamsHandlers.add(handler);
+    return () => {
+      this.streamsHandlers.delete(handler);
+    };
+  }
+
   state(): LinkState {
     return this.linkState;
   }
@@ -86,6 +94,13 @@ export class FakeHost implements HostLink {
   revise(title: Title): void {
     for (const handler of [...this.revisionHandlers]) {
       handler(title);
+    }
+  }
+
+  /** Tell of Streams as they arrive, as a Host still asking does (ADR-0050). */
+  tellStreams(soFar: StreamsSoFar): void {
+    for (const handler of [...this.streamsHandlers]) {
+      handler(soFar);
     }
   }
 

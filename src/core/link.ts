@@ -1,4 +1,4 @@
-import type { Action, DeviceSummary, Response, Snapshot, Title } from "./wire";
+import type { Action, DeviceSummary, Response, Snapshot, StreamsSoFar, Title } from "./wire";
 
 /**
  * Where a link to the Host stands (ADR-0035 §1).
@@ -29,7 +29,7 @@ export type LinkState =
  * kind of failure to read. `snapshot()` resolves the state a client that has just
  * arrived is owed: once per `ready`, and never for a link that has not paired.
  *
- * `onSnapshot`, `onRevision` and `onState` all return a synchronous unsubscribe,
+ * `onSnapshot`, `onRevision`, `onStreams` and `onState` all return a synchronous unsubscribe,
  * because a client unsubscribes while it unmounts and cannot wait for a promise
  * to settle. A caller reads `state()` first; `onState` reports transitions after
  * that. `close()` moves the link to `closed`, tells the state handlers, and
@@ -48,6 +48,11 @@ export type HostLink = {
    * asked is sent one; a screen swaps it in only while that Title is open.
    */
   onRevision(handler: (title: Title) => void): () => void;
+  /**
+   * Follow what the Host tells of a `find_streams` while it is still asking
+   * (ADR-0050). Only the client that asked is told.
+   */
+  onStreams(handler: (soFar: StreamsSoFar) => void): () => void;
   /** Where the link stands now. */
   state(): LinkState;
   /** Follow where the link stands. */

@@ -722,6 +722,19 @@ export type AddonStreams = {
 };
 
 /**
+ * Part of a `find_streams` answer, sent to the client that asked while other
+ * Addons are still waited for. Mirrors `StreamsSoFar` in `host-core`
+ * (ADR-0050). It travels as a revision, `{ streams_so_far }`.
+ */
+export type StreamsSoFar = {
+  video: { type: string; id: string };
+  /** The groups that arrived since the last one sent. */
+  groups: AddonStreams[];
+  /** The Addons not heard from yet; never empty. */
+  waiting: string[];
+};
+
+/**
  * What taking an Action produced. Mirrors `Response` in `host-core`: the
  * Snapshots every client is owed, and the answer only the client that asked gets.
  * A question is answered with catalogs, Discover rows, a Search row, a Title or

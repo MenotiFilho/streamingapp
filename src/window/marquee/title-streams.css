@@ -299,6 +299,13 @@
   height: 100%;
 }
 
+/* One line: who is waited for comes and goes without moving the list. */
+.mq-streams-panel-slot .mq-pp-panel .mq-pp-panel-subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .mq-streams-filter {
   display: flex;
   flex-wrap: nowrap;

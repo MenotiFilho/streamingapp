@@ -193,6 +193,7 @@ function renderSearch({
     onState: () => () => undefined,
     onSnapshot: () => () => undefined,
     onRevision: () => () => undefined,
+    onStreams: () => () => undefined,
     snapshot: async () => snapshot ?? snapshotWith(true),
     dispatch: async () => ({ snapshots: [], answer: null }),
     close: () => undefined,

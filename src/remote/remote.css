@@ -1141,6 +1141,13 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   color: var(--mq-text-muted);
 }
 
+/* One line: who is waited for comes and goes without moving the list. */
+.mq-remote-streams-summary {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .mq-remote-title-meta-note {
   margin: 0;
   font-size: 13px;

@@ -7,6 +7,7 @@ import type {
   Library,
   Response,
   SearchRow,
+  StreamsSoFar,
   Title,
 } from "./wire";
 
@@ -84,6 +85,24 @@ export function revisedTitleOf(answer: unknown): Title | null {
     typeof title.name === "string" &&
     Array.isArray(title.videos)
     ? title
+    : null;
+}
+
+/** The part of a `find_streams` answer a revised payload carries, where it is one. */
+export function streamsSoFarOf(answer: unknown): StreamsSoFar | null {
+  if (typeof answer !== "object" || answer === null) {
+    return null;
+  }
+  const told = (answer as { streams_so_far?: unknown }).streams_so_far;
+  if (typeof told !== "object" || told === null) {
+    return null;
+  }
+
+  const soFar = told as StreamsSoFar;
+  return typeof soFar.video?.id === "string" &&
+    Array.isArray(soFar.groups) &&
+    Array.isArray(soFar.waiting)
+    ? soFar
     : null;
 }
 
