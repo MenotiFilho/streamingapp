@@ -52,6 +52,13 @@ export class CatalogSearchStore extends SnapshotStore<CatalogSearchSnapshot> {
     this.send(query);
   }
 
+  /** Drop a query's answer; asking it again reads it anew. */
+  forget(query: string): void {
+    if (this.answers.delete(query)) {
+      this.publish();
+    }
+  }
+
   /** Ask a failed query again, the one Action the person pressed for. */
   retry(query: string): void {
     if (this.running.has(query)) {

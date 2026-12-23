@@ -89,6 +89,9 @@ export type ShellContextValue = {
 
 export const ShellContext = createContext<ShellContextValue | null>(null);
 
+/** Whether a level, or another destination's screen, is drawn over this one. */
+export const ScreenCovered = createContext(false);
+
 /** The shell's context, for a screen that lives inside a pushed level or the base. */
 export function useShell(): ShellContextValue {
   const value = useContext(ShellContext);

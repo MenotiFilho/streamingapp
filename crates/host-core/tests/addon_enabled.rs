@@ -1155,6 +1155,7 @@ fn host_with_the_series_in_the_library(
         "password": "hunter2",
     })))
     .expect("signing in");
+    host.sync();
     host
 }
 

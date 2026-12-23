@@ -1261,6 +1261,11 @@ impl HostView {
         moved
     }
 
+    /// Whether a Title kept through this view has moved Continue watching.
+    pub(crate) fn moved(&self) -> bool {
+        self.moved.load(Ordering::Relaxed)
+    }
+
     /// Queue the refresh a stale open owes, addressed to the client that asked.
     ///
     /// The job is keyed by the cached copy's own key, so two clients opening

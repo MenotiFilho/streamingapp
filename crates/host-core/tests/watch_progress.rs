@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, Host,
-    InMemorySecretStore, InMemoryStore, Observation, Playback, PlaybackState, SecretBackend, Store,
-    Stream, ACTION_VERSION,
+    Action, ActionError, Chapter, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider,
+    Host, InMemorySecretStore, InMemoryStore, Observation, Playback, PlaybackState, SecretBackend,
+    Store, Stream, ACTION_VERSION,
 };
 
 /// The one Addon these tests configure: it answers `meta` and `stream` for a
@@ -1128,4 +1128,54 @@ fn an_up_next_entry_round_trips_with_its_marker() {
     let back: host_core::Snapshot = serde_json::from_str(&json).expect("the Snapshot round-trips");
     assert_eq!(back, snapshot);
     assert!(back.continue_watching[0].up_next);
+}
+
+#[test]
+fn an_episode_left_in_its_credits_chapter_moves_the_card_on_and_arms_nothing() {
+    let mut fixture = fixture();
+    fixture
+        .host
+        .dispatch(action(&serde_json::json!({
+            "type": "open_title",
+            "addon": SERIES_ID,
+            "title": { "type": "series", "id": "tt0903747" },
+        })))
+        .expect("opening the series should work");
+    play(&mut fixture, "series", "tt0903747:1:1");
+
+    // Three minutes left of 47, further out than the last twentieth.
+    fixture.player.now_reporting(Observation {
+        chapters: vec![
+            Chapter {
+                index: 0,
+                title: None,
+                time: 0.0,
+            },
+            Chapter {
+                index: 1,
+                title: None,
+                time: 2640.0,
+            },
+        ],
+        ..Observation::playing(2650.0, 2820.0)
+    });
+    fixture.clock.set(10_000);
+    let snapshot = fixture.host.sample().expect("the Player moved");
+
+    assert!(snapshot.watch_progress[0].watched);
+    assert!(snapshot.continue_watching[0].up_next);
+    assert!(
+        snapshot.playback.autoplay.is_none(),
+        "someone still watching is not interrupted"
+    );
+}
+
+#[test]
+fn a_film_left_in_its_credits_leaves_continue_watching() {
+    let mut fixture = fixture();
+    play(&mut fixture, "movie", "tt0133093");
+    watching(&mut fixture, 7_900.0, 8_160.0, 10_000);
+
+    assert!(watch_progress(&fixture.host)[0].watched);
+    assert!(continue_watching(&fixture.host).is_empty());
 }

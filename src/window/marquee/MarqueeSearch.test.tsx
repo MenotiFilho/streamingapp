@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CatalogSearchStore } from "../../core/catalogSearch";
@@ -7,7 +8,7 @@ import { FeedStore } from "../../core/feedStore";
 import { HomeStore } from "../../core/homeStore";
 import { Session } from "../../core/session";
 import type { Action, AddonManifest, CatalogRow, MetaPreview, Snapshot } from "../../core/wire";
-import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
+import { ScreenCovered, ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import { readLevel } from "../layout";
 import { PreviewDataProvider } from "../rehearsal/previewData";
 import { MarqueeDestinationScreen } from "./MarqueeScreens";
@@ -547,6 +548,57 @@ describe("Marquee Search boundary contracts", () => {
       "search-card-movie-tmdb:70160",
       "search-card-movie-tmdb:101299",
     ]);
+  });
+});
+
+describe("Marquee Search as you type", () => {
+  it("searches after the pause, and the results leave focus in the field", async () => {
+    const { actions } = renderSearch();
+    const field = screen.getByLabelText("Search for a Title");
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "hunger games" } });
+    expect(actions()).toEqual([]);
+
+    expect(await screen.findByTestId("search-card-movie-tmdb:70160")).toBeInTheDocument();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("does not search in the middle of a composition", () => {
+    vi.useFakeTimers();
+    const { actions } = renderSearch();
+    const field = screen.getByLabelText("Search for a Title");
+    fireEvent.compositionStart(field);
+    fireEvent.compositionUpdate(field, { data: "に" });
+    fireEvent.change(field, { target: { value: "に" } });
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(actions()).toEqual([]);
+
+    fireEvent.compositionEnd(field, { data: "に" });
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(actions()).toContainEqual({ type: "search_catalogs", query: "に" });
+    vi.useRealTimers();
+  });
+
+  it("drops a waiting search when a level covers the screen", () => {
+    vi.useFakeTimers();
+    let cover: (covered: boolean) => void = () => undefined;
+    function Covered() {
+      const [covered, setCovered] = useState(false);
+      cover = setCovered;
+      return (
+        <ScreenCovered.Provider value={covered}>
+          <MarqueeSearch />
+        </ScreenCovered.Provider>
+      );
+    }
+    const { actions } = renderSearch({ node: <Covered /> });
+    fireEvent.change(screen.getByLabelText("Search for a Title"), { target: { value: "dune" } });
+    act(() => cover(true));
+    act(() => void vi.advanceTimersByTime(1000));
+    act(() => cover(false));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(actions()).toEqual([]);
+    vi.useRealTimers();
   });
 });
 

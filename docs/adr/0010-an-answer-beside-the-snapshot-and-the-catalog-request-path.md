@@ -199,6 +199,14 @@ ADR already refuses); **caching the TMDB arm** (TMDB sends no hint to honour, an
 ADR-0020 already refuses a cached feed); and **live as-you-type search** (a
 keystroke fan-out against a rate limit nothing promises capacity for).
 
+> **Amended 2026-12-23 (#439).** What was rejected above is a search per
+> keystroke. A client now searches once after about 400 ms of silence, and at
+> once on Enter (`src/core/searchTyping.ts`), for both arms. The cost is more asks
+> than Enter alone: every pause sends one per searchable Catalog, plus TMDB's two
+> where a key is held, and nothing withdraws an ask already on its way. A lone
+> Latin letter or digit waits for Enter. The rule is the client's; the Host and
+> its Actions are unchanged.
+
 Consequences: a new question is an `Action` variant, a `ValidatedAction` variant
 and a variant of `Answer`; the cache is in memory and bounded; and anything that
 wants to ask an Addon for a resource goes through `ResourceRequest`,

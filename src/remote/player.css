@@ -133,6 +133,15 @@
   margin-bottom: 20px;
 }
 
+/* The Stream's name is the Addon's own words, as long as it likes. */
+.mq-remote-player-facts > .mq-ph-badge {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  line-height: 28px;
+  text-overflow: ellipsis;
+}
+
 .mq-remote-player > .mq-remote-inline-status,
 .mq-remote-player-state,
 .mq-remote-player-failure,
@@ -383,15 +392,29 @@
   margin: 4px;
 }
 
-.mq-remote-sheet-chips,
-.mq-remote-sheet-seasons {
+.mq-remote-sheet-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
+/* One line that scrolls to the sheet's edges and stays over the episodes:
+   wrapped, a long series' seasons filled the sheet. */
 .mq-remote-sheet-seasons {
-  margin-bottom: 8px;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 calc(var(--mq-remote-gutter) * -1);
+  padding: 0 var(--mq-remote-gutter) 8px;
+  background: var(--mq-surface);
+  scrollbar-width: none;
+}
+
+.mq-remote-sheet-seasons::-webkit-scrollbar {
+  display: none;
 }
 
 .mq-remote-sheet-button {

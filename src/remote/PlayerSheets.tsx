@@ -32,6 +32,7 @@ import type {
   Title,
   Video,
 } from "../core/wire";
+import { centreInTrack } from "../kit/centreInTrack";
 import { Chip } from "../kit/Chip";
 import { GroupLabel } from "../kit/GroupLabel";
 import { BottomSheet } from "../kit/phone/BottomSheet";
@@ -515,6 +516,7 @@ function EpisodesSheet({
         {seasons.map(({ season }) => (
           <Chip
             key={season ?? "none"}
+            ref={shown.season === season ? centreInTrack : undefined}
             selected={shown.season === season}
             onClick={() => setChosen(season)}
           >

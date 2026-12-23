@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { answeredStreams } from "../../core/answers";
 import { explain, type ActionError } from "../../core/errors";
@@ -27,6 +27,7 @@ import { GroupLabel } from "../../kit/GroupLabel";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
 import { useShell } from "../context";
+import { focusAndReveal } from "../reveal";
 import { useStreamChoice } from "../streamChoice";
 import "./title-streams.css";
 
@@ -219,8 +220,29 @@ export function MarqueeStreamsScreen({
   const subtitle = streamsPanelSubtitle(groups, activeAddon, addons);
   const empty = activeAddon === null ? streamsEmptyState(groups) : null;
 
+  const screen = useRef<HTMLElement>(null);
+  // Layout effects, so focus is placed before the engine, seeing the loading
+  // panel's control gone, puts it on the first control of the level.
+  // Once per list: a filter change must leave focus on its chip.
+  useLayoutEffect(() => {
+    takeFocus(screen.current?.querySelector<HTMLElement>(".mq-streams-list button"));
+  }, []);
+
+  // The pressed row turns disabled and may drop focus; a refusal gives it back.
+  const pressed = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (openingStream) {
+      pressed.current =
+        screen.current?.querySelector<HTMLElement>('[data-opening="true"]') ?? null;
+      return;
+    }
+    takeFocus(pressed.current);
+    pressed.current = null;
+  }, [openingStream]);
+
   return (
     <MarqueeStreamsShell
+      rootRef={screen}
       title={title}
       preview={preview}
       video={video}
@@ -293,6 +315,7 @@ export function MarqueeStreamsScreen({
                           marks={view.marks}
                           playing={playing}
                           disabled={opening}
+                          opening={isOpening}
                           onPlay={() => void choose(group.addon, stream)}
                         >
                           {isOpening ? (
@@ -328,7 +351,23 @@ export function MarqueeStreamsScreen({
   );
 }
 
+/**
+ * Focus a Stream row, unless the person holds focus somewhere else or
+ * something on top has made the level inert.
+ */
+function takeFocus(row: HTMLElement | null | undefined) {
+  if (!row?.isConnected || row.closest("[inert]")) {
+    return;
+  }
+  const active = document.activeElement;
+  if (active && active !== document.body && !active.closest("[inert]")) {
+    return;
+  }
+  focusAndReveal(row);
+}
+
 function MarqueeStreamsShell({
+  rootRef,
   title,
   preview,
   video,
@@ -336,6 +375,7 @@ function MarqueeStreamsShell({
   onClose,
   children,
 }: {
+  rootRef?: Ref<HTMLElement>;
   title: Title;
   preview?: OpenablePreview | null;
   video: Video;
@@ -349,6 +389,7 @@ function MarqueeStreamsShell({
 
   return (
     <section
+      ref={rootRef}
       className="mq-streams-screen"
       data-testid="streams"
       data-region="streams"

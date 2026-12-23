@@ -684,6 +684,7 @@ fn streams_reuse_kept_link_without_calling_external_ids_and_push_uses_imdb_id() 
     .expect("play starts");
     host.dispatch(action(serde_json::json!({ "type": "stop_playback" })))
         .expect("stop");
+    host.sync();
 
     let put_ids = stremio.put_ids.lock().expect("not poisoned").clone();
     assert_eq!(
