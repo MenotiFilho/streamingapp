@@ -139,6 +139,16 @@ the last played position** (causes Stremio apps to mark earlier episodes as unwa
   return non-fatal `SyncError`s. Playback and local library writes continue
   uninterrupted.
 
+> **Amended (#455).** None of this runs under the Host's change lock. Pause,
+> stop, a replaced or ended Stream and signing in *queue* a push or a pull on the
+> background queue; the account is reached with the lock released, and the lock
+> is taken again only to merge, against Watch progress as it is then. A Video
+> that is loaded, or was played while the sync ran, keeps its own position. A
+> result for an account signed out of meanwhile is dropped. A push carries the
+> Title's entries as they stood when it became owed, one per Title waits, and
+> exit finishes the waiting ones within a bounded wait (90 s, the three calls of
+> one push at the transport's 30 s); a pull is abandoned.
+
 ## 8. The window's account surface: sync is implied by an account being held
 
 #30's Rust half was reachable only from a test: no client had an Action for the

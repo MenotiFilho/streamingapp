@@ -169,6 +169,7 @@ fn sign_in(host: &mut Host) {
         "password": "hunter2"
     })))
     .expect("signing in");
+    host.sync();
 }
 
 fn asked_for(fetcher: &FixtureFetcher, url: &str) -> usize {

@@ -17,14 +17,15 @@
 //! a URL, a query or an error's detail. A fan-out adds one line per Addon ask
 //! (ADR-0023); this one stays the Action's total.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceSummary, DeviceToken};
-use crate::host::{Drained, Host};
+use crate::host::{account, Drained, Host};
 use crate::log::millis;
 use crate::response::Response;
 use crate::snapshot::{Serving, Snapshot};
@@ -37,21 +38,30 @@ const SLOW_QUESTION: Duration = Duration::from_secs(2);
 /// holding the Host, so a poisoned mutex is a bug and not a state to recover.
 const POISONED: &str = "nothing panics while holding the Host";
 
+/// How long leaving waits for the pushes still owed to the account: the three
+/// calls one push makes (TMDB, read, write), each at the transport's own 30 s.
+/// Shorter would lose a push the Host used to finish.
+const EXIT_PUSH_WAIT: Duration = Duration::from_secs(90);
+
 /// The Host behind one mutex, with the lock scope each kind of Action deserves.
 ///
-/// A question never holds the lock across its fetch; a change always does. The
+/// A question never holds the lock across its fetch; a change always does, and
+/// account sync, which a change only queues, never does (#455). The
 /// same door is used by the app shell's IPC bridge and the wire server's
 /// `Surface` implementation, so there is one lock policy in the repository
 /// rather than one per adapter.
 pub struct HostDoor {
-    host: Mutex<Host>,
+    host: Arc<Mutex<Host>>,
+    /// Held across one push, so two never write the account out of order.
+    pushing: Arc<Mutex<()>>,
 }
 
 impl HostDoor {
     /// Wrap a Host in the one lock every client reaches it through.
     pub fn new(host: Host) -> Self {
         Self {
-            host: Mutex::new(host),
+            host: Arc::new(Mutex::new(host)),
+            pushing: Arc::new(Mutex::new(())),
         }
     }
 
@@ -215,15 +225,72 @@ impl HostDoor {
         self.host.lock().expect(POISONED).sample()
     }
 
-    /// Merge newer remote Watch progress from the Stremio account (#30).
-    pub fn pull_remote(&self) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).pull_remote()
+    /// Run the next piece of account sync with the change lock released, and
+    /// take the lock again only to merge (#455). `ran` is zero when nothing
+    /// was waiting.
+    pub fn sync(&self) -> Drained {
+        let ran_push = {
+            let _pushing = self.pushing.lock().expect(POISONED);
+            let push = self.host.lock().expect(POISONED).take_push();
+            push.map(|job| account::run(&*self.host, job))
+        };
+        let moved = ran_push.or_else(|| {
+            let job = self.host.lock().expect(POISONED).take_pull();
+            job.map(|job| account::run(&*self.host, job))
+        });
+        match moved {
+            None => Drained::nothing(),
+            Some(moved) => Drained {
+                ran: 1,
+                snapshot: moved.then(|| self.snapshot()),
+            },
+        }
     }
 
-    /// The Host is going away: write down where the Stream got to, and tell the
-    /// account where one is signed in. Answers whether an account was told.
+    /// Merge newer remote Watch progress from the Stremio account (#30): queue
+    /// the pull and run what is waiting.
+    pub fn pull_remote(&self) -> Option<Snapshot> {
+        self.host.lock().expect(POISONED).queue_pull();
+        let mut latest = None;
+        loop {
+            let synced = self.sync();
+            latest = synced.snapshot.or(latest);
+            if synced.ran == 0 {
+                return latest;
+            }
+        }
+    }
+
+    /// The Host is going away: write down where the Stream got to, and finish
+    /// the pushes owed to the account, waiting a bounded time for them. A pull
+    /// is abandoned: it writes nothing to the account. Answers whether an
+    /// account was told in time.
     pub fn shutdown(&self) -> bool {
-        self.host.lock().expect(POISONED).shutdown()
+        self.shutdown_within(EXIT_PUSH_WAIT)
+    }
+
+    /// [`HostDoor::shutdown`] with the wait named, for a test.
+    pub fn shutdown_within(&self, wait: Duration) -> bool {
+        if !self.host.lock().expect(POISONED).begin_shutdown() {
+            return false;
+        }
+        let (host, pushing) = (self.host.clone(), self.pushing.clone());
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            let _pushing = pushing.lock().expect(POISONED);
+            loop {
+                let Some(job) = host.lock().expect(POISONED).take_push() else {
+                    break;
+                };
+                account::run(&*host, job);
+            }
+            let _ = done.send(());
+        });
+        let told = finished.recv_timeout(wait).is_ok();
+        if !told {
+            tracing::warn!("the account was not told everything before the Host left");
+        }
+        told
     }
 
     /// Tell the Host where its wire server answers, once it has bound.
