@@ -490,6 +490,11 @@ body,
   font-size: 15px;
 }
 
+/* Its label is only heard, so nothing holds the field below its button. */
+.mq-remote-root .mq-remote-addons-field .mq-c7-field-input {
+  margin-top: 0;
+}
+
 .mq-remote-root .mq-c7-field-error {
   font-size: 12px;
 }
