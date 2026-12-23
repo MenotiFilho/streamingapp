@@ -99,6 +99,10 @@ otherwise.
 | Overline | 14 / 800, tracking 1.2–1.6 | group labels (TORRENTIO), EPISODE 3 |
 | Badge | 14 / 700, tracking 0.4 | stream marks, IMDb, UP NEXT |
 
+The window's five smallest text tokens (label-sm, caption, caption-sm, overline,
+badge) stop at **12px** however small the unit gets: under that they cannot be
+read on a 1366×768 monitor (#452).
+
 The phone's scale is in §11.
 
 ### Faces on disk
@@ -165,7 +169,8 @@ width instead**, never a fixed `1920u` or `1792u` reference frame:
 - **Rows and poster grids** fill the width between `--mq-margin-rail` and
   `--mq-margin-full`: horizontal rows reveal more cards as the window widens, and
   poster grids add columns (`posterGridColumns` in `src/core/marqueeLayout.ts`)
-  while cards keep their `u` dimensions.
+  while cards keep their `u` dimensions. The room a whole column does not fit goes
+  into the gaps, so the outer cards sit on both margins.
 - **Form and list containers** (Search bar, Library sign-in, Addons form and
   list, Settings panes, Pairing card, device rows, account card, facts) keep a
   readable measure (`880u` for single-column rows, forms and cards; `1060u` for
@@ -460,7 +465,8 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 - **List row** 880×76: an icon, a label, and either a value with a chevron or a
   switch.
 - **Addon row** 880×112: logo tile, name, what it serves, version, and the
-  switch. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
+  switch. The tile holds the manifest's `logo`, whole, or the puzzle piece where
+  there is none or it does not load; the phone's row does the same. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
   details, move up, move down and remove. In its moving state it is lavender with
   a drag handle and the hint *Up and down to move · OK to place*.
 - **Ranked row**: the position in a lavender disc, the language, and up, down and
@@ -628,7 +634,7 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
 | Role | Value |
 |---|---|
 | Minimum target | 44px |
-| Tab bar | 64px of items over a 34px home-indicator inset; six items of 65px, glyph 24, label 11/600–800 |
+| Tab bar | 64px of items over a 34px home-indicator inset; six items of 65px, glyph 24, label 11/600–800; a solid surface, so nothing under it is read through |
 | Now-playing strip | 64px, 8px from the edges, radius 16, glass; the Title's poster (36×54), name, time left, −10s and play/pause, and a lavender progress line on its bottom edge |
 | Large header | 28/800 name, 13 subtitle |
 | Level header | back, the name 17/800, a subtitle 12 |
@@ -672,7 +678,10 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   still, the description under it, and Settings and Addon rows of 60–76px. Addons
   has an **Edit** mode with remove (red minus) and drag handles.
 - **Pairing** is a screen of its own: the mark, *Pair with your Host*, six code
-  cells, the Host's address and Pair.
+  cells, the Host's address and Pair. A code typed or pasted in full is sent by
+  itself, once; a refused one waits for an edit or a press on Pair, because
+  attempts are limited. A scanned code is filled in and waits for Pair
+  (ADR-0017 §3).
 - **The TMDB key gate** follows the same quiet, single-panel form in both
   clients when the Host holds no key (on the Remote, after pairing; never while
   the first Snapshot is still pending): the mark, *Add your TMDB key*, a short

@@ -2,6 +2,7 @@ import { motion, useReducedMotionConfig } from "motion/react";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { useReducedMotion } from "../../core/react/useReducedMotion";
+import { useArtChain } from "../cards";
 import { Icon } from "../icons";
 import { panel } from "../motion";
 import { PhoneSwitchMark } from "./controls";
@@ -12,6 +13,8 @@ export type PhoneAddonRowProps = {
   name: string;
   /** What it serves. Never its manifest URL or origin (ADR-0044 §1). */
   summary: string;
+  /** The Addon's logo, where its manifest names one. */
+  logo?: string;
   disabled?: boolean;
 } & (
   | {
@@ -42,7 +45,7 @@ export type PhoneAddonRowProps = {
  * panel spring when its position changes (ADR-0031).
  */
 export function PhoneAddonRow(props: PhoneAddonRowProps) {
-  const { name, summary, disabled = false } = props;
+  const { name, summary, logo, disabled = false } = props;
   const configuredReduced = useReducedMotionConfig();
   const systemReduced = useReducedMotion();
   const reduced = configuredReduced === true || systemReduced;
@@ -65,7 +68,7 @@ export function PhoneAddonRow(props: PhoneAddonRowProps) {
             disabled={disabled}
             onClick={props.onOpen}
           />
-          <AddonFace name={name} summary={summary} />
+          <AddonFace name={name} summary={summary} logo={logo} />
           <button
             type="button"
             role="switch"
@@ -84,11 +87,16 @@ export function PhoneAddonRow(props: PhoneAddonRowProps) {
   );
 }
 
-function AddonFace({ name, summary }: { name: string; summary: string }) {
+function AddonFace({ name, summary, logo }: { name: string; summary: string; logo?: string }) {
+  const [art, failArt] = useArtChain([logo]);
   return (
     <>
       <span className="mq-ph-addon-logo" aria-hidden="true">
-        <Icon name="puzzle" size={24} />
+        {art ? (
+          <img src={art} alt="" draggable={false} onError={() => failArt(art)} />
+        ) : (
+          <Icon name="puzzle" size={24} />
+        )}
       </span>
       <span className="mq-ph-addon-name">{name}</span>
       <span className="mq-ph-addon-summary">{summary}</span>
@@ -99,6 +107,7 @@ function AddonFace({ name, summary }: { name: string; summary: string }) {
 function EditingRow({
   name,
   summary,
+  logo,
   disabled,
   index,
   count,
@@ -137,7 +146,7 @@ function EditingRow({
       >
         <Icon name="minus-circle" weight="fill" size={26} />
       </button>
-      <AddonFace name={name} summary={summary} />
+      <AddonFace name={name} summary={summary} logo={logo} />
       <button
         type="button"
         className="mq-ph mq-ph-addon-handle mq-focus-control"

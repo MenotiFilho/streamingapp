@@ -187,6 +187,7 @@ export function Addons({ session, state, push }: AddonsProps) {
                         editing
                         name={addon.name}
                         summary={addonServesSummary(addon)}
+                        logo={addon.logo}
                         index={index}
                         count={addons.length}
                         disabled={busyAddon === addon.id}
@@ -197,6 +198,7 @@ export function Addons({ session, state, push }: AddonsProps) {
                       <PhoneAddonRow
                         name={addon.name}
                         summary={addonServesSummary(addon)}
+                        logo={addon.logo}
                         enabled={addon.enabled}
                         disabled={busyAddon === addon.id}
                         onToggle={(next) => void toggle(addon, next)}

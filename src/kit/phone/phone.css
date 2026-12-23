@@ -293,10 +293,9 @@
   padding-top: 2px;
   /* 98px at the reference frame: 2 + 64 + the home indicator's room. */
   padding-bottom: var(--mq-ph-home-inset, max(32px, env(safe-area-inset-bottom, 0px)));
-  background: color-mix(in srgb, var(--mq-surface) 94%, transparent);
+  /* Solid: the page scrolls under it, and its text must not be read through. */
+  background: var(--mq-surface);
   box-shadow: inset 0 1px 0 var(--mq-panel-border);
-  backdrop-filter: blur(var(--mq-blur-bar));
-  -webkit-backdrop-filter: blur(var(--mq-blur-bar));
 }
 
 .mq-ph-tab-bar .mq-ph-tab {
@@ -1444,6 +1443,13 @@
   color: rgb(255 255 255 / 0.8);
 }
 
+.mq-ph-addon-logo > img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
 .mq-ph-addon-name,
 .mq-ph-addon-summary {
   right: 80px;
@@ -1531,7 +1537,11 @@
   opacity: 0.4;
 }
 
-/* The real field lies over the cells; 16px keeps a phone from zooming into it. */
+/*
+ * The real field lies over the cells and paints nothing of its own; 16px keeps a
+ * phone from zooming into it. Not `opacity: 0`: a browser may drop an invisible
+ * field from the accessibility tree.
+ */
 .mq-ph.mq-ph-code-field {
   position: absolute;
   z-index: 1;
@@ -1541,8 +1551,21 @@
   margin: 0;
   padding: 0;
   border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  -webkit-text-fill-color: transparent;
   font-size: 16px;
-  opacity: 0;
+}
+
+.mq-ph.mq-ph-code-field::selection {
+  background: transparent;
+}
+
+/* An autofilled field is painted by the browser: keep it off the cells. */
+.mq-ph.mq-ph-code-field:autofill {
+  transition: background-color 0s 1000000s;
 }
 
 .mq-ph-code-cell {

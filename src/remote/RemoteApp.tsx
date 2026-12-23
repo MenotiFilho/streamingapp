@@ -70,6 +70,9 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
 
   const nav = useNavigation<RemotePayload>();
 
+  // Kept here so a code is remembered across the gate coming and going.
+  const sentCodes = useRef(new Set<string>());
+
   const [everPaired, setEverPaired] = useState(false);
   useEffect(() => {
     if (linkState.kind === "ready") {
@@ -91,6 +94,7 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
             notice={linkState.notice}
             // Spent once this page has paired with it.
             scannedCode={everPaired ? "" : scannedCode}
+            sentCodes={sentCodes.current}
           />
         );
       case "closed":
@@ -132,11 +136,13 @@ function PairingGate({
   sessionState,
   notice,
   scannedCode,
+  sentCodes,
 }: {
   session: Session;
   sessionState: SessionState;
   notice: string;
   scannedCode: string;
+  sentCodes: Set<string>;
 }) {
   const [code, setCode] = useState(scannedCode);
   const host =
@@ -144,19 +150,24 @@ function PairingGate({
       ? window.location.host
       : "this Host";
 
-  const action = {
-    type: "pair_device",
-    code: code.trim(),
-    name: "Phone",
-  } as const;
-  const waiting = sessionState.pending.has(actionKey(action));
+  const pairing = (entry: string) =>
+    ({
+      type: "pair_device",
+      code: entry.trim(),
+      name: "Phone",
+    }) as const;
+  const waiting = sessionState.pending.has(actionKey(pairing(code)));
+  const pair = (entry: string) => {
+    sentCodes.add(entry.trim());
+    void session.take(pairing(entry));
+  };
 
   return (
     <form
       className="mq-remote-pairing"
       onSubmit={(event) => {
         event.preventDefault();
-        void session.take(action);
+        pair(code);
       }}
     >
       <div className="mq-remote-pairing-head">
@@ -170,6 +181,13 @@ function PairingGate({
           label="Pairing code"
           value={code}
           onChange={setCode}
+          // A typed code goes by itself, once: attempts are limited, so a
+          // refused one waits for an edit or for Pair.
+          onComplete={(entry) => {
+            if (!sentCodes.has(entry)) {
+              pair(entry);
+            }
+          }}
           // Nothing left to type, so no keyboard over the Pair button.
           autoFocus={scannedCode === ""}
           disabled={waiting}

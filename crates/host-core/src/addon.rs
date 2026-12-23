@@ -157,7 +157,7 @@ pub struct InvalidAddonId {
 ///
 /// Only what the Host needs to show and to ask for later: who the Addon is, and
 /// what it says it offers. Fields the protocol allows but this Host has no use for
-/// yet — `description`, `logo`, `background`, `addonCatalogs`, the SDK's cache
+/// yet — `description`, `background`, `addonCatalogs`, the SDK's cache
 /// hints — are ignored rather than refused, so an Addon that knows more than this
 /// Host does still works.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +171,10 @@ pub struct Manifest {
     pub catalogs: Vec<Catalog>,
     pub id_prefixes: Vec<String>,
     pub behavior_hints: BehaviorHints,
+    /// The picture the Addon is drawn with, where it names a web address for one.
+    /// Absent in manifests stored before the Host read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
 }
 
 /// One resource an Addon provides, and how far it reaches.
@@ -443,6 +447,7 @@ impl Manifest {
                 Some(value) => string_array(value, "idPrefixes")?,
             },
             behavior_hints: behavior_hints(object)?,
+            logo: logo(object),
         })
     }
 
@@ -602,6 +607,18 @@ fn required_string(object: &Map<String, Value>, path: &str) -> Result<String, Ma
 }
 
 /// A field that may be absent, or `null` for absent.
+/// The `logo`, or nothing: a picture is for show, so one the Host will not hold
+/// never refuses the Addon.
+fn logo(object: &Map<String, Value>) -> Option<String> {
+    let text = object.get("logo")?.as_str()?;
+    if text.len() > MAX_STRING_LEN {
+        return None;
+    }
+    let url = Url::parse(text).ok()?;
+    let web = matches!(url.scheme(), "http" | "https") && url.host_str().is_some();
+    web.then(|| text.to_owned())
+}
+
 fn optional_string(
     object: &Map<String, Value>,
     path: &str,
@@ -935,6 +952,57 @@ mod tests {
         assert_eq!(manifest.id_prefixes, vec!["tt"]);
         assert!(manifest.behavior_hints.configurable);
         assert!(!manifest.behavior_hints.configuration_required);
+    }
+
+    /// A minimal manifest carrying this `logo`.
+    fn with_logo(logo: serde_json::Value) -> String {
+        let mut manifest: serde_json::Value = serde_json::from_str(&minimal()).unwrap();
+        manifest["logo"] = logo;
+        manifest.to_string()
+    }
+
+    #[test]
+    fn a_logo_that_is_a_web_address_is_read() {
+        for logo in [
+            "https://example.com/logo.png",
+            "http://example.com/logo.png",
+        ] {
+            assert_eq!(parsed(&with_logo(logo.into())).logo.as_deref(), Some(logo));
+        }
+    }
+
+    #[test]
+    fn a_logo_the_host_will_not_hold_is_no_logo() {
+        for logo in [
+            serde_json::json!(["not", "a", "string"]),
+            serde_json::json!(""),
+            serde_json::json!("https://"),
+            serde_json::json!("/logo.png"),
+            serde_json::json!("data:image/png;base64,AAAA"),
+            serde_json::json!("file:///logo.png"),
+            serde_json::json!(format!(
+                "https://example.com/{}",
+                "a".repeat(MAX_STRING_LEN)
+            )),
+        ] {
+            let body = with_logo(logo);
+
+            assert_eq!(parsed(&body).logo, None, "in {body}");
+        }
+    }
+
+    #[test]
+    fn a_stored_manifest_keeps_its_logo_and_one_without_still_reads() {
+        let kept = parsed(&with_logo("https://example.com/logo.png".into()));
+        let stored = serde_json::to_string(&kept).unwrap();
+        assert_eq!(serde_json::from_str::<Manifest>(&stored).unwrap(), kept);
+
+        let stored = serde_json::to_string(&parsed(&minimal())).unwrap();
+        assert!(!stored.contains("logo"));
+        assert_eq!(
+            serde_json::from_str::<Manifest>(&stored).unwrap().logo,
+            None
+        );
     }
 
     #[test]

@@ -142,6 +142,21 @@ function addonProps(overrides: Partial<AddonRowProps> = {}): AddonRowProps {
 const CONTROLS = ["Details", "Move up", "Move down", "Remove"];
 
 describe("the Addon row", () => {
+  test("shows the Addon's logo, and today's icon once it fails to load", () => {
+    const logo = "https://example.com/logo.png";
+    const { rerender } = render(<AddonRow {...addonProps()} logo={logo} />);
+    const image = document.querySelector("img")!;
+    expect(image).toHaveAttribute("src", logo);
+    expect(image).toHaveAttribute("alt", "");
+
+    fireEvent.error(image);
+    expect(document.querySelector("img")).toBeNull();
+
+    // Another picture is a new try.
+    rerender(<AddonRow {...addonProps()} logo="https://example.com/other.png" />);
+    expect(document.querySelector("img")).not.toBeNull();
+  });
+
   test("prints the Manifest's version once marked", () => {
     expect(versionLabel("0.0.15")).toBe("v0.0.15");
     expect(versionLabel("v2.0.0")).toBe("v2.0.0");

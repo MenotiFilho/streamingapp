@@ -74,7 +74,7 @@
 .mq-c7-btn[data-size="M"] {
   height: calc(var(--mq-u) * 48);
   padding: 0 calc(var(--mq-u) * 22);
-  font-size: calc(var(--mq-u) * 17);
+  font-size: var(--mq-text-label-sm);
   line-height: calc(var(--mq-u) * 23);
 }
 
@@ -382,7 +382,7 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
 
 .mq-c7-list-description {
   color: var(--mq-text-faint);
-  font-size: calc(var(--mq-u) * 15);
+  font-size: var(--mq-text-caption-sm);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 20);
 }
@@ -435,6 +435,13 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
   opacity: 0.8;
 }
 
+.mq-c7-addon-tile > img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
 .mq-c7-addon-text {
   display: flex;
   flex: 1;
@@ -453,14 +460,14 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
 
 .mq-c7-addon-serves {
   color: var(--mq-text-muted);
-  font-size: calc(var(--mq-u) * 16);
+  font-size: var(--mq-text-caption);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 22);
 }
 
 .mq-c7-addon-version {
   color: var(--mq-text-faint);
-  font-size: calc(var(--mq-u) * 14);
+  font-size: var(--mq-text-overline);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 19);
 }
@@ -478,7 +485,7 @@ html[data-input="navigation"] .mq-c7-ranked:focus-within,
   flex: none;
   width: calc(var(--mq-u) * 300);
   color: var(--mq-accent);
-  font-size: calc(var(--mq-u) * 16);
+  font-size: var(--mq-text-caption);
   font-weight: var(--mq-weight-bold);
   line-height: calc(var(--mq-u) * 22);
   text-align: right;
@@ -560,7 +567,7 @@ html[data-input="navigation"] .mq-c7-addon[data-moving="true"]:focus-within,
 }
 
 .mq-c7-dropdown-label {
-  font-size: calc(var(--mq-u) * 16);
+  font-size: var(--mq-text-caption);
   font-weight: var(--mq-weight-semibold);
   line-height: calc(var(--mq-u) * 22);
   opacity: 0.6;
@@ -639,7 +646,7 @@ html[data-input="navigation"] .mq-c7-dropdown-trigger:focus .mq-c7-dropdown-care
   background: transparent;
   color: inherit;
   font-family: inherit;
-  font-size: calc(var(--mq-u) * 17);
+  font-size: var(--mq-text-label-sm);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 23);
   text-align: left;
@@ -824,7 +831,7 @@ html[data-input="navigation"] .mq-c7-menu-option:focus .mq-c7-menu-check,
 
 .mq-c7-field-label {
   color: var(--mq-text-muted);
-  font-size: calc(var(--mq-u) * 16);
+  font-size: var(--mq-text-caption);
   font-weight: var(--mq-weight-bold);
   line-height: calc(var(--mq-u) * 22);
 }
@@ -878,7 +885,7 @@ html[data-input="navigation"] .mq-c7-field-input:focus:not(:disabled)::placehold
 .mq-c7-field-error {
   margin: calc(var(--mq-u) * 8) 0 0;
   color: var(--mq-danger);
-  font-size: calc(var(--mq-u) * 15);
+  font-size: var(--mq-text-caption-sm);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 20);
 }
@@ -972,7 +979,7 @@ html[data-input="navigation"] .mq-c7-category:focus,
 
 .mq-c7-device-detail {
   color: var(--mq-text-muted);
-  font-size: calc(var(--mq-u) * 15);
+  font-size: var(--mq-text-caption-sm);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 20);
 }
@@ -1042,7 +1049,7 @@ html[data-input="navigation"] .mq-c7-category:focus,
   border-radius: var(--mq-radius-14);
   background: var(--mq-surface-3);
   font-family: ui-monospace, monospace;
-  font-size: calc(var(--mq-u) * 15);
+  font-size: var(--mq-text-caption-sm);
   line-height: calc(var(--mq-u) * 22);
   overflow-wrap: anywhere;
   user-select: text;
@@ -1090,7 +1097,7 @@ html[data-input="navigation"] .mq-c7-category:focus,
 
 .mq-c7-pairing-hint {
   color: var(--mq-text-muted);
-  font-size: calc(var(--mq-u) * 16);
+  font-size: var(--mq-text-caption);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 22);
 }
@@ -1114,7 +1121,7 @@ html[data-input="navigation"] .mq-c7-category:focus,
   max-width: calc(var(--mq-u) * 480);
   margin-top: calc(var(--mq-u) * 6);
   color: var(--mq-text-faint);
-  font-size: calc(var(--mq-u) * 15);
+  font-size: var(--mq-text-caption-sm);
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 20);
 }

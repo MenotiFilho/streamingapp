@@ -123,6 +123,9 @@ pub struct AddonSnapshot {
     pub catalogs: Vec<Catalog>,
     pub id_prefixes: Vec<String>,
     pub behavior_hints: BehaviorHints,
+    /// An `http`/`https` address of a picture, for show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
     pub enabled: bool,
 }
 
@@ -137,6 +140,7 @@ impl AddonSnapshot {
             catalogs,
             id_prefixes,
             behavior_hints,
+            logo,
         } = addon.manifest().clone();
         Self {
             id,
@@ -147,6 +151,7 @@ impl AddonSnapshot {
             catalogs,
             id_prefixes,
             behavior_hints,
+            logo,
             enabled: addon.is_enabled(),
         }
     }

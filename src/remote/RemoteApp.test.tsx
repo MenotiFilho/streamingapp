@@ -63,16 +63,23 @@ afterAll(() => {
   MotionGlobalConfig.skipAnimations = previousSkipAnimations;
 });
 
+/** The Pairing attempts the Host was sent. */
+function sentPairings(host: ReturnType<typeof openLink>["host"]) {
+  return host.received().flatMap((action) => (action.type === "pair_device" ? [action] : []));
+}
+
 function pressed(label: string): boolean {
   return screen.getByRole("button", { name: label }).getAttribute("aria-current") === "page";
 }
 
 describe("the Remote's app", () => {
   test("a scanned code is filled in, and one press pairs with it", async () => {
-    const { tokens, link, release } = openLink(false);
+    const { host, tokens, link, release } = openLink(false);
     const view = render(<RemoteApp link={link} scannedCode={PAIRING_CODE} />);
     try {
       expect(await screen.findByLabelText("Pairing code")).toHaveValue(PAIRING_CODE);
+      // The owner still presses Pair for a scanned code (ADR-0017 §3).
+      expect(sentPairings(host)).toEqual([]);
       fireEvent.click(screen.getByRole("button", { name: "Pair" }));
 
       await waitFor(() => expect(tokens.held()).toBe(ISSUED_TOKEN));
@@ -82,14 +89,15 @@ describe("the Remote's app", () => {
     }
   });
 
-  test("the pairing gate sends pair_device, and the token it answers with is stored", async () => {
+  test("a complete code is sent once by itself, and the token it answers with is stored", async () => {
     const { host, tokens, link, release } = openLink(false);
     const view = render(<RemoteApp link={link} />);
     try {
-      const code = await screen.findByLabelText("Pairing code");
+      const code = await screen.findByRole("textbox", { name: "Pairing code" });
       expect(screen.getByTestId("pairing-host")).toBeInTheDocument();
+      fireEvent.change(code, { target: { value: PAIRING_CODE.slice(0, 5) } });
+      expect(sentPairings(host)).toEqual([]);
       fireEvent.change(code, { target: { value: PAIRING_CODE } });
-      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
 
       await waitFor(() =>
         expect(host.received()).toContainEqual({
@@ -102,6 +110,7 @@ describe("the Remote's app", () => {
       await waitFor(() =>
         expect(link.state()).toEqual({ kind: "ready", device: PHONE }),
       );
+      expect(sentPairings(host)).toHaveLength(1);
     } finally {
       view.unmount();
       release();
@@ -170,11 +179,44 @@ describe("the Remote's app", () => {
     try {
       const code = await screen.findByLabelText("Pairing code");
       fireEvent.change(code, { target: { value: "AAAAAA" } });
-      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(explain({ kind: "pairing" }));
       expect(link.state().kind).toBe("unpaired");
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  test("a refused code is not sent again by itself", async () => {
+    const { host, link, release } = openLink(false);
+    const view = render(<RemoteApp link={link} />);
+    const codes = () => sentPairings(host).map((action) => action.code);
+    const refused = async () => {
+      await screen.findByRole("alert");
+      await waitFor(() => expect(screen.getByLabelText("Pairing code")).toBeEnabled());
+    };
+    try {
+      const code = await screen.findByLabelText("Pairing code");
+      fireEvent.change(code, { target: { value: "AAAAAA" } });
+      await refused();
+
+      // The same code typed again is not a new code.
+      fireEvent.change(code, { target: { value: "AAAAA" } });
+      fireEvent.change(code, { target: { value: "AAAAAA" } });
+      expect(codes()).toEqual(["AAAAAA"]);
+
+      // Pair is the deliberate retry.
+      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
+      await refused();
+      expect(codes()).toEqual(["AAAAAA", "AAAAAA"]);
+
+      // Another complete code goes out once, Enter right behind it or not.
+      fireEvent.change(code, { target: { value: "AAAAAB" } });
+      fireEvent.submit(code.closest("form")!);
+      await refused();
+      expect(codes()).toEqual(["AAAAAA", "AAAAAA", "AAAAAB"]);
     } finally {
       view.unmount();
       release();
@@ -360,7 +402,6 @@ describe("the Remote's app", () => {
       const code = await screen.findByLabelText("Pairing code");
       expect(screen.queryByTestId("remote-tmdb-gate")).not.toBeInTheDocument();
       fireEvent.change(code, { target: { value: PAIRING_CODE } });
-      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
 
       // Once paired and the Snapshot says tmdbHeld: false, the gate takes over.
       const gate = await screen.findByTestId("remote-tmdb-gate");

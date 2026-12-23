@@ -269,6 +269,7 @@ export function MarqueeAddons() {
                   name={addon.name}
                   serves={addonServesSummary(addon)}
                   version={addon.version}
+                  logo={addon.logo}
                   enabled={addon.enabled}
                   moving={isMoving}
                   canMoveUp={moveTarget(index, -1, addons.length) !== null}

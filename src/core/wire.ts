@@ -471,6 +471,8 @@ export type AddonManifest = {
   catalogs: AddonCatalog[];
   idPrefixes: string[];
   behaviorHints: { configurable: boolean; configurationRequired: boolean };
+  /** An http(s) address of the Addon's picture, where its manifest names one. */
+  logo?: string;
   enabled: boolean;
 };
 
