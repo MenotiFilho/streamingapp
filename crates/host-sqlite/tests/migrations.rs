@@ -505,3 +505,28 @@ fn a_database_at_the_thirteenth_schema_upgrades_with_arm_misses_keeping_title_li
         .expect("arm_misses row reads back");
     assert_eq!(missed_at, 1_700_000_000_000);
 }
+
+#[test]
+fn a_database_at_the_fifteenth_schema_keeps_its_devices_with_no_last_connection() {
+    let mut connection = connection();
+    migrate(&mut connection, &MIGRATIONS[..15]).expect("the fifteenth schema applies");
+    connection
+        .execute(
+            "INSERT INTO devices (id, name, token_digest, paired_at)
+             VALUES ('phone1', 'Phone', 'digest', 1000)",
+            [],
+        )
+        .expect("the fifteenth schema takes a device");
+
+    let version = migrate(&mut connection, MIGRATIONS).expect("the database upgrades");
+
+    assert_eq!(version, latest_version(MIGRATIONS));
+    let (digest, last): (String, Option<i64>) = connection
+        .query_row(
+            "SELECT token_digest, last_connected_at FROM devices",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the device is still there");
+    assert_eq!((digest.as_str(), last), ("digest", None));
+}

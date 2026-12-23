@@ -150,13 +150,15 @@ export type Snapshot = {
 
 /**
  * A device the Host has paired. Mirrors `DeviceSummary` in `host-core`: the id a
- * revoke names, the name it was paired under, and when — never the token it
+ * revoke names, the name it was paired under, its dates — never the token it
  * holds.
  */
 export type DeviceSummary = {
   id: string;
   name: string;
   pairedAt: number;
+  /** When the Host last accepted a connection as this Device; null until it has. */
+  lastConnectedAt: number | null;
 };
 
 /**

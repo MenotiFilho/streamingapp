@@ -27,6 +27,7 @@ import {
   tmdbKeyRequest,
 } from "../core/tmdbGate";
 import type { DeviceSummary } from "../core/wire";
+import { deviceName } from "./deviceName";
 import { BrandMark } from "../kit/BrandMark";
 import { TextField } from "../kit/TextField";
 import { CodeInput } from "../kit/phone/CodeInput";
@@ -154,7 +155,7 @@ function PairingGate({
     ({
       type: "pair_device",
       code: entry.trim(),
-      name: "Phone",
+      name: deviceName(navigator.userAgent, navigator.maxTouchPoints),
     }) as const;
   const waiting = sessionState.pending.has(actionKey(pairing(code)));
   const pair = (entry: string) => {

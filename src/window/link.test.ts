@@ -282,7 +282,7 @@ describe("the Tauri link's adapter", () => {
   });
 
   test("a Device token a transport still delivered never leaves the link", async () => {
-    const device = { id: "device-1", name: "Phone", pairedAt: 1_700_000_000_000 };
+    const device = { id: "device-1", name: "Phone", pairedAt: 1_700_000_000_000, lastConnectedAt: null };
     const leaked = {
       snapshots: [],
       answer: { paired: { device, token: "secret" } },

@@ -827,7 +827,10 @@ impl Store for SqliteStore {
         // Read in `rowid` order, which is the order the devices paired: the list
         // a Snapshot carries, and nothing a query has to sort.
         let mut statement = connection
-            .prepare("SELECT id, name, token_digest, paired_at FROM devices ORDER BY rowid")
+            .prepare(
+                "SELECT id, name, token_digest, paired_at, last_connected_at \
+                 FROM devices ORDER BY rowid",
+            )
             .map_err(StoreError::read)?;
         let rows = statement
             .query_map([], |row| {
@@ -836,6 +839,7 @@ impl Store for SqliteStore {
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
                 ))
             })
             .map_err(StoreError::read)?;
@@ -845,7 +849,7 @@ impl Store for SqliteStore {
             // Nothing here is named in the message: a device's name is the
             // owner's, and a read failure ends up in a log or in an error a
             // client sees.
-            let (id, name, digest, paired_at) = row.map_err(StoreError::read)?;
+            let (id, name, digest, paired_at, last_connected_at) = row.map_err(StoreError::read)?;
 
             let id = DeviceId::parse(&id).map_err(|_| StoreError::Read {
                 detail: "a stored device names no device id".to_owned(),
@@ -860,7 +864,9 @@ impl Store for SqliteStore {
                 detail: "a stored device's token digest is unusable".to_owned(),
             })?;
 
-            devices.push(Device::read(id, name, digest, paired_at));
+            devices.push(
+                Device::read(id, name, digest, paired_at).with_last_connected(last_connected_at),
+            );
         }
 
         Ok(devices)
@@ -871,17 +877,19 @@ impl Store for SqliteStore {
 
         connection
             .execute(
-                "INSERT INTO devices (id, name, token_digest, paired_at)
-                 VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO devices (id, name, token_digest, paired_at, last_connected_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(id) DO UPDATE SET
                      name         = excluded.name,
                      token_digest = excluded.token_digest,
-                     paired_at    = excluded.paired_at",
+                     paired_at    = excluded.paired_at,
+                     last_connected_at = excluded.last_connected_at",
                 params![
                     device.id().as_str(),
                     device.name().as_str(),
                     device.digest().as_str(),
                     device.paired_at(),
+                    device.last_connected_at(),
                 ],
             )
             .map_err(StoreError::write)?;

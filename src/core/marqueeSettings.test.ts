@@ -8,7 +8,9 @@ import {
   featuredCatalogAction,
   featuredCatalogChoices,
   featuredCatalogSummary,
+  formatDeviceDetail,
   formatPairedDetail,
+  revokeConsequence,
   languagesSummary,
   preferenceListEntries,
   preferenceSwitchAction,
@@ -206,4 +208,32 @@ test("the preview's line is sized as mpv draws it on a window 1080 units high", 
   // 38 at 720 high, as a cell height; Arial's em is 0.895 of it.
   expect(previewCue(1)).toEqual({ fontSize: 51, outline: 2.47 });
   expect(previewCue(2)).toEqual({ fontSize: 102, outline: 4.95 });
+});
+
+describe("when a Device last connected", () => {
+  const NOW = new Date(2026, 11, 23, 0, 30).getTime();
+  const device = (lastConnectedAt: number | null) => ({
+    pairedAt: new Date(2026, 10, 12, 12, 0).getTime(),
+    lastConnectedAt,
+  });
+
+  test.each([
+    [new Date(2026, 11, 23, 0, 5), "today"],
+    [new Date(2026, 11, 22, 23, 55), "yesterday"],
+    [new Date(2026, 11, 21, 23, 55), "21 Dec 2026"],
+  ])("is said by the calendar day (%s)", (at, said) => {
+    expect(formatDeviceDetail(device(at.getTime()), NOW)).toBe(
+      `Paired 12 Nov 2026 · Last connected ${said}`,
+    );
+  });
+
+  test("is not mentioned where there is none", () => {
+    expect(formatDeviceDetail(device(null), NOW)).toBe("Paired 12 Nov 2026");
+  });
+
+  test("is repeated by the revoke question", () => {
+    expect(revokeConsequence(device(NOW), NOW)).toBe(
+      "Paired 12 Nov 2026 · Last connected today. The device's token stops working immediately. Every other paired device keeps working.",
+    );
+  });
 });

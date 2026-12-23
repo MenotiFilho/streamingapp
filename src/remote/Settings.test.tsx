@@ -76,6 +76,7 @@ const TABLET: DeviceSummary = {
   id: "device-2",
   name: "Tablet",
   pairedAt: 1_700_000_100_000,
+  lastConnectedAt: Date.UTC(2026, 9, 5, 12, 0),
 };
 
 const WITH_DEVICES: Snapshot = {
@@ -612,6 +613,8 @@ describe("Remote devices leaf (P19, P19b)", () => {
 
     expect(within(leaf).getByText(`http://${ADDRESS}`)).toBeInTheDocument();
     expect(screen.getByTestId(`device-${PHONE.id}`)).toHaveTextContent(/This device/);
+    expect(screen.getByTestId(`device-${PHONE.id}`)).not.toHaveTextContent(/connected/);
+    expect(screen.getByTestId(`device-${TABLET.id}`)).toHaveTextContent("Last connected 5 Oct 2026");
     expect(screen.getByTestId(`device-tile-${PHONE.id}`)).toBeInTheDocument();
     expect(screen.getByTestId(`device-tile-${TABLET.id}`)).toBeInTheDocument();
 
@@ -624,6 +627,7 @@ describe("Remote devices leaf (P19, P19b)", () => {
 
     fireEvent.click(within(leaf).getByRole("button", { name: `Revoke ${TABLET.name}` }));
     const confirm = await screen.findByRole("dialog");
+    expect(confirm).toHaveTextContent("Last connected 5 Oct 2026");
     fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
 
     await waitFor(() =>

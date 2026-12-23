@@ -14,7 +14,7 @@
 //! use host_core::{Action, DeviceToken, Response, RevisionSink, Snapshot};
 //! use host_wire::{Broadcast, Server, Surface};
 //!
-//! // The app shell's implementation; a test's is the same three methods over a
+//! // The app shell's implementation; a test's is the same four methods over a
 //! // real `Host`.
 //! struct Echo;
 //! impl Surface for Echo {
@@ -27,6 +27,7 @@
 //!     }
 //!     fn device(&self, _token: &DeviceToken) -> Option<host_core::DeviceSummary> { None }
 //!     fn snapshot(&self) -> Snapshot { unimplemented!("the shell's implementation reads the Host") }
+//!     fn connected(&self, _device: &host_core::DeviceId) {}
 //! }
 //!
 //! let broadcast = Broadcast::new();

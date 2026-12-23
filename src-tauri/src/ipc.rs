@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, Answer, DeviceSummary, DeviceToken, Host, HostDoor, Response,
+    Action, ActionError, Answer, DeviceId, DeviceSummary, DeviceToken, Host, HostDoor, Response,
     RevisionSink, Serving, Snapshot,
 };
 use host_wire::{Broadcast, Surface};
@@ -93,6 +93,11 @@ impl HostHandle {
     /// The state as it stands — what a window that has just loaded is owed.
     pub fn snapshot(&self) -> Snapshot {
         self.0.snapshot()
+    }
+
+    /// A connection was accepted as this Device (#459).
+    pub fn connected(&self, device: &DeviceId) -> Option<Snapshot> {
+        self.0.connected(device)
     }
 
     /// The device a presented token belongs to, or nothing (#31).
@@ -208,5 +213,11 @@ impl Surface for WireSurface {
 
     fn snapshot(&self) -> Snapshot {
         self.app.state::<HostHandle>().snapshot()
+    }
+
+    fn connected(&self, device: &DeviceId) {
+        if let Some(snapshot) = self.app.state::<HostHandle>().connected(device) {
+            publish(&self.app, &[snapshot]);
+        }
     }
 }

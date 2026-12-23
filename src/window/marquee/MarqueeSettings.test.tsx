@@ -54,12 +54,14 @@ const LIVING_ROOM: DeviceSummary = {
   id: "device-living-room",
   name: "Living-room phone",
   pairedAt: Date.UTC(2026, 10, 12, 12, 0),
+  lastConnectedAt: null,
 };
 
 const TABLET: DeviceSummary = {
   id: "device-tablet",
   name: "Tablet",
   pairedAt: Date.UTC(2026, 9, 3, 12, 0),
+  lastConnectedAt: Date.UTC(2026, 9, 5, 12, 0),
 };
 
 const BASE_SNAPSHOT: Snapshot = {
@@ -933,12 +935,15 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(screen.getByText("http://192.168.0.12:7878")).toBeInTheDocument();
     expect(screen.getByTestId(`device-${LIVING_ROOM.id}`)).toHaveTextContent("Living-room phone");
     expect(screen.getByTestId(`device-${TABLET.id}`)).toHaveTextContent("Tablet");
+    expect(screen.getByTestId(`device-${TABLET.id}`)).toHaveTextContent("Last connected 5 Oct 2026");
+    expect(screen.getByTestId(`device-${LIVING_ROOM.id}`)).not.toHaveTextContent(/connected/);
 
     fireEvent.click(screen.getByRole("button", { name: `Revoke ${TABLET.name}` }));
     const confirmLevel = pushed.at(-1)!;
     expect(confirmLevel.name).toBe(`Revoke ${TABLET.name}?`);
 
     const confirmView = render(withShell(value, confirmLevel.payload.render()));
+    expect(confirmView.container).toHaveTextContent("Last connected 5 Oct 2026");
     expect(within(confirmView.container).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(confirmView.container).getByRole("button", { name: "Revoke" }));
 

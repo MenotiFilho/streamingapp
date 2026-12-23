@@ -121,6 +121,11 @@ pub trait Surface: Send + Sync + 'static {
     /// The state as it stands — what a client that has just connected, or just
     /// reconnected, is owed.
     fn snapshot(&self) -> Snapshot;
+
+    /// A connection was just accepted as this Device. Told once per connection,
+    /// never per message; the implementation keeps the date and publishes what
+    /// that changed. It refuses nothing.
+    fn connected(&self, device: &DeviceId);
 }
 
 /// The running server, and the address it is answering on.
@@ -562,13 +567,17 @@ impl Conversation<'_> {
                 // A client greets again to see that the Host is there, so only
                 // a greeting that changes who this connection is gives up what
                 // it has asked.
-                if self.paired.as_ref().map(|paired| &paired.id)
-                    != greeted.as_ref().map(|paired| &paired.id)
-                {
+                let changed = self.paired.as_ref().map(|paired| &paired.id)
+                    != greeted.as_ref().map(|paired| &paired.id);
+                if changed {
                     self.abandon_questions();
                 }
                 *self.paired = greeted;
                 self.welcome(device, socket)?;
+                // After the welcome, so keeping the date delays no greeting.
+                if let (true, Some(paired)) = (changed, self.paired.as_ref()) {
+                    self.surface.connected(&paired.id);
+                }
                 Ok(Outcome::Keep)
             }
             ClientFrame::Command { id, action } => {
@@ -653,7 +662,15 @@ impl Conversation<'_> {
                         // this client asked for, not a second copy of state —
                         // which was 42 KB of duplicated state per command.
                         response.snapshots.clear();
+                        let joined = match &response.answer {
+                            Some(Answer::Paired { device, .. }) => Some(device.id.clone()),
+                            _ => None,
+                        };
                         send(socket, &ServerFrame::Reply { id, response })?;
+                        // A pairing is the connection being accepted, too.
+                        if let Some(joined) = joined {
+                            self.surface.connected(&joined);
+                        }
                         Ok(Outcome::Keep)
                     }
                     Err(error) => {
@@ -1139,6 +1156,8 @@ mod tests {
             Some(self.device.clone())
         }
 
+        fn connected(&self, _device: &DeviceId) {}
+
         fn snapshot(&self) -> Snapshot {
             self.state.clone()
         }
@@ -1150,6 +1169,7 @@ mod tests {
             id: DeviceId::parse("phone").expect("a device id"),
             name: DeviceName::parse("Phone").expect("a device name"),
             paired_at: 1_700_000_000_000,
+            last_connected_at: None,
         }
     }
 
@@ -1227,7 +1247,7 @@ mod tests {
         // that pressed: the Remote flickered to "Reconnecting" on every control.
         let mut state = snapshot();
         // About 14 MB: past what the two sockets buffer, short of a frame's 16 MB.
-        state.devices = vec![phone(); 250_000];
+        state.devices = vec![phone(); 180_000];
         let devices = state.devices.len();
         let (mut client, serving) = serve_as_windows_accepts(state);
         client.write_all(UPGRADE).expect("the request is sent");
@@ -1438,6 +1458,8 @@ mod tests {
             Some(phone())
         }
 
+        fn connected(&self, _device: &DeviceId) {}
+
         fn snapshot(&self) -> Snapshot {
             snapshot()
         }
@@ -1606,6 +1628,8 @@ mod tests {
             Some(phone())
         }
 
+        fn connected(&self, _device: &DeviceId) {}
+
         fn snapshot(&self) -> Snapshot {
             snapshot()
         }
@@ -1755,6 +1779,8 @@ mod tests {
         fn device(&self, _token: &DeviceToken) -> Option<DeviceSummary> {
             Some(phone())
         }
+
+        fn connected(&self, _device: &DeviceId) {}
 
         fn snapshot(&self) -> Snapshot {
             snapshot()

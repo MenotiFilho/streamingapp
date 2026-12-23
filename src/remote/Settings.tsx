@@ -36,7 +36,7 @@ import {
   clampPreviewScale,
   featuredCatalogAction,
   featuredCatalogChoices,
-  formatPairedDetail,
+  formatDeviceDetail,
   preferenceListEntries,
   preferenceSwitchAction,
   type PreferenceSwitchId,
@@ -456,7 +456,7 @@ function DevicesLeaf({
         <div className="mq-remote-list-card" data-testid="paired-devices-list">
           {devices.map((summary) => {
             const isCurrent = deviceId !== null && summary.id === deviceId;
-            const detail = formatPairedDetail(summary.pairedAt);
+            const detail = formatDeviceDetail(summary, Date.now());
             return (
               <div
                 key={summary.id}
@@ -483,7 +483,7 @@ function DevicesLeaf({
                   icon="trash"
                   label={`Revoke ${summary.name}`}
                   kind="ghost"
-                  onClick={() => push(revokeLevel(summary))}
+                  onClick={() => push(revokeLevel(summary, Date.now()))}
                 />
               </div>
             );
