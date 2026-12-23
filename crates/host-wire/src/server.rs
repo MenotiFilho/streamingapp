@@ -39,6 +39,7 @@ use tungstenite::protocol::{Message, Role, WebSocket};
 
 use crate::http;
 use crate::limits::{Places, WrongCodes};
+use crate::origin;
 use crate::remote_page;
 
 /// How long a connection waits for a client's frame before looking at what the
@@ -267,6 +268,21 @@ fn serve(
 
     if !request.is_websocket_upgrade() {
         return remote_page::serve(&mut stream, &request);
+    }
+
+    let announced = || surface.snapshot().named_address;
+    if !origin::allowed(request.header("origin"), request.header("host"), announced) {
+        // Without the Origin: it names a page somebody was reading.
+        tracing::info!(
+            peer = %Peer(stream.peer_addr().ok()),
+            "refused a socket asked for by another page",
+        );
+        return http::write_document(
+            &mut stream,
+            "403 Forbidden",
+            "text/plain; charset=utf-8",
+            b"",
+        );
     }
 
     let Some(accept) = request.accept_key() else {

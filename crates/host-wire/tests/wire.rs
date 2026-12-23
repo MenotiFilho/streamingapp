@@ -1347,6 +1347,70 @@ fn a_connection_over_the_ceiling_is_refused_and_one_that_ends_frees_its_place() 
     assert!(freed, "an ended connection gives its place back");
 }
 
+/// The status line an upgrade is answered with, sent as a browser spells it.
+fn upgrade_status(server: &Server, host: &str, origin: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(server.address()).expect("the Host is listening");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("the test client can be given a read timeout");
+    let origin = origin
+        .map(|origin| format!("Origin: {origin}\r\n"))
+        .unwrap_or_default();
+    stream
+        .write_all(
+            format!(
+                "GET / HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n\
+                 Connection: Upgrade\r\n{origin}\
+                 Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+                 Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .expect("the request is sent");
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while !line.ends_with(b"\r\n") && matches!(stream.read(&mut byte), Ok(1)) {
+        line.push(byte[0]);
+    }
+    String::from_utf8_lossy(&line).trim_end().to_owned()
+}
+
+#[test]
+fn an_upgrade_is_taken_only_from_the_hosts_own_page() {
+    let (fixture, server) = server();
+    fixture.door.set_serving(host_core::Serving {
+        address: server.address().to_string(),
+        named_address: Some("streamingapp.local:8090".to_owned()),
+        ..Default::default()
+    });
+    let switched = "HTTP/1.1 101 Switching Protocols";
+    let forbidden = "HTTP/1.1 403 Forbidden";
+
+    // The page opened by address, by name, and a client that is not a browser.
+    for (host, origin) in [
+        ("192.168.1.9:8090", Some("http://192.168.1.9:8090")),
+        (
+            "streamingapp.local:8090",
+            Some("http://streamingapp.local:8090"),
+        ),
+        ("192.168.1.9:8090", None),
+    ] {
+        assert_eq!(upgrade_status(&server, host, origin), switched, "{host}");
+    }
+    // Somebody else's page, and one that rebound its own name to the Host.
+    for (host, origin) in [
+        ("192.168.1.9:8090", "http://pages.example"),
+        ("pages.example:8090", "http://pages.example:8090"),
+        ("192.168.1.9:8090", "null"),
+    ] {
+        assert_eq!(
+            upgrade_status(&server, host, Some(origin)),
+            forbidden,
+            "{origin}"
+        );
+    }
+}
+
 #[test]
 fn set_addon_enabled_broadcasts_the_change_and_refuses_open_title_while_disabled() {
     let fetcher = Arc::new(
