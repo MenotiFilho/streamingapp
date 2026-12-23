@@ -74,9 +74,9 @@ export type ShellContextValue = {
   home: HomeStore;
   /**
    * Hand the shell the player's own handler for an intent that is not Back —
-   * its Up/Down ladder, its volume and its chapters. The player rewrites it on every render
-   * with the one that matches the screen; the level the shell built reads it
-   * through a ref, so the level never has to be rebuilt.
+   * its Up/Down ladder, its volume and its chapters. The player rewrites it on
+   * every render with the one that matches the screen; the level the shell
+   * built reads it through a ref, so the level never has to be rebuilt.
    */
   setIntentHandler: (handler: ((intent: Intent, repeats?: number) => boolean) | null) => void;
   /**

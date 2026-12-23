@@ -44,9 +44,9 @@ export const KEY_INTENTS: Readonly<Record<string, Intent>> = {
 /**
  * The pad's button column, for a pad in the standard mapping. Indices are the
  * standard mapping's own: 12–15 are the D-pad, 0 is A, 1 is B, 2 is X, 3 is Y,
- * 8 is Back, and 6 and 7, the triggers, step by chapter. The two unused faces become the player's volume: a pad has no
- * other way to ask for it, and a keyboard's own volume keys never reach the
- * page (research #49).
+ * 8 is Back, and 6 and 7, the triggers, step by chapter. The two unused faces
+ * become the player's volume: a pad has no other way to ask for it, and a
+ * keyboard's own volume keys never reach the page (research #49).
  */
 export const PAD_BUTTONS: Readonly<Record<number, Intent>> = {
   12: "up",

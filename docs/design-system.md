@@ -480,7 +480,8 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   ticks in ink, a white playhead, and the time remaining. Focused, the bar
   thickens and the frame under the playhead shows above it. *(Amended
   2026-12-23, #441.)* A held Left or Right grows its step: 10 s, 30 s, 1 min,
-  5 min; a press is 10 s, and a held step stops 30 s short of the end. On a pad
+  5 min; a press is 10 s, and a held step stops 30 s short of the end. A hold,
+  on key or pad, moves the playhead and seeks once, when it is let go. On a pad
   the triggers step by chapter.
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,

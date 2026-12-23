@@ -6,13 +6,25 @@ import { padIntents, REPEAT_AFTER_MS, REPEAT_EVERY_MS, REPEATABLE, type Intent }
 // core, and window consumers keep this door.
 export { REPEATABLE };
 
+const releaseListeners = new Set<(intent: Intent) => void>();
+
+/** Told when the pad poll sees a held intent end. Returns the unsubscribe. */
+export function onPadRelease(listener: (intent: Intent) => void): () => void {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
+  };
+}
+
 /**
  * Poll the standard-mapping gamepad, because the Gamepad API has no key event
  * to listen to.
  *
  * The first press of a held direction fires at once; holding it fires again
  * after `REPEAT_AFTER`, then every `REPEAT_EVERY`, each call saying which repeat
- * of the hold it is (0 for the press). A pad that is not in the
+ * of the hold it is (0 for the press), and `onPadRelease` says when it ends: the
+ * button let go, the pad gone, or the page hidden, where no frame would see it.
+ * A pad that is not in the
  * standard mapping is ignored rather than guessed at — its button indexes are
  * device-specific (research #49).
  */
@@ -29,6 +41,19 @@ export function useGamepad(onIntent: (intent: Intent, repeats: number) => void) 
     const held = new Map<Intent, boolean>();
     const next = new Map<Intent, number>();
     const repeats = new Map<Intent, number>();
+
+    const release = (intent: Intent) => {
+      if (held.get(intent)) {
+        held.set(intent, false);
+        releaseListeners.forEach((listener) => listener(intent));
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        [...held.keys()].forEach(release);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     const poll = (now: number) => {
       let found: Gamepad | null = null;
@@ -63,7 +88,7 @@ export function useGamepad(onIntent: (intent: Intent, repeats: number) => void) 
 
       for (const intent of held.keys()) {
         if (!seen.has(intent)) {
-          held.set(intent, false);
+          release(intent);
         }
       }
 
@@ -71,6 +96,9 @@ export function useGamepad(onIntent: (intent: Intent, repeats: number) => void) 
     };
 
     frame = requestAnimationFrame(poll);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 }

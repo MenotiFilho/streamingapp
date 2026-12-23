@@ -2451,33 +2451,95 @@ describe("Marquee Player OSD — the pad", () => {
     expect(actions(host.invocations)).toContainEqual({ type: "set_volume", level: 65 });
   });
 
-  test("Right held on the seek bar grows the step, and releasing it starts over", async () => {
+  /** Right held on the focused bar through `repeats` repeats. */
+  async function holdRight(repeats: number, overrides: Partial<PlaybackSnapshot> = {}) {
     fakePadClock();
     const hold = fakePad();
-    const host = await renderMarqueePlayer({ state: "paused", position: 1000, duration: 7200 });
-    act(() => screen.getByRole("slider", { name: "Position" }).focus());
-
+    const host = await renderMarqueePlayer({
+      state: "paused",
+      position: 1000,
+      duration: 7200,
+      ...overrides,
+    });
+    const bar = screen.getByRole("slider", { name: "Position" });
+    act(() => bar.focus());
     await hold(PAD.right, true);
-    expect(sentOf(host, "seek")).toEqual([{ type: "seek", target: { kind: "by", seconds: 10 } }]);
-
-    // Six more repeats of ten seconds, then the first of thirty.
-    for (let n = 0; n < 7; n += 1) {
+    for (let n = 0; n < repeats; n += 1) {
       await act(async () => {
         vi.advanceTimersByTime(n === 0 ? 400 : 176);
         await Promise.resolve();
       });
     }
-    expect(sentOf(host, "seek").at(-1)).toEqual({
-      type: "seek",
-      target: { kind: "to", seconds: 1100 },
-    });
+    return { hold, host, bar };
+  }
+  const BY_TEN = { type: "seek", target: { kind: "by", seconds: 10 } };
+  const to = (seconds: number) => ({ type: "seek", target: { kind: "to", seconds } });
+  const at = (bar: HTMLElement) => bar.getAttribute("aria-valuenow");
+
+  test("a held pad seek moves the playhead and seeks once, when it is let go", async () => {
+    // The press's ten, six more repeats of ten, then the first of thirty.
+    const { hold, host, bar } = await holdRight(7);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN]);
+    expect(at(bar)).toBe("1100");
 
     await hold(PAD.right, false);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN, to(1100)]);
+    expect(at(bar), "the bar draws the Snapshot again").toBe("1000");
+
     await hold(PAD.left, true);
-    expect(sentOf(host, "seek").at(-1)).toEqual({
-      type: "seek",
-      target: { kind: "by", seconds: -10 },
+    await hold(PAD.left, false);
+    expect(sentOf(host, "seek").slice(2)).toEqual([
+      { type: "seek", target: { kind: "by", seconds: -10 } },
+    ]);
+  });
+
+  test("a tap seeks exactly once, by ten", async () => {
+    const { hold, host } = await holdRight(0);
+    await hold(PAD.right, false);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN]);
+  });
+
+  test("a held pad seek stops short of the end", async () => {
+    const { hold, host, bar } = await holdRight(6, { position: 7130 });
+    expect(at(bar)).toBe("7170");
+    await hold(PAD.right, false);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN, to(7170)]);
+  });
+
+  test("a pad gone mid-hold commits where it got to and leaves no playhead behind", async () => {
+    const { hold, host, bar } = await holdRight(2);
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [] });
+    await hold(PAD.right, true);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN, to(1030)]);
+    expect(at(bar)).toBe("1000");
+  });
+
+  test("a hidden page ends the hold the same way", async () => {
+    const { host, bar } = await holdRight(2);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(sentOf(host, "seek")).toEqual([BY_TEN, to(1030)]);
+    expect(at(bar)).toBe("1000");
+  });
+
+  test("another Stream drops a held seek", async () => {
+    const { hold, host, bar } = await holdRight(2);
+    const next = playback().nowPlaying!;
+    await act(async () => {
+      host.publish(
+        snapshotOf(10, {
+          state: "paused",
+          position: 5,
+          duration: 7200,
+          nowPlaying: { ...next, filename: "another.mkv" },
+        }),
+      );
+      await Promise.resolve();
     });
+    act(() => vi.advanceTimersByTime(400));
+    await hold(PAD.right, false);
+    expect(sentOf(host, "seek")).toEqual([BY_TEN]);
+    expect(at(bar)).toBe("5");
   });
 
   test("the triggers step by chapter", async () => {
