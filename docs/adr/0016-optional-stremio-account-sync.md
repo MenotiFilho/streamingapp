@@ -146,8 +146,8 @@ the last played position** (causes Stremio apps to mark earlier episodes as unwa
 > that is loaded, or was played while the sync ran, keeps its own position. A
 > result for an account signed out of meanwhile is dropped. A push carries the
 > Title's entries as they stood when it became owed, one per Title waits, and
-> exit finishes the waiting ones within a bounded wait (90 s, the three calls of
-> one push at the transport's 30 s); a pull is abandoned.
+> exit finishes the waiting ones within 15 s, past which only the account's copy
+> is behind: the position is in the store. A pull is abandoned.
 
 ## 8. The window's account surface: sync is implied by an account being held
 

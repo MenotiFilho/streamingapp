@@ -176,9 +176,8 @@ impl BackgroundQueue {
         self.jobs.push(job);
     }
 
-    /// Queue one push. One waiting per Title: the newest replaces the one
-    /// waiting. A push already taken is no
-    /// longer waiting, and what arrives after it queues again.
+    /// Queue one push. One waits per Title, the newest. A push already taken is
+    /// no longer waiting, and what arrives after it queues again.
     pub(crate) fn enqueue_push(&mut self, push: Push) {
         match self
             .pushes

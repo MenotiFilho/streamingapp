@@ -38,10 +38,12 @@ const SLOW_QUESTION: Duration = Duration::from_secs(2);
 /// holding the Host, so a poisoned mutex is a bug and not a state to recover.
 const POISONED: &str = "nothing panics while holding the Host";
 
-/// How long leaving waits for the pushes still owed to the account: the three
-/// calls one push makes (TMDB, read, write), each at the transport's own 30 s.
-/// Shorter would lose a push the Host used to finish.
-const EXIT_PUSH_WAIT: Duration = Duration::from_secs(90);
+/// How long leaving waits for the pushes still owed to the account. An account
+/// that answers takes a second or two; past this the window is long gone and the
+/// process would only hold the port the next run needs. What is lost is the
+/// account's copy: the position is in the store, and the Title's next pause
+/// pushes it.
+const EXIT_PUSH_WAIT: Duration = Duration::from_secs(15);
 
 /// The Host behind one mutex, with the lock scope each kind of Action deserves.
 ///
