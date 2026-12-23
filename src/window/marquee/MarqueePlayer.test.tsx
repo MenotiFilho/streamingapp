@@ -1,3 +1,4 @@
+import { ROWS_AHEAD } from "../../core/drawnRows";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { Profiler, StrictMode } from "react";
@@ -969,6 +970,39 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
     });
   });
 
+  test("3a. Streams: a long list draws the Stream playing, wherever it stands (#436)", async () => {
+    const streams: Stream[] = Array.from({ length: 400 }, (_, index) => ({
+      ...ALT_STREAM,
+      filename: `other-${index}.mkv`,
+    }));
+    streams[299] = PLAYING_STREAM;
+    // jsdom lays nothing out: every row is below the fold.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ bottom: 100_000 } as DOMRect);
+    await renderMarqueePlayer(
+      {},
+      {
+        respond: (action) =>
+          action.type === "find_streams"
+            ? {
+                snapshots: [],
+                answer: { streams: [{ addon: "torrentio", streams, failure: null }] },
+              }
+            : null,
+      },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Streams" }));
+    const dialog = await screen.findByRole("dialog", { name: "Streams" });
+    await within(dialog).findByText(PLAYING_STREAM.filename!);
+
+    const drawn = dialog.querySelectorAll("[data-grid-card]");
+    expect(drawn).toHaveLength(300 + ROWS_AHEAD);
+    expect(drawn[299]).toHaveAttribute("aria-current", "true");
+    rect.mockRestore();
+  }, 20_000);
+
   test("3b. Streams: closing the panel while switch_stream is pending does not pop the player Level", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -1637,52 +1671,53 @@ describe("Marquee Player OSD — the picture", () => {
 });
 
 describe("Marquee Player OSD — Stop and the window", () => {
-  test("Stop is sent while the Host still reports the Stream (#250)", async () => {
+  test.each([
+    ["Back", () => fireEvent.click(button("Back"))],
+    ["Close", () => fireEvent.click(button("Close"))],
+    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+  ])("once %s is taken, the OSD is not drawn over the page (#456)", async (_, leave) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const host = await renderMarqueePlayer({}, { hold: { type: "stop_playback", gate } });
 
-    fireEvent.click(button("Close"));
-    await waitFor(() =>
-      expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" }),
-    );
-    expect(
-      screen.getByTestId("shell-player"),
-      "the Host has not answered yet: the player is still the reported Stream",
-    ).toBeInTheDocument();
+    leave();
+
+    // The Host has not answered and still reports the Stream.
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" });
+    expect(document.documentElement).not.toHaveClass("picture-behind");
 
     release();
     await act(async () => {
       host.publish({ ...NOTHING_SAID, revision: 10 });
-      await Promise.resolve();
     });
-    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument();
   });
 
-  test("a Stop the Host refuses leaves the player where it was", async () => {
-    const host = await renderMarqueePlayer(
-      {},
-      {
-        reject: {
-          type: "stop_playback",
-          error: { kind: "internal", detail: "the player did not answer" },
-        },
-      },
-    );
+  test("a Stop the Host refuses brings the player back, usable", async () => {
+    let refuse!: (reason: unknown) => void;
+    const gate = new Promise<void>((_, reject) => {
+      refuse = reject;
+    });
+    const host = await renderMarqueePlayer({}, { hold: { type: "stop_playback", gate } });
 
     fireEvent.click(button("Close"));
-    await waitFor(() =>
-      expect(actions(host.invocations)).toContainEqual({ type: "stop_playback" }),
-    );
-    await act(async () => {});
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
 
-    expect(
-      screen.getByTestId("shell-player"),
-      "a refused Stop is not a closed Stream",
-    ).toBeInTheDocument();
+    await act(async () => {
+      refuse({ kind: "internal", detail: "the player did not answer" });
+    });
+
+    expect(await screen.findByTestId("shell-player")).toBeInTheDocument();
     expect(document.documentElement).toHaveClass("picture-behind");
+    await waitFor(() => expect(button("Pause")).toHaveFocus());
+    fireEvent.click(button("Pause"));
+    await waitFor(() =>
+      expect(actions(host.invocations)).toContainEqual({ type: "set_paused", paused: true }),
+    );
   });
 
   test("without a window to put fullscreen the OSD draws no fullscreen control", async () => {
@@ -1746,6 +1781,138 @@ describe("Marquee Player OSD — Stop and the window", () => {
       expect(screen.getByTestId("window-fullscreen")).toHaveAccessibleName("Full screen"),
     );
     expect(fakeWindowState().calls).toEqual([true, false]);
+  });
+});
+
+describe("Marquee Player OSD — Escape and F", () => {
+  async function mount(fullscreen: boolean, overrides: Partial<PlaybackSnapshot> = {}) {
+    installTauriRuntime();
+    fakeWindowState().fullscreen = fullscreen;
+    const host = await renderMarqueePlayer(overrides);
+    await waitFor(() => expect(fakeWindowState().resized.size).toBeGreaterThan(0));
+    return host;
+  }
+
+  async function press(key: string, init: KeyboardEventInit = {}) {
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+    });
+    await act(async () => {});
+  }
+
+  const stops = (host: Awaited<ReturnType<typeof mount>>) =>
+    actions(host.invocations).filter((action) => action.type === "stop_playback");
+
+  test("in full screen, the first Escape leaves it and the next is Back", async () => {
+    const host = await mount(true);
+
+    await press("Escape");
+    expect(fakeWindowState().calls).toEqual([false]);
+    expect(stops(host), "playback goes on").toHaveLength(0);
+
+    await press("Escape");
+    expect(stops(host)).toHaveLength(1);
+  });
+
+  test("windowed, Escape is Back", async () => {
+    const host = await mount(false);
+
+    await press("Escape");
+
+    expect(stops(host)).toHaveLength(1);
+    expect(fakeWindowState().calls).toEqual([]);
+  });
+
+  test("the window is read at the press, not from what was last published", async () => {
+    const host = await mount(false);
+    fakeWindowState().fullscreen = true;
+
+    await press("Escape");
+
+    expect(fakeWindowState().calls).toEqual([false]);
+    expect(stops(host)).toHaveLength(0);
+  });
+
+  test("an open menu closes first and the window stays full screen", async () => {
+    const host = await mount(true);
+    fireEvent.click(button("Speed"));
+    expect(await screen.findByRole("dialog", { name: "Speed" })).toBeInTheDocument();
+
+    await press("Escape");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Speed" })).not.toBeInTheDocument(),
+    );
+    expect(fakeWindowState().calls).toEqual([]);
+    expect(stops(host)).toHaveLength(0);
+  });
+
+  test("a held Escape leaves full screen once and does not end the film", async () => {
+    const host = await mount(true);
+
+    await press("Escape");
+    await press("Escape", { repeat: true });
+
+    expect(fakeWindowState().calls).toEqual([false]);
+    expect(stops(host)).toHaveLength(0);
+  });
+
+  test("Backspace stays Back in full screen", async () => {
+    const host = await mount(true);
+
+    await press("Backspace");
+
+    expect(stops(host)).toHaveLength(1);
+    expect(fakeWindowState().calls).toEqual([]);
+  });
+
+  test("gamepad B stays Back in full screen", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+      frames.push(callback),
+    );
+    const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
+    Object.defineProperty(navigator, "getGamepads", {
+      configurable: true,
+      value: () => [{ connected: true, mapping: "standard", buttons, axes: [] }],
+    });
+    const host = await mount(true);
+
+    buttons[1]!.pressed = true;
+    await act(async () => {
+      for (const frame of frames.splice(0)) {
+        frame(0);
+      }
+    });
+
+    expect(stops(host)).toHaveLength(1);
+    expect(fakeWindowState().calls).toEqual([]);
+  });
+
+  test("F toggles full screen, and not with a modifier", async () => {
+    await mount(false);
+
+    await press("f");
+    await press("f", { ctrlKey: true });
+    await press("f", { altKey: true });
+    await press("f", { metaKey: true });
+    await press("f", { repeat: true });
+    expect(fakeWindowState().calls).toEqual([true]);
+
+    await press("F");
+    expect(fakeWindowState().calls).toEqual([true, false]);
+  });
+
+  test("F means nothing once the player is gone", async () => {
+    const host = await mount(false);
+    await act(async () => {
+      host.publish({ ...NOTHING_SAID, revision: 10 });
+    });
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+
+    await press("f");
+
+    expect(fakeWindowState().calls).toEqual([]);
   });
 });
 

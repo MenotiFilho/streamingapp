@@ -9,6 +9,7 @@ import {
   type Rect,
   type Region,
   type RegionKind,
+  entryFocus,
 } from "./focus";
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
@@ -1393,6 +1394,44 @@ describe("rehome when the focused control disappears", () => {
 
     expect(landing).toMatchObject({ regionId: "rail" });
     expect(landing?.why).toContain("fell back to the rail");
+  });
+});
+
+describe("entering a page (#447)", () => {
+  const rect = { x: 0, y: 0, w: 10, h: 10 };
+  const region = (id: string, items: number, current?: number) => ({
+    id,
+    label: id,
+    kind: "row" as const,
+    parent: null,
+    children: [],
+    rect,
+    itemRects: Array.from({ length: items }, () => rect),
+    ...(current === undefined ? {} : { current }),
+  });
+  const layout = {
+    regions: { head: region("head", 2), grid: region("grid", 3), shown: region("shown", 4, 2) },
+    memory: {},
+  };
+  const first = { regionId: "head", index: 0 };
+
+  test("returns to where the page was left, clamped to what is there now", () => {
+    expect(entryFocus(layout, { regionId: "grid", index: 9 }, first)).toEqual({
+      regionId: "grid",
+      index: 2,
+    });
+  });
+
+  test("takes the first control with no memory, or with its region gone", () => {
+    expect(entryFocus(layout, null, first)).toEqual(first);
+    expect(entryFocus(layout, { regionId: "gone", index: 1 }, first)).toEqual(first);
+  });
+
+  test("lands on a region's current item when it marks one", () => {
+    expect(entryFocus(layout, { regionId: "shown", index: 0 }, first)).toEqual({
+      regionId: "shown",
+      index: 2,
+    });
   });
 });
 

@@ -8,6 +8,7 @@
  * measures.
  */
 
+import { restingShift } from "./carousel/tracks";
 import type { Focus, Layout, Rect, Region, RegionKind } from "./focus";
 
 /** How a region or control is measured; injectable so a test need not lay out a page. */
@@ -16,10 +17,13 @@ export type Measure = (element: Element) => Rect;
 /** The least of a thing a measurement needs: its border box. */
 export type Measurable = Pick<Element, "getBoundingClientRect">;
 
-/** The page's own rectangles, with the webview's border box as the origin. */
+/**
+ * The page's own rectangles, with the webview's border box as the origin. A
+ * card in a gliding row is measured where the row will rest it (#487).
+ */
 export const measureRect = (element: Measurable): Rect => {
   const box = element.getBoundingClientRect();
-  return { x: box.left, y: box.top, w: box.width, h: box.height };
+  return { x: box.left - restingShift(element), y: box.top, w: box.width, h: box.height };
 };
 
 /** One level as the page holds it: the model for the engine, the elements for the paint. */
@@ -124,6 +128,9 @@ export function readLevel(
   const layout: Layout = { regions: {}, memory };
   const elements: Record<string, HTMLElement[]> = {};
 
+  /** The regions entered at their current item, not where the move points. */
+  const currentEntry = new Set<string>();
+
   root.setAttribute("data-measuring", "");
   try {
     const regionElements: Element[] = root.hasAttribute("data-region") ? [root] : [];
@@ -146,6 +153,9 @@ export function readLevel(
       };
       layout.regions[id] = region;
       elements[id] = [];
+      if (region.kind === "rail" || element.getAttribute("data-entry") === "current") {
+        currentEntry.add(id);
+      }
     }
 
     for (const region of Object.values(layout.regions)) {
@@ -173,7 +183,7 @@ export function readLevel(
       if (!regionId || !region) {
         continue;
       }
-      if (region.kind === "rail" && element.getAttribute("aria-current") === "page") {
+      if (currentEntry.has(regionId) && element.getAttribute("aria-current") === "page") {
         region.current = region.itemRects.length;
       }
       region.itemRects.push(measure(element));

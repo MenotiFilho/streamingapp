@@ -3,6 +3,7 @@ import type { ActionError } from "../core/errors";
 import type { HostLink, LinkState } from "../core/link";
 import { ACTION_VERSION } from "../core/wire";
 import type { Action, DeviceSummary, Response, Snapshot, Title } from "../core/wire";
+import { REMOTE_QUESTIONS } from "./actions";
 import { LIVENESS, onTick, onWake, type LivenessMove, type SocketHeld } from "./liveness";
 import type { TokenStore } from "./tokenStore";
 
@@ -132,6 +133,8 @@ const browserPage: PageWatch = {
 
 /** One command waiting for its correlated answer. */
 type Pending = {
+  /** Whether it asks rather than changes: what a lost Reply means differs. */
+  question: boolean;
   resolve: (response: Response) => void;
   reject: (error: ActionError) => void;
 };
@@ -249,7 +252,8 @@ export class WebSocketLink implements HostLink {
     this.nextId += 1;
 
     return new Promise<Response>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const question = REMOTE_QUESTIONS.includes(action.type);
+      this.pending.set(id, { question, resolve, reject });
       const sent = this.send({
         version: ACTION_VERSION,
         id,
@@ -400,7 +404,10 @@ export class WebSocketLink implements HostLink {
     // What the last connection held is not what the next one will be owed: a
     // reconnecting client is handed the state as it stands, not as it left.
     this.latest = null;
-    this.failPending(unreachable(reason));
+    // A paired client is handed the state again when it is back, so a Change the
+    // Host may already have applied is left for that Snapshot to settle. An
+    // unpaired one is owed none, and is told its press went nowhere (#464).
+    this.failPending(unreachable(reason), this.current.kind !== "unpaired");
     try {
       // Closed already when the browser said so. A socket the link lets go of
       // is shut here with its reason, which reaches the Host if the socket
@@ -862,9 +869,9 @@ export class WebSocketLink implements HostLink {
     }
   }
 
-  private failPending(error: ActionError): void {
+  private failPending(error: ActionError, snapshotFollows = false): void {
     for (const pending of this.pending.values()) {
-      pending.reject(error);
+      pending.reject(snapshotFollows && !pending.question ? { kind: "interrupted" } : error);
     }
     this.pending.clear();
   }

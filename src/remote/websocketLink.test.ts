@@ -359,6 +359,8 @@ describe("the Remote's link: a socket that only says it is open", () => {
   }
 
   const PLAY: Action = { type: "set_paused", paused: false };
+  /** A question: cut off, it is still refused aloud, where a Change is not (#464). */
+  const ASK: Action = { type: "search_catalogs", query: "a film" };
 
   test("a phone that slept keeps a socket the Host still answers, and the press goes down it", async () => {
     // A locked phone's connection is usually still there when it wakes: the
@@ -521,7 +523,7 @@ describe("the Remote's link: a socket that only says it is open", () => {
     const { host, link, clock, session, release } = await pairedPhone();
     try {
       host.stall();
-      const pressed = session.take(PLAY);
+      const pressed = session.take(ASK);
       await settle();
       expect(session.getState().pending.size).toBe(1);
 
@@ -554,7 +556,7 @@ describe("the Remote's link: a socket that only says it is open", () => {
     const { host, session, release } = await pairedPhone();
     try {
       host.stall();
-      const pressed = session.take(PLAY);
+      const pressed = session.take(ASK);
       await settle();
       host.drop();
       await pressed;

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { markNavigation, markPointer } from "../../core/inputModality";
 import { SNAPSHOT_EVENT } from "../../core/wire";
 import type {
   Action,
@@ -258,7 +259,7 @@ function answerFor(action: Action): unknown {
   }
 }
 
-function fakeHost(initial: Snapshot = SNAPSHOT) {
+function fakeHost(initial: Snapshot = SNAPSHOT, stop?: Promise<Snapshot[]>) {
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = [];
   const listeners = new Map<string, (event: { payload: Snapshot }) => void>();
   let current = initial;
@@ -270,6 +271,9 @@ function fakeHost(initial: Snapshot = SNAPSHOT) {
         return current as T;
       }
       const action = (args?.envelope as { action: Action }).action;
+      if (stop && action.type === "stop_playback") {
+        return { snapshots: await stop, answer: null } as T;
+      }
       return { snapshots: [], answer: answerFor(action) } as T;
     },
     listen: async <T,>(event: string, handler: (event: { payload: T }) => void) => {
@@ -382,6 +386,106 @@ describe("the Marquee journey", () => {
     await waitFor(() => expect(card, "the card the Title was opened from").toHaveFocus());
   }, JOURNEY_TIMEOUT_MS);
 
+  const RESUMABLE = {
+    video: SERIES.videos[0]!,
+    title: {
+      addon: "cinemeta",
+      id: SERIES.id,
+      type: "series",
+      name: SERIES.name,
+      poster: SERIES.poster,
+      background: SERIES.background,
+      logo: null,
+    },
+    position: 60,
+    duration: 2940,
+    watched: false,
+    upNext: false,
+  };
+
+  /** Home → Title → Choose stream → play, leaving the player on screen. */
+  async function playFromChooseStream() {
+    const host = fakeHost();
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-choose-stream"));
+    const candidate = within(await screen.findByTestId("candidate-torrentio-0")).getByRole(
+      "button",
+    );
+    activate(candidate);
+    await host.publish({ ...SNAPSHOT, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+    return { host, candidate };
+  }
+
+  test("after leaving a Stream that can be resumed, the Title's focus is on Resume", async () => {
+    const { host, candidate } = await playFromChooseStream();
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await host.publish({ ...SNAPSHOT, revision: 3, continueWatching: [RESUMABLE] });
+    await waitFor(() => expect(candidate, "the played row first (#431)").toHaveFocus());
+
+    back();
+
+    await waitFor(() => expect(screen.getByTestId("title-main")).toHaveFocus());
+    expect(screen.getByTestId("title-main")).toHaveTextContent("Resume");
+
+    // Once: the person's next move stands.
+    act(() => screen.getByTestId("title-choose-stream").focus());
+    await host.publish({ ...SNAPSHOT, revision: 4, continueWatching: [RESUMABLE] });
+    expect(screen.getByTestId("title-choose-stream")).toHaveFocus();
+  }, JOURNEY_TIMEOUT_MS);
+
+  test("after leaving a Stream with nothing to resume, the Title's focus is where it was", async () => {
+    const { host, candidate } = await playFromChooseStream();
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await host.publish({ ...SNAPSHOT, revision: 3 });
+    await waitFor(() => expect(candidate).toHaveFocus());
+    back();
+
+    await waitFor(() => expect(screen.getByTestId("title-choose-stream")).toHaveFocus());
+  }, JOURNEY_TIMEOUT_MS);
+
+  const HALF_WATCHED: Snapshot = { ...SNAPSHOT, continueWatching: [RESUMABLE] };
+
+  test("a Stop answered after the person has moved leaves focus where they put it", async () => {
+    const host = fakeHost(HALF_WATCHED);
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-main"));
+    await host.publish({ ...HALF_WATCHED, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+
+    activate(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.getByTestId("title-main")).toHaveFocus());
+    act(() => screen.getByTestId("title-choose-stream").focus());
+    await host.publish({ ...HALF_WATCHED, revision: 3 });
+
+    expect(screen.getByTestId("title-choose-stream")).toHaveFocus();
+  }, JOURNEY_TIMEOUT_MS);
+
+  test("a Stream begun before the Stop is answered has its player", async () => {
+    let answer!: (snapshots: Snapshot[]) => void;
+    const stopped = new Promise<Snapshot[]>((resolve) => {
+      answer = resolve;
+    });
+    const host = fakeHost(HALF_WATCHED, stopped);
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    activate(await screen.findByTestId("title-main"));
+    await host.publish({ ...HALF_WATCHED, revision: 2, playback: PLAYING });
+    await screen.findByTestId("shell-player");
+    activate(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("shell-player")).not.toBeInTheDocument());
+
+    // The next Stream's Snapshot overtakes the idle one, which is then dropped.
+    await host.publish({ ...HALF_WATCHED, revision: 4, playback: PLAYING });
+    await act(async () => answer([{ ...HALF_WATCHED, revision: 3 }]));
+
+    expect(await screen.findByTestId("shell-player")).toBeInTheDocument();
+  }, JOURNEY_TIMEOUT_MS);
+
   test("the rail routes every destination, stays live beside a Settings part, and Back returns Home", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);
@@ -400,9 +504,12 @@ describe("the Marquee journey", () => {
       ["Addons", "addons-screen"],
       ["Settings", "settings-categories"],
     ] as const) {
-      const item = choose(name);
+      choose(name);
       expect(await screen.findByTestId(screenId)).toBeInTheDocument();
-      await waitFor(() => expect(item).toHaveFocus());
+      // The rail hands focus to the page (#447).
+      await waitFor(() =>
+        expect(screen.getByTestId(screenId).contains(document.activeElement)).toBe(true),
+      );
     }
 
     const part = screen.getByRole("button", { name: /Subtitle appearance/ });
@@ -420,11 +527,16 @@ describe("the Marquee journey", () => {
       ).not.toBeInTheDocument(),
     );
 
+    // Out to the rail, then to Home and into it (#491).
+    act(() => markNavigation());
+    back();
+    expect(within(rail).getByRole("button", { name: "Addons" })).toHaveFocus();
     back();
     expect(await screen.findByTestId("home-screen")).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(rail).getByRole("button", { name: "Home" })).toHaveFocus(),
+      expect(screen.getByTestId("home-screen").contains(document.activeElement)).toBe(true),
     );
+    markPointer();
   }, JOURNEY_TIMEOUT_MS);
 
   test("a Stream that failed to open is said beside Home, with no player", async () => {

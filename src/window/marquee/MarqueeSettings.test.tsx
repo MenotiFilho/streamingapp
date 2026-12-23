@@ -1,11 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ActionError } from "../../core/errors";
 import { HomeStore } from "../../core/homeStore";
 import { markNavigation, markPointer } from "../../core/inputModality";
+import type { Intent } from "../../core/input";
 import { THREE_CHOSEN_NOTE } from "../../core/languageList";
 import { SETTINGS_CATEGORIES } from "../../core/settingsRegister";
 import type { Action, AddonManifest, DeviceSummary, Response, Snapshot } from "../../core/wire";
@@ -169,6 +170,7 @@ function SettingsFrameHarness({
   const [destination, setDestination] = useState<"settings" | "home">("settings");
   const ask = customAsk ?? vi.fn(async () => ok());
 
+  const baseIntent = useRef<((intent: Intent) => boolean) | null>(null);
   const push = (level: NewShellLevel) => {
     const id = level.id ?? `level-${levels.length + 1}`;
     const full: ShellLevel = { ...level, id };
@@ -179,7 +181,7 @@ function SettingsFrameHarness({
   const back = () => {
     if (levels.length > 0) {
       pop();
-    } else {
+    } else if (!baseIntent.current?.("back")) {
       setDestination("home");
     }
   };
@@ -206,7 +208,14 @@ function SettingsFrameHarness({
     hint: vi.fn(),
     home: new HomeStore(ask),
     setIntentHandler: vi.fn(),
-    setBaseIntentHandler: vi.fn(() => () => {}),
+    setBaseIntentHandler: (handler) => {
+      baseIntent.current = handler;
+      return () => {
+        if (baseIntent.current === handler) {
+          baseIntent.current = null;
+        }
+      };
+    },
   };
 
   return (
@@ -219,6 +228,7 @@ function SettingsFrameHarness({
         }}
         levels={levels}
         onBack={back}
+        onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
         screen={
           destination === "settings" ? (
             <MarqueeSettings />
@@ -325,6 +335,120 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
 
     fireEvent.click(screen.getByTestId("settings-credentials-back"));
     expect(pop).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * The window as drawn: the rail on the left, the categories beside it, the pane
+ * on their right. jsdom lays nothing out, and focus moves by geometry.
+ */
+function layOutSettings() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    const column = this.closest('[data-region="rail"]')
+      ? { x: 32, list: '[data-region="rail"]' }
+      : this.closest('[data-region="settings-categories"]')
+        ? { x: 200, list: '[data-region="settings-categories"]' }
+        : { x: 600, list: '[data-region="settings-pane"]' };
+    const siblings = Array.from(
+      this.closest(column.list)?.querySelectorAll("[data-focusable]") ?? [],
+    );
+    const row = Math.max(0, siblings.indexOf(this));
+    return { left: column.x, top: 200 + row * 80, width: 60, height: 60 } as DOMRect;
+  });
+}
+
+/** The category of the Settings on top: a level leaving still draws its own. */
+const category = (name: string) =>
+  within(
+    screen.getAllByTestId("settings-categories").find((nav) => !nav.closest("[inert]"))!,
+  ).getByRole("button", { name });
+const railSettings = () =>
+  within(screen.getByRole("navigation", { name: "Destinations" })).getByRole("button", {
+    name: "Settings",
+  });
+const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+describe("Settings focus and Back (#448)", () => {
+  beforeEach(layOutSettings);
+
+  test("entering from the rail focuses the section that is shown", () => {
+    render(<SettingsFrameHarness />);
+    act(() => railSettings().focus());
+
+    press("ArrowRight");
+
+    expect(document.activeElement).toBe(category("Preferences"));
+  });
+
+  test("Left from the pane focuses the section that is shown", () => {
+    render(<SettingsFrameHarness />);
+    act(() => screen.getByRole("switch", { name: "Autoplay the next episode" }).focus());
+
+    press("ArrowLeft");
+
+    expect(document.activeElement).toBe(category("Preferences"));
+  });
+
+  test("Back goes from the list to its section, to the rail, then out of Settings", async () => {
+    render(<SettingsFrameHarness />);
+    act(() => screen.getByRole("button", { name: /Stream buffer/ }).focus());
+
+    press("Escape");
+
+    expect(document.activeElement).toBe(category("Preferences"));
+    expect(screen.queryByTestId("home-base")).not.toBeInTheDocument();
+
+    press("Escape");
+    expect(document.activeElement).toBe(railSettings());
+
+    press("Escape");
+
+    expect(await screen.findByTestId("home-base")).toBeInTheDocument();
+  });
+
+  test("a pointer user's Back leaves at once: there is no focus to move", async () => {
+    render(<SettingsFrameHarness />);
+    markPointer();
+    act(() => screen.getByRole("button", { name: /Stream buffer/ }).focus());
+
+    press("Escape");
+
+    expect(await screen.findByTestId("home-base")).toBeInTheDocument();
+  });
+
+  test("Back from a sub-level passes through the list and the section", async () => {
+    render(<SettingsFrameHarness />);
+    const opener = screen.getByRole("button", { name: /Stream buffer/ });
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    await screen.findByTestId("settings-sublevel-stream-buffer");
+
+    press("Escape");
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    press("Escape");
+    expect(document.activeElement).toBe(category("Preferences"));
+    press("Escape");
+    expect(document.activeElement).toBe(railSettings());
+    press("Escape");
+
+    expect(await screen.findByTestId("home-base")).toBeInTheDocument();
+  });
+
+  test("a section chosen from a sub-level is the one focused", async () => {
+    render(<SettingsFrameHarness />);
+    const opener = screen.getByRole("button", { name: /Stream buffer/ });
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    await screen.findByTestId("settings-sublevel-stream-buffer");
+
+    const about = category("About/Credits");
+    act(() => about.focus());
+    fireEvent.click(about);
+
+    await screen.findByTestId("settings-pane-about");
+    await waitFor(() => expect(document.activeElement).toBe(category("About/Credits")));
   });
 });
 

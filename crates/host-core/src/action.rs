@@ -2700,6 +2700,36 @@ mod tests {
         r#"{"type":"look_hint","addon":"community.example","title":{"type":"movie","id":"tt0133093"}}"#,
     ];
 
+    /// The served Remote reads which Actions are questions when a connection
+    /// drops on one (#464), from the list its build wrote down. Held here to
+    /// `is_question`, so the two cannot disagree.
+    #[test]
+    fn the_remotes_questions_are_the_hosts() {
+        let build: serde_json::Value =
+            serde_json::from_str(include_str!("../../host-wire/remote/build-info.json"))
+                .expect("the Remote's build-info is JSON");
+        let mut remote: Vec<&str> = build["questions"]
+            .as_array()
+            .expect("build-info names the questions")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        remote.sort_unstable();
+
+        let mut host: Vec<&str> = EVERY_ACTION
+            .iter()
+            .map(|body| {
+                let envelope = format!(r#"{{"version":{ACTION_VERSION},"action":{body}}}"#);
+                Action::parse(&envelope).expect("a listed Action parses")
+            })
+            .filter(Action::is_question)
+            .map(|action| action.spelling())
+            .collect();
+        host.sort_unstable();
+
+        assert_eq!(remote, host);
+    }
+
     #[test]
     fn the_spelling_list_is_the_whole_surface() {
         let mut from_variants: Vec<&str> = EVERY_ACTION

@@ -143,6 +143,8 @@ export class FakeHost {
   private readonly refuses: FakeHostOptions["refuses"];
   /** Whether a new socket is left opening, as one whose handshake is lost is. */
   private opensHeld = false;
+  /** Whether commands are read and never answered, as one cut off mid-way is. */
+  private repliesHeld = false;
 
   constructor(options: FakeHostOptions = {}) {
     this.held = options.snapshot ?? NOTHING;
@@ -251,6 +253,16 @@ export class FakeHost {
     this.opensHeld = true;
   }
 
+  /** Read and record every command from now on, and answer none, or answer again. */
+  holdReplies(held = true): void {
+    this.repliesHeld = held;
+  }
+
+  /** Change the state the next greeting hands over, telling nobody now. */
+  apply(patch: Partial<Snapshot>): void {
+    this.held = { ...this.held, ...patch, revision: this.held.revision + 1 };
+  }
+
   /** The greetings the link sent on the newest socket. */
   greetings(): number {
     return (this.socket()?.sent ?? []).filter(
@@ -327,6 +339,9 @@ export class FakeHost {
     }
     const action = held.command;
     this.actions.push(action);
+    if (this.repliesHeld) {
+      return;
+    }
 
     if (action.type === "pair_device") {
       if (action.code === PAIRING_CODE) {

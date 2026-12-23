@@ -9,12 +9,12 @@
 //! Only whether a firewall is *on* can be read without that password, not whether
 //! it already lets the Host through, so this is a hint and never a fault.
 
-use std::net::IpAddr;
+use std::net::Ipv4Addr;
 
 /// What to type, where a firewall this knows is on. Windows asks by itself the
 /// first time a program listens.
 #[cfg(target_os = "linux")]
-pub fn command(ip: IpAddr, port: u16) -> Option<String> {
+pub fn command(ips: &[Ipv4Addr], port: u16) -> Option<String> {
     use std::path::Path;
 
     // In a Flatpak the machine's own `/etc` is under `/run/host`.
@@ -27,7 +27,7 @@ pub fn command(ip: IpAddr, port: u16) -> Option<String> {
     let conf = std::fs::read_to_string(etc.join("ufw/ufw.conf")).unwrap_or_default();
     if ufw_is_on(&conf) {
         let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
-        return Some(ufw(network_of(&routes, ip).as_deref(), port));
+        return Some(ufw_for(&routes, ips, port));
     }
     // A service that starts with the machine is a link here, whose target a
     // Flatpak cannot see: the link alone is the answer.
@@ -38,7 +38,7 @@ pub fn command(ip: IpAddr, port: u16) -> Option<String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn command(_ip: IpAddr, _port: u16) -> Option<String> {
+pub fn command(_ips: &[Ipv4Addr], _port: u16) -> Option<String> {
     None
 }
 
@@ -46,6 +46,26 @@ pub fn command(_ip: IpAddr, _port: u16) -> Option<String> {
 fn ufw_is_on(conf: &str) -> bool {
     conf.lines()
         .any(|line| line.trim().eq_ignore_ascii_case("ENABLED=yes"))
+}
+
+/// One rule for each network the Host is offered on; one rule for all of them
+/// where a network cannot be named.
+#[cfg(any(target_os = "linux", test))]
+fn ufw_for(routes: &str, ips: &[Ipv4Addr], port: u16) -> String {
+    let mut networks = Vec::new();
+    for ip in ips {
+        let Some(network) = network_of(routes, *ip) else {
+            return ufw(None, port);
+        };
+        if !networks.contains(&network) {
+            networks.push(network);
+        }
+    }
+    networks
+        .iter()
+        .map(|network| ufw(Some(network), port))
+        .collect::<Vec<_>>()
+        .join(" && ")
 }
 
 /// For the owner's own network alone, where it is known.
@@ -67,10 +87,7 @@ fn firewall_cmd(port: u16) -> String {
 /// The network `ip` is on, as `192.168.1.0/24`, read from the kernel's routing
 /// table (`/proc/net/route`): the narrowest route that holds it.
 #[cfg(any(target_os = "linux", test))]
-fn network_of(routes: &str, ip: IpAddr) -> Option<String> {
-    let IpAddr::V4(ip) = ip else {
-        return None;
-    };
+fn network_of(routes: &str, ip: Ipv4Addr) -> Option<String> {
     // The table spells an address as the number its bytes are in memory.
     let address = |field: &str| {
         u32::from_str_radix(field, 16)
@@ -87,13 +104,7 @@ fn network_of(routes: &str, ip: IpAddr) -> Option<String> {
             (mask != 0 && u32::from(ip) & mask == destination).then_some((destination, mask))
         })
         .max_by_key(|(_, mask)| mask.count_ones())
-        .map(|(destination, mask)| {
-            format!(
-                "{}/{}",
-                std::net::Ipv4Addr::from(destination),
-                mask.count_ones()
-            )
-        })
+        .map(|(destination, mask)| format!("{}/{}", Ipv4Addr::from(destination), mask.count_ones()))
 }
 
 #[cfg(test)]
@@ -116,7 +127,6 @@ enp5s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
         assert_eq!(network("192.168.1.127").as_deref(), Some("192.168.1.0/24"));
         assert_eq!(network("172.17.0.1").as_deref(), Some("172.17.0.0/16"));
         assert_eq!(network("10.0.0.2"), None);
-        assert_eq!(network("::1"), None);
         assert_eq!(
             network_of("", "10.0.0.2".parse().expect("an address")),
             None
@@ -130,6 +140,31 @@ enp5s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
             "sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp"
         );
         assert_eq!(ufw(None, 8090), "sudo ufw allow 8090/tcp");
+    }
+
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn every_network_offered_is_let_in_and_each_only_once() {
+        let ips = |list: &[&str]| -> Vec<Ipv4Addr> {
+            list.iter()
+                .map(|ip| ip.parse().expect("an address"))
+                .collect()
+        };
+
+        assert_eq!(
+            ufw_for(
+                ROUTES,
+                &ips(&["192.168.1.127", "172.17.0.1", "192.168.1.9"]),
+                8090
+            ),
+            "sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp && \
+             sudo ufw allow from 172.17.0.0/16 to any port 8090 proto tcp"
+        );
+        assert_eq!(
+            ufw_for(ROUTES, &ips(&["192.168.1.127", "10.0.0.2"]), 8090),
+            "sudo ufw allow 8090/tcp",
+            "a network that cannot be named opens the port for all of them"
+        );
     }
 
     #[test]

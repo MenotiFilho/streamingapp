@@ -9,6 +9,7 @@ import {
   isTypingTarget,
   keyIntent,
   padIntents,
+  playerKey,
   type Intent,
   type PadLike,
 } from "./input";
@@ -91,6 +92,49 @@ describe("the keyboard's intent table", () => {
     expect(isTypingTarget(range)).toBe(false);
     expect(isTypingTarget(document.createElement("button"))).toBe(false);
     expect(isTypingTarget(null)).toBe(false);
+  });
+});
+
+describe("the keys the player reads ahead of the table", () => {
+  const press = (key: string, held: Partial<Record<"ctrlKey" | "altKey" | "metaKey", boolean>> = {}) => ({
+    key,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    ...held,
+  });
+  const playing = { typing: false, menuOpen: false, cardUp: false };
+
+  test("Escape asks to leave full screen before it is Back", () => {
+    expect(playerKey(press("Escape"), playing)).toBe("leave_fullscreen");
+  });
+
+  test("Escape stays the table's Back with a menu open or a card up", () => {
+    expect(playerKey(press("Escape"), { ...playing, menuOpen: true })).toBeNull();
+    expect(playerKey(press("Escape"), { ...playing, cardUp: true })).toBeNull();
+  });
+
+  test("Backspace and GoBack stay the table's Back", () => {
+    expect(playerKey(press("Backspace"), playing)).toBeNull();
+    expect(playerKey(press("GoBack"), playing)).toBeNull();
+  });
+
+  test("F toggles full screen, with a menu or a card up too", () => {
+    expect(playerKey(press("f"), playing)).toBe("toggle_fullscreen");
+    expect(playerKey(press("F"), playing)).toBe("toggle_fullscreen");
+    expect(playerKey(press("f"), { typing: false, menuOpen: true, cardUp: true })).toBe(
+      "toggle_fullscreen",
+    );
+  });
+
+  test("F is ignored in a text field", () => {
+    expect(playerKey(press("f"), { ...playing, typing: true })).toBeNull();
+  });
+
+  test("F with Ctrl, Alt or Meta is not the player's", () => {
+    expect(playerKey(press("f", { ctrlKey: true }), playing)).toBeNull();
+    expect(playerKey(press("f", { altKey: true }), playing)).toBeNull();
+    expect(playerKey(press("f", { metaKey: true }), playing)).toBeNull();
   });
 });
 

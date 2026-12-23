@@ -26,6 +26,8 @@ import {
   navigationRowsShiftFromPage,
   navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
+  rootBack,
+  rowOpacity,
 } from "./frame";
 import { MarqueeFrame } from "./MarqueeFrame";
 import marqueeCss from "./marquee.css?raw";
@@ -150,6 +152,16 @@ describe("Marquee frame decisions (ADR-0032)", () => {
       chromeExit: "hero",
       rowEntry: "first",
     });
+  });
+
+  test("fades a Home row out as it rises past its rest, gone at the end of the band", () => {
+    expect(rowOpacity(-375, 128)).toBe(1);
+    expect(rowOpacity(0, 128)).toBe(1);
+    expect(rowOpacity(32, 128)).toBe(0.75);
+    expect(rowOpacity(128, 128)).toBe(0);
+    expect(rowOpacity(408, 128)).toBe(0);
+    // No band, no fade.
+    expect(rowOpacity(408, 0)).toBe(1);
   });
 
   test("clamps Home rows scroll against the settled 600u following viewport height", () => {
@@ -324,7 +336,7 @@ describe("Marquee frame and collapsible rail", () => {
     );
   });
 
-  test("choosing a destination switches the base, marks it current, and focuses it", async () => {
+  test("choosing a destination switches the base, marks it current, and focuses the page", async () => {
     render(<FrameHarness />);
     const discover = within(rail()).getByRole("button", { name: "Discover" });
 
@@ -335,20 +347,9 @@ describe("Marquee frame and collapsible rail", () => {
     expect(within(rail()).getByRole("button", { name: "Home" })).not.toHaveAttribute(
       "aria-current",
     );
-    await waitFor(() => expect(document.activeElement).toBe(discover));
-  });
-
-  test("Back from another destination returns to Home and focuses Home in the rail", async () => {
-    render(<FrameHarness />);
-    fireEvent.click(within(rail()).getByRole("button", { name: "Settings" }));
-    await screen.findByTestId("content-settings");
-
-    fireEvent.keyDown(document, { key: "Escape" });
-
-    expect(await screen.findByTestId("content-home")).toBeInTheDocument();
-    const home = within(rail()).getByRole("button", { name: "Home" });
-    expect(home).toHaveAttribute("aria-current", "page");
-    await waitFor(() => expect(document.activeElement).toBe(home));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Content" })),
+    );
   });
 
   test("pointer focus keeps the rail collapsed; hover and navigation focus expand it", async () => {
@@ -402,6 +403,379 @@ describe("Marquee frame and collapsible rail", () => {
     // A pointer press inside the rail clears keyboard-focus expansion.
     fireEvent.pointerDown(home);
     await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+  });
+});
+
+/** A page of two controls; `ready` false is the page still reading its content. */
+function EntryHarness({ ready = true }: { ready?: boolean }) {
+  const [destination, setDestination] = useState<Destination>("home");
+  return (
+    <MarqueeFrame
+      destination={destination}
+      onChooseDestination={setDestination}
+      levels={[]}
+      onBack={() => setDestination("home")}
+      screen={
+        <section
+          key={destination}
+          data-testid={`page-${destination}`}
+          data-region={`page:${destination}`}
+          data-kind="row"
+        >
+          {ready ? (
+            <>
+              <button type="button" data-focusable>
+                {destination} first
+              </button>
+              <button type="button" data-focusable>
+                {destination} second
+              </button>
+            </>
+          ) : (
+            <p role="status">Reading</p>
+          )}
+        </section>
+      }
+    />
+  );
+}
+
+/** A on a rail item: focus it, then press it. */
+function chooseWithPad(name: string) {
+  const item = within(rail()).getByRole("button", { name });
+  act(() => item.focus());
+  fireEvent.click(item);
+  return item;
+}
+
+const control = (name: string) => screen.getByRole("button", { name });
+
+describe("choosing a destination goes into its page (#447)", () => {
+  test("focus moves to the page's first control and the rail closes", async () => {
+    render(<EntryHarness />);
+    chooseWithPad("Discover");
+
+    await waitFor(() => expect(document.activeElement).toBe(control("discover first")));
+    expect(rail()).toHaveAttribute("data-expanded", "false");
+  });
+
+  test("a page visited before is entered at the control it was left on", async () => {
+    render(<EntryHarness />);
+    chooseWithPad("Discover");
+    await waitFor(() => expect(document.activeElement).toBe(control("discover first")));
+    act(() => control("discover second").focus());
+
+    chooseWithPad("Library");
+    await waitFor(() => expect(document.activeElement).toBe(control("library first")));
+    chooseWithPad("Discover");
+
+    await waitFor(() => expect(document.activeElement).toBe(control("discover second")));
+  });
+
+  test("choosing the destination already open also goes into the page", async () => {
+    render(<EntryHarness />);
+    act(() => control("home second").focus());
+    chooseWithPad("Home");
+
+    await waitFor(() => expect(document.activeElement).toBe(control("home second")));
+    expect(rail()).toHaveAttribute("data-expanded", "false");
+  });
+
+  test("a page still loading leaves focus on the chosen item, rail shut, until it arrives", async () => {
+    const view = render(<EntryHarness ready={false} />);
+    const item = chooseWithPad("Discover");
+
+    await screen.findByTestId("page-discover");
+    expect(document.activeElement).toBe(item);
+    await waitFor(() => expect(rail()).toHaveAttribute("data-expanded", "false"));
+
+    view.rerender(<EntryHarness />);
+    await waitFor(() => expect(document.activeElement).toBe(control("discover first")));
+  });
+
+  test("content that arrives after the person moved does not take focus", async () => {
+    const view = render(<EntryHarness ready={false} />);
+    chooseWithPad("Discover");
+    await screen.findByTestId("page-discover");
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    const moved = document.activeElement;
+    act(() => within(rail()).getByRole("button", { name: "Search" }).focus());
+    expect(document.activeElement).not.toBe(moved);
+    await waitFor(() => expect(rail()).toHaveAttribute("data-expanded", "true"));
+    const held = document.activeElement;
+
+    view.rerender(<EntryHarness />);
+    await screen.findByRole("button", { name: "discover first" });
+    expect(document.activeElement).toBe(held);
+  });
+
+  test("a click closes the rail under a resting pointer until it leaves and returns", async () => {
+    markPointer();
+    render(<EntryHarness />);
+    const nav = rail();
+    const region = nav.closest<HTMLElement>("[data-region=rail]")!;
+    vi.spyOn(region, "getBoundingClientRect").mockReturnValue({ width: 120 } as DOMRect);
+
+    moveTo(60);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+    fireEvent.click(within(nav).getByRole("button", { name: "Discover" }));
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "false"));
+    await waitFor(() => expect(document.activeElement).toBe(control("discover first")));
+    moveTo(70);
+    expect(nav).toHaveAttribute("data-expanded", "false");
+    moveTo(500);
+    moveTo(60);
+    await waitFor(() => expect(nav).toHaveAttribute("data-expanded", "true"));
+  });
+
+  test("Tab still walks the rail after a choice", async () => {
+    markPointer();
+    render(<EntryHarness ready={false} />);
+    const item = chooseWithPad("Discover");
+
+    fireEvent.keyDown(item, { key: "Tab" });
+    const next = within(rail()).getByRole("button", { name: "Search" });
+    act(() => next.focus());
+
+    expect(document.activeElement).toBe(next);
+    await waitFor(() => expect(rail()).toHaveAttribute("data-expanded", "true"));
+  });
+});
+
+const item = (name: string) => within(rail()).getByRole("button", { name });
+
+/** Back as the person presses it: on whatever holds focus. */
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+
+/** A standard-mapping pad `useGamepad` can poll; returns how to hold its B. */
+function fakePadB() {
+  const buttons = [{ pressed: false }, { pressed: false }];
+  Object.defineProperty(navigator, "getGamepads", {
+    configurable: true,
+    value: () => [{ connected: true, mapping: "standard", buttons, axes: [] }],
+  });
+  return async (pressed: boolean, ms = 60) => {
+    buttons[1]!.pressed = pressed;
+    await act(() => new Promise<void>((done) => setTimeout(done, ms)));
+  };
+}
+
+async function openFromRail(name: string) {
+  chooseWithPad(name);
+  const first = `${name.toLowerCase()} first`;
+  await waitFor(() => expect(document.activeElement).toBe(control(first)));
+}
+
+describe("Back at a page's root (#491)", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "getGamepads");
+    vi.restoreAllMocks();
+  });
+
+  test("decides the step from where the focus is and which page is open", () => {
+    const at = (destination: Destination, onRail: boolean, focusShown = true) =>
+      rootBack({ destination, onRail, focusShown });
+    expect(at("home", false)).toBe("rail");
+    expect(at("library", false)).toBe("rail");
+    expect(at("library", true)).toBe("home");
+    expect(at("home", true)).toBe("stay");
+    // A pointer shows no focus to move, so the rail is not a step for it.
+    expect(at("library", false, false)).toBe("home");
+    expect(at("home", false, false)).toBe("stay");
+  });
+
+  test.each(["Escape", "Backspace", "GoBack"])(
+    "%s goes to the rail on the open destination, then to Home's content",
+    async (key) => {
+      render(<EntryHarness />);
+      await openFromRail("Library");
+      act(() => control("library second").focus());
+
+      press(key);
+      expect(document.activeElement).toBe(item("Library"));
+      await waitFor(() => expect(rail()).toHaveAttribute("data-expanded", "true"));
+
+      press(key);
+      await waitFor(() => expect(document.activeElement).toBe(control("home first")));
+      expect(item("Home")).toHaveAttribute("aria-current", "page");
+      expect(rail()).toHaveAttribute("data-expanded", "false");
+    },
+  );
+
+  test("the pad's B takes the same two steps, one a press", async () => {
+    const holdB = fakePadB();
+    render(<EntryHarness />);
+    await openFromRail("Library");
+
+    await holdB(true, 700);
+    expect(document.activeElement).toBe(item("Library"));
+    await holdB(false);
+    await holdB(true);
+    await holdB(false);
+
+    await waitFor(() => expect(document.activeElement).toBe(control("home first")));
+  });
+
+  test("a held key takes one step", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    render(<EntryHarness />);
+    await openFromRail("Library");
+
+    press("Escape");
+    now = 2000;
+    press("Escape", { repeat: true });
+
+    expect(document.activeElement).toBe(item("Library"));
+  });
+
+  test("on Home, Back stops at the rail and does nothing more", async () => {
+    const onBack = vi.fn();
+    const onChoose = vi.fn();
+    render(
+      <MarqueeFrame
+        destination="home"
+        onChooseDestination={onChoose}
+        levels={[]}
+        onBack={onBack}
+        screen={
+          <section data-region="page:home" data-kind="row">
+            <button type="button" data-focusable>
+              only
+            </button>
+          </section>
+        }
+      />,
+    );
+    act(() => control("only").focus());
+
+    press("Escape");
+    expect(document.activeElement).toBe(item("Home"));
+    press("Escape");
+
+    expect(document.activeElement).toBe(item("Home"));
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  test("Right from the rail returns to the control the page was left on", async () => {
+    render(<EntryHarness />);
+    await openFromRail("Library");
+    act(() => control("library second").focus());
+
+    press("Backspace");
+    press("ArrowRight");
+
+    expect(document.activeElement).toBe(control("library second"));
+  });
+
+  test("a page with nothing to focus counts as on the rail", async () => {
+    render(<EntryHarness ready={false} />);
+    chooseWithPad("Library");
+    await screen.findByTestId("page-library");
+
+    press("Escape");
+
+    await waitFor(() => expect(item("Home")).toHaveAttribute("aria-current", "page"));
+  });
+
+  test("the page's own step comes first", async () => {
+    let open = true;
+    render(
+      <MarqueeFrame
+        destination="discover"
+        onChooseDestination={() => {}}
+        levels={[]}
+        onBack={() => {}}
+        onBaseIntent={(intent) => {
+          const taken = intent === "back" && open;
+          open = false;
+          return taken;
+        }}
+        screen={
+          <section data-region="page:discover" data-kind="row">
+            <button type="button" data-focusable>
+              filter
+            </button>
+          </section>
+        }
+      />,
+    );
+    act(() => control("filter").focus());
+
+    press("Escape");
+    expect(document.activeElement).toBe(control("filter"));
+    press("Escape");
+    expect(document.activeElement).toBe(item("Discover"));
+  });
+
+  test("a Level closes before any of it", () => {
+    const onBack = vi.fn();
+    render(
+      <MarqueeFrame
+        destination="library"
+        onChooseDestination={() => {}}
+        levels={[
+          {
+            id: "pushed",
+            name: "Pushed",
+            kind: "overlay",
+            payload: {
+              render: () => (
+                <button type="button" data-focusable>
+                  inside
+                </button>
+              ),
+            },
+          },
+        ]}
+        onBack={onBack}
+        screen={<p>page</p>}
+      />,
+    );
+    act(() => control("inside").focus());
+
+    press("Escape");
+
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(control("inside"));
+  });
+
+  test("Backspace in a text field stays in it; Escape there goes to the rail", () => {
+    render(
+      <MarqueeFrame
+        destination="search"
+        onChooseDestination={() => {}}
+        levels={[]}
+        onBack={() => {}}
+        screen={
+          <section data-region="page:search" data-kind="row">
+            <input aria-label="query" data-focusable />
+          </section>
+        }
+      />,
+    );
+    const field = screen.getByRole("textbox", { name: "query" });
+    act(() => field.focus());
+
+    expect(press("Backspace")).toBe(true);
+    expect(document.activeElement).toBe(field);
+
+    press("Escape");
+    expect(document.activeElement).toBe(item("Search"));
+  });
+
+  test("Escape after a mouse click goes straight to Home: there is no focus to move", async () => {
+    render(<EntryHarness />);
+    await openFromRail("Library");
+    markPointer();
+
+    press("Escape");
+
+    await waitFor(() => expect(item("Home")).toHaveAttribute("aria-current", "page"));
+    await waitFor(() => expect(document.activeElement).toBe(control("home first")));
   });
 });
 

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-import { formatNavClock, railHeldByPointer, railShouldExpand } from "../../core/homeHero";
+import {
+  formatNavClock,
+  railDismissalStands,
+  railHeldByPointer,
+  railShouldExpand,
+} from "../../core/homeHero";
+import { inputModality, lastInputWasKeyboard } from "../../core/inputModality";
 import { useInputModality } from "../../core/react/useInputModality";
 import { NavRail } from "../../kit/NavRail";
 import type { Destination } from "../navigation";
@@ -32,6 +38,11 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
   const modalityRef = useRef(modality);
   const pendingTab = useRef(false);
   const [hovered, setHovered] = useState(false);
+  const pointerX = useRef<number | null>(null);
+  /** A click chose: hover opens nothing until the pointer has left the strip. */
+  const dismissed = useRef(false);
+  /** A choice closes the rail even while its item still holds focus. */
+  const [shut, setShut] = useState(false);
   const [focusedInRail, setFocusedInRail] = useState(false);
   const [keyboardFocusInRail, setKeyboardFocusInRail] = useState(false);
 
@@ -61,15 +72,19 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
   // The pointer holds the rail open from its collapsed strip, tracked on the
   // page: the region itself passes clicks through to the content beneath.
   useEffect(() => {
-    const track = (x: number | null) =>
+    const track = (x: number | null) => {
+      const strip = region.current?.getBoundingClientRect().width ?? 0;
+      pointerX.current = x;
+      if (dismissed.current) {
+        if (railDismissalStands({ x, strip })) {
+          return;
+        }
+        dismissed.current = false;
+      }
       setHovered((held) =>
-        railHeldByPointer({
-          held,
-          x,
-          strip: region.current?.getBoundingClientRect().width ?? 0,
-          modality: modalityRef.current,
-        }),
+        railHeldByPointer({ held, x, strip, modality: modalityRef.current }),
       );
+    };
     const onMove = (event: PointerEvent) => {
       // A drag that crosses the strip belongs to what it started on.
       if (event.pointerType === "touch" || event.buttons !== 0) {
@@ -105,9 +120,18 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
     }
   }, [modality]);
 
+  const choose = (destination: Destination) => {
+    onChoose(destination);
+    setShut(true);
+    if (inputModality() === "pointer" && !lastInputWasKeyboard()) {
+      dismissed.current = true;
+      setHovered(false);
+    }
+  };
+
   const expanded = railShouldExpand({
     hovered,
-    focusedInRail,
+    focusedInRail: focusedInRail && !shut,
     modality,
     keyboardFocus: keyboardFocusInRail,
   });
@@ -121,11 +145,13 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
       data-label="Destinations"
       onFocus={() => {
         const fromTab = pendingTab.current;
+        setShut(false);
         setFocusedInRail(true);
         setKeyboardFocusInRail((held) => fromTab || held);
       }}
       onKeyDown={(event) => {
         if (event.key.startsWith("Arrow")) {
+          setShut(false);
           setFocusedInRail(true);
         }
       }}
@@ -134,6 +160,7 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
         if (!next || !event.currentTarget.contains(next)) {
           setFocusedInRail(false);
           setKeyboardFocusInRail(false);
+          setShut(false);
         }
       }}
     >
@@ -141,7 +168,7 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
         expanded={expanded}
         active={active}
         clock={formatNavClock(now)}
-        onSelect={onChoose}
+        onSelect={choose}
       />
     </div>
   );

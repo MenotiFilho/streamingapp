@@ -194,7 +194,29 @@ hero. The one thing hovering a row does is show its side arrows (§8). It opens
 the rail only from the rail's own collapsed strip (the 120px column), keeps it open while the pointer is over the open panel, and closes it
 when the pointer leaves the panel; a panel drawn under a resting pointer, or a
 pointer over content, never opens it, and hover holds nothing in navigation
-modality. When focus is shown, it follows three
+modality. A rail item under the pointer lightens (the lavender one takes a
+lavender ring).
+
+**Choosing a destination** closes the rail and takes focus into the page: the
+control it was left on, else its first one; choosing the destination already
+open does the same (#447). While the page has nothing to focus yet, the chosen
+item holds focus with the rail shut, and the content takes it on arrival unless
+the person moved or clicked first. A click closes the rail even while the
+pointer rests on it, and it opens again only after the pointer leaves the
+collapsed strip and returns.
+
+**Back at a page's root** (#491, 2026-12-23). A Level, menu or dialog closes
+first, and a page takes its own step first (an open filter menu, a Settings pane
+going up to its section, an Addon being moved, which Back places). With none
+left, Back moves focus to the rail, on the open destination, and a second Back
+opens Home and goes into its content as choosing Home does. On the rail on Home it does nothing, and it
+never quits the app. Right from the rail still returns to the control the page
+was left on. A page with nothing to focus leaves focus on the rail, so Back acts
+from there. The rail is a step only while focus is shown: in pointer modality
+(`Escape` after a mouse click) Back goes straight to Home. A held key or button
+takes one step.
+
+When focus is shown, it follows three
 rules, by kind:
 
 - **Controls** (buttons, icon buttons, chips, nav items, the search field, the
@@ -227,7 +249,9 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
 **What moves:**
 
 - A **focused card** scales on the quick spring. Its outline and shadow fade in
-  with it. A row scrolls to keep the focused card in view on the panel spring.
+  with it. A row holds still while focus walks the cards inside its margins, and
+  slides on the panel spring only as far as it takes to show the next one whole
+  with those margins. A page drawn or come back to places its rows at once.
 - The **rail** widens and shows its labels on the panel spring when focus enters
   it, and the dim behind it fades.
 - The **hero** cross-fades between titles on its beat. When it switches to
@@ -243,9 +267,10 @@ gestures, CSS for fades and fills, and the panel (0.24s), quick (0.14s) and fade
 - An **Addon row that moves** rides along the list on the panel spring while it is
   in its moving state.
 - A **carousel** that is let go of, or whose arrow is pressed, glides on the panel
-  spring and comes to rest with a card at the leading margin. A glide gives way at
-  once to focus, a key, the wheel or a press. Under reduced motion it does not
-  glide: the track jumps.
+  spring and comes to rest with a card at the leading margin. That glide gives way
+  at once to focus, a key, the wheel or a press. The glide that follows focus gives
+  way to the wheel, a press or `Tab`, and the next focus move goes on from it.
+  Under reduced motion neither glides: the track jumps.
 - Progress fills, the volume and the seek bar stay CSS.
 
 **What does not move:** text does not animate in or stagger, the page does not
@@ -281,14 +306,20 @@ measurements below are its own.
 ### Frame
 
 - **Nav rail**: 120px of icons at rest over a left scrim, with the brand mark at
-  the top and the clock at the foot. Items are 56px circles 80px apart. Active is
+  the top and the clock at the foot. The scrim is as wide as the content margin
+  (168px): canvas at 94% fading to 85% under the icons (88px), then to clear, so
+  a poster scrolling past never hides them and a resting card is not darkened. Items are 56px circles 80px apart. Active is
   a lavender glyph on a lavender pill at 16%, and focus is a white circle. When
   focus enters it, it widens to 280px items with labels over a near-opaque panel,
   and dims the screen to 55%. A pointer on the 120px strip opens it too and the
-  open panel holds it until the pointer leaves; the strip passes clicks through to
-  the content. In navigation, Left from content lands on the item of the
+  open panel holds it until the pointer leaves or clicks a destination; the strip
+  passes clicks through to the content. In navigation, Left from content lands on the item of the
   destination being shown (`aria-current="page"`), not the nearest one; Right
   returns to where the content was left.
+- **Settings**: a column of four categories beside the pane of the chosen one.
+  Coming into the column, from the rail or from the pane, lands on the category
+  being shown. In navigation, Back goes up one level at a time: a sub-level, then
+  the pane's controls, then the category, then out of Settings (#448).
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
@@ -309,7 +340,16 @@ it sit the logo (at most 560×180, anchored bottom-left at the content margin),
 the meta line, a three-line synopsis, **Watch now** (primary, focused) and
 **Details** (secondary), and the ticks at the bottom right. **Following focus**:
 the backdrop moves right (1440×810), the logo shrinks to 520×150, the actions
-and the ticks go, and the rows start 156px higher. Moving the mouse or scrolling
+and the ticks go, and the rows start 156px higher, at y 480. The backdrop's
+bottom scrim starts at y 240 and is solid canvas from y 500, so the art ends
+before the rows. Every row comes to rest at y 480, the last one too (the rows
+have the room under them for it), so nothing of the row above is left showing. A
+row that rises past that rest fades out over the 64px above it and is gone at the
+end of them: the rows viewport starts there, so no row is cut by a line. It is the
+row's opacity that follows the scroll, not a mask over the viewport, which doubles
+the frame time of a row change in WebKitGTK; nor a painted gradient, which cannot
+fade over art that changes. The focused row, its heading and its focused card are
+never faded. Moving the mouse or scrolling
 returns Home to the page layout while keeping the visible rows aligned without a
 jump. The **meta line** is the IMDb badge, the rating, then year, runtime and up
 to three genres separated by dots.
@@ -362,8 +402,8 @@ to three genres separated by dots.
 Every sideways track (a Home row, a Search row, a Title's seasons and episodes, the
 seasons over the player's Episodes list) is a carousel, with the same hands on it.
 Seasons never wrap: they take one line, on the phone too, and it opens with the
-season being watched in the middle. It keeps its own scroll, so the D-pad's
-reveal and the Tab key work as they always did.
+season being watched in the middle. It keeps its own scroll, which the D-pad's
+reveal moves the least it can (§6) and the Tab key as the browser does.
 
 - **Drag** with the mouse, with inertia. The track follows the pointer from where
   it was pressed, a fling carries on, and it comes to rest with a card at the
@@ -397,6 +437,12 @@ reveal and the Tab key work as they always did.
 - **Panels**: the side panel (936×1032, radius 28) for Streams; the floating panel
   (840×540, radius 24) for the player's menus, in two columns split by a rule;
   the confirm card (640×300), whose focus starts on Cancel.
+- **Streams screen**: Back at the top left, where the Title's is, and the side
+  panel, which has no close of its own there. The screen stays as it is while the
+  Addons are asked: only what the panel holds changes when they answer.
+- **A long Stream list** (picker, player panel and Remote) draws 60 rows, and
+  60 more as focus or scroll nears the end. The Stream playing is drawn wherever
+  it stands, and the counts are always the whole list's.
 - **Row grid** (*See all*): a full-screen Level over the row's screen. Its head is
   Back, the row's name (as a Screen title) and where the row comes from (with the
   query, on Search). Under it, everything the row holds in the poster grid (wide
@@ -450,7 +496,9 @@ reveal and the Tab key work as they always did.
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
 
 A **near-black logo** is drawn white so it reads on the dark canvas. A logo is
-never stretched, and art is cropped to cover its box from the centre. A scrim is
+never stretched, and art is cropped to cover its box from the centre, except the
+hero's backdrop, anchored 10% from its top: heads sit near the top and the foot is
+under a scrim, so a frame wider than the art crops mostly from below. A scrim is
 canvas fading to clear: from the left at 94% for text over art, and from the bottom
 at 100% where rows start.
 

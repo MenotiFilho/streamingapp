@@ -7,14 +7,20 @@
  * fixed chrome. The geometry here is a pure decision — the minimal scroll that
  * leaves the control `REVEAL_MARGIN` inside the visible box — and the DOM walk
  * only feeds it rectangles and applies the deltas. No smooth behavior: a
- * direction press moves focus and the scroll in the same frame.
+ * direction press moves focus and every scroll but a carousel's in the same
+ * frame.
  *
  * The margin accounts for the decorated focus treatment: the engine measures
  * the layout box, while a card's growth, its outline and its shadow sit outside
  * it. The shell's own scrollports also clear the fixed chrome's band; a row
  * track, a seasons strip, a popover menu and the player's OSD have no chrome.
+ *
+ * A carousel's track has one rule on x, whatever the port's mode (#487): the
+ * least movement that shows the card with the room the row's first and last
+ * cards have, made by the row's own glide.
  */
 
+import { rowGlideOf } from "./carousel/tracks";
 import type { Rect } from "./focus";
 import { measureRect, type Measurable } from "./layout";
 import { inputModality, lastInputWasKeyboard } from "../core/inputModality";
@@ -48,10 +54,10 @@ export type RevealAxis = "x" | "y" | "both";
  * chosen axes. A target larger than the usable box is aligned to its start, for
  * the same reason the nearest policy does: the head is what a person needs.
  *
- * This is the window's navigation rule under `data-reveal="center"`: the card
- * being read stays in the middle of the room. With `axis: "x"` the vertical
- * scroll is the minimal one, and `"y"` the reverse: a horizontal move must not
- * recentre a two-line title vertically.
+ * This is the window's navigation rule under `data-reveal="center"`: what is
+ * being read stays in the middle of the room, except along a carousel's row.
+ * With `axis: "x"` the vertical scroll is the minimal one, and `"y"` the
+ * reverse: a horizontal move must not recentre a two-line title vertically.
  */
 export function centeredOffsets(
   viewport: Rect,
@@ -159,6 +165,12 @@ export type RevealScrollport = {
   vertical?: boolean;
   /** Apply the deltas; the browser clamps them at the port's own ends. */
   scrollBy: (left: number, top: number) => void;
+  /** Set on a carousel's track: its room at each end, and how it moves on x. */
+  row?: {
+    before: number;
+    after: number;
+    move: (left: number, walked: boolean, reach: number) => void;
+  };
 };
 
 /**
@@ -171,6 +183,7 @@ export function revealIn(
   ports: readonly RevealScrollport[],
   mode: RevealMode = "nearest",
   axis: RevealAxis = "both",
+  alongRows: boolean = true,
 ): void {
   for (const port of ports) {
     if (!port.moves) {
@@ -189,6 +202,15 @@ export function revealIn(
     }
     if (port.vertical === false) {
       offsets.top = 0;
+    }
+    if (port.row && alongRows) {
+      const box = measureRect(target);
+      const { before, after, move } = port.row;
+      const left = minimalScroll(box.x, box.w, viewport.x, viewport.w, before, after);
+      // As far behind as a glide may be and still show a reveal margin's worth
+      // of the card inside the port.
+      move(left, axis !== "both", box.w + (left > 0 ? after : before) - REVEAL_MARGIN);
+      offsets.left = 0;
     }
     if (offsets.left !== 0 || offsets.top !== 0) {
       port.scrollBy(offsets.left, offsets.top);
@@ -260,8 +282,29 @@ function verticalScrollAllowed(control: Element): boolean {
   return control.closest("[data-reveal-axis]")?.getAttribute("data-reveal-axis") !== "x";
 }
 
+function rowOf(element: Element): RevealScrollport["row"] {
+  if (!element.classList.contains("mq-carousel-track")) {
+    return undefined;
+  }
+  const style = getComputedStyle(element);
+  const room = (padding: string) => Math.max(Number.parseFloat(padding) || 0, REVEAL_MARGIN);
+  return {
+    before: room(style.paddingLeft),
+    after: room(style.paddingRight),
+    move: (left, walked, reach) => {
+      const glide = rowGlideOf(element);
+      if (glide) {
+        glide.move(left, walked, reach);
+      } else if (left !== 0) {
+        element.scrollLeft += left;
+      }
+    },
+  };
+}
+
 function portOf(element: Element, control: Element): RevealScrollport {
   return {
+    row: rowOf(element),
     visible: () => visibleBox(element),
     insetTop: chromeInset(element),
     moves: !fixedBetween(control, element),
@@ -308,7 +351,10 @@ export function scrollportsOf(control: Element): RevealScrollport[] {
 
 /** How a reveal is asked for: the marker's mode unless overridden. */
 export type RevealOptions = {
-  /** Force centring or the minimal reveal; the `data-reveal` marker when omitted. */
+  /**
+   * Force centring or the minimal reveal; the `data-reveal` marker when
+   * omitted. An explicit mode is also kept along a carousel's track.
+   */
   mode?: RevealMode;
   /** Which axis the centre owns; both when omitted. */
   axis?: RevealAxis;
@@ -321,7 +367,8 @@ export type RevealOptions = {
 };
 
 /**
- * Reveal a control in every scrollport it lives in, instantly. A pointer press
+ * Reveal a control in every scrollport it lives in, instantly but for a
+ * carousel's glide. A pointer press
  * reveals nothing: the room is direct manipulation, and the exceptions ask with
  * `force` (ADR-0037).
  */
@@ -334,7 +381,13 @@ export function reveal(control: Element, options: RevealOptions = {}): void {
   const mode =
     options.mode ??
     (marker?.getAttribute("data-reveal") === "center" ? "center" : "nearest");
-  revealIn(control, scrollportsOf(control), mode, options.axis ?? "both");
+  revealIn(
+    control,
+    scrollportsOf(control),
+    mode,
+    options.axis ?? "both",
+    options.mode === undefined,
+  );
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   streamsSubjectParts,
 } from "../../core/marqueeStreams";
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
+import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { groupAnswerNote } from "../../core/streamsList";
 import type { OpenablePreview } from "../../core/title";
 import type { AddonStreams, Title, Video } from "../../core/wire";
@@ -24,6 +25,7 @@ import { useArtChain } from "../../kit/cards";
 import { Chip } from "../../kit/Chip";
 import { EmptyState } from "../../kit/EmptyState";
 import { GroupLabel } from "../../kit/GroupLabel";
+import { IconButton } from "../../kit/IconButton";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
 import { useShell } from "../context";
@@ -31,10 +33,13 @@ import { focusAndReveal } from "../reveal";
 import { useStreamChoice } from "../streamChoice";
 import "./title-streams.css";
 
+const NO_GROUPS: AddonStreams[] = [];
+
 /**
  * The Marquee Streams level loader: opens immediately over the Title backdrop
- * while the Host asks every configured Stream Addon, and swaps in the list
- * (with per-Addon filter chips and per-Addon **Try again**) once answered.
+ * while the Host asks every configured Stream Addon, and fills in the list
+ * (with per-Addon filter chips and per-Addon **Try again**) once answered. It is
+ * one screen throughout: only what the panel holds changes.
  */
 export function MarqueeStreamsLoader({
   title,
@@ -47,7 +52,7 @@ export function MarqueeStreamsLoader({
   video: Video;
   onOpened?: () => void;
 }) {
-  const { ask, pop } = useShell();
+  const { ask } = useShell();
   const [state, setState] = useState<
     { groups: AddonStreams[] } | { failure: ActionError } | null
   >(null);
@@ -130,47 +135,14 @@ export function MarqueeStreamsLoader({
     [ask, retryingAddons, title.id, title.type, video.id],
   );
 
-  if (!state) {
-    return (
-      <MarqueeStreamsShell
-        title={title}
-        preview={preview}
-        video={video}
-        subtitle="Looking for Streams…"
-        onClose={pop}
-      >
-        <p className="mq-streams-loading" role="status" data-testid="streams-loading">
-          Looking for Streams…
-        </p>
-      </MarqueeStreamsShell>
-    );
-  }
-
-  if ("failure" in state) {
-    return (
-      <MarqueeStreamsShell title={title} preview={preview} video={video} onClose={pop}>
-        <div className="mq-streams-empty" role="alert" data-testid="streams-failure">
-          <EmptyState
-            icon="triangle-alert"
-            title="Could not load Streams"
-            body={explain(state.failure)}
-            action={{
-              label: "Try again",
-              icon: "arrow-clockwise",
-              onPress: () => setReloadCount((count) => count + 1),
-            }}
-          />
-        </div>
-      </MarqueeStreamsShell>
-    );
-  }
-
   return (
     <MarqueeStreamsScreen
       title={title}
       preview={preview}
       video={video}
-      groups={state.groups}
+      groups={state && "groups" in state ? state.groups : null}
+      failure={state && "failure" in state ? state.failure : null}
+      onReload={() => setReloadCount((count) => count + 1)}
       retryingAddons={retryingAddons}
       onRetryAddon={(addonId) => void retryAddon(addonId)}
       onOpened={onOpened}
@@ -180,7 +152,7 @@ export function MarqueeStreamsLoader({
 
 /**
  * Marquee Streams picker (`06.jpg`, `docs/design-system.md` §8–§9, #360):
- * - Left: Title backdrop + wordmark/name + Season/Episode heading.
+ * - Left: Back, over Title backdrop + wordmark/name + Season/Episode heading.
  * - Right: 936×1032 side `Panel` with Addon filter Chips, verbatim Addon-grouped
  *   `StreamRow`s, and `AddonNotice` rows with **Try again**.
  */
@@ -188,7 +160,9 @@ export function MarqueeStreamsScreen({
   title,
   preview,
   video,
-  groups,
+  groups: answered,
+  failure = null,
+  onReload,
   retryingAddons = new Set(),
   onRetryAddon,
   onOpened,
@@ -196,7 +170,10 @@ export function MarqueeStreamsScreen({
   title: Title;
   preview?: OpenablePreview | null;
   video: Video;
-  groups: AddonStreams[];
+  /** What the Addons answered; null while they are asked, or where asking failed. */
+  groups: AddonStreams[] | null;
+  failure?: ActionError | null;
+  onReload?: () => void;
   retryingAddons?: ReadonlySet<string>;
   onRetryAddon?: (addonId: string) => void;
   onOpened?: () => void;
@@ -209,6 +186,7 @@ export function MarqueeStreamsScreen({
     onOpened,
   );
   const [selectedAddon, setSelectedAddon] = useState<string | null>(null);
+  const groups = answered ?? NO_GROUPS;
 
   const addons = snapshot?.addons ?? [];
   const activeAddon = resolveSelectedAddon(selectedAddon, groups);
@@ -217,16 +195,35 @@ export function MarqueeStreamsScreen({
     () => filterStreamGroups(groups, activeAddon),
     [activeAddon, groups],
   );
-  const subtitle = streamsPanelSubtitle(groups, activeAddon, addons);
-  const empty = activeAddon === null ? streamsEmptyState(groups) : null;
+  const loading = answered === null && failure === null;
+  const subtitle = loading
+    ? "Looking for Streams…"
+    : streamsPanelSubtitle(groups, activeAddon, addons);
+  const empty = answered !== null && activeAddon === null ? streamsEmptyState(groups) : null;
+  const list = answered === null ? null : `from ${activeAddon ?? "every Addon"}`;
+  const drawn = useDrawnStreams(visibleGroups, list, (addon, stream) =>
+    isPlayingStream(snapshot?.playback, addon, video, stream),
+  );
 
-  const screen = useRef<HTMLElement>(null);
-  // Layout effects, so focus is placed before the engine, seeing the loading
-  // panel's control gone, puts it on the first control of the level.
-  // Once per list: a filter change must leave focus on its chip.
+  const screen = useRef<HTMLElement | null>(null);
+  const rootRef = useCallback(
+    (node: HTMLElement | null) => {
+      screen.current = node;
+      drawn.ref.current = node;
+    },
+    [drawn.ref],
+  );
+  // Once per list, from Back, where the screen opens: a filter change must leave
+  // focus on its chip.
+  const arrived = answered !== null;
   useLayoutEffect(() => {
-    takeFocus(screen.current?.querySelector<HTMLElement>(".mq-streams-list button"));
-  }, []);
+    if (arrived) {
+      takeFocus(
+        screen.current?.querySelector<HTMLElement>(".mq-streams-list button"),
+        screen.current?.querySelector(".mq-streams-back button"),
+      );
+    }
+  }, [arrived]);
 
   // The pressed row turns disabled and may drop focus; a refusal gives it back.
   const pressed = useRef<HTMLElement | null>(null);
@@ -242,13 +239,34 @@ export function MarqueeStreamsScreen({
 
   return (
     <MarqueeStreamsShell
-      rootRef={screen}
+      rootRef={rootRef}
       title={title}
       preview={preview}
       video={video}
       subtitle={subtitle}
-      onClose={pop}
+      onBack={pop}
     >
+      {loading ? (
+        <p className="mq-streams-loading" role="status" data-testid="streams-loading">
+          Looking for Streams…
+        </p>
+      ) : null}
+
+      {failure ? (
+        <div className="mq-streams-empty" role="alert" data-testid="streams-failure">
+          <EmptyState
+            icon="triangle-alert"
+            title="Could not load Streams"
+            body={explain(failure)}
+            action={
+              onReload
+                ? { label: "Try again", icon: "arrow-clockwise", onPress: onReload }
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
+
       {chips.length > 0 ? (
         <div
           className="mq-streams-filter"
@@ -275,7 +293,8 @@ export function MarqueeStreamsScreen({
           <EmptyState icon="film" title={empty.title} body={empty.body} />
         </div>
       ) : (
-        visibleGroups.map((group) => {
+        drawn.groups.map((group, place) => {
+          const total = visibleGroups[place]!.streams.length;
           const addonName = addonLabel(snapshot, group.addon);
           const note = groupAnswerNote(group);
           const showLabel = group.streams.length > 0 || note !== null;
@@ -285,7 +304,8 @@ export function MarqueeStreamsScreen({
               className="mq-streams-group"
               data-testid={`streams-${group.addon}`}
               data-region={`streams:${group.addon}`}
-              data-kind="row"
+              // A column: Left leaves it for Back from any row.
+              data-kind="branch"
               data-label={addonName}
             >
               {showLabel ? <GroupLabel>{addonName}</GroupLabel> : null}
@@ -305,6 +325,8 @@ export function MarqueeStreamsScreen({
                       <li
                         key={index}
                         data-testid={`candidate-${group.addon}-${index}`}
+                        aria-posinset={index + 1}
+                        aria-setsize={total}
                       >
                         <StreamRow
                           name={view.name}
@@ -352,15 +374,15 @@ export function MarqueeStreamsScreen({
 }
 
 /**
- * Focus a Stream row, unless the person holds focus somewhere else or
- * something on top has made the level inert.
+ * Focus a Stream row, unless the person holds focus somewhere other than `from`
+ * or something on top has made the level inert.
  */
-function takeFocus(row: HTMLElement | null | undefined) {
+function takeFocus(row: HTMLElement | null | undefined, from?: Element | null) {
   if (!row?.isConnected || row.closest("[inert]")) {
     return;
   }
   const active = document.activeElement;
-  if (active && active !== document.body && !active.closest("[inert]")) {
+  if (active && active !== document.body && active !== from && !active.closest("[inert]")) {
     return;
   }
   focusAndReveal(row);
@@ -372,7 +394,7 @@ function MarqueeStreamsShell({
   preview,
   video,
   subtitle,
-  onClose,
+  onBack,
   children,
 }: {
   rootRef?: Ref<HTMLElement>;
@@ -380,7 +402,7 @@ function MarqueeStreamsShell({
   preview?: OpenablePreview | null;
   video: Video;
   subtitle?: string;
-  onClose: () => void;
+  onBack: () => void;
   children: ReactNode;
 }) {
   const subject = streamsSubjectParts(title, preview, video);
@@ -412,6 +434,11 @@ function MarqueeStreamsShell({
         <span className="mq-streams-dim" />
       </div>
 
+      {/* The screen's own control, so Right leads into the panel. */}
+      <div className="mq-streams-back">
+        <IconButton icon="arrow-left" label="Back" kind="glass" size="sm" onClick={onBack} />
+      </div>
+
       <div className="mq-streams-subject">
         {logoSrc ? (
           <div className="mq-streams-logo-box">
@@ -439,7 +466,6 @@ function MarqueeStreamsShell({
           placement="side"
           title="Streams"
           subtitle={subtitle}
-          onClose={onClose}
           data-region="streams-panel"
           data-kind="branch"
           data-label="Streams"

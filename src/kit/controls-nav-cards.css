@@ -329,6 +329,18 @@ button.mq-nav-item {
   --mq-nav-label: var(--mq-white);
 }
 
+/* Under the pointer only; `:where` leaves every focus rule stronger. */
+:where(html:not([data-input="navigation"])) .mq-nav-item:hover {
+  --mq-nav-bg: var(--mq-row-focus);
+  --mq-nav-icon: var(--mq-white);
+  --mq-nav-label: var(--mq-white);
+}
+
+:where(html:not([data-input="navigation"])) .mq-nav-item:where([aria-current="page"]):hover {
+  --mq-nav-icon: var(--mq-accent);
+  box-shadow: inset 0 0 0 calc(var(--mq-u) * 2) var(--mq-accent);
+}
+
 html[data-input="navigation"] .mq-nav-item:focus,
 .mq-nav-item:focus-visible,
 .mq-nav-item[data-focused="true"] {
@@ -370,12 +382,14 @@ html[data-input="navigation"] .mq-nav-item:focus,
   opacity: var(--mq-rail-fade, 0);
 }
 
+/* Near opaque under the icons (they end at 88u), so a poster scrolling past
+   never hides them, and clear where a row's first card rests. */
 .mq-nav-rail-scrim {
-  width: calc(var(--mq-u) * 160);
+  width: var(--mq-margin-rail);
   background: linear-gradient(
     to right,
-    color-mix(in srgb, var(--mq-canvas) 85%, transparent) 0%,
-    color-mix(in srgb, var(--mq-canvas) 55%, transparent) 50%,
+    color-mix(in srgb, var(--mq-canvas) 94%, transparent) 0%,
+    color-mix(in srgb, var(--mq-canvas) 85%, transparent) calc(var(--mq-u) * 88),
     transparent 100%
   );
   opacity: calc(1 - var(--mq-rail-fade, 0));
@@ -926,6 +940,9 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Heads are near the top of a backdrop, and the foot is under a scrim: a
+     frame wider than the art crops almost all from below. */
+  object-position: 50% 10%;
 }
 
 .mq-hero-scrim {
@@ -969,15 +986,17 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
   );
 }
 
+/* Canvas from y 500, where the rows are: the art ends before them. */
 .mq-hero-scrim[data-scrim="following-bottom"] {
-  top: calc(var(--mq-u) * 360);
+  top: calc(var(--mq-u) * 240);
   right: 0;
-  height: calc(var(--mq-u) * 452);
+  height: calc(var(--mq-u) * 572);
   background: linear-gradient(
-    to top,
-    var(--mq-canvas) 0%,
-    color-mix(in srgb, var(--mq-canvas) 96%, transparent) 12%,
-    transparent 100%
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--mq-canvas) 40%, transparent) calc(var(--mq-u) * 110),
+    color-mix(in srgb, var(--mq-canvas) 85%, transparent) calc(var(--mq-u) * 200),
+    var(--mq-canvas) calc(var(--mq-u) * 260)
   );
   opacity: 0;
 }

@@ -231,6 +231,31 @@ did one that appeared while content mounted under a pointer at rest.
 
 The decision is `railHeldByPointer` in `src/core/homeHero.ts`.
 
+## Amendment (#447, 2026-12-23): a click on a destination lets the rail go
+
+#402 holds the open panel while the pointer is over it. A click on a destination
+now closes it at once, even with the pointer at rest there: the choice was made,
+and the panel was covering the page it chose. Hover opens it again only after the
+pointer has left the collapsed strip, or the window, and come back
+(`railDismissalStands`). The choice also takes focus into the page, invisibly in
+pointer modality; hover still moves none.
+
+## Amendment (2026-12-23, #491): Back at a page's root is a way out, by steps
+
+Back at a destination's root used to open Home from anywhere in the page. It now
+leads out as on a TV: to the rail, on the open destination, then to Home, into
+its content as a rail choice goes (#447), and on the rail on Home it stops.
+Every Level and every step of a page's own still comes first.
+
+- The rail is a step only in `"navigation"` modality, where there is a focus to
+  see. The #392 rule stands: keyboard `Escape`/`Backspace` keep the modality, so
+  after a mouse click Back goes straight to Home, as Settings already did (#448).
+  Rejected: marking navigation on that `Escape`, which #392 undid.
+- A repeating keydown is no longer a Back, as a held pad button never was: one
+  press, one step. Directions and volume still repeat.
+- The order is in `MarqueeFrame` (the page's step, then `rootBack` in
+  `marquee/frame.ts`); with a Level open it stays the shell's.
+
 ## Amendment (2026-12-20, #411): carousels are pointer manipulation
 
 A sideways track (a Home or Search row, a Title's seasons and episodes) answers
@@ -250,3 +275,34 @@ the mouse directly, and so is pointer modality's:
   button down, and the left arrow sits clear of its 120px strip.
 
 The decisions are `src/window/carousel/carousel.ts`.
+
+## Amendment (2026-12-23, #487): a carousel's row slides only at its edge
+
+§3 centred the axis a move used. Along a row that slid every card on every step,
+and after **More** it centred the first new card in one frame, so the person lost
+their place. On x, a carousel's track (`.mq-carousel-track`) now has one rule,
+whatever the frame's mode:
+
+- **The least movement that shows the whole card with the row's room**: the
+  room the first and last cards already have (the track's own padding, never
+  under `REVEAL_MARGIN`). A card inside it scrolls nothing. A card cut at the
+  edge, or in the room, is not inside it, and that includes the one Up or Down
+  lands on: the focus model still chooses by geometry, and the row moves for it.
+- **It glides** through the carousel's own glide (the panel spring) when a person
+  walked there: a move in a direction, or a later focus in a row that has
+  already shown a card (**More**). A row just drawn, or come back to, is placed
+  at once. Reduced motion places every time.
+- **Focus moves at once.** While a row glides, its cards are measured where it
+  will rest them (`measureRect`), so a press mid-glide is judged as a press at
+  rest. A new reveal goes on from the goal. A glide replaced mid-way is never so
+  far behind that the focused card is wholly outside the row.
+- A reveal's glide gives way to the wheel, a press, `Tab` and any other write of
+  `scrollLeft`, not to the keys and focus moves that cause the next reveal.
+
+y is unchanged, and so are grids, lists and the Remote. A reveal that names its
+mode (the cut-off first press of §4) keeps its own instant, minimal move.
+
+Rejected: **centring and only animating it** (the whole row still moves on every
+step); **the browser's smooth scroll** (a second scroll system, whose
+destination cannot be read while it runs); **finishing the glide at each press**
+(the row would jump a card before every slide).

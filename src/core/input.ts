@@ -175,6 +175,27 @@ export function keyIntent(key: string, typing: boolean): Intent | null {
   return intent;
 }
 
+/** The two things the player reads off the keyboard ahead of the table above. */
+export type PlayerKey = "leave_fullscreen" | "toggle_fullscreen";
+
+/**
+ * What the player makes of a keypress, or null to leave it to the table.
+ *
+ * `Escape` shares Back with `Backspace` and pad B, and only it is told apart:
+ * it leaves full screen first, and is Back where the window is not full screen.
+ * With a menu open or a card up it stays Back.
+ */
+export function playerKey(
+  press: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean },
+  at: { typing: boolean; menuOpen: boolean; cardUp: boolean },
+): PlayerKey | null {
+  if (press.key === "Escape") {
+    return at.menuOpen || at.cardUp ? null : "leave_fullscreen";
+  }
+  const chord = press.ctrlKey || press.altKey || press.metaKey;
+  return press.key.toLowerCase() === "f" && !chord && !at.typing ? "toggle_fullscreen" : null;
+}
+
 /**
  * Every intent a pad is holding right now, buttons before axes. Polling the pad
  * is the page's job: the Gamepad API has no key event to listen to.

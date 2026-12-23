@@ -17,6 +17,9 @@ import type { Level, Navigation as CoreNavigation, NewLevel } from "../core/navi
 // names so the move is invisible to every consumer.
 export { DESTINATIONS, type Destination } from "../core/destinations";
 
+/** The one id the player's Level has on the stack. */
+export const PLAYER_LEVEL = "player";
+
 /** What a window level holds: its drawing, and its own first look at input. */
 export type WindowPayload = {
   /** The level's contents, drawn when it is on top of the stack. */
