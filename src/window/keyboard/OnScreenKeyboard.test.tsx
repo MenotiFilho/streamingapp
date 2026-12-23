@@ -26,7 +26,7 @@ function fakeLink(held: Snapshot) {
   return { link, dispatched };
 }
 
-const BUTTON = { a: 0, b: 1, up: 12, down: 13, left: 14, right: 15 };
+const BUTTON = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, up: 12, down: 13, left: 14, right: 15 };
 const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
 
 const pause = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
@@ -234,13 +234,69 @@ describe("the open keyboard", () => {
     expect(document.body.textContent).not.toContain("zebra");
   }, 15_000);
 
-  test("says whether shift is on, and types capitals while it is", async () => {
+  test("shift is for one letter, and a second press locks it", async () => {
     const { field } = await searching();
     expect(keyNamed("Shift")).toHaveAttribute("aria-pressed", "false");
-    await type("Shift");
+    await press("lt");
     expect(keyNamed("Shift")).toHaveAttribute("aria-pressed", "true");
-    await type("D", "Shift", "e");
-    expect(field.value).toBe("De");
+    await press("a");
+    await press("a");
+    expect(field.value).toBe("Gg");
+
+    await press("lt");
+    await press("lt");
+    expect(keyNamed("Caps lock")).toHaveAttribute("aria-pressed", "true");
+    await press("a");
+    await press("a");
+    await press("lt");
+    await press("a");
+    expect(field.value).toBe("GgGGg");
+  });
+
+  test("a name is typed, corrected and submitted from the pad's buttons, the cursor in place", async () => {
+    const { host, field } = await searching();
+    await press("a");
+    await press("y");
+    await press("a");
+    expect(field.value).toBe("g g");
+    await press("x");
+    await press("x");
+    expect(field.value).toBe("g");
+    await press("right");
+    await press("a");
+    await press("lb");
+    await press("lb");
+    expect(field.selectionStart).toBe(0);
+    await press("rb");
+    await press("a");
+    expect(field.value).toBe("ghh");
+    expect(cursor()).toBe("h");
+    await press("start");
+    expect(keyboard()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(host.dispatched).toContainEqual(expect.objectContaining({ type: "search_catalogs" })),
+    );
+  });
+
+  test("a held X goes on erasing and a held Y is one space", async () => {
+    const { field } = await searching();
+    fireEvent.change(field, { target: { value: "abcdefgh" } });
+    await hold("x", 700);
+    expect(field.value.length).toBeLessThan(6);
+    const left = field.value;
+    await hold("y", 700);
+    expect(field.value).toBe(`${left} `);
+  });
+
+  test("the right trigger changes the page under the cursor", async () => {
+    const { field } = await searching();
+    await press("rt");
+    await press("a");
+    await press("rt");
+    await press("rt");
+    expect(cursor()).toBe("g");
+    await press("a");
+    expect(field.value).toMatch(/^[^a-z]g$/);
   });
 
   test("tells the field which key the pad is on", async () => {
@@ -264,19 +320,18 @@ describe("the open keyboard", () => {
     expect(field).toHaveFocus();
   });
 
-  test("repeats a held Delete and a held direction, and no letter", async () => {
+  test("repeats a held Backspace and a held direction, and no letter", async () => {
     const { field } = await searching();
     await hold("a", 700);
     expect(field.value).toBe("g");
     fireEvent.change(field, { target: { value: "abcdefgh" } });
-    await walkTo("Delete");
+    await walkTo("Backspace");
     await hold("a", 700);
     expect(field.value.length).toBeLessThan(7);
     await walkTo("Submit");
     await hold("left", 900);
-    // One step from Submit is Delete; held, it goes on.
-    expect(cursor()).not.toBe("Delete");
-    expect(cursor()).not.toBe("Submit");
+    // One step from Submit is Space; held, it goes on.
+    expect(cursor()).toBe("Move left");
   });
 
   test("leaves a real keyboard typing into the field, and stays open", async () => {
@@ -326,5 +381,99 @@ describe("the open keyboard", () => {
       email: "a@b",
       password: "",
     });
+  });
+});
+
+describe("the keyboard from a TV remote, which is arrows, OK and Back", () => {
+  const key = (name: string, repeat = false) =>
+    fireEvent.keyDown(document.activeElement!, { key: name, repeat });
+
+  async function reached() {
+    const host = await visit("search");
+    const field = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    key("ArrowUp");
+    act(() => field.focus());
+    return { host, field };
+  }
+
+  test("OK on a field the arrows reached opens it, and arrows and OK type", async () => {
+    const { field } = await reached();
+    key("Enter");
+    expect(keyboard()).toBeInTheDocument();
+    key("Enter");
+    key("ArrowRight");
+    key("Enter");
+    expect(field.value).toBe("gh");
+    expect(field).toHaveFocus();
+    key("GoBack");
+    expect(keyboard()).not.toBeInTheDocument();
+    expect(field.value).toBe("gh");
+  });
+
+  test("erases, spaces and submits with those keys alone", async () => {
+    const { host, field } = await reached();
+    const go = (name: string) => {
+      for (let step = 0; step < 30 && cursor() !== name; step += 1) {
+        const rows = [...keyboard()!.querySelectorAll("[data-key-row]")].map((row) =>
+          [...row.querySelectorAll("button")].map((each) => each.getAttribute("aria-label")),
+        );
+        const y = rows.findIndex((row) => row.includes(cursor()));
+        const to = rows.findIndex((row) => row.includes(name));
+        if (y !== to) {
+          key(y < to ? "ArrowDown" : "ArrowUp");
+        } else {
+          key(rows[y]!.indexOf(cursor()) < rows[y]!.indexOf(name) ? "ArrowRight" : "ArrowLeft");
+        }
+      }
+      expect(cursor()).toBe(name);
+      key("Enter");
+    };
+    key("Enter");
+    go("u");
+    go("p");
+    go("Space");
+    go("Backspace");
+    go("Backspace");
+    expect(field.value).toBe("u");
+    go("Submit");
+    expect(keyboard()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(host.dispatched).toContainEqual(expect.objectContaining({ type: "search_catalogs" })),
+    );
+  });
+
+  test("a held OK goes on erasing, and types a letter once", async () => {
+    const { field } = await reached();
+    key("Enter");
+    key("Enter");
+    await pause(450);
+    key("Enter", true);
+    expect(field.value).toBe("g");
+    fireEvent.change(field, { target: { value: "abcdef" } });
+    await walkTo("Backspace");
+    key("Enter");
+    await pause(450);
+    key("Enter", true);
+    expect(field.value).toBe("abcd");
+  });
+
+  test("names no pad's button, and names them when the pad opened it", async () => {
+    const { field } = await reached();
+    key("Enter");
+    expect(within(keyboard()!).queryByText("Start")).toBeNull();
+    key("Escape");
+    await open(field);
+    expect(within(keyboard()!).getByText("Start")).toBeInTheDocument();
+  });
+
+  test("a real keyboard gets out of its way: a letter closes it, and Enter is the field's", async () => {
+    const { field } = await reached();
+    key("Enter");
+    key("b");
+    expect(keyboard()).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "b" } });
+    // Not taken: the browser goes on to submit the field with it.
+    expect(key("Enter")).toBe(true);
+    expect(keyboard()).not.toBeInTheDocument();
   });
 });
