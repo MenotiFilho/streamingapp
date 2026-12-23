@@ -88,6 +88,7 @@ import {
   navigationRowsShiftFromPage,
   navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
+  rowOpacity,
 } from "./frame";
 
 /**
@@ -326,6 +327,23 @@ export function MarqueeHome() {
     }
   }, [calm, currentHeroMode, hasFeatured, hasHeroStage, isPageLayout, rowsShiftMv]);
 
+  // A row that rises past where rows rest fades out before the rows viewport's
+  // edge (#492). Opacity, not a mask: a mask over the scrolling port doubles the
+  // frame time in WebKitGTK.
+  const fadeRisenRows = useCallback(() => {
+    const port = rowsScroll.current;
+    if (!port) {
+      return;
+    }
+    // The band is the port's top padding, and only under a hero.
+    const band =
+      hasHeroStage && !isPageLayout ? parseFloat(getComputedStyle(port).paddingTop) || 0 : 0;
+    for (const node of rowNodes.current.values()) {
+      const opacity = rowOpacity(port.scrollTop - (node.offsetTop - band), band);
+      node.style.opacity = opacity < 1 ? String(opacity) : "";
+    }
+  }, [hasHeroStage, isPageLayout]);
+
   // Align the focused row's RowHeader to the top of the rows viewport (`y=480`)
   // in navigation modality so no previous row's captions peek in above it (`02.jpg`, `03.jpg`).
   useEffect(() => {
@@ -342,10 +360,13 @@ export function MarqueeHome() {
       portClientHeight: port.clientHeight,
       unitPx,
     });
+    // Under a hero the port starts with a fade band above where a row rests.
+    const band = hasHeroStage ? parseFloat(getComputedStyle(port).paddingTop) || 0 : 0;
+    const row = focusedRowId ? rowNodes.current.get(focusedRowId) : undefined;
     const targetTop = clampRowsScrollTop({
       focusedRowId,
-      rowOffsetTop: focusedRowId ? (rowNodes.current.get(focusedRowId)?.offsetTop ?? 0) : 0,
-      scrollHeight: port.scrollHeight,
+      rowOffsetTop: row ? row.offsetTop - band : 0,
+      scrollHeight: port.scrollHeight - band,
       viewportHeight,
     });
     scrollAnim.current?.stop();
@@ -370,6 +391,9 @@ export function MarqueeHome() {
       scrollAnim.current = null;
     };
   }, [calm, focusedRowId, hasHeroStage, isPageLayout]);
+
+  // Rows that arrive or grow, and a change of layout, move no scroll.
+  useLayoutEffect(fadeRisenRows, [fadeRisenRows, rows, shown, continueWatching.length]);
 
   useLayoutEffect(() => {
     if (!pendingHeroFocus.current) {
@@ -659,6 +683,7 @@ export function MarqueeHome() {
         onScroll={(event) => {
           if (!isPageLayout) {
             rowsScrollTopRef.current = event.currentTarget.scrollTop;
+            fadeRisenRows();
           }
         }}
       >

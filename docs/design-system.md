@@ -306,7 +306,9 @@ measurements below are its own.
 ### Frame
 
 - **Nav rail**: 120px of icons at rest over a left scrim, with the brand mark at
-  the top and the clock at the foot. Items are 56px circles 80px apart. Active is
+  the top and the clock at the foot. The scrim is as wide as the content margin
+  (168px): canvas at 94% fading to 85% under the icons (88px), then to clear, so
+  a poster scrolling past never hides them and a resting card is not darkened. Items are 56px circles 80px apart. Active is
   a lavender glyph on a lavender pill at 16%, and focus is a white circle. When
   focus enters it, it widens to 280px items with labels over a near-opaque panel,
   and dims the screen to 55%. A pointer on the 120px strip opens it too and the
@@ -338,7 +340,16 @@ it sit the logo (at most 560×180, anchored bottom-left at the content margin),
 the meta line, a three-line synopsis, **Watch now** (primary, focused) and
 **Details** (secondary), and the ticks at the bottom right. **Following focus**:
 the backdrop moves right (1440×810), the logo shrinks to 520×150, the actions
-and the ticks go, and the rows start 156px higher. Moving the mouse or scrolling
+and the ticks go, and the rows start 156px higher, at y 480. The backdrop's
+bottom scrim starts at y 240 and is solid canvas from y 500, so the art ends
+before the rows. Every row comes to rest at y 480, the last one too (the rows
+have the room under them for it), so nothing of the row above is left showing. A
+row that rises past that rest fades out over the 64px above it and is gone at the
+end of them: the rows viewport starts there, so no row is cut by a line. It is the
+row's opacity that follows the scroll, not a mask over the viewport, which doubles
+the frame time of a row change in WebKitGTK; nor a painted gradient, which cannot
+fade over art that changes. The focused row, its heading and its focused card are
+never faded. Moving the mouse or scrolling
 returns Home to the page layout while keeping the visible rows aligned without a
 jump. The **meta line** is the IMDb badge, the rating, then year, runtime and up
 to three genres separated by dots.
@@ -485,7 +496,9 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
 
 A **near-black logo** is drawn white so it reads on the dark canvas. A logo is
-never stretched, and art is cropped to cover its box from the centre. A scrim is
+never stretched, and art is cropped to cover its box from the centre, except the
+hero's backdrop, anchored 10% from its top: heads sit near the top and the foot is
+under a scrim, so a frame wider than the art crops mostly from below. A scrim is
 canvas fading to clear: from the left at 94% for text over art, and from the bottom
 at 100% where rows start.
 
