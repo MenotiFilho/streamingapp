@@ -13,6 +13,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod firewall;
+#[cfg(target_os = "linux")]
+mod gamepad;
 mod ipc;
 mod paths;
 mod player;
@@ -73,6 +75,9 @@ fn torrent_engine(local_data_dir: &Path) -> Arc<dyn host_core::TorrentEngine> {
 
 fn main() {
     let prepared = player::prepare();
+    // Before the webview, which is when libmanette may first read its mappings.
+    #[cfg(target_os = "linux")]
+    let gamepads = gamepad::prepare();
 
     tauri::Builder::default()
         // First, so that a second launch is turned away before it touches the
@@ -169,6 +174,9 @@ fn main() {
             .with_stremio(stremio)
             // Tauri's version and not the crate's: a release sets only this one.
             .with_version(app.package_info().version.to_string());
+
+            #[cfg(target_os = "linux")]
+            gamepad::watch(gamepads);
 
             app.manage(ipc::HostHandle::new(host));
             // Held, not read: the guard inside keeps the log writer alive for as
