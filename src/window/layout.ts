@@ -124,6 +124,9 @@ export function readLevel(
   const layout: Layout = { regions: {}, memory };
   const elements: Record<string, HTMLElement[]> = {};
 
+  /** The regions entered at their current item, not where the move points. */
+  const currentEntry = new Set<string>();
+
   root.setAttribute("data-measuring", "");
   try {
     const regionElements: Element[] = root.hasAttribute("data-region") ? [root] : [];
@@ -146,6 +149,9 @@ export function readLevel(
       };
       layout.regions[id] = region;
       elements[id] = [];
+      if (region.kind === "rail" || element.getAttribute("data-entry") === "current") {
+        currentEntry.add(id);
+      }
     }
 
     for (const region of Object.values(layout.regions)) {
@@ -173,7 +179,7 @@ export function readLevel(
       if (!regionId || !region) {
         continue;
       }
-      if (region.kind === "rail" && element.getAttribute("aria-current") === "page") {
+      if (currentEntry.has(regionId) && element.getAttribute("aria-current") === "page") {
         region.current = region.itemRects.length;
       }
       region.itemRects.push(measure(element));
