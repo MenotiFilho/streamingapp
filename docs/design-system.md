@@ -424,7 +424,8 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   play disc; the Stream playing now takes a lavender outline and a **PLAYING**
   badge. A **standard row** (*amended 2026-12-23, #438*) leads with what tells
   two Streams apart (§9): the resolution in the tier box, then *source · HDR*,
-  then *audio · size*, then **Cached** or **Not cached** and the release name.
+  then *audio · size* and the languages (#501), then **Cached** or **Not cached**
+  and the release name.
   Otherwise it is drawn with the Addon's own text: the name as the Addon gave
   it, the details (peers, size, source) with icons and the marks the name
   declares.
@@ -528,7 +529,10 @@ Marks:
 - **Quality and source** (*amended 2026-12-23, #438*): a stream row shows what
   was read from the Addon's words, always in this order: resolution, source
   (BluRay REMUX, REMUX, BluRay, WEB-DL, WEBRip, WEB, HDTV, DVD, CAM, TS, TC,
-  SCR), HDR (Dolby Vision, HDR10+, HDR10, HLG, HDR), audio, size. Nothing is
+  SCR), HDR (Dolby Vision, HDR10+, HDR10, HLG, HDR), audio, size. The languages
+  written follow on the same line (#501), compact, behind a speaker (audio),
+  captions (subtitles) or a globe where the text does not say which, the
+  person's own first, three of a kind and then *+N*. Nothing is
   guessed: what was not read is left out, and a Title's words are never read as
   attributes. A row is standard when a resolution or a source was read;
   otherwise, and for every Stream under the Host preference *Show the Addon's

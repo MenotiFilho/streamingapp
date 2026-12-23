@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { releaseName, type StreamFactsRow } from "../../core/streamFacts";
+import { StreamLanguageMarks } from "../StreamLanguageMarks";
 import { Icon } from "../icons";
 import { PhoneBadge } from "./controls";
 
@@ -73,8 +74,15 @@ export function PhoneStreamRow({
         {quality}
       </span>
       <span className="mq-ph-stream-name">{facts ? facts.headline : name}</span>
-      {(facts ? facts.details : details) ? (
-        <span className="mq-ph-stream-details">{facts ? facts.details : details}</span>
+      {facts ? (
+        facts.details || facts.languages.length > 0 ? (
+          <span className="mq-ph-stream-details">
+            {facts.details ? <span className="mq-stream-facts">{facts.details}</span> : null}
+            <StreamLanguageMarks groups={facts.languages} size={12} />
+          </span>
+        ) : null
+      ) : details ? (
+        <span className="mq-ph-stream-details">{details}</span>
       ) : null}
       {facts ? (
         <span className="mq-ph-stream-marks">

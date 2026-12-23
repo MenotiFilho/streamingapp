@@ -291,6 +291,34 @@ describe("MarqueeStreamsScreen", () => {
     expect(screen.getByTestId("stream-full-text")).toBeEmptyDOMElement();
   });
 
+  it("names a row's languages in full, the person's own first", () => {
+    const { value } = harness({
+      snapshot: {
+        ...SNAPSHOT,
+        preferences: { ...SNAPSHOT.preferences, audioLanguages: ["pt-BR"] },
+      },
+    });
+    render(
+      withShell(
+        value,
+        <MarqueeStreamsScreen
+          title={SERIES}
+          video={SERIES.videos[0]!}
+          groups={[
+            {
+              addon: "torrentio",
+              streams: [{ ...TORRENT_4K, description: "🔊 EN, FR, DE, PT-BR\n🇮🇹" }],
+              failure: null,
+            },
+          ]}
+        />,
+      ),
+    );
+
+    const row = screen.getByRole("button", { name: /Audio Portuguese \(Brazil\), English, French, German, Languages Italian, Torrentio/ });
+    expect(row).toHaveTextContent("PT-BR EN FR +1");
+  });
+
   it("draws every Stream in the Addon's own words where the Host says to", () => {
     const { value } = harness({
       snapshot: {

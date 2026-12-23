@@ -18,6 +18,10 @@ export type Language = {
   tag: string;
   /** The language as a person reads it. */
   name: string;
+  /** Its name in English, as a Stream row says it aloud (#501). */
+  english: string;
+  /** How a release or an Addon writes it, lower-case and unaccented. */
+  words: string[];
 };
 
 /** The languages the picker offers, in reading order. */
@@ -39,4 +43,20 @@ export const FOLLOW_THE_FILE_AUDIO_LINE = "The soundtrack the file marks as defa
 /** The name of a tag the list knows, or the tag itself when it does not. */
 export function languageName(tag: string): string {
   return LANGUAGES.find((language) => language.tag === tag)?.name ?? tag;
+}
+
+/**
+ * The languages written without a region, which the picker has no entry for but
+ * a Stream's text often says.
+ */
+export const PLAIN_LANGUAGES: readonly Language[] = [
+  { tag: "pt", name: "Português", english: "Portuguese", words: ["portuguese", "portugues", "por"] },
+  { tag: "es", name: "Español", english: "Spanish", words: ["spanish", "espanol", "spa"] },
+  { tag: "zh", name: "中文", english: "Chinese", words: ["chinese", "chi", "zho"] },
+];
+
+/** A tag's name in English, or the tag itself where neither list has it. */
+export function englishName(tag: string): string {
+  const known = [...LANGUAGES, ...PLAIN_LANGUAGES].find((language) => language.tag === tag);
+  return known?.english ?? tag;
 }

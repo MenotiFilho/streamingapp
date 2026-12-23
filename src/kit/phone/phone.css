@@ -1124,6 +1124,32 @@
   white-space: nowrap;
 }
 
+/* Audio and size stay whole; the languages after them are what is cut (#501). */
+.mq-ph-stream-details:has(.mq-stream-languages) {
+  display: flex;
+}
+
+.mq-ph-stream-details .mq-stream-facts {
+  flex: none;
+}
+
+.mq-ph-stream-details .mq-stream-languages {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mq-ph-stream-details .mq-stream-facts + .mq-stream-languages,
+.mq-ph-stream-details .mq-stream-language + .mq-stream-language {
+  margin-left: 8px;
+}
+
+.mq-ph-stream-details .mq-stream-language .mq-icon {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -2px;
+}
+
 .mq-ph-stream-marks {
   top: 76px;
   display: flex;

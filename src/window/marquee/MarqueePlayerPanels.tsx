@@ -807,7 +807,11 @@ function StreamsPanel({
                         <StreamRow
                           key={`${group.addon}:${index}`}
                           name={row.name}
-                          facts={streamFactsRow(stream, { ownText, addon: label })}
+                          facts={streamFactsRow(stream, {
+                            ownText,
+                            addon: label,
+                            preferred: snapshot?.preferences,
+                          })}
                           fullText={ownText ? undefined : streamFullText(stream)}
                           tier={row.tier}
                           peers={row.peers}

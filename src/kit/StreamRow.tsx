@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { releaseName, type StreamFactsRow } from "../core/streamFacts";
 import { Icon, type IconName } from "./icons";
 import { forcedFocus, PpBadge, u } from "./ppParts";
+import { StreamLanguageMarks } from "./StreamLanguageMarks";
 import { tierTone } from "./streamTier";
 
 export type StreamRowProps = {
@@ -91,16 +92,21 @@ export function StreamRow({
       </span>
       <span className="mq-pp-stream-name">{facts ? facts.headline : name}</span>
       <span className="mq-pp-stream-details">
-        {facts
-          ? facts.details
-          : details.map(({ icon, label, value }) =>
-              value ? (
-                <span key={label} className="mq-pp-stream-detail">
-                  <Icon name={icon} label={label} size={u(18)} />
-                  <span>{value}</span>
-                </span>
-              ) : null,
-            )}
+        {facts ? (
+          <>
+            {facts.details ? <span className="mq-stream-facts">{facts.details}</span> : null}
+            <StreamLanguageMarks groups={facts.languages} size={u(18)} />
+          </>
+        ) : (
+          details.map(({ icon, label, value }) =>
+            value ? (
+              <span key={label} className="mq-pp-stream-detail">
+                <Icon name={icon} label={label} size={u(18)} />
+                <span>{value}</span>
+              </span>
+            ) : null,
+          )
+        )}
       </span>
       <span className="mq-pp-stream-marks">
         {facts ? (
