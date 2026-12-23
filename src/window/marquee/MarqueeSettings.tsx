@@ -563,7 +563,7 @@ function RemoteDevicesPane() {
             otherAddresses={snapshot.otherAddresses}
             namedAddress={snapshot.namedAddress}
           />
-          {snapshot.firewallCommand ? <FirewallHint command={snapshot.firewallCommand} /> : null}
+          <FirewallHint command={snapshot.firewallCommand} onWindows={snapshot.onWindows} />
         </div>
       ) : (
         <p className="mq-settings-note" role="status">

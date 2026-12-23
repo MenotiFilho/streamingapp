@@ -922,6 +922,15 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
   });
 
+  test("Remote devices says what to check where the Host runs on Windows", () => {
+    const { value } = harness({ ...BASE_SNAPSHOT, onWindows: true });
+    render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: "Remote devices" }));
+
+    expect(screen.getByText(/private networks/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  });
+
   test("Remote devices shows PairingCode and revokes a device via Confirm with Cancel focused", async () => {
     const { value, pushed, ask, pop } = harness();
     const view = render(withShell(value, <MarqueeSettings />));

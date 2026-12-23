@@ -98,6 +98,7 @@ impl Place {
             firewall_command: (!ips.is_empty())
                 .then(|| firewall::command(&ips, port))
                 .flatten(),
+            on_windows: cfg!(windows),
         };
         tracing::info!(
             address = %serving.address,

@@ -496,6 +496,7 @@ fn the_doors_beside_the_surface_still_work() {
         other_addresses: vec!["10.0.0.2:8090".to_owned()],
         named_address: Some("streamingapp.local:8090".to_owned()),
         firewall_command: Some("open the door".to_owned()),
+        on_windows: true,
     });
     let served = door.snapshot();
     assert_eq!(
@@ -509,6 +510,7 @@ fn the_doors_beside_the_surface_still_work() {
         Some("streamingapp.local:8090")
     );
     assert_eq!(served.firewall_command.as_deref(), Some("open the door"));
+    assert!(served.on_windows, "only the Host knows what it runs on");
 
     let token = DeviceToken::parse(&"a".repeat(43)).expect("43 base64url characters");
     assert!(

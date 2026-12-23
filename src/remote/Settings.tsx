@@ -59,6 +59,7 @@ import { tmdbKeyRequest, tmdbSubmitLabel } from "../core/tmdbGate";
 import type { Action } from "../core/wire";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
+import { FirewallHint } from "../kit/FirewallHint";
 import { GroupLabel } from "../kit/GroupLabel";
 import { PairingCode } from "../kit/PairingCode";
 import { RankedRow } from "../kit/RankedRow";
@@ -444,6 +445,8 @@ function DevicesLeaf({
         otherAddresses={snapshot.otherAddresses}
         namedAddress={snapshot.namedAddress}
       />
+      {/* The command is for this computer's terminal, so the phone leaves it there. */}
+      <FirewallHint onWindows={snapshot.onWindows} />
 
       <GroupLabel>Paired devices</GroupLabel>
       {devices.length === 0 ? (
