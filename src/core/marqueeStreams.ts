@@ -8,6 +8,7 @@
  */
 
 import { badgeLines, streamName } from "./stream";
+import { formatBytes } from "./streamFacts";
 import { NO_CANDIDATES } from "./streamsList";
 import { isSeries, labelOf, nameOf, releaseOf, seasonName, type OpenablePreview } from "./title";
 import type {
@@ -179,19 +180,6 @@ const SIZE_TOKEN = /(?:💾|📦)\s*([\d.,]+\s*(?:[KMGT]i?B|B))/iu;
 // A source is words: AIOStreams writes the languages after 🌐, as flags.
 const SOURCE_TOKEN = /(?:⚙️?|🌐|🔍|🔎)\s*([\p{L}\p{N}][^\n👤💾📦⚙🌐🔍🔎⏱]*)/u;
 const PURE_META_LINE = /^(?:👤|💾|📦|⚙️?|🌐|🔍|🔎)/u;
-
-const SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
-
-/** A size in bytes the way Addons write one: `86.4 GB`, by 1024. */
-function formatBytes(bytes: number): string {
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < SIZE_UNITS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : Number(value.toFixed(value < 10 ? 2 : 1))} ${SIZE_UNITS[unit]}`;
-}
 
 function extractTier(candidates: ReadonlyArray<string | null | undefined>): string | null {
   for (const text of candidates) {

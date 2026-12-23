@@ -43,8 +43,9 @@ cutover to Marquee (#365) cleared it, and a later redesign clears it again:
 - **Six destinations** — Home, Discover, Search, Library, Addons, Settings: each
   mounts from a Snapshot, first focus lands, Back restores, and one failure or
   empty path is drawn.
-- **Title and Streams**: facts and Play; Streams grouped by Addon with verbatim
-  badges and filename, every candidate listed and pressable; focus and back restored.
+- **Title and Streams**: facts and Play; Streams grouped by Addon, each a
+  standard row or the Addon's own words with the whole text a step away (#438),
+  every candidate listed and pressable; focus and back restored.
 - **The OSD**: the deep suite, re-pointed.
 - **One journey**: Home → Title → Streams → play → OSD → Stop → Title, with
   focus restored where it was left.

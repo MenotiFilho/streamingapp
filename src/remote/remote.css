@@ -1225,6 +1225,10 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   top: 80px;
 }
 
+.mq-remote-root .mq-ph.mq-ph-stream-more {
+  top: 72px;
+}
+
 /* --------------------------------------------------------------------------
  * Addons (`P10`, `P10b`, `P10d`)
  * -------------------------------------------------------------------------- */

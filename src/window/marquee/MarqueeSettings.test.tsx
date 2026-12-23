@@ -98,6 +98,7 @@ const BASE_SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -285,6 +286,19 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
 
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_arm_enabled", enabled: false }),
+    );
+  });
+
+  test("the Addon's own text switch is off and turns on through the Host", async () => {
+    const { value, ask } = harness();
+    render(withShell(value, <MarqueeSettings />));
+
+    const toggle = screen.getByRole("switch", { name: "Show the Addon's own text" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(actions(ask)).toContainEqual({ type: "set_show_addon_text", show: true }),
     );
   });
 

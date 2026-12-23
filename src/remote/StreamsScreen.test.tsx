@@ -152,7 +152,8 @@ function deferred<T>() {
 }
 
 function rowButton(addon: string, index: number): HTMLElement {
-  return within(screen.getByTestId(`candidate-${addon}-${index}`)).getByRole("button");
+  // The row leads; the control that reads its full text follows it.
+  return within(screen.getByTestId(`candidate-${addon}-${index}`)).getAllByRole("button")[0]!;
 }
 
 function groupOrder(): Array<string | null> {
@@ -160,6 +161,48 @@ function groupOrder(): Array<string | null> {
     .getAllByTestId(/^streams-(cinemeta|torrentio)$/)
     .map((element) => element.getAttribute("data-addon"));
 }
+
+describe("standard rows", () => {
+  const READABLE: Stream = {
+    ...DIRECT,
+    filename: "One.2020.1080p.WEB-DL.mkv",
+    description: "👤 12 💾 2 GB ⚙️ Indexer",
+  };
+
+  test("names the row by its facts then the Addon, and a tap reads it in full without playing", async () => {
+    const { host } = await mountAnswered([group("torrentio", [READABLE])]);
+
+    expect(
+      screen.getByRole("button", { name: "1080p, WEB-DL, Dolby Vision, 2 GB, Torrentio" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("stream-full-text")).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "Full text" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("stream-full-text")).toHaveTextContent("Indexer");
+    expect(host.asked("play_stream")).toHaveLength(0);
+  });
+
+  test("draws the Addon's own words where the Host says to", async () => {
+    const { host } = await mountAnswered([group("torrentio", [READABLE])]);
+
+    await act(async () => {
+      host.publish({
+        ...SNAPSHOT,
+        revision: 2,
+        preferences: { ...SNAPSHOT.preferences, showAddonText: true },
+      });
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByRole("button", { name: /One\.2020\.1080p\.WEB-DL\.mkv/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Full text" })).toBeNull();
+  });
+});
 
 describe("the Streams level's one question", () => {
   test("asks find_streams once for the Video it carries, and a Snapshot is not a new ask", async () => {

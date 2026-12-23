@@ -1,14 +1,14 @@
 /**
- * One Stream (sheet `C5`, 848×128): the tier box, the name as the Addon gave it,
- * its details, the marks the name declares and a play disc. The Stream playing
- * now takes a lavender outline and the PLAYING badge.
- *
- * The whole row is the control. Names, details and marks are the Addon's own
- * words and are drawn verbatim (`docs/design-system.md` §9).
+ * One Stream (sheet `C5`, 848×128). A standard row (`facts`, #438) leads with
+ * resolution, source, HDR, audio and size, then the debrid mark and the release
+ * name; otherwise it is drawn with the Addon's own words, verbatim: name,
+ * details and marks (`docs/design-system.md` §9). The Stream playing now takes a
+ * lavender outline and the PLAYING badge. The whole row is the control.
  */
 
 import type { ReactNode } from "react";
 
+import type { StreamFactsRow } from "../core/streamFacts";
 import { Icon, type IconName } from "./icons";
 import { forcedFocus, PpBadge, u } from "./ppParts";
 import { tierTone } from "./streamTier";
@@ -16,6 +16,10 @@ import { tierTone } from "./streamTier";
 export type StreamRowProps = {
   /** The Stream's name. */
   name: string;
+  /** What was read from the Stream, where the row is a standard one. */
+  facts?: StreamFactsRow | null;
+  /** The Addon's whole text, for `StreamTextStrip` to show while this row has focus. */
+  fullText?: string;
   /** The resolution class, `4K` or `1080p`; none draws a film mark. */
   tier?: string | null;
   peers?: string | null;
@@ -36,7 +40,9 @@ export type StreamRowProps = {
 
 export function StreamRow({
   name,
-  tier,
+  facts,
+  fullText,
+  tier: namedTier,
   peers,
   size,
   source,
@@ -54,6 +60,8 @@ export function StreamRow({
     { icon: "globe", label: "Source", value: source },
   ];
 
+  const tier = facts ? facts.tier : namedTier;
+
   return (
     <button
       type="button"
@@ -65,28 +73,54 @@ export function StreamRow({
       data-playing={playing ? "true" : undefined}
       data-opening={opening ? "true" : undefined}
       aria-current={playing ? "true" : undefined}
+      aria-label={
+        facts
+          ? [facts.label, opening ? "Opening…" : null, playing ? "PLAYING" : null]
+              .filter(Boolean)
+              .join(", ")
+          : undefined
+      }
+      // The Addon's words for a pointer and a screen reader.
+      title={facts?.fullText}
+      data-stream-text={fullText}
       disabled={disabled}
       onClick={onPlay}
     >
       <span className="mq-pp-stream-tier" data-tone={tier ? tierTone(tier) : "hd"}>
         {tier ? tier : <Icon name="film" size={u(32)} />}
       </span>
-      <span className="mq-pp-stream-name">{name}</span>
+      <span className="mq-pp-stream-name">{facts ? facts.headline : name}</span>
       <span className="mq-pp-stream-details">
-        {details.map(({ icon, label, value }) =>
-          value ? (
-            <span key={label} className="mq-pp-stream-detail">
-              <Icon name={icon} label={label} size={u(18)} />
-              <span>{value}</span>
-            </span>
-          ) : null,
-        )}
+        {facts
+          ? facts.details
+          : details.map(({ icon, label, value }) =>
+              value ? (
+                <span key={label} className="mq-pp-stream-detail">
+                  <Icon name={icon} label={label} size={u(18)} />
+                  <span>{value}</span>
+                </span>
+              ) : null,
+            )}
       </span>
       <span className="mq-pp-stream-marks">
-        {marks.map((mark, index) => (
-          <PpBadge key={`${index}:${mark}`}>{mark}</PpBadge>
-        ))}
-        {children}
+        {facts ? (
+          <>
+            {facts.cached ? (
+              <PpBadge tone={facts.cached === "Cached" ? "accent" : "neutral"}>
+                {facts.cached}
+              </PpBadge>
+            ) : null}
+            {children}
+            <span className="mq-pp-stream-release">{name}</span>
+          </>
+        ) : (
+          <>
+            {marks.map((mark, index) => (
+              <PpBadge key={`${index}:${mark}`}>{mark}</PpBadge>
+            ))}
+            {children}
+          </>
+        )}
       </span>
       {playing ? (
         <PpBadge tone="accent" className="mq-pp-stream-playing">

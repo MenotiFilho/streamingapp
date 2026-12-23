@@ -542,9 +542,9 @@ describe("the Streams sheet", () => {
       respond: streamsAnswer(STREAMS),
     });
 
-    const current = await within(sheet).findByRole("button", { name: /episode\.mkv/ });
+    const current = await within(sheet).findByTitle(/episode\.mkv/);
     expect(current).toHaveAttribute("aria-current", "true");
-    expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).not.toHaveAttribute(
+    expect(within(sheet).getByTitle(/other\.mkv/)).not.toHaveAttribute(
       "aria-current",
     );
     expect(host.asked("find_streams")).toEqual([
@@ -557,7 +557,7 @@ describe("the Streams sheet", () => {
       respond: streamsAnswer(STREAMS),
     });
 
-    fireEvent.click(await within(sheet).findByRole("button", { name: /other\.mkv/ }));
+    fireEvent.click(await within(sheet).findByTitle(/other\.mkv/));
 
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(host.asked("switch_stream")).toEqual([
@@ -574,13 +574,13 @@ describe("the Streams sheet", () => {
           : { snapshots: [], answer: { streams: STREAMS } },
     });
 
-    fireEvent.click(await within(sheet).findByRole("button", { name: /other\.mkv/ }));
+    fireEvent.click(await within(sheet).findByTitle(/other\.mkv/));
 
     expect(await within(sheet).findByTestId("streams-switch-refusal")).toHaveTextContent(
       "the engine said no",
     );
     expect(onClose).not.toHaveBeenCalled();
-    expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).toBeEnabled();
+    expect(within(sheet).getByTitle(/other\.mkv/)).toBeEnabled();
   });
 
   test("a Stream this Host cannot open is sent like any other, and its refusal is shown and leaves it pressable", async () => {
@@ -591,7 +591,7 @@ describe("the Streams sheet", () => {
           : { snapshots: [], answer: { streams: STREAMS } },
     });
 
-    const held = await within(sheet).findByRole("button", { name: /magnet\.mkv/ });
+    const held = await within(sheet).findByTitle(/magnet\.mkv/);
     expect(held).toBeEnabled();
     fireEvent.click(held);
 
@@ -599,7 +599,7 @@ describe("the Streams sheet", () => {
       "not an address the Host opens",
     );
     expect(host.asked("switch_stream")).toHaveLength(1);
-    expect(within(sheet).getByRole("button", { name: /magnet\.mkv/ })).toBeEnabled();
+    expect(within(sheet).getByTitle(/magnet\.mkv/)).toBeEnabled();
   });
 
   test("Try again asks once more and replaces only the Addon that failed", async () => {
@@ -629,9 +629,9 @@ describe("the Streams sheet", () => {
     fireEvent.click(await within(sheet).findByRole("button", { name: "Try again" }));
 
     expect(
-      await within(sheet).findByRole("button", { name: /comet\.mkv/ }),
+      await within(sheet).findByTitle(/comet\.mkv/),
     ).toBeInTheDocument();
-    expect(within(sheet).getByRole("button", { name: /other\.mkv/ })).toBeInTheDocument();
+    expect(within(sheet).getByTitle(/other\.mkv/)).toBeInTheDocument();
     expect(host.asked("find_streams")).toHaveLength(2);
   });
 
@@ -649,7 +649,7 @@ describe("the Streams sheet", () => {
     expect(await within(sheet).findByTestId("streams-failure")).toHaveTextContent("no answer");
     press(sheet, "Try again");
 
-    await within(sheet).findByRole("button", { name: /other\.mkv/ });
+    await within(sheet).findByTitle(/other\.mkv/);
     expect(host.asked("find_streams")).toHaveLength(2);
   });
 
@@ -793,7 +793,7 @@ describe("a sheet over the Remote", () => {
     press(await openCard(), "Streams");
     const sheet = await screen.findByRole("dialog", { name: "Streams" });
 
-    fireEvent.click(await within(sheet).findByRole("button", { name: /other\.mkv/ }));
+    fireEvent.click(await within(sheet).findByTitle(/other\.mkv/));
 
     await waitFor(() => expect(dialog("Streams")).not.toBeInTheDocument());
     expect(screen.getByRole("region", { name: CARD_NAME })).toBeInTheDocument();

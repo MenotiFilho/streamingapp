@@ -1674,6 +1674,9 @@ impl Host {
                 // ([`Host::commit`]).
                 Resolved::Change(Change::SetAutoplay(autoplay))
             }
+            ValidatedAction::SetShowAddonText(show) => {
+                Resolved::Change(Change::SetShowAddonText(show))
+            }
             ValidatedAction::SetArmEnabled(enabled) => {
                 Resolved::Change(Change::SetArmEnabled(enabled))
             }

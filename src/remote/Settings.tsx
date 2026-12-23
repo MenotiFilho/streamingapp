@@ -38,6 +38,8 @@ import {
   featuredCatalogChoices,
   formatPairedDetail,
   preferenceListEntries,
+  preferenceSwitchAction,
+  type PreferenceSwitchId,
   type PreferenceSubLevelId,
 } from "../core/marqueeSettings";
 import type { NewLevel } from "../core/navigation";
@@ -364,17 +366,13 @@ function PreferencesLeaf({
 }) {
   const snapshot = state.snapshot!;
   const entries = preferenceListEntries(snapshot);
-  const [busySwitch, setBusySwitch] = useState<"autoplay" | "arm-enabled" | null>(null);
+  const [busySwitch, setBusySwitch] = useState<PreferenceSwitchId | null>(null);
   const [error, setError] = useState<ActionError | null>(null);
 
-  const toggleSwitch = async (id: "autoplay" | "arm-enabled", next: boolean) => {
+  const toggleSwitch = async (id: PreferenceSwitchId, next: boolean) => {
     setError(null);
     setBusySwitch(id);
-    const outcome = await session.ask(
-      id === "autoplay"
-        ? { type: "set_autoplay", autoplay: next }
-        : { type: "set_arm_enabled", enabled: next },
-    );
+    const outcome = await session.ask(preferenceSwitchAction(id, next));
     setBusySwitch(null);
     if (outcome.error) {
       setError(outcome.error);

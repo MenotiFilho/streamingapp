@@ -188,6 +188,7 @@ pub struct PreferencesSnapshot {
     /// up through ARM when a Title is opened. Always a value — on is the
     /// default (ADR-0049).
     pub arm_enabled: bool,
+    pub show_addon_text: bool,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -263,6 +264,7 @@ impl Snapshot {
                 up_next_playback: state.preferences().up_next_playback(),
                 autoplay: state.preferences().autoplay(),
                 arm_enabled: state.preferences().arm_enabled(),
+                show_addon_text: state.preferences().show_addon_text(),
             },
             addons: state
                 .addons()

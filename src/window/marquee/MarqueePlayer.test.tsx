@@ -82,6 +82,7 @@ const NOTHING_SAID: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [
     {
@@ -944,20 +945,18 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
     fireEvent.click(screen.getByRole("button", { name: "Streams" }));
     const dialog = await screen.findByRole("dialog", { name: "Streams" });
 
-    const playingRow = await within(dialog).findByRole("button", {
-      name: new RegExp(PLAYING_STREAM.filename!),
-    });
+    const playingRow = await within(dialog).findByTitle(new RegExp(PLAYING_STREAM.filename!));
     expect(playingRow).toHaveAttribute("aria-current", "true");
     expect(within(dialog).getByText("Comet did not answer")).toBeInTheDocument();
     expect(within(dialog).queryByRole("heading", { name: "Comet" })).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(
-      await within(dialog).findByRole("button", { name: /Severance\.S02E03\.1080p\.WEB\.mkv/ }),
+      await within(dialog).findByTitle(/Severance\.S02E03\.1080p\.WEB\.mkv/),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "Comet" })).toBeInTheDocument();
 
-    const altRow = within(dialog).getByRole("button", { name: new RegExp(ALT_STREAM.filename!) });
+    const altRow = within(dialog).getByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(altRow);
 
     await waitFor(() => {
@@ -1023,9 +1022,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Streams" }));
     const dialog = await screen.findByRole("dialog", { name: "Streams" });
-    const altRow = await within(dialog).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const altRow = await within(dialog).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(altRow);
 
     await waitFor(() =>
@@ -1087,9 +1084,7 @@ describe("Marquee Player OSD — the 7 floating panels", () => {
 
     fireEvent.click(within(dialog).getByTestId("osd-episode-tt11280740:1:1"));
     const streamsDialog = await screen.findByRole("dialog", { name: "Streams" });
-    const cand = await within(streamsDialog).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const cand = await within(streamsDialog).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(cand);
 
     await waitFor(() =>
@@ -1379,9 +1374,7 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
     );
 
     const picker = await screen.findByTestId("streams");
-    const cand = await within(picker).findByRole("button", {
-      name: new RegExp(ALT_STREAM.filename!),
-    });
+    const cand = await within(picker).findByTitle(new RegExp(ALT_STREAM.filename!));
     fireEvent.click(cand);
     await waitFor(() =>
       expect(actions(host.invocations)).toContainEqual({
@@ -2114,9 +2107,7 @@ describe("Marquee Player OSD — panels", () => {
     });
 
     fireEvent.click(
-      await within(streams).findByRole("button", {
-        name: new RegExp(ALT_STREAM.filename!),
-      }),
+      await within(streams).findByTitle(new RegExp(ALT_STREAM.filename!)),
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Streams" })).not.toBeInTheDocument(),

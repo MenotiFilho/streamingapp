@@ -7,6 +7,7 @@
 
 import { catalogKey, declaredCatalogs, keyOf, type DeclaredCatalog } from "./browse";
 import {
+  ADDON_TEXT_SWITCH_LABEL,
   ARM_SWITCH_LABEL,
   AUTOPLAY_SWITCH_LABEL,
   STREAM_BUFFER_DEFAULT_MEGABYTES,
@@ -19,6 +20,7 @@ import {
   SUBTITLE_SCALE_MIN,
   TORRENT_CACHE_DEFAULT_MEGABYTES,
   UP_NEXT_PLAYBACK_CHOICES,
+  addonTextShown,
   armEnabled,
   autoplayOn,
   colorSelected,
@@ -150,6 +152,20 @@ export function formatPairedDetail(milliseconds: number): string {
   return `Paired ${formatted}`;
 }
 
+export type PreferenceSwitchId = "autoplay" | "arm-enabled" | "addon-text";
+
+/** The Action a Preferences switch sends when it is flipped. */
+export function preferenceSwitchAction(id: PreferenceSwitchId, next: boolean): Action {
+  switch (id) {
+    case "autoplay":
+      return { type: "set_autoplay", autoplay: next };
+    case "arm-enabled":
+      return { type: "set_arm_enabled", enabled: next };
+    case "addon-text":
+      return { type: "set_show_addon_text", show: next };
+  }
+}
+
 export type PreferenceListEntry =
   | {
       kind: "sublevel";
@@ -161,8 +177,8 @@ export type PreferenceListEntry =
     }
   | {
       kind: "switch";
-      id: "autoplay" | "arm-enabled";
-      icon: "skip-forward" | "globe";
+      id: PreferenceSwitchId;
+      icon: "skip-forward" | "globe" | "info";
       label: string;
       checked: boolean;
     };
@@ -252,6 +268,13 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       icon: "globe",
       label: ARM_SWITCH_LABEL,
       checked: armEnabled(snapshot),
+    },
+    {
+      kind: "switch",
+      id: "addon-text",
+      icon: "info",
+      label: ADDON_TEXT_SWITCH_LABEL,
+      checked: addonTextShown(snapshot),
     },
   ];
 }

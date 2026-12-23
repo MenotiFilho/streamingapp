@@ -841,7 +841,7 @@ describe("the Remote after a failed open", () => {
 
     fireEvent.click(within(card).getByRole("button", { name: "Choose stream" }));
     const sheet = await screen.findByRole("dialog", { name: "Streams" });
-    fireEvent.click(await within(sheet).findByRole("button", { name: /other\.mkv/ }));
+    fireEvent.click(await within(sheet).findByTitle(/other\.mkv/));
 
     await waitFor(() =>
       expect(host.asked("switch_stream")).toEqual([

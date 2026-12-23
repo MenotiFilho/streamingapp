@@ -291,6 +291,20 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test("the Addon's own text switch sends set_show_addon_text", async () => {
+    const { host } = mount({ snapshot: WITH_SETTINGS });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    const row = screen.getByTestId("pref-row-addon-text");
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(host.asked("set_show_addon_text")).toEqual([
+        { type: "set_show_addon_text", show: true },
+      ]),
+    );
+  });
+
   test("Subtitle languages sub-level shows Following the file, renders Add a language inline, and Escape pops the sub-level", async () => {
     const { host } = mount({
       snapshot: {

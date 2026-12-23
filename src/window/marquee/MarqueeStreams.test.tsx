@@ -85,6 +85,7 @@ const SNAPSHOT: Snapshot = {
     upNextPlayback: "direct",
     autoplay: true,
     armEnabled: true,
+    showAddonText: false,
   },
   addons: [TORRENTIO, COMET, MEDIAFUSION],
   featuredCatalog: null,
@@ -268,8 +269,58 @@ describe("MarqueeStreamsScreen", () => {
     await waitFor(() => expect(secondButton).toBeEnabled());
   });
 
-  it("groups by Addon and keeps its words and the filename, with no mark and no warning", () => {
+  it("names a readable row by its facts then the Addon, and the focused one in full", () => {
     const { value } = harness();
+    render(
+      withShell(
+        value,
+        <MarqueeStreamsScreen
+          title={SERIES}
+          video={SERIES.videos[0]!}
+          groups={[{ addon: "torrentio", streams: [TORRENT_4K], failure: null }]}
+        />,
+      ),
+    );
+
+    const row = screen.getByRole("button", { name: "4K, Dolby Vision, 8.4 GB, Torrentio" });
+    // Arriving focuses the first row, whose words are then shown in full.
+    expect(row).toHaveFocus();
+    expect(screen.getByTestId("stream-full-text")).toHaveTextContent("ThePirateBay");
+    act(() => screen.getByTestId("streams-filter-all").focus());
+    expect(screen.getByTestId("stream-full-text")).toBeEmptyDOMElement();
+  });
+
+  it("draws every Stream in the Addon's own words where the Host says to", () => {
+    const { value } = harness({
+      snapshot: {
+        ...SNAPSHOT,
+        preferences: { ...SNAPSHOT.preferences, showAddonText: true },
+      },
+    });
+    render(
+      withShell(
+        value,
+        <MarqueeStreamsScreen
+          title={SERIES}
+          video={SERIES.videos[0]!}
+          groups={[{ addon: "torrentio", streams: [TORRENT_4K], failure: null }]}
+        />,
+      ),
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Severance\.S02E03\.2160p\.ATVP\.mkv/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("stream-full-text")).toBeNull();
+  });
+
+  it("groups by Addon and keeps its words and the filename, with no mark and no warning", () => {
+    const { value } = harness({
+      snapshot: {
+        ...SNAPSHOT,
+        preferences: { ...SNAPSHOT.preferences, showAddonText: true },
+      },
+    });
     render(
       withShell(
         value,

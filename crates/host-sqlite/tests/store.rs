@@ -885,6 +885,24 @@ fn the_arm_enabled_preference_round_trips_and_defaults_to_on() {
 }
 
 #[test]
+fn the_show_addon_text_preference_round_trips_and_defaults_to_off() {
+    let (_directory, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    assert!(!store.read_preferences().expect("reads").show_addon_text());
+
+    let mut written = Preferences::new();
+    written.set_show_addon_text(true);
+    store.write_preferences(&written).expect("writes");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).expect("reopens");
+    assert!(reopened
+        .read_preferences()
+        .expect("reads")
+        .show_addon_text());
+}
+
+#[test]
 fn arm_misses_round_trip_replace_and_remove() {
     let (_directory, path) = store_on_disk();
     let store = SqliteStore::open(&path).expect("the store opens");

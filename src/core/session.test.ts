@@ -44,6 +44,7 @@ function nothing(revision: number, address: string | null = null): Snapshot {
       upNextPlayback: "direct",
       autoplay: true,
       armEnabled: true,
+      showAddonText: false,
     },
     addons: [],
     featuredCatalog: null,
