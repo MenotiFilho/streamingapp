@@ -360,6 +360,12 @@ Addon answers; the Featured ones join at the end without moving it. On a Continu
 watching title the meta line also says what the card does (*S2 E3 · 31 min left*)
 and **Watch now** resumes it. With no Featured catalog there is no hero.
 
+**The synopsis** *(#445)*: an empty description, or one that is only a rank
+(*#11*, *No. 11*), is no synopsis and is never drawn. When the Title the rotating
+hero is on has none, the client asks the Host for that Title, once per session,
+and draws its description; never for a row's card. It fades in where it sits, so
+nothing else moves. The phone's hero has no synopsis, so the Remote asks nothing.
+
 **Turning it**: with the mouse, a tick, a drag, or the 52px round **arrows** past
 each end of the ticks, which go round and are hidden in navigation modality. With
 the D-pad, Left on **Watch now** goes back and Right on **Details** goes on, the

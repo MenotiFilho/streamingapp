@@ -166,7 +166,10 @@ function renderHome({
   snapshot = BASE_SNAPSHOT,
   ask = firstPage,
   chosenDestination = true,
+  asked,
 }: {
+  /** The Session's own door, where a test reads what left through it. */
+  asked?: (action: Action) => Promise<ActionOutcome>;
   snapshot?: Snapshot | null;
   ask?: (action: Action) => Promise<ActionOutcome>;
   chosenDestination?: boolean;
@@ -179,7 +182,7 @@ function renderHome({
     null;
 
   const value: ShellContextValue = {
-    session: quietSession(),
+    session: quietSession(asked),
     snapshot,
     error: null,
     destination: "home",
@@ -524,6 +527,39 @@ describe("Marquee Home hero rotation and actions", () => {
       type: "resume",
       video: { type: "movie", id: "tt1" },
     });
+  });
+});
+
+describe("Marquee Home hero synopsis (#445)", () => {
+  const ranked = FIVE.map((item, index) => ({ ...item, description: `#${index + 1}` }));
+  const rankedRow = async () => answer([catalogRow(ranked)]);
+  const titlesAsked = (asked: { mock: { calls: [Action][] } }) =>
+    asked.mock.calls.map(([action]) => (action.type === "open_title" ? action.title.id : action.type));
+
+  it("asks for the Title in the hero only, once across a whole turn, and for none of the row's cards", async () => {
+    const asked = vi.fn(async (_action: Action): Promise<ActionOutcome> => ({ response: null, error: null }));
+    renderHome({ ask: rankedRow, asked });
+    await flush();
+    expect(titlesAsked(asked)).toEqual(["tt1"]);
+
+    const next = () => fireEvent.click(screen.getByRole("button", { name: "Next title" }));
+    next();
+    await flush();
+    expect(titlesAsked(asked)).toEqual(["tt1", "tt2"]);
+
+    for (let turn = 0; turn < 5; turn += 1) {
+      next();
+      await flush();
+    }
+    expect(titlesAsked(asked)).toEqual(["tt1", "tt2", "tt3", "tt4", "tt5"]);
+  });
+
+  it("asks nothing for a Title whose Catalog sends a synopsis", async () => {
+    const asked = vi.fn(async (_action: Action): Promise<ActionOutcome> => ({ response: null, error: null }));
+    renderHome({ asked });
+    await flush();
+    expect(activeSlide()).toBe("tt1");
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 

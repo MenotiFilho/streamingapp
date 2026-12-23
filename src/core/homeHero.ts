@@ -42,6 +42,20 @@ export function heroSlideTitle(slide: HeroSlideItem): { type: string; id: string
 }
 
 /**
+ * A description as a synopsis, or null where it says nothing: missing, blank, or
+ * only the item's rank, as some Catalogs send (#445).
+ */
+export function synopsisOf(description: string | null | undefined): string | null {
+  const rankOnly = /^\s*(?:(?:#|no\.?)\s*)?\d+\s*\.?\s*$/i;
+  return !description?.trim() || rankOnly.test(description) ? null : description;
+}
+
+/** The key a Title's asked-for synopsis is held under. */
+export function synopsisKey(title: { type: string; id: string }): string {
+  return `${title.type}:${title.id}`;
+}
+
+/**
  * What the window's hero turns through (#512): Continue watching first, which the
  * Host holds itself, so the hero is up before any Addon answers; then the
  * Featured catalog. An entry without a backdrop would be the black it replaces.
@@ -340,6 +354,8 @@ export function heroDisplayFor(params: {
   target: HeroFocusTarget | null;
   continueWatching: readonly ContinueEntry[];
   rows: readonly Row[];
+  /** The synopses the Host was asked for, by `synopsisKey`. */
+  found?: ReadonlyMap<string, string>;
 }): HeroDisplay | null {
   const { slide, target, continueWatching, rows } = params;
   const mode = params.mode === "following" && target !== null ? "following" : "rotating";
@@ -347,6 +363,10 @@ export function heroDisplayFor(params: {
   if (!shown) {
     return null;
   }
+
+  // What was asked for stays, so a row landing late does not rewrite the text.
+  const asked =
+    mode === "rotating" ? params.found?.get(synopsisKey(heroSlideTitle(shown))) : undefined;
 
   if (shown.kind === "continue") {
     const { entry } = shown;
@@ -369,7 +389,7 @@ export function heroDisplayFor(params: {
               genres: matched?.genres ?? [],
             }
           : undefined,
-      synopsis: matched?.description ?? null,
+      synopsis: asked ?? synopsisOf(matched?.description),
     };
   }
 
@@ -390,7 +410,7 @@ export function heroDisplayFor(params: {
       runtime: null,
       genres: meta.genres,
     },
-    synopsis: meta.description,
+    synopsis: asked ?? synopsisOf(meta.description),
   };
 }
 
