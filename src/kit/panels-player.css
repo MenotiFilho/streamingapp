@@ -468,6 +468,11 @@ button.mq-pp-stream:disabled {
   cursor: default;
 }
 
+/* The pressed row stays readable while the others dim. */
+button.mq-pp-stream[data-opening="true"]:disabled {
+  opacity: 1;
+}
+
 .mq-pp-stream-tier {
   position: absolute;
   top: calc(var(--mq-u) * 18);
@@ -541,6 +546,12 @@ button.mq-pp-stream:disabled {
   gap: calc(var(--mq-u) * 8);
   height: calc(var(--mq-u) * 28);
   overflow: hidden;
+}
+
+/* The Opening… badge leads, so long marks cannot clip it. */
+.mq-pp-stream[data-opening="true"] .mq-pp-stream-marks > .mq-badge {
+  flex: none;
+  order: -1;
 }
 
 /* Marks stop short of the PLAYING badge. */
