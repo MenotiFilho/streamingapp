@@ -129,6 +129,14 @@ export function followingRowsViewportHeight(params: {
   return Math.max(0, params.homeHeight - FOLLOWING_ROWS_TOP_U * params.unitPx);
 }
 
+/**
+ * How much of a Home row is drawn once it has risen `risen` past where rows
+ * rest: it is gone by the end of the `band` above (#492).
+ */
+export function rowOpacity(risen: number, band: number): number {
+  return band > 0 ? 1 - Math.max(0, Math.min(1, risen / band)) : 1;
+}
+
 /** Clamp the Home rows vertical scroll target to `[0, scrollHeight - viewportHeight]`. */
 export function clampRowsScrollTop(params: {
   focusedRowId: string | null;

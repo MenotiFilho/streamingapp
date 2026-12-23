@@ -26,6 +26,7 @@ import {
   navigationRowsShiftFromPage,
   navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
+  rowOpacity,
 } from "./frame";
 import { MarqueeFrame } from "./MarqueeFrame";
 import marqueeCss from "./marquee.css?raw";
@@ -150,6 +151,16 @@ describe("Marquee frame decisions (ADR-0032)", () => {
       chromeExit: "hero",
       rowEntry: "first",
     });
+  });
+
+  test("fades a Home row out as it rises past its rest, gone at the end of the band", () => {
+    expect(rowOpacity(-375, 128)).toBe(1);
+    expect(rowOpacity(0, 128)).toBe(1);
+    expect(rowOpacity(32, 128)).toBe(0.75);
+    expect(rowOpacity(128, 128)).toBe(0);
+    expect(rowOpacity(408, 128)).toBe(0);
+    // No band, no fade.
+    expect(rowOpacity(408, 0)).toBe(1);
   });
 
   test("clamps Home rows scroll against the settled 600u following viewport height", () => {
