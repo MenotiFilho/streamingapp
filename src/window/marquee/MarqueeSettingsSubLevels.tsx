@@ -33,6 +33,7 @@ import {
   PREFERENCE_SUB_LEVELS,
   activeFeaturedKey,
   clampPreviewScale,
+  previewCue,
   featuredCatalogAction,
   featuredCatalogChoices,
   type PreferenceSubLevelId,
@@ -189,7 +190,7 @@ function SubtitleAppearanceSubLevel() {
   const heldScale = snapshot?.preferences.subtitleScale ?? 1;
   const [error, setError] = useState<ActionError | null>(null);
   const otherColor = unknownColorLabel(heldColor);
-  const previewScale = clampPreviewScale(heldScale);
+  const cue = previewCue(clampPreviewScale(heldScale));
 
   const pickAppearance = async (action: Action) => {
     setError(null);
@@ -272,15 +273,16 @@ function SubtitleAppearanceSubLevel() {
         <Badge tone="neutral" className="mq-subtitle-preview-badge">
           PREVIEW
         </Badge>
-        <div className="mq-subtitle-preview-scrim" />
         <p
           className="mq-subtitle-preview-line"
           style={{
             color: heldColor,
-            fontSize: `calc(var(--mq-u) * ${Math.round(30 * previewScale)})`,
+            fontSize: `calc(var(--mq-u) * ${cue.fontSize})`,
+            // Painted under the fill, so only the half outside the glyph shows.
+            WebkitTextStroke: `calc(var(--mq-u) * ${cue.outline * 2}) #000000`,
           }}
         >
-          Ninguém aqui sabe quem você é lá fora.
+          Ninguém aqui sabe quem você é.
         </p>
       </div>
     </div>

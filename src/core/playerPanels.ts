@@ -30,6 +30,7 @@ import {
   trackLabel,
   trackMarks,
 } from "./controls";
+import { tagLanguage } from "./languages";
 import { episodeAirNote } from "./marqueeTitle";
 import { qualityBadge } from "./osd";
 import { formatTime } from "./playback";
@@ -375,31 +376,69 @@ export type MarqueeTrackOption = {
   action: Action;
 };
 
-/** Primary line for a `TrackOption` in Marquee's Audio & Subtitles panel. */
-export function marqueeTrackTitle(track: Track): string {
-  return track.title ?? track.language ?? `Track ${track.id}`;
+/** What a title may say about who a Track is for, where no flag does. */
+const HEARING_IMPAIRED = /\bsdh\b|\bcc\b|closed captions?|hearing[ -]impaired|hard of hearing|[[(]hi[\])]/i;
+const FORCED = /\bforced\b/i;
+/** Words a title can spend on saying what the first line already does. */
+const SAID_BY_MARKS = ["sdh", "cc", "hi", "hearing", "impaired", "forced", "subtitle", "subtitles"];
+
+function wordsOf(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 }
 
-/** Secondary line for a `TrackOption` in Marquee's Audio & Subtitles panel. */
-export function marqueeTrackDetail(track: Track): string | null {
-  const parts: Array<string | null> =
-    track.kind === "subtitle"
-      ? [
-          track.embedded ? "In the file" : null,
-          track.codec,
-          track.language && track.title ? track.language : null,
-          track.forced ? "forced" : null,
-          track.default ? "default" : null,
-        ]
-      : [
-          track.language && track.title ? track.language : null,
-          track.codec,
-          track.embedded ? null : "External",
-          track.forced ? "forced" : null,
-          track.default ? "default" : null,
-        ];
-  const joined = parts.filter((part): part is string => Boolean(part)).join(" · ");
-  return joined || null;
+/**
+ * A Track's two lines: its language and who it is for, then its own title
+ * where that says more. With no language the title leads.
+ */
+function trackName(track: Track): { title: string; detail: string | null } {
+  const own = track.title?.trim() || null;
+  const marks = [
+    track.hearingImpaired || (own !== null && HEARING_IMPAIRED.test(own))
+      ? "hearing impaired"
+      : null,
+    track.forced || (own !== null && FORCED.test(own)) ? "forced" : null,
+  ].filter((mark): mark is string => mark !== null);
+  const language = tagLanguage(track.language);
+  if (language === null) {
+    return { title: [own ?? `Track ${track.id}`, ...marks].join(" · "), detail: null };
+  }
+  const title = [language.name, ...marks].join(" · ");
+  const said = new Set([title, ...language.also, ...SAID_BY_MARKS].flatMap(wordsOf));
+  const repeats = own === null || wordsOf(own).every((word) => said.has(word));
+  return { title, detail: repeats ? null : own };
+}
+
+/**
+ * The names of Tracks of one kind. Two that would read the same also say where
+ * they came from and their format, and their number where that is not enough.
+ */
+function trackNames(tracks: Track[]): Array<{ title: string; detail: string | null }> {
+  const lines = (name: { title: string; detail: string | null }) => `${name.title}\n${name.detail}`;
+  const apart = (
+    names: Array<{ title: string; detail: string | null }>,
+    more: (track: Track) => string[],
+  ) => {
+    const seen = new Map<string, number>();
+    for (const name of names) {
+      seen.set(lines(name), (seen.get(lines(name)) ?? 0) + 1);
+    }
+    return names.map((name, at) =>
+      seen.get(lines(name))! > 1
+        ? { ...name, detail: [name.detail, ...more(tracks[at]!)].filter(Boolean).join(" · ") }
+        : name,
+    );
+  };
+  const sourced = apart(tracks.map(trackName), (track) =>
+    [track.embedded ? "In the file" : "External", track.codec].filter(
+      (part): part is string => Boolean(part),
+    ),
+  );
+  return apart(sourced, (track) => [`Track ${track.id}`]);
 }
 
 /** Subtitle tracks (with `Off` first, embedded before external) for Marquee. */
@@ -408,6 +447,7 @@ export function marqueeSubtitleOptions(playback: PlaybackSnapshot): {
   emptyNote: string | null;
 } {
   const ordered = orderedTracks(playback.tracks, "subtitle");
+  const names = trackNames(ordered);
   const options: MarqueeTrackOption[] = [
     {
       key: "subtitles-off",
@@ -416,10 +456,9 @@ export function marqueeSubtitleOptions(playback: PlaybackSnapshot): {
       selected: !subtitlesOn(playback.tracks),
       action: { type: "set_subtitle_track", track: null },
     },
-    ...ordered.map((track) => ({
+    ...ordered.map((track, at) => ({
       key: `track-subtitle-${track.id}`,
-      title: marqueeTrackTitle(track),
-      detail: marqueeTrackDetail(track),
+      ...names[at]!,
       selected: track.selected,
       action: { type: "set_subtitle_track" as const, track: track.id },
     })),
@@ -436,11 +475,11 @@ export function marqueeAudioOptions(playback: PlaybackSnapshot): {
   emptyNote: string | null;
 } {
   const ordered = orderedTracks(playback.tracks, "audio");
+  const names = trackNames(ordered);
   return {
-    options: ordered.map((track) => ({
+    options: ordered.map((track, at) => ({
       key: `track-audio-${track.id}`,
-      title: marqueeTrackTitle(track),
-      detail: marqueeTrackDetail(track),
+      ...names[at]!,
       selected: track.selected,
       action: { type: "set_audio_track" as const, track: track.id },
     })),

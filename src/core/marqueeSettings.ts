@@ -324,3 +324,26 @@ export function clampPreviewScale(scale: number): number {
   }
   return Math.min(SUBTITLE_SCALE_MAX, Math.max(SUBTITLE_SCALE_MIN, scale));
 }
+
+/**
+ * What mpv draws a plain-text subtitle with where the Host says nothing but
+ * colour and scale (mpv 0.42, `sub/osd.c`, `sub_style_conf`): `sans-serif` at
+ * 38, not bold, a black outline of 1.65 and no shadow, all in units of a window
+ * 720 high. A styled (ASS) Track keeps its own.
+ */
+const MPV_SUB_SIZE = 38;
+const MPV_SUB_OUTLINE = 1.65;
+/**
+ * libass takes the size as the font's cell height, not its em. This is Arial's
+ * ratio, which is what `sans-serif` is on Windows.
+ */
+const EM_PER_CELL = 2048 / (1854 + 434);
+
+/** The preview line's measures, in reference-frame units on a 1080 window. */
+export function previewCue(scale: number): { fontSize: number; outline: number } {
+  const perUnit = (1080 / 720) * scale;
+  return {
+    fontSize: Math.round(MPV_SUB_SIZE * EM_PER_CELL * perUnit),
+    outline: Math.round(MPV_SUB_OUTLINE * perUnit * 100) / 100,
+  };
+}

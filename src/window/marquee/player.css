@@ -354,6 +354,26 @@ html[data-input="pointer"]
   gap: calc(var(--mq-u) * 8);
 }
 
+/* The Tracks scroll and Sync and Size stay under them (#442). */
+.mq-pp-column-body:has(> .mq-panel-col-region--subtitles) {
+  overflow: hidden;
+}
+
+.mq-pp-column-body > .mq-panel-col-region--subtitles {
+  flex: 1;
+  min-height: 0;
+}
+
+.mq-panel-list-region--scrolls {
+  min-height: calc(var(--mq-u) * 64);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.mq-panel-list-region--scrolls > * {
+  flex: none;
+}
+
 .mq-panel-subhead {
   margin: calc(var(--mq-u) * 16) 0 calc(var(--mq-u) * 6);
   padding-left: calc(var(--mq-u) * 12);
