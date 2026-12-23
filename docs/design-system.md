@@ -414,7 +414,8 @@ reveal and the Tab key work as they always did.
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,
   details and full screen. The open menu's button is white. A film has no next
-  episode control; an episode keeps it. Down from the controls stays put.
+  episode control; an episode keeps it. Down from the controls stays put, and Up
+  or Down from the picture enters them.
 - **Names and hover**: every icon-only control of the player, the top bar's
   included, shows its accessible name in a small chip (ink at 80%) while it has
   focus or is under the pointer: above the controls, below the top bar, and never

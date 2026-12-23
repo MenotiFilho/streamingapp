@@ -464,7 +464,7 @@ describe("Marquee OSD decisions", () => {
     expect(nextPlayerStop("top", "down", live)).toBe("seek");
     expect(nextPlayerStop("seek", "down", live)).toBe("strip");
     expect(nextPlayerStop("strip", "down", live)).toBeNull();
-    expect(nextPlayerStop("picture", "down", live)).toBeNull();
+    expect(nextPlayerStop("picture", "down", live)).toBe("strip");
 
     const opening = { canSeek: false };
     expect(nextPlayerStop("strip", "up", opening)).toBe("top");

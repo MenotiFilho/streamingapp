@@ -386,6 +386,8 @@ export type MarqueePlayerStop = "top" | "seek" | "strip" | "picture";
  * Next vertical stop in Marquee's player ladder, skipping `seek` when the
  * timeline cannot be scrubbed. The controls are the last row: Down from them is
  * a wall, because the picture draws no focus and a move there would lose it.
+ * From the picture, where focus rests while the OSD is hidden, both directions
+ * enter the controls.
  */
 export function nextPlayerStop(
   current: MarqueePlayerStop,
@@ -408,9 +410,9 @@ export function nextPlayerStop(
     case "top":
       return options.canSeek ? "seek" : "strip";
     case "seek":
+    case "picture":
       return "strip";
     case "strip":
-    case "picture":
       return null;
   }
 }
