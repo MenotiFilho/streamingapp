@@ -1,5 +1,6 @@
 import { actionKey, repeats } from "./actionKey";
 import { withoutToken, type ActionOutcome } from "./answers";
+import { BestMatchStore } from "./bestMatchStore";
 import { CatalogSearchStore } from "./catalogSearch";
 import { asActionError, type ActionError } from "./errors";
 import { FeedStore } from "./feedStore";
@@ -110,6 +111,8 @@ export class Session {
   readonly searchCatalogs: CatalogSearchStore;
   /** How many cards each Search row draws, kept for Back. */
   readonly searchShown: ShownStore;
+  /** Each query's *Best match* cards, kept for Back. */
+  readonly searchBest = new BestMatchStore();
 
   constructor(
     private readonly link: HostLink,
@@ -139,6 +142,7 @@ export class Session {
       }
       this.searched.delete(old);
       this.searchCatalogs.forget(old);
+      this.searchBest.forget(old);
       for (const { kind } of SEARCH_KINDS) {
         this.feeds.forget(searchFeedKey(old, kind));
       }

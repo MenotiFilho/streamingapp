@@ -419,6 +419,14 @@ to three genres separated by dots.
   after the last keystroke, and at once on Enter, which also asks again whatever
   failed. A lone Latin letter or digit waits for Enter, and an emptied field
   returns to the opening state. Rows arrive without taking focus from the field.
+- **Search results** (#449, both clients): every card has the Title's name, on
+  one line, and its year under it, in the rows and in their grids. The first row
+  is **Best match**: up to ten Titles whose name matches the query (exact, then
+  start, then whole word, then part; then each source's own order; films before
+  series), each Title once, and it opens an Addon's copy before TMDB's. It waits
+  for every answer, or 1.5 s after the first. From then on its cards do not move
+  and later answers only add at the end. With no match by name there is no row.
+  In the window, Down from the field lands on its first card.
 - **Size stepper**: minus, a track with a lavender level and a knob, plus, and the
   value. It runs from 25% to 300% in 5% steps.
 - **Sync control**: −0.1 s, the value, +0.1 s and Reset.

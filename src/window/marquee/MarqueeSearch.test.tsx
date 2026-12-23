@@ -9,7 +9,9 @@ import { HomeStore } from "../../core/homeStore";
 import { Session } from "../../core/session";
 import type { Action, AddonManifest, CatalogRow, MetaPreview, Snapshot } from "../../core/wire";
 import { ScreenCovered, ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
+import { decideMove } from "../focus";
 import { readLevel } from "../layout";
+import { MARQUEE_RULES } from "./frame";
 import { PreviewDataProvider } from "../rehearsal/previewData";
 import { MarqueeDestinationScreen } from "./MarqueeScreens";
 import { MarqueeSearch } from "./MarqueeSearch";
@@ -608,3 +610,105 @@ function search(query: string) {
   fireEvent.change(screen.getByLabelText("Search for a Title"), { target: { value: query } });
   fireEvent.submit(screen.getByRole("search", { name: "Search" }));
 }
+
+describe("Marquee Search's Best match row", () => {
+  const catalogs = (...rows: CatalogRow[]): ActionOutcome => ({
+    response: { snapshots: [], answer: { catalogs: rows } },
+    error: null,
+  });
+  const feed = (kind: string, metas: MetaPreview[]): ActionOutcome => ({
+    response: {
+      snapshots: [],
+      answer: { search: { type: kind, sent: metas.length, metas, failure: null } },
+    },
+    error: null,
+  });
+  const bestCards = () =>
+    within(screen.getByTestId("search-row-best-match"))
+      .getAllByRole("button")
+      .map((card) => card.dataset.testid);
+
+  it("shows one card per Title after a wait, and only appends when a slow answer lands", async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (outcome: ActionOutcome) => void = () => undefined;
+      const slow = new Promise<ActionOutcome>((resolve) => {
+        release = resolve;
+      });
+      const { take } = renderSearch({
+        ask: async (action) => {
+          if (action.type === "search_catalogs") {
+            return slow;
+          }
+          if (action.type !== "search") {
+            return { response: null, error: null };
+          }
+          return feed(
+            action.kind,
+            action.kind === "movie" ? [meta("tmdb:1", "Dune Part Two")] : [],
+          );
+        },
+      });
+      search("dune");
+
+      await act(() => vi.advanceTimersByTimeAsync(1400));
+      expect(screen.queryByTestId("search-row-best-match")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(bestCards()).toEqual(["best-match-card-movie:tmdb:1"]);
+
+      release(
+        catalogs({
+          ...MOVIE_CATALOG_ROW,
+          metas: [meta("tt1", "Dune"), meta("tt2", "Dune Part Two")],
+        }),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+
+      // The exact name is better, and still goes after what was already there.
+      expect(bestCards()).toEqual([
+        "best-match-card-movie:tmdb:1",
+        "best-match-card-movie:tt1",
+      ]);
+
+      fireEvent.click(screen.getByTestId("best-match-card-movie:tmdb:1"));
+      expect(take).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "open_title", addon: "cinemeta" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is where Down from the field lands, on its first card", async () => {
+    const { container } = renderSearch();
+    search("hunger games");
+    await screen.findByTestId("search-row-best-match");
+
+    const root = container.firstElementChild as HTMLElement;
+    const order = Array.from(root.querySelectorAll("[data-region], [data-focusable]"));
+    const measure = (element: Element) => ({
+      x: 0,
+      // The field and its clear button share a line; the rows follow in order.
+      y: element.closest('[role="search"]') ? 0 : order.indexOf(element) * 100,
+      w: 100,
+      h: 50,
+    });
+    const { layout, elements } = readLevel(root, {}, measure);
+    const [fieldRegion, field] = Object.entries(elements).find(
+      ([, items]) => items[0] === screen.getByLabelText("Search for a Title"),
+    ) ?? ["", []];
+    expect(field.length).toBeGreaterThan(0);
+
+    const moved = decideMove(layout, { regionId: fieldRegion, index: 0 }, "down", MARQUEE_RULES);
+    expect(moved.kind === "blocked" ? null : elements[moved.regionId]?.[moved.index])
+      .toBe(screen.getByTestId("best-match-card-movie:tt1392170"));
+  });
+
+  it("draws no row when nothing matches by name", async () => {
+    renderSearch();
+    search("arrakis");
+
+    await screen.findByTestId("search-card-series-tmdb:1396");
+    expect(screen.queryByTestId("search-row-best-match")).toBeNull();
+  });
+});

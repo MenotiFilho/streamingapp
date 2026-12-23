@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useSyncExternalStore, type Ref } from "react"
 
 import { cardKey } from "../core/cardMenu";
 import { explain } from "../core/errors";
+import { yearOf } from "../core/homeProgramme";
 import { wideCardNote } from "../core/homeHero";
 import { cardName, progressOf } from "../core/library";
 import { continueArt } from "../core/home";
@@ -117,6 +118,9 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
                 key={meta.id}
                 name={meta.name}
                 poster={meta.poster}
+                caption={
+                  source.kind.startsWith("search-") ? { year: yearOf(meta) } : undefined
+                }
                 testId={`row-grid-card-${meta.id}`}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 gridCard

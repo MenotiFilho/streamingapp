@@ -743,6 +743,11 @@ body,
   flex: none;
 }
 
+.mq-remote-poster-slot .mq-ph-caption {
+  width: 100%;
+  margin-top: 6px;
+}
+
 .mq-remote-grid .mq-remote-poster-slot {
   width: 100%;
 }
