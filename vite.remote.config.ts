@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import { ACTION_VERSION } from "./src/core/wire";
-import { REMOTE_ACTIONS } from "./src/remote/actions";
+import { REMOTE_ACTIONS, REMOTE_QUESTIONS } from "./src/remote/actions";
 
 /**
  * The Remote's build (ADR-0035 §3).
@@ -22,10 +22,12 @@ import { REMOTE_ACTIONS } from "./src/remote/actions";
 /**
  * The build's own metadata, written beside the bundle.
  *
- * It carries the wire version and the Action spellings, and it is deterministic:
+ * It carries the wire version, the Action spellings and which of them are
+ * questions, and it is deterministic:
  * no timestamp, no SHA, no absolute path, no locale. `host-wire`'s test reads it
  * out of the embedded artifact and holds it to `Action::SPELLINGS` and
- * `ACTION_VERSION`, so a capability added on one side cannot pass (ADR-0035 §3).
+ * `ACTION_VERSION`, so a capability added on one side cannot pass (ADR-0035 §3);
+ * `host-core`'s holds the questions to `Action::is_question`.
  */
 function buildInfo(): Plugin {
   return {
@@ -35,7 +37,7 @@ function buildInfo(): Plugin {
         type: "asset",
         fileName: "build-info.json",
         source: `${JSON.stringify(
-          { wireVersion: ACTION_VERSION, actions: REMOTE_ACTIONS },
+          { wireVersion: ACTION_VERSION, actions: REMOTE_ACTIONS, questions: REMOTE_QUESTIONS },
           null,
           2,
         )}\n`,

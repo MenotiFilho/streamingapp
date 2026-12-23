@@ -5,7 +5,9 @@ import { languagesAction, type LanguageKind } from "../languageList";
 import type { Action, Snapshot } from "../wire";
 
 /** How a client asks the Host: the Session's own `ask`, or the window's. */
-export type Ask = (action: Action) => Promise<{ error?: ActionError | null }>;
+export type Ask = (
+  action: Action,
+) => Promise<{ error?: ActionError | null; interrupted?: true }>;
 
 /**
  * One language list as a screen edits it: the list the Host published, and
@@ -46,6 +48,9 @@ export function useLanguageList(kind: LanguageKind, snapshot: Snapshot | null, a
     const outcome = await ask(languagesAction(kind, next));
     if (outcome.error) {
       setError(outcome.error);
+    }
+    // Interrupted, the Host's list stands until a Snapshot says otherwise.
+    if (outcome.error || outcome.interrupted) {
       held.current = heldPublished.current;
       setList(heldPublished.current);
     }

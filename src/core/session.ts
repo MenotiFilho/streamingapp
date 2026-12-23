@@ -323,7 +323,10 @@ export class Session {
     try {
       return { response: withoutToken(await this.link.dispatch(action)), error: null };
     } catch (caught) {
-      return { response: null, error: asActionError(caught) };
+      const error = asActionError(caught);
+      return error.kind === "interrupted"
+        ? { response: null, error: null, interrupted: true }
+        : { response: null, error };
     }
   }
 

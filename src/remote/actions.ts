@@ -83,3 +83,21 @@ export type UnnamedActions = Exclude<Action["type"], (typeof REMOTE_ACTIONS)[num
  * is the Action surface, and a missing spelling is a type error at this line.
  */
 export const REMOTE_ACTIONS_ARE_COMPLETE: UnnamedActions extends never ? true : never = true;
+
+/**
+ * The Actions that ask the Host something rather than change it. The link reads
+ * it when a connection drops on a command (#464). It is the Host's answer, not
+ * this client's: the build writes it into `build-info.json`, where `host-core`
+ * holds it to `Action::is_question`.
+ */
+export const REMOTE_QUESTIONS: readonly Action["type"][] = [
+  "browse_catalog",
+  "search_catalogs",
+  "discover",
+  "search",
+  "open_title",
+  "open_discovered_title",
+  "find_streams",
+  "preview",
+  "library",
+] satisfies (typeof REMOTE_ACTIONS)[number][];

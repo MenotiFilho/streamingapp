@@ -123,4 +123,9 @@ export function answeredLibrary(response: Response | null): Library | null {
 export type ActionOutcome = {
   response: Response | null;
   error: ActionError | null;
+  /**
+   * The connection dropped before a Change was answered: neither done nor
+   * refused, and the next Snapshot says which. Nothing is to be shown.
+   */
+  interrupted?: true;
 };

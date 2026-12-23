@@ -23,9 +23,10 @@ export type LinkState =
  * Actions, renders the Snapshots it is sent, and is told where the connection
  * stands. It decides none of the Host's state (ADR-0002).
  *
- * `dispatch` always rejects with an `ActionError` — a refusal the Host sent, or
- * `unreachable` where the Host was never reached — so a caller has one kind of
- * failure to explain. `snapshot()` resolves the state a client that has just
+ * `dispatch` always rejects with an `ActionError` — a refusal the Host sent,
+ * `unreachable` where the Host was never reached, or `interrupted` where the
+ * connection dropped on a Change the Host may have applied — so a caller has one
+ * kind of failure to read. `snapshot()` resolves the state a client that has just
  * arrived is owed: once per `ready`, and never for a link that has not paired.
  *
  * `onSnapshot`, `onRevision` and `onState` all return a synchronous unsubscribe,
