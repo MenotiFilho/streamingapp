@@ -32,8 +32,8 @@ pub fn host_name(label: &str) -> String {
 }
 
 /// The record a Host advertises: the service type, the instance and host name,
-/// the address it answers on (or several, separated by commas), and the protocol version a browser reads before it
-/// connects.
+/// the address it answers on (or several, separated by commas), and the protocol
+/// version a browser reads before it connects.
 ///
 /// Pure, and separate from [`Mdns`] so that what the Host will announce is
 /// something a test can hold — a multicast test would be a network test, which
