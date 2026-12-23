@@ -614,6 +614,28 @@ button.mq-pp-stream[data-opening="true"]:disabled {
   -webkit-line-clamp: 5;
 }
 
+/* Audio and size stay whole; the languages after them are what is cut (#501). */
+.mq-pp-stream-details .mq-stream-facts {
+  flex: none;
+}
+
+.mq-pp-stream-details .mq-stream-languages {
+  min-width: 0;
+  margin-left: calc(var(--mq-u) * 14);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mq-pp-stream-details .mq-stream-language + .mq-stream-language {
+  margin-left: calc(var(--mq-u) * 14);
+}
+
+.mq-pp-stream-details .mq-stream-language .mq-icon {
+  display: inline-block;
+  margin-right: calc(var(--mq-u) * 6);
+  vertical-align: middle;
+}
+
 .mq-pp-stream-details .mq-icon {
   color: var(--mq-white);
   opacity: 0.6;

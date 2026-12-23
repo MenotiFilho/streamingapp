@@ -185,6 +185,26 @@ describe("standard rows", () => {
     expect(host.asked("play_stream")).toHaveLength(0);
   });
 
+  test("names a row's languages in full, the person's own first", async () => {
+    const { host } = await mountAnswered([
+      group("torrentio", [{ ...READABLE, description: "💬 EN, FR, DE, PT-BR" }]),
+    ]);
+
+    await act(async () => {
+      host.publish({
+        ...SNAPSHOT,
+        revision: 2,
+        preferences: { ...SNAPSHOT.preferences, subtitleLanguages: ["pt-BR"] },
+      });
+      await Promise.resolve();
+    });
+
+    const row = screen.getByRole("button", {
+      name: /Subtitles Portuguese \(Brazil\), English, French, German, Torrentio/,
+    });
+    expect(row).toHaveTextContent("PT-BR EN FR +1");
+  });
+
   test("draws the Addon's own words where the Host says to", async () => {
     const { host } = await mountAnswered([group("torrentio", [READABLE])]);
 

@@ -449,7 +449,11 @@ function StreamsSheet({
                 <GroupLabel>{name}</GroupLabel>
                 {group.streams.map((stream, index) => {
                   const row = streamRowView(stream);
-                  const facts = streamFactsRow(stream, { ownText, addon: name });
+                  const facts = streamFactsRow(stream, {
+                    ownText,
+                    addon: name,
+                    preferred: state.snapshot?.preferences,
+                  });
                   return (
                     <PhoneStreamRow
                       key={index}

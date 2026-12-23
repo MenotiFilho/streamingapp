@@ -335,7 +335,11 @@ export function MarqueeStreamsScreen({
                       >
                         <StreamRow
                           name={view.name}
-                          facts={streamFactsRow(stream, { ownText, addon: addonName })}
+                          facts={streamFactsRow(stream, {
+                            ownText,
+                            addon: addonName,
+                            preferred: snapshot?.preferences,
+                          })}
                           fullText={ownText ? undefined : streamFullText(stream)}
                           tier={view.tier}
                           peers={view.peers}

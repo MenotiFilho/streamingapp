@@ -238,7 +238,11 @@ export function StreamsScreen({
                         const details =
                           [view.peers, view.size, view.source].filter(Boolean).join(" · ") ||
                           null;
-                        const facts = streamFactsRow(stream, { ownText, addon: addonName });
+                        const facts = streamFactsRow(stream, {
+                          ownText,
+                          addon: addonName,
+                          preferred: state.snapshot?.preferences,
+                        });
                         const tier = facts ? facts.tier : view.tier;
                         const tierKind: "4k" | "hd" = tier?.toUpperCase() === "4K" ? "4k" : "hd";
                         // A standard row says no resolution it did not read.
