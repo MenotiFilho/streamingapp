@@ -4,7 +4,16 @@
  * window draws them; nothing here knows about a page or a pad.
  */
 
+import { isNavigationKey, type Intent } from "./input";
+
 export type KeyboardPage = "letters" | "signs" | "accents";
+
+/** Capitals for the next letter only, or until it is pressed again. */
+export type Shift = "off" | "once" | "locked";
+
+export function nextShift(shift: Shift): Shift {
+  return shift === "off" ? "once" : shift === "once" ? "locked" : "off";
+}
 
 export type KeyPress =
   | { kind: "type"; text: string }
@@ -24,9 +33,11 @@ export type Key = {
   /** In key units; a full row is `ROW_UNITS`. */
   width: number;
   press: KeyPress;
+  /** The pad's button that presses it from anywhere. */
+  button?: string;
 };
 
-export const ROW_UNITS = 10;
+export const ROW_UNITS = 11.5;
 
 /** Where the cursor is when the keyboard opens: the middle of the letters. */
 export const FIRST_KEY = "g";
@@ -79,9 +90,31 @@ function characters(chars: string, shift: boolean, width = 1): Key[] {
   });
 }
 
-function command(id: string, name: string, press: KeyPress, width: number, label = name): Key {
-  return { id, name, label, width, press };
+function command(
+  id: string,
+  name: string,
+  press: KeyPress,
+  width: number,
+  button?: string,
+  label = name,
+): Key {
+  return { id, name, label, width, press, button };
 }
+
+/**
+ * The pad's own buttons while the keyboard is open, where a console has them:
+ * the face buttons erase and space, Start submits, the bumpers move the caret
+ * and the triggers are shift and the next page.
+ */
+const PAD_BUTTON_OF: Partial<Record<Intent, string>> = {
+  volume_down: "X",
+  volume_up: "Y",
+  menu: "Start",
+  caret_left: "LB",
+  caret_right: "RB",
+  previous_chapter: "LT",
+  next_chapter: "RT",
+};
 
 const PAGE_NAMES: Record<KeyboardPage, string> = {
   letters: "Letters",
@@ -91,50 +124,102 @@ const PAGE_NAMES: Record<KeyboardPage, string> = {
 
 /** The other two pages, each keeping its own place, so the way back is where it was left. */
 const PAGE_KEYS: Record<KeyboardPage, [KeyboardPage, KeyboardPage]> = {
-  letters: ["signs", "accents"],
-  signs: ["letters", "accents"],
-  accents: ["signs", "letters"],
+  letters: ["accents", "signs"],
+  signs: ["accents", "letters"],
+  accents: ["letters", "signs"],
 };
 
-function bottomRow(page: KeyboardPage): Key[] {
+/** Where the right trigger goes from each page: round all three. */
+const NEXT_PAGE: Record<KeyboardPage, KeyboardPage> = {
+  letters: "signs",
+  signs: "accents",
+  accents: "letters",
+};
+
+const BOTTOM_ROW: Key[] = [
+  command("caret-left", "Move left", { kind: "left" }, 1.5, "LB"),
+  command("caret-right", "Move right", { kind: "right" }, 1.5, "RB"),
+  command("space", "Space", { kind: "type", text: " " }, 6, "Y"),
+  command("submit", "Submit", { kind: "submit" }, 2.5, "Start"),
+];
+
+export function keyboardRows(page: KeyboardPage, shift: Shift): Key[][] {
+  const capitals = shift !== "off";
   const [first, second] = PAGE_KEYS[page];
   const to = (id: string, target: KeyboardPage) =>
-    command(id, PAGE_NAMES[target], { kind: "page", page: target }, 1.5);
-  return [
-    to("page-a", first),
-    to("page-b", second),
-    command("caret-left", "Move left", { kind: "left" }, 1, ""),
-    command("space", "Space", { kind: "type", text: " " }, 2),
-    command("caret-right", "Move right", { kind: "right" }, 1, ""),
-    command("delete", "Delete", { kind: "delete" }, 1.5),
-    command("submit", "Submit", { kind: "submit" }, 1.5),
-  ];
-}
-
-export function keyboardRows(page: KeyboardPage, shift: boolean): Key[][] {
-  const shiftKey = command("shift", "Shift", { kind: "shift" }, 1);
-  const digits = characters("1234567890", false);
-  const rows: Record<KeyboardPage, () => Key[][]> = {
+    command(
+      id,
+      PAGE_NAMES[target],
+      { kind: "page", page: target },
+      1.5,
+      target === NEXT_PAGE[page] ? "RT" : undefined,
+    );
+  const shiftKey = command(
+    "shift",
+    shift === "locked" ? "Caps lock" : "Shift",
+    { kind: "shift" },
+    1.5,
+    "LT",
+    shift === "locked" ? "Caps" : "Shift",
+  );
+  const rows: Record<KeyboardPage, () => [Key[], Key[], Key[]]> = {
     letters: () => [
-      digits,
-      characters("qwertyuiop", shift),
-      characters("asdfghjklç", shift),
-      [shiftKey, ...characters("zxcvbnm.@", shift)],
+      characters("qwertyuiop", capitals),
+      characters("asdfghjklç", capitals),
+      [shiftKey, ...characters("zxcvbnm.@-", capitals)],
     ],
     signs: () => [
-      digits,
       characters(":/.-_?=&%@", false),
       characters("#+~!,;'\"*$", false),
       characters("()[]{}<>\\|^`", false, ROW_UNITS / 12),
     ],
     accents: () => [
-      digits,
-      characters("áàâãéêíóôõ", shift),
-      characters("úüç", shift),
-      [shiftKey, ...characters(".,-@", false)],
+      characters("áàâãêéíóôõ", capitals),
+      characters("úüçñ.,-@/:", capitals),
+      [shiftKey, ...characters("_?!&'\"()+=", false)],
     ],
   };
-  return [...rows[page](), bottomRow(page)];
+  const [upper, middle, lower] = rows[page]();
+  return [
+    [...characters("1234567890", false), command("delete", "Backspace", { kind: "delete" }, 1.5, "X")],
+    [...upper, to("page-a", first)],
+    [...middle, to("page-b", second)],
+    lower,
+    BOTTOM_ROW,
+  ];
+}
+
+/** The key a pad's button presses without walking to it. */
+export function padKey(rows: readonly (readonly Key[])[], intent: Intent): Key | undefined {
+  const button = PAD_BUTTON_OF[intent];
+  return button ? rows.flat().find((key) => key.button === button) : undefined;
+}
+
+/** Whether holding a pad's button goes on pressing its key. */
+export function padRepeats(intent: Intent, cursor: string): boolean {
+  return intent === "activate"
+    ? cursor === "delete"
+    : ["up", "down", "left", "right", "volume_down", "caret_left", "caret_right"].includes(intent);
+}
+
+/**
+ * Whether the keys may be coming from a TV remote, which is a keyboard with
+ * arrows, OK and Back alone. An arrow that moves the focus says so; anything a
+ * remote does not have says a real keyboard is in hand.
+ */
+export function fromRemote(before: boolean, key: string, typing: boolean): boolean {
+  if (key === "Tab" || key === "Delete" || Array.from(key).length === 1) {
+    return false;
+  }
+  if (key === "Backspace" && typing) {
+    return false;
+  }
+  return before || isNavigationKey(key, typing);
+}
+
+/** OK, as a remote may name it. */
+export function isConfirm(key: string): boolean {
+  return key === "Enter" || key === "Accept" || key === "Select";
 }
 
 /** The key's middle, in units from the left of a centred row. */
@@ -149,7 +234,7 @@ function middles(row: readonly Key[]): number[] {
 
 /**
  * The key a direction leads to. A row's ends and the first and last rows are
- * walls; up and down take the nearest key of the next row.
+ * walls; up and down take the key of the next row that is under this one.
  */
 export function stepKey(
   rows: readonly (readonly Key[])[],
@@ -169,9 +254,30 @@ export function stepKey(
   if (!next) {
     return id;
   }
-  const from = middles(row)[x]!;
-  const distance = middles(next).map((middle) => Math.abs(middle - from));
-  return next[distance.indexOf(Math.min(...distance))]!.id;
+  return nearest(next, middles(row)[x]!);
+}
+
+/** The key of a row under a point: the one that spans it, else the closest. */
+function nearest(row: readonly Key[], at: number): string {
+  const middle = middles(row);
+  const distance = row.map((key, index) => {
+    const away = Math.abs(middle[index]! - at);
+    return away < key.width / 2 ? 0 : away;
+  });
+  return row[distance.indexOf(Math.min(...distance))]!.id;
+}
+
+/** Where the cursor stands once the page under it changed. */
+export function samePlace(
+  rows: readonly (readonly Key[])[],
+  id: string,
+  next: readonly (readonly Key[])[],
+): string {
+  const y = rows.findIndex((row) => row.some((key) => key.id === id));
+  const row = rows[y];
+  return row && next[y]
+    ? nearest(next[y], middles(row)[row.findIndex((key) => key.id === id)]!)
+    : FIRST_KEY;
 }
 
 /** A field's text and its selection; a caret is a selection of nothing. */

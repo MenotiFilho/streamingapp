@@ -4,16 +4,21 @@ import {
   caretScroll,
   editField,
   FIRST_KEY,
+  fromRemote,
   keyboardLift,
   keyboardRows,
+  nextShift,
+  padKey,
+  samePlace,
   stepKey,
   type Key,
   type KeyboardPage,
+  type Shift,
 } from "./onScreenKeyboard";
 
 const PAGES: KeyboardPage[] = ["letters", "signs", "accents"];
-const keys = (page: KeyboardPage, shift = false) => keyboardRows(page, shift).flat();
-const typed = (page: KeyboardPage, shift = false) =>
+const keys = (page: KeyboardPage, shift: Shift = "off") => keyboardRows(page, shift).flat();
+const typed = (page: KeyboardPage, shift: Shift = "off") =>
   keys(page, shift).flatMap((key) => (key.press.kind === "type" ? [key.press.text] : []));
 
 describe("the on-screen keyboard's keys", () => {
@@ -31,9 +36,9 @@ describe("the on-screen keyboard's keys", () => {
   });
 
   test("shift gives the capitals, accented ones too, under the same key ids", () => {
-    expect(typed("letters", true)).toEqual(expect.arrayContaining(["G", "Ç"]));
-    expect(typed("accents", true)).toContain("Ã");
-    expect(keys("letters", true).map((key) => key.id)).toEqual(
+    expect(typed("letters", "once")).toEqual(expect.arrayContaining(["G", "Ç"]));
+    expect(typed("accents", "locked")).toContain("Ã");
+    expect(keys("letters", "once").map((key) => key.id)).toEqual(
       keys("letters").map((key) => key.id),
     );
   });
@@ -53,7 +58,7 @@ describe("the on-screen keyboard's keys", () => {
 });
 
 describe("walking the keyboard", () => {
-  const rows = keyboardRows("letters", false);
+  const rows = keyboardRows("letters", "off");
 
   test("opens on a letter in the middle", () => {
     expect(["g", "h"]).toContain(FIRST_KEY);
@@ -63,7 +68,7 @@ describe("walking the keyboard", () => {
     expect(stepKey(rows, "g", "right")).toBe("h");
     expect(stepKey(rows, "g", "left")).toBe("f");
     expect(stepKey(rows, "q", "left")).toBe("q");
-    expect(stepKey(rows, "p", "right")).toBe("p");
+    expect(stepKey(rows, "delete", "right")).toBe("delete");
   });
 
   test("up and down take the key nearest above or below, and stay on the first and last rows", () => {
@@ -80,7 +85,7 @@ describe("walking the keyboard", () => {
 
   test("every key of every page is reachable from the key it opens on", () => {
     for (const page of PAGES) {
-      const layout = keyboardRows(page, false);
+      const layout = keyboardRows(page, "off");
       // A page opens on the page key that chose it, or on the first key.
       for (const start of ["page-a", "page-b"]) {
         const seen = new Set([start]);
@@ -98,6 +103,81 @@ describe("walking the keyboard", () => {
         expect([...seen].sort()).toEqual(layout.flat().map((key: Key) => key.id).sort());
       }
     }
+  });
+});
+
+describe("the pad's buttons while the keyboard is open", () => {
+  const pressed = (page: KeyboardPage, intent: Parameters<typeof padKey>[1]) =>
+    padKey(keyboardRows(page, "off"), intent)?.press;
+
+  test("X erases, Y is a space, Start submits and the bumpers move the caret, on every page", () => {
+    for (const page of PAGES) {
+      expect(pressed(page, "volume_down")).toEqual({ kind: "delete" });
+      expect(pressed(page, "volume_up")).toEqual({ kind: "type", text: " " });
+      expect(pressed(page, "menu")).toEqual({ kind: "submit" });
+      expect(pressed(page, "caret_left")).toEqual({ kind: "left" });
+      expect(pressed(page, "caret_right")).toEqual({ kind: "right" });
+    }
+  });
+
+  test("the left trigger is shift where the page has capitals", () => {
+    expect(pressed("letters", "previous_chapter")).toEqual({ kind: "shift" });
+    expect(pressed("accents", "previous_chapter")).toEqual({ kind: "shift" });
+    expect(pressed("signs", "previous_chapter")).toBeUndefined();
+  });
+
+  test("the right trigger goes round the three pages", () => {
+    const seen: KeyboardPage[] = ["letters"];
+    for (let turn = 0; turn < 3; turn += 1) {
+      const press = pressed(seen.at(-1)!, "next_chapter");
+      seen.push(press?.kind === "page" ? press.page : "letters");
+    }
+    expect(seen).toEqual(["letters", "signs", "accents", "letters"]);
+  });
+
+  test("a direction, A and B are no key's button", () => {
+    for (const intent of ["up", "left", "activate", "back"] as const) {
+      expect(pressed("letters", intent)).toBeUndefined();
+    }
+  });
+
+  test("a new page keeps the cursor where it was", () => {
+    const letters = keyboardRows("letters", "off");
+    const signs = keyboardRows("signs", "off");
+    const there = samePlace(letters, "g", signs);
+    expect(signs[2]!.map((key) => key.id)).toContain(there);
+    expect(samePlace(signs, there, letters)).toBe("g");
+    expect(samePlace(letters, "delete", signs)).toBe("delete");
+  });
+});
+
+describe("telling a TV remote from a keyboard", () => {
+  /** What the keys pressed so far say, the focus being in a text field or not. */
+  const after = (...pressed: [string, boolean][]) =>
+    pressed.reduce((before, [key, typing]) => fromRemote(before, key, typing), false);
+
+  test("arrows that move the focus may be a remote's, and OK does not change that", () => {
+    expect(after(["ArrowRight", false])).toBe(true);
+    expect(after(["ArrowDown", false], ["Enter", true])).toBe(true);
+    expect(after(["Enter", false])).toBe(false);
+  });
+
+  test("a letter, a space, Tab or erasing in a field is a real keyboard's", () => {
+    for (const key of ["b", " ", "Tab", "Backspace", "Delete"]) {
+      expect(after(["ArrowDown", false], [key, true])).toBe(false);
+    }
+  });
+
+  test("moving the caret in what was typed is still a keyboard's", () => {
+    expect(after(["ArrowDown", false], ["b", true], ["ArrowLeft", true])).toBe(false);
+  });
+});
+
+describe("shift", () => {
+  test("is for one letter, then locked, then off", () => {
+    expect(nextShift("off")).toBe("once");
+    expect(nextShift("once")).toBe("locked");
+    expect(nextShift("locked")).toBe("off");
   });
 });
 

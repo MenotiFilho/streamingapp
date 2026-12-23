@@ -35,6 +35,7 @@
 }
 
 .mq-keyboard-key {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -55,6 +56,16 @@
 .mq-keyboard-key[data-key="submit"] {
   background: var(--mq-accent);
   color: var(--mq-ink);
+}
+
+/* The pad's button for the key, small and in its corner. */
+.mq-keyboard-button {
+  position: absolute;
+  top: calc(var(--mq-u) * 6);
+  right: calc(var(--mq-u) * 8);
+  font-size: calc(var(--mq-u) * 14);
+  line-height: 1;
+  opacity: 0.72;
 }
 
 /* Shift on is a state, not focus: it says so whatever chose it. */

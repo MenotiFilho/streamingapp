@@ -326,3 +326,21 @@ be forwarded); **a keyboard per screen** (a field added later would have none);
 
 The two email fields are `type="text"` with `inputMode="email"`: an email input
 has no readable caret.
+
+## Amendment (2026-12-23, #509): a TV remote opens the on-screen keyboard too
+
+A simple Bluetooth remote reaches the page as a keyboard with arrows, OK (`Enter`,
+`Accept` or `Select`) and Back (`Escape`, `GoBack` or `BrowserBack`). Nothing in
+the event tells it from a real keyboard, so the window goes by what was pressed:
+Enter opens the on-screen keyboard only on a field reached by the arrows, with no
+letter, Space, Tab, erasing or pointer since. The arrows, OK and Back then drive
+it, and the first key a remote does not have closes it. This replaces "only the pad
+opens it" and the rejection of Enter in the amendment above; a click still does not.
+
+The cost is one press for a person who walks to a field with a real keyboard's
+arrows and presses Enter before typing: the keyboard shows, and goes with the
+first letter.
+
+Rejected: **a setting for the kind of remote** (the person would need to know why
+the field does nothing); **Enter always opening it** (it submits a search typed on
+a real keyboard).

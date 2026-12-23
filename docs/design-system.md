@@ -480,20 +480,28 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
 
 ### On-screen keyboard
 
-*(#440)* The pad's A on a focused text field opens it, in the window only; a
-click, Enter and a real keyboard never do. It is a sheet at the foot (dense panel,
+*(#440, amended #509)* Two things open it on a focused text field, in the window
+only: the pad's A, and the OK of a TV remote. A remote is a keyboard to the page,
+so its OK is an Enter on a field the arrows reached and nothing was typed in. A
+click and a real keyboard never open it. It is a sheet at the foot (dense panel,
 radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide with
 8px between them; it rises with a floating panel's motion.
 
-- **Pages**: letters (with a digits row, ç, `.` and `@`), *Signs* and *Accents*,
-  each five rows with the same last row: the two other pages, caret left, *Space*,
-  caret right, *Delete* and *Submit* (lavender, the primary action). It opens on
-  *g*. *Shift* stays on until pressed again, and is lavender while on.
+- **Pages**: letters, *Signs* and *Accents*. On every page Backspace ends the
+  digits row at the top right, the two other pages end the next two rows, and the
+  last row is caret left, caret right, a wide *Space* and *Submit* (lavender, the
+  primary action). It opens on *g*, and a new page keeps the cursor's place.
+- **Shift** is for one letter; a second press locks it (*Caps*), a third lets go.
+  It is lavender while on.
 - **Focus** stays in the field, which keeps its caret and its white focus, so a
-  real keyboard goes on typing into it. The key the pad is on is white with ink.
-  Rows stop at their ends, and the first and last rows are walls.
-- **Pad**: A presses, B closes back onto the field, held directions and a held
-  *Delete* repeat, letters do not. A press elsewhere with the mouse also closes it.
+  real keyboard goes on typing into it. The key the cursor is on is white with
+  ink. Rows stop at their ends, and the first and last rows are walls.
+- **Pad**: A presses and B closes back onto the field. Without moving the cursor,
+  X erases, Y is a space, Start submits, LT is shift, RT the next page, LB and RB
+  move the caret. Each of those keys names its button in its corner. Held
+  directions, X, LB, RB and A on Backspace repeat; letters do not.
+- **Remote**: the arrows, OK and Back do all of it, and no pad button is named. A
+  letter from a real keyboard closes it and is typed as ever.
 - **The field stays in sight**: where the keyboard would cover it, the screen
   rises just enough, 24px clear.
 - **A password** is never written on it: there is no preview of any field.

@@ -47,6 +47,9 @@ describe("the keyboard's intent table", () => {
       Escape: "back",
       Backspace: "back",
       GoBack: "back",
+      BrowserBack: "back",
+      Accept: "activate",
+      Select: "activate",
       ContextMenu: "menu",
     });
   });
@@ -165,6 +168,19 @@ describe("the standard-mapping gamepad", () => {
     expect(keyIntent("F10", false)).toBeNull();
     expect(keyIntent("ContextMenu", true)).toBeNull();
     expect(keyIntent("F10", true, true)).toBeNull();
+  });
+
+  test("the bumpers move a text caret, and nothing else takes them (#509)", () => {
+    expect(PAD_BUTTONS[4]).toBe("caret_left");
+    expect(PAD_BUTTONS[5]).toBe("caret_right");
+  });
+
+  test("a TV remote's Back and OK are read under every name they come by", () => {
+    for (const key of ["Escape", "GoBack", "BrowserBack"]) {
+      expect(keyIntent(key, true)).toBe("back");
+    }
+    expect(keyIntent("Accept", false)).toBe("activate");
+    expect(keyIntent("Select", false)).toBe("activate");
   });
 
   test("puts the previous and next chapter on the triggers, once per press", () => {
