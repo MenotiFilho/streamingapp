@@ -13,7 +13,7 @@ ADR-0002 (one Action surface), ADR-0017 (pairing and the one-socket wire) and
 ADR-0018 (the Remote client is the window's equal).
 
 **Scope.** This is a spike, not a migration. The experiment is preserved in
-`docs/research/norigin-spike/` — source, tests, configuration, the bundle entries
+[`docs/research/norigin-spike/`](https://github.com/MenotiFilho/streamingapp/tree/9438047518ee06353f0c89c08f29b3c73a63d5cb/docs/research/norigin-spike) at the last commit that has it — source, tests, configuration, the bundle entries
 and a README with the exact reproduction commands — so the evidence survives
 `/tmp`. No package, lockfile or production file was changed. The repository's
 model is read as it stands at `e3b9cc6` (2026-10-21), so #127's 24 px reveal and
@@ -166,7 +166,7 @@ and
 
 ### 3.1 What was built
 
-`docs/research/norigin-spike/` (preserved from `/tmp/norigin-spike`): a 399-line
+[`docs/research/norigin-spike/`](https://github.com/MenotiFilho/streamingapp/tree/9438047518ee06353f0c89c08f29b3c73a63d5cb/docs/research/norigin-spike) (preserved from `/tmp/norigin-spike`): a 399-line
 React slice plus a 305-line test file, **14 passing tests**, React 19.3.1,
 `@noriginmedia/norigin-spatial-navigation-react` 3.3.0, core 4.1.2, jsdom 30.1.2,
 Vitest 5.0.4. The library was initialised with `shouldFocusDOMNode: true`,
@@ -577,14 +577,14 @@ That is a boundary, not a recommendation.
   [Performance Tuning](https://devportal.noriginmedia.com/docs/Norigin-Spatial-Navigation/guides/performance),
   [useFocusable API](https://devportal.noriginmedia.com/docs/Norigin-Spatial-Navigation/api-reference/useFocusable).
 
-### The spike (preserved in this PR, under `docs/`)
+### The spike (in the history, under `docs/research/`)
 
-- [`norigin-spike/README.md`](norigin-spike/README.md) — exact install, test,
+- [`norigin-spike/README.md`](https://github.com/MenotiFilho/streamingapp/blob/9438047518ee06353f0c89c08f29b3c73a63d5cb/docs/research/norigin-spike/README.md) — exact install, test,
   coverage and bundle commands, with the versions above.
-- [`norigin-spike/spike.tsx`](norigin-spike/spike.tsx) — 399 lines:
+- [`norigin-spike/spike.tsx`](https://github.com/MenotiFilho/streamingapp/blob/9438047518ee06353f0c89c08f29b3c73a63d5cb/docs/research/norigin-spike/spike.tsx) — 399 lines:
   base/rail/row tracks, Title level, popover, player ladder, dynamic row track,
   search field, #128 attempts.
-- [`norigin-spike/spike.test.tsx`](norigin-spike/spike.test.tsx) — 305 lines,
+- [`norigin-spike/spike.test.tsx`](https://github.com/MenotiFilho/streamingapp/blob/9438047518ee06353f0c89c08f29b3c73a63d5cb/docs/research/norigin-spike/spike.test.tsx) — 305 lines,
   14 tests, all passing on 2026-10-22 with React 19.3.1, jsdom 30.1.2, Vitest
   5.0.4, package versions above; 96.92 % line coverage of the slice.
 - Bundle measurement: `esbuild 0.28.2`, `--bundle --minify --format=esm
