@@ -166,7 +166,9 @@ fn main() {
             )?
             .with_previewer(previewer)
             .with_torrent_engine(torrent_engine)
-            .with_stremio(stremio);
+            .with_stremio(stremio)
+            // Tauri's version and not the crate's: a release sets only this one.
+            .with_version(app.package_info().version.to_string());
 
             app.manage(ipc::HostHandle::new(host));
             // Held, not read: the guard inside keeps the log writer alive for as

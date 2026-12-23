@@ -820,8 +820,16 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     );
   });
 
-  test("About/Credits displays TMDB notice, version, and GPL-3.0-or-later licence", () => {
+  test("About/Credits shows no version where the Host publishes none", () => {
     const { value } = harness();
+    render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: "About/Credits" }));
+
+    expect(screen.queryByTestId("app-version")).not.toBeInTheDocument();
+  });
+
+  test("About/Credits displays TMDB notice, version, and GPL-3.0-or-later licence", () => {
+    const { value } = harness({ ...BASE_SNAPSHOT, hostVersion: "0.1.810" });
     render(withShell(value, <MarqueeSettings />));
     fireEvent.click(screen.getByRole("button", { name: "About/Credits" }));
 
@@ -829,7 +837,7 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(screen.getByTestId("tmdb-notice")).toHaveTextContent(
       "This product uses the TMDB API but is not endorsed or certified by TMDB",
     );
-    expect(screen.getByTestId("app-version")).toHaveTextContent(/^v\d/);
+    expect(screen.getByTestId("app-version")).toHaveTextContent("v0.1.810");
     expect(screen.getByTestId("license-credits")).toHaveTextContent("GPL-3.0-or-later");
   });
 });
