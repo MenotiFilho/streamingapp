@@ -93,6 +93,7 @@ pub(crate) fn merge_entries(existing: &WatchProgress, incoming: &WatchProgress) 
         watched: newer.watched || older.watched,
         stream_addon,
         binge_group,
+        dismissed: newer.dismissed,
         updated_at: newer.updated_at,
     }
 }
@@ -199,6 +200,7 @@ fn migrate_entry(
         watched: entry.watched,
         stream_addon: entry.stream_addon.clone(),
         binge_group: entry.binge_group.clone(),
+        dismissed: entry.dismissed,
         updated_at: entry.updated_at,
     })
 }
@@ -346,6 +348,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at,
         }
     }

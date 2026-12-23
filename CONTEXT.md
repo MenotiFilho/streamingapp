@@ -217,7 +217,9 @@ Title is stored under `tmdb:<id>` with its linked outside ids carried as
 `aliases`, so cards from any Catalog meet on the same entry. A series' card is
 the Video of it played last, or its Up next once that Video is finished; a Title
 whose card would be a finished Video with nothing after it leaves the row,
-though its Watch progress stays. A card opens its Title. It is drawn from the
+though its Watch progress stays. A card opens its Title, and its menu removes
+the Title from the row until it is played again, or marks the card's Video
+watched (ADR-0051). It is drawn from the
 Host's own record, so every client shows the same row. Real and offline: it
 needs no account and no network, and an entry whose Addon is gone or disabled
 is drawn like any other: nothing on the row is marked or hidden.

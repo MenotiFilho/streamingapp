@@ -288,6 +288,7 @@ fn finished_episode(title_id: &str, video_id: &str, at: i64) -> WatchProgress {
         watched: true,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: at,
     }
 }

@@ -1,3 +1,4 @@
+import { useLongPress } from "../../core/react/useLongPress";
 import { PhoneArt, PhoneBadge, PhoneProgress } from "./controls";
 
 export type PhoneWideCardProps = {
@@ -15,6 +16,10 @@ export type PhoneWideCardProps = {
   pressed?: boolean;
   testId?: string;
   onPress: () => void;
+  /** A long press on the card, where it has a menu. */
+  onMenu?: (card: HTMLElement) => void;
+  /** What the row knows this card as, to focus the one beside it. */
+  cardKey?: string;
 };
 
 /** Continue watching at hand scale: 264×149 (sheet `C8`, "Wide card · phone"). */
@@ -27,11 +32,16 @@ export function PhoneWideCard({
   pressed = false,
   testId,
   onPress,
+  onMenu,
+  cardKey,
 }: PhoneWideCardProps) {
+  const longPress = useLongPress(onMenu);
   return (
     <button
       type="button"
+      {...longPress}
       className="mq-ph mq-ph-wide mq-focus-art"
+      data-card-key={cardKey}
       data-focusable
       data-pressed={pressed || undefined}
       data-testid={testId}

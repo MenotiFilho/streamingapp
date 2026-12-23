@@ -363,6 +363,14 @@ export function useSpatialFocus({
       }
       return;
     }
+    // The pad and the keys ask the focused control for its menu the way a right
+    // click does; a control with none does nothing.
+    if (intent === "menu") {
+      document.activeElement?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      return;
+    }
     // Anything the level did not claim and the engine has no use for — a
     // volume step outside the player — is not a move and is ignored.
     if (intent === "up" || intent === "down" || intent === "left" || intent === "right") {
@@ -399,7 +407,11 @@ export function useSpatialFocus({
       if (event.defaultPrevented) {
         return;
       }
-      const intent = keyIntent(event.key, isTypingTarget(document.activeElement));
+      const intent = keyIntent(
+        event.key,
+        isTypingTarget(document.activeElement),
+        event.shiftKey,
+      );
       if (!intent) {
         return;
       }

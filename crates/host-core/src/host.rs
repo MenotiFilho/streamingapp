@@ -1023,6 +1023,9 @@ impl Host {
             Change::SetPaused(true) | Change::Stop => self
                 .playing_title()
                 .map(|title| (title.r#type().to_owned(), title.id().to_owned())),
+            Change::EditWatch(entry) => {
+                Some((entry.title.r#type().to_owned(), entry.title.id().to_owned()))
+            }
             _ => None,
         };
         let signing_in = matches!(change, Change::SignInStremio { .. });
@@ -1997,6 +2000,20 @@ impl Host {
                 self.cover_picture(0.0);
                 Resolved::Change(Change::Stop)
             }
+            ValidatedAction::RemoveFromContinueWatching { title } => {
+                self.card(&title)?;
+                let now = self.clock.now_millis();
+                let entry = crate::progress::dismissal(self.state.watch(), &title, now)
+                    .ok_or_else(|| not_on_the_row(&title))?;
+                Resolved::Change(Change::EditWatch(Box::new(entry)))
+            }
+            ValidatedAction::MarkWatched { title } => {
+                let card = self.card(&title)?;
+                let now = self.clock.now_millis();
+                let entry = crate::progress::marked_watched(self.state.watch(), &title, &card, now)
+                    .ok_or_else(|| not_on_the_row(&title))?;
+                Resolved::Change(Change::EditWatch(Box::new(entry)))
+            }
             ValidatedAction::LookHint { addon, title } => {
                 // Fire-and-forget: the queue holds the read, and nothing state
                 // publishes is touched (ADR-0038 §3, #278).
@@ -2771,6 +2788,15 @@ impl Host {
             .ok_or_else(|| format!("no candidate for {video} is one this Host can play"))
     }
 
+    /// The Title's card as the row holds it now, or why it has none.
+    fn card(&self, title: &TitleRef) -> Result<ContinueEntry, ActionError> {
+        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        crate::progress::continue_watching(self.state.watch(), titles.cached())
+            .into_iter()
+            .find(|entry| crate::progress::names(&entry.title, &title.r#type, &title.id))
+            .ok_or_else(|| not_on_the_row(title))
+    }
+
     /// The Title's Up next and the finished Video whose Stream it continues, or
     /// why the Title has no Up next to play.
     ///
@@ -2946,6 +2972,12 @@ enum Resolved {
     /// the look hint only queues the read-ahead of the Title a card named
     /// (ADR-0038 §3, #278).
     Silent,
+}
+
+fn not_on_the_row(title: &TitleRef) -> ActionError {
+    ActionError::NotOnContinueWatching {
+        detail: format!("{title} is not on Continue watching"),
+    }
 }
 
 /// A candidate for the next episode, judged: the Stream to play, or nothing

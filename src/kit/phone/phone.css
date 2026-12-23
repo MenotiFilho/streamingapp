@@ -541,6 +541,10 @@
   width: 264px;
   height: 149px;
   border-radius: var(--mq-remote-radius-14);
+  /* A long press is the card's menu, not the browser's callout or a selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .mq-ph-card-frame {

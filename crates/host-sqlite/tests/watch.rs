@@ -45,6 +45,7 @@ fn entry(id: &str, position: f64, at: i64) -> WatchProgress {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: at,
     }
 }
@@ -255,6 +256,24 @@ fn the_stream_a_video_was_played_from_round_trips_for_playing_its_up_next() {
 }
 
 #[test]
+fn a_title_removed_from_the_row_is_still_removed_when_read_back() {
+    let store = SqliteStore::open_in_memory().expect("an in-memory store opens");
+    let written = WatchProgress {
+        dismissed: true,
+        ..entry("tt0903747:1:2", 402.0, 1_000)
+    };
+
+    store
+        .write_watch_progress(&written)
+        .expect("the store takes a progress entry");
+
+    assert_eq!(
+        store.read_watch_progress().expect("the store reads back"),
+        vec![written]
+    );
+}
+
+#[test]
 fn a_fresh_database_has_no_library() {
     let store = SqliteStore::open_in_memory().expect("an in-memory store opens");
 
@@ -280,6 +299,7 @@ fn replace_watch_progress_swaps_old_rows_for_new_rows_atomically() {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 1_000,
     };
 
@@ -326,6 +346,7 @@ fn replace_watch_progress_rolls_back_the_delete_when_the_write_fails() {
         watched: false,
         stream_addon: None,
         binge_group: None,
+        dismissed: false,
         updated_at: 1_000,
     };
 

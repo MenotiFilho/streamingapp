@@ -10,6 +10,7 @@ import { isMetaPreview } from "../core/title";
 import type { Action, ContinueEntry, MetaPreview, Title, Video } from "../core/wire";
 import { Confirm } from "../kit/Confirm";
 import { AddonDetails } from "./Addons";
+import { CardMenu } from "./CardMenu";
 import { PlayerCard } from "./Player";
 import { RowGridScreen } from "./RowGridScreen";
 import { PlayerSheets } from "./PlayerSheets";
@@ -45,11 +46,13 @@ export type RemotePayload =
   | { kind: "settings"; category: SettingsCategoryId }
   | { kind: "settings-pref"; subLevel: PreferenceSubLevelId }
   | { kind: "confirm"; confirm: RemoteConfirm }
+  /** A Continue watching card's menu, over the screen that holds the card. */
+  | { kind: "card-menu"; entry: ContinueEntry; card: HTMLElement }
   | RemotePlayer
   | RemoteSheet;
 
 export function isSheetPayload(payload: RemotePayload): boolean {
-  return payload.kind === "sheet" || payload.kind === "confirm";
+  return payload.kind === "sheet" || payload.kind === "confirm" || payload.kind === "card-menu";
 }
 
 export function levelTitle(payload: RemotePayload): Title | null {
@@ -102,6 +105,11 @@ export function titleLevelOf(
 /** A row's *See all*: its grid, over the screen that holds the row. */
 export function rowGridLevel(source: RowGridSource, name: string): NewLevel<RemotePayload> {
   return { name: `All of ${name}`, kind: "overlay", payload: { kind: "row-grid", source, name } };
+}
+
+/** A Continue watching card's menu. */
+export function cardMenuLevel(entry: ContinueEntry, card: HTMLElement): NewLevel<RemotePayload> {
+  return { name: "Card menu", kind: "overlay", payload: { kind: "card-menu", entry, card } };
 }
 
 /** A Continue watching entry's Title, as its row and its grid both open it. */
@@ -192,6 +200,16 @@ export function RemoteLevel({
           session={session}
           state={state}
           pop={pop}
+        />
+      );
+    case "card-menu":
+      return (
+        <CardMenu
+          entry={payload.entry}
+          card={payload.card}
+          session={session}
+          pop={pop}
+          openDetails={() => push(continueLevel(payload.entry))}
         />
       );
     case "confirm":

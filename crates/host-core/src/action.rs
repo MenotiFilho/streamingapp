@@ -347,6 +347,10 @@ pub enum Action {
     /// is a refusal with its own kind, and the client opens the Streams picker
     /// for that Video (#276).
     PlayUpNext { title: TitleRef },
+    /// Take a Title off Continue watching, until it is played again (ADR-0051).
+    RemoveFromContinueWatching { title: TitleRef },
+    /// Mark the Video on a Title's Continue watching card as watched.
+    MarkWatched { title: TitleRef },
     /// Hold the picture where it is, or let it run.
     SetPaused { paused: bool },
     /// Move within the Stream being played.
@@ -499,6 +503,8 @@ action_spellings! {
     Action::SwitchStream { .. } => "switch_stream",
     Action::Resume { .. } => "resume",
     Action::PlayUpNext { .. } => "play_up_next",
+    Action::RemoveFromContinueWatching { .. } => "remove_from_continue_watching",
+    Action::MarkWatched { .. } => "mark_watched",
     Action::SetPaused { .. } => "set_paused",
     Action::Seek { .. } => "seek",
     Action::SetAudioTrack { .. } => "set_audio_track",
@@ -598,6 +604,8 @@ impl Action {
             | Self::SwitchStream { .. }
             | Self::Resume { .. }
             | Self::PlayUpNext { .. }
+            | Self::RemoveFromContinueWatching { .. }
+            | Self::MarkWatched { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -806,6 +814,14 @@ impl Action {
             Action::PlayUpNext { title } => {
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
                 Ok(ValidatedAction::PlayUpNext { title })
+            }
+            Action::RemoveFromContinueWatching { title } => {
+                let title = TitleRef::parse(&title.r#type, &title.id)?;
+                Ok(ValidatedAction::RemoveFromContinueWatching { title })
+            }
+            Action::MarkWatched { title } => {
+                let title = TitleRef::parse(&title.r#type, &title.id)?;
+                Ok(ValidatedAction::MarkWatched { title })
             }
             // A seek that is not a number of seconds is refused before a Player
             // hears of it, the way a Video that is not one is refused before an
@@ -1068,6 +1084,12 @@ pub enum ValidatedAction {
     PlayUpNext {
         title: TitleRef,
     },
+    RemoveFromContinueWatching {
+        title: TitleRef,
+    },
+    MarkWatched {
+        title: TitleRef,
+    },
     SetPaused {
         paused: bool,
     },
@@ -1170,6 +1192,8 @@ impl ValidatedAction {
             | Self::SwitchStream { .. }
             | Self::Resume { .. }
             | Self::PlayUpNext { .. }
+            | Self::RemoveFromContinueWatching { .. }
+            | Self::MarkWatched { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1237,6 +1261,8 @@ impl ValidatedAction {
             | Self::SwitchStream { .. }
             | Self::Resume { .. }
             | Self::PlayUpNext { .. }
+            | Self::RemoveFromContinueWatching { .. }
+            | Self::MarkWatched { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1406,6 +1432,9 @@ pub enum ActionError {
     /// finished Video is the last one its Title has left to continue (#276).
     #[error("{detail}")]
     NoUpNext { detail: String },
+    /// The Title has no card on Continue watching to remove or mark.
+    #[error("there is no card on Continue watching to act on: {detail}")]
+    NotOnContinueWatching { detail: String },
     /// The Title has an Up next, but continuity found no Stream this Host can
     /// play: the Addon that streamed the Video before it is gone, or nothing it
     /// answers is playable. The client opens the Streams picker for the Up next
@@ -1553,6 +1582,7 @@ impl ActionError {
             Self::NoNextEpisode { .. } => "no_next_episode",
             Self::NoPreviousEpisode { .. } => "no_previous_episode",
             Self::NoUpNext { .. } => "no_up_next",
+            Self::NotOnContinueWatching { .. } => "not_on_continue_watching",
             Self::NoUpNextStream { .. } => "no_up_next_stream",
             Self::NoProgress { .. } => "no_progress",
             Self::Extra { .. } => "extra",
@@ -2716,6 +2746,8 @@ mod tests {
         r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
+        r#"{"type":"remove_from_continue_watching","title":{"type":"series","id":"tt0903747"}}"#,
+        r#"{"type":"mark_watched","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"set_paused","paused":true}"#,
         r#"{"type":"seek","target":{"kind":"to","seconds":1.0}}"#,
         r#"{"type":"set_audio_track","track":1}"#,
@@ -2966,6 +2998,9 @@ mod tests {
             },
             ActionError::NoUpNext {
                 detail: "the last episode".to_owned(),
+            },
+            ActionError::NotOnContinueWatching {
+                detail: "a removed Title".to_owned(),
             },
             ActionError::NoUpNextStream {
                 detail: "nothing playable".to_owned(),

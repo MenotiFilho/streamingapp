@@ -496,6 +496,8 @@ impl HostView {
             | ValidatedAction::SwitchStream { .. }
             | ValidatedAction::Resume { .. }
             | ValidatedAction::PlayUpNext { .. }
+            | ValidatedAction::RemoveFromContinueWatching { .. }
+            | ValidatedAction::MarkWatched { .. }
             | ValidatedAction::SetPaused { .. }
             | ValidatedAction::Seek { .. }
             | ValidatedAction::SetAudioTrack { .. }

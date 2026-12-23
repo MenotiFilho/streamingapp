@@ -375,6 +375,12 @@ to three genres separated by dots.
   page — and disappears when nothing is left (Continue watching has no trailing
   card). **See all** stays in the row header for the pointer and `Tab`.
   *(Amended 2026-12-20; replaced the duplicate See all card.)*
+- **Card menu** (Continue watching, #457): *Remove from Continue watching*,
+  *Mark as watched* and *Details*. In the window it is the dropdown menu over
+  the card, on a dim, opened by a right click, the pad's Start, the Menu key or
+  `Shift+F10`; Back closes it onto the card. On the Remote a long press opens
+  the bottom sheet. After Remove or Mark, focus goes to the next card, else the
+  previous one, else the row above.
 
 ### Controls
 

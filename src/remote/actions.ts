@@ -51,6 +51,8 @@ export const REMOTE_ACTIONS = [
   "switch_stream",
   "resume",
   "play_up_next",
+  "remove_from_continue_watching",
+  "mark_watched",
   "set_paused",
   "seek",
   "set_audio_track",

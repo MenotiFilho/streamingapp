@@ -379,6 +379,10 @@ impl RemoteItem {
         );
     }
 
+    fn rewind(&mut self) {
+        self.state().insert("timeOffset".to_owned(), json!(0));
+    }
+
     fn mark_watched(&mut self, field: &WatchedField) {
         self.state()
             .insert("watched".to_owned(), json!(field.encode()));
@@ -566,8 +570,15 @@ fn merge_inner(
     let mut entries = local.to_vec();
     let mut changed: Vec<usize> = Vec::new();
 
+    // A Title removed from the row comes back only for a position the account
+    // wrote after the removal (ADR-0051).
+    let kept_off = latest.dismissed
+        && (remote_time <= latest.updated_at
+            || remote.and_then(RemoteItem::offset_seconds).is_none());
+
     // The account's position, pulled in where it is newer than the Host's.
-    if let (Some(remote), Some(remote_video_id)) = (remote, remote.and_then(RemoteItem::video_id)) {
+    let pulled = remote.filter(|_| !kept_off);
+    if let (Some(remote), Some(remote_video_id)) = (pulled, pulled.and_then(RemoteItem::video_id)) {
         if let Some(video_id) = map_to_local(remote_video_id) {
             let held = entries.iter().position(|entry| entry.video.id == video_id);
             let newer = held.is_none_or(|at| remote_time > entries[at].updated_at);
@@ -578,7 +589,11 @@ fn merge_inner(
                 match held {
                     Some(at) => {
                         let entry = &mut entries[at];
-                        if differs(entry.position, position) || differs(entry.duration, duration) {
+                        if differs(entry.position, position)
+                            || differs(entry.duration, duration)
+                            || entry.dismissed
+                        {
+                            entry.dismissed = false;
                             entry.position = position;
                             entry.duration = duration.or(entry.duration);
                             entry.watched |= position
@@ -610,7 +625,8 @@ fn merge_inner(
     }
 
     let latest_remote_video = map_to_remote(&latest.video.id);
-    if remote.is_none() && latest_remote_video.is_none() {
+    // A removal has nothing to take off an account that never held the Title.
+    if remote.is_none() && (latest_remote_video.is_none() || latest.dismissed) {
         changed.sort_unstable();
         changed.dedup();
         return Merged {
@@ -629,7 +645,14 @@ fn merge_inner(
     // entry as it was *before* the pull above: a pull is for a Video the
     // account wrote later than the Host, and a push is for one the Host wrote
     // later than the account, so they never name one Video.
-    if remote.is_none() || latest.updated_at > remote_time {
+    if latest.dismissed {
+        // What Stremio writes for "remove from Continue watching": the position
+        // goes to zero and nothing else moves (ADR-0051).
+        if latest.updated_at > remote_time && item.offset_seconds().is_some() {
+            item.rewind();
+            dirty = true;
+        }
+    } else if remote.is_none() || latest.updated_at > remote_time {
         if let Some(remote_vid) = latest_remote_video.as_deref() {
             let same = item.video_id() == Some(remote_vid)
                 && !differs(item.offset_seconds(), latest.position)
@@ -837,6 +860,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }
@@ -1134,6 +1158,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         };
         let held = |times: u64| {
@@ -1224,6 +1249,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }
@@ -1237,6 +1263,7 @@ mod tests {
             watched,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: at,
         }
     }
@@ -1368,6 +1395,7 @@ mod tests {
             watched: false,
             stream_addon: None,
             binge_group: None,
+            dismissed: false,
             updated_at: 5_000,
         };
         assert_eq!(

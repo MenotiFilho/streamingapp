@@ -1,0 +1,16 @@
+/* The Continue watching card's menu (#457): a dim, and the list over the card. */
+.mq-card-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--mq-scrim-dim);
+}
+
+.mq-card-menu-box {
+  position: absolute;
+}
+
+/* Wide enough for its longest line. */
+.mq-card-menu-box .mq-c7-menu {
+  width: max-content;
+}

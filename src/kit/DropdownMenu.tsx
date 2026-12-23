@@ -16,13 +16,15 @@ export type DropdownMenuProps = {
   /** The accessible name: what is being chosen. */
   label: string;
   options: ReadonlyArray<DropdownOption>;
-  /** The chosen option's id. */
-  selected: string;
+  /** The chosen option's id; none in a menu of things to do. */
+  selected?: string;
   onSelect: (id: string) => void;
   /** Take the focus on arrival, on the chosen option. */
   autoFocus?: boolean;
   /** Draw this option focused, for a caller that holds the focus itself. */
   focusedId?: string;
+  /** A menu of things to do rather than a list to choose from. */
+  actions?: boolean;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ export function DropdownMenu({
   onSelect,
   autoFocus = false,
   focusedId,
+  actions = false,
   className,
 }: DropdownMenuProps) {
   const id = useId();
@@ -62,7 +65,7 @@ export function DropdownMenu({
   return (
     <motion.div
       className={cx("mq-c7-menu", className)}
-      role="listbox"
+      role={actions ? "menu" : "listbox"}
       aria-label={label}
       data-region={`menu:${id}`}
       data-kind="branch"
@@ -80,8 +83,8 @@ export function DropdownMenu({
             key={option.id}
             ref={option.id === start ? first : undefined}
             type="button"
-            role="option"
-            aria-selected={chosen}
+            role={actions ? "menuitem" : "option"}
+            aria-selected={actions ? undefined : chosen}
             className="mq-c7-menu-option"
             data-focusable
             data-focused={option.id === focusedId || undefined}

@@ -210,6 +210,12 @@ pub const MIGRATIONS: &[Migration] = &[
                  PRIMARY KEY (type, source_id)
              );",
     },
+    Migration {
+        // A Title removed from Continue watching stays removed across restarts
+        // (ADR-0051): nothing written before this step was removed (`0`).
+        version: 15,
+        sql: "ALTER TABLE watch_progress ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.
