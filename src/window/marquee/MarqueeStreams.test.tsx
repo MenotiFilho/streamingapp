@@ -558,11 +558,22 @@ describe("MarqueeStreamsLoader focus", () => {
 
   it("focuses the first Stream when the list arrives, past empty and failed groups", async () => {
     const { arrive } = loading();
-    screen.getByRole("button", { name: "Close" }).focus();
+    screen.getByRole("button", { name: "Back" }).focus();
 
     await arrive();
 
     expect(row("candidate-comet-0")).toHaveFocus();
+  });
+
+  it("keeps the same screen and panel when the list arrives", async () => {
+    const { arrive } = loading();
+    const before = [screen.getByTestId("streams"), screen.getByRole("dialog")];
+
+    await arrive();
+
+    expect(row("candidate-comet-0")).toBeInTheDocument();
+    expect(screen.getByTestId("streams")).toBe(before[0]);
+    expect(screen.getByRole("dialog")).toBe(before[1]);
   });
 
   it("does not take focus the person has moved elsewhere", async () => {

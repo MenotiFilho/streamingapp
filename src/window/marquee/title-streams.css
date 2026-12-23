@@ -234,6 +234,14 @@
   line-height: var(--mq-leading);
 }
 
+/* Where the Title's own Back stands. */
+.mq-streams-back {
+  position: absolute;
+  top: calc(var(--mq-u) * 40);
+  left: var(--mq-margin-full);
+  z-index: 2;
+}
+
 .mq-streams-subject {
   position: relative;
   z-index: 1;
