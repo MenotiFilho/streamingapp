@@ -473,3 +473,30 @@ describe("MarqueeTitleScreen", () => {
     expect(caught).toBeInstanceOf(Error);
   });
 });
+
+describe("an unstarted series", () => {
+  it("names the episode on Choose stream, and opens that one", () => {
+    const { value, pushed } = harness();
+    render(withShell(value, <MarqueeTitleScreen title={SERIES} />));
+
+    const choose = screen.getByTestId("title-choose-stream");
+    expect(choose).toHaveTextContent("Choose stream · S1E1");
+
+    fireEvent.click(screen.getByTestId("season-2"));
+    expect(choose).toHaveTextContent("Choose stream · S2E3");
+    fireEvent.click(choose);
+    expect(pushed).toHaveLength(1);
+  });
+
+  it("leaves a started series and a film as they were", () => {
+    const started = harness({
+      snapshot: { ...SNAPSHOT, continueWatching: [continueEntry()] },
+    });
+    const { unmount } = render(withShell(started.value, <MarqueeTitleScreen title={SERIES} />));
+    expect(screen.getByTestId("title-choose-stream").textContent).toBe("Choose stream");
+    unmount();
+
+    render(withShell(harness().value, <MarqueeTitleScreen title={FILM} />));
+    expect(screen.getByTestId("title-choose-stream").textContent).toBe("Choose stream");
+  });
+});

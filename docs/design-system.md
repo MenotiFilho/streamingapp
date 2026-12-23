@@ -369,6 +369,19 @@ Right on the last does nothing.
 The **meta line** is the IMDb badge, the rating, then year, runtime and up
 to three genres separated by dots.
 
+### Title page
+
+*(#450)*
+
+- **Synopsis**: whole where the page has room, up to twelve lines, and four on a
+  series, whose episodes stay in view. A cut one is a stop between Back and the
+  actions, with the row focus. A, Enter or a click opens its whole text in a
+  panel over a dim, where Up and Down scroll; Back, Escape or a click beside it
+  closes it onto the synopsis. One that fits is only text.
+- **Actions**: on a series that was not started, the control names the episode it
+  opens (*Choose stream · S1E1*; *Find Streams · S1E1* on the Remote).
+- **Time left** is written one way everywhere: *31 min left*, *2 h 20 min left*.
+
 ### Cards
 
 - **Poster** 208×312, radius 16. Optional marks: a watched check (top right, on

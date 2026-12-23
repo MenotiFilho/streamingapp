@@ -8,6 +8,7 @@
  */
 
 import { keyOf, type Row } from "./browse";
+import { formatShortDuration, timeLeftLabel } from "./duration";
 import { heroArt, type HeroSlide } from "./home";
 import { featureStep } from "./homeProgramme";
 import type { Intent } from "./input";
@@ -423,20 +424,6 @@ export function resumeAction(
     : { type: "resume", video: { type: entry.title.type, id: entry.video.id } };
 }
 
-/** Format a whole duration in Marquee's short caption style (`31 min`, `1 h 51 min`). */
-function formatShortDuration(seconds: number): string {
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours === 0) {
-    return `${minutes} min`;
-  }
-  if (minutes === 0) {
-    return `${hours} h`;
-  }
-  return `${hours} h ${minutes} min`;
-}
-
 function episodeTagOf(entry: ContinueEntry): string | null {
   const { season, episode } = entry.video;
   if (season === null && episode === null) {
@@ -470,7 +457,7 @@ export function wideCardNote(entry: ContinueEntry): string {
     status = `${formatShortDuration(entry.position)} in`;
   } else {
     const remaining = Math.max(0, entry.duration - entry.position);
-    status = `${formatShortDuration(remaining)} left`;
+    status = timeLeftLabel(remaining);
   }
 
   return episode ? `${episode} · ${status}` : status;

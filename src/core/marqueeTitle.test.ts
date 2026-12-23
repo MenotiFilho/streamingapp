@@ -5,6 +5,7 @@ import {
   episodeProgress,
   titleActionsModel,
   titleBackdropCandidates,
+  textIsCut,
   titleInitialFocusTarget,
 } from "./marqueeTitle";
 import type { ContinueEntry, ResumeEntry, Title, Video } from "./wire";
@@ -87,7 +88,7 @@ describe("titleActionsModel", () => {
       label: "Resume S1E2 · 30 min left",
       action: { type: "resume", video: { type: "series", id: "tt1:1:2" } },
     });
-    expect(model.chooseStream).toEqual({ video: EP2, primary: false });
+    expect(model.chooseStream).toEqual({ video: EP2, primary: false, episode: null });
   });
 
   it("provides Play Up next and secondary Choose stream targeting the Up next episode", () => {
@@ -103,7 +104,7 @@ describe("titleActionsModel", () => {
       video: EP2,
       action: { type: "play_up_next", title: { type: "series", id: "tt1" } },
     });
-    expect(model.chooseStream).toEqual({ video: EP2, primary: false });
+    expect(model.chooseStream).toEqual({ video: EP2, primary: false, episode: null });
   });
 
   it("makes Choose stream primary when a series has no Continue watching entry", () => {
@@ -114,7 +115,7 @@ describe("titleActionsModel", () => {
     });
 
     expect(model.main).toBeNull();
-    expect(model.chooseStream).toEqual({ video: EP1, primary: true });
+    expect(model.chooseStream).toEqual({ video: EP1, primary: true, episode: "S1E1" });
   });
 
   it("tracks the selected episode when choosing a stream without Continue watching", () => {
@@ -125,7 +126,7 @@ describe("titleActionsModel", () => {
       selectedVideo: EP2,
     });
 
-    expect(model.chooseStream).toEqual({ video: EP2, primary: true });
+    expect(model.chooseStream).toEqual({ video: EP2, primary: true, episode: "S1E2" });
   });
 
   it("omits Choose stream for a series with no listed episodes", () => {
@@ -150,6 +151,7 @@ describe("titleActionsModel", () => {
     expect(unstarted.chooseStream).toEqual({
       video: { id: "tmdb:603", name: null, season: null, episode: null, thumbnail: null, airDate: null },
       primary: true,
+      episode: null,
     });
 
     const resuming = titleActionsModel({
@@ -249,5 +251,17 @@ describe("titleInitialFocusTarget", () => {
     expect(
       titleInitialFocusTarget({ main: null, hasChooseStream: false, anchoredVideo: null }),
     ).toBe("back");
+  });
+});
+
+describe("textIsCut", () => {
+  it.each([
+    [300, 100, true],
+    [102, 100, true],
+    [101, 100, false],
+    [100, 100, false],
+    [0, 0, false],
+  ])("a text %i tall in a box %i tall: %s", (scrollHeight, clientHeight, cut) => {
+    expect(textIsCut({ scrollHeight, clientHeight })).toBe(cut);
   });
 });

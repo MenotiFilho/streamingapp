@@ -1,3 +1,4 @@
+import { timeLeftLabel } from "../core/duration";
 import { actionKey } from "../core/actionKey";
 import {
   autoplayStrip,
@@ -348,7 +349,7 @@ export function setMuted(muted: boolean): Extract<Action, { type: "set_muted" }>
   return { type: "set_muted", muted };
 }
 
-/** The time left in whole minutes (`31 min left`), or null where unknown. */
+/** The time left (`31 min left`, `1 h 2 min left`), or null where unknown. */
 export function timeLeft(position: number | null, duration: number | null): string | null {
   if (
     position === null ||
@@ -358,7 +359,7 @@ export function timeLeft(position: number | null, duration: number | null): stri
   ) {
     return null;
   }
-  return `${Math.max(1, Math.round((duration - position) / 60))} min left`;
+  return timeLeftLabel(duration - position);
 }
 
 /**
