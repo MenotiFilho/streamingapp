@@ -36,7 +36,25 @@ pub(crate) fn allowed(origin: Option<&str>, host: Option<&str>) -> bool {
     // Agreeing is not enough: a page that pointed its own name at this address
     // (DNS rebinding) sends the two alike. It needs a public name for that, so
     // an address or a name only this network answers is the Host's own.
-    let name = page.0.as_str();
+    own(&page.0)
+}
+
+/// The page's own socket as a content security policy writes it, for a `Host`
+/// whose upgrade would be taken.
+///
+/// The header is the client's word and this goes into the answer, so only what a
+/// policy can spell gets through: no brackets (a policy has no v6 literal) and
+/// nothing that could end the source or the header.
+pub(crate) fn socket_source(host: Option<&str>) -> Option<String> {
+    let (name, port) = parse(host?, 80)?;
+    let spellable = name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'));
+    (spellable && own(&name)).then(|| format!("ws://{name}:{port}"))
+}
+
+/// Whether no public site can be answered by this name.
+fn own(name: &str) -> bool {
     let address = match name.strip_prefix('[') {
         Some(rest) => rest.trim_end_matches(']').parse::<Ipv6Addr>().is_ok(),
         None => name.parse::<Ipv4Addr>().is_ok(),

@@ -102,6 +102,22 @@ sends none, and it could write any value anyway. A public name the owner points
 at the Host serves the page and refuses its socket; the address works
 (`host-wire/src/origin.rs`).
 
+(Amended 2026-12-23, #471.) **Both clients run under a content security
+policy**, a second layer behind React's escaping of what Addons send. Scripts,
+styles and fonts are the client's own, artwork may come from anywhere (`https:`,
+`http:`, `data:`, `blob:`), nothing posts or frames, and the window connects only
+to Tauri's IPC (`ipc:` on Linux, `http://ipc.localhost` on Windows). The served
+page connects to its own origin, and names `ws://host:port` too, because older
+Safari does not take `'self'` for it; the `Host` header gets that far only when
+it is an address or local name the upgrade takes, spelled in what a policy
+allows. Neither client sends a referrer, so an artwork server does not learn the
+Host's address. No `<style>` element or `style` attribute in markup is allowed:
+React's and Motion's `style` go through the DOM, but Motion's `popLayout` mode
+would need a nonce. The page's policy is in `host-wire/src/remote_page.rs`, the
+window's in `src-tauri/tauri.conf.json`. Tauri puts it only on documents it
+serves itself, so a development window loaded from Vite runs without one;
+`devCsp` is what would let Vite's reload through if it did.
+
 ## 3. Pairing: a displayed single-use code, and a token per device
 
 The Host shows a six-character code, drawn from the operating system's

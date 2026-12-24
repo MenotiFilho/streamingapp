@@ -157,7 +157,20 @@ pub fn write_document(
     content_type: &str,
     body: &[u8],
 ) -> io::Result<()> {
-    write_response(stream, status, content_type, "no-store", body)
+    write_response(stream, status, content_type, "no-store", "", body)
+}
+
+/// Answer with the one page a browser runs, under its content security policy.
+pub fn write_page(stream: &mut TcpStream, policy: &str, body: &[u8]) -> io::Result<()> {
+    let policy = format!("Content-Security-Policy: {policy}\r\n");
+    write_response(
+        stream,
+        "200 OK",
+        "text/html; charset=utf-8",
+        "no-store",
+        &policy,
+        body,
+    )
 }
 
 /// Answer with one cacheable asset: a woff2 face the token sheet names.
@@ -166,7 +179,8 @@ pub fn write_document(
 /// a stale face in a browser after a Host update. An hour is long enough to
 /// spare a reload and short enough that an upgrade reaches the phone.
 pub fn write_asset(stream: &mut TcpStream, content_type: &str, body: &[u8]) -> io::Result<()> {
-    write_response(stream, "200 OK", content_type, "public, max-age=3600", body)
+    let cache = "public, max-age=3600";
+    write_response(stream, "200 OK", content_type, cache, "", body)
 }
 
 /// Answer with one permanently cacheable asset whose URL names its contents.
@@ -184,6 +198,7 @@ pub fn write_immutable_asset(
         "200 OK",
         content_type,
         "public, max-age=31536000, immutable",
+        "",
         body,
     )
 }
@@ -193,13 +208,19 @@ fn write_response(
     status: &str,
     content_type: &str,
     cache_control: &str,
+    extra: &str,
     body: &[u8],
 ) -> io::Result<()> {
+    // No referrer: the artwork's servers are third parties, and the page's
+    // address is the Host's.
     let head = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
          Cache-Control: {cache_control}\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         {extra}\
          Connection: close\r\n\r\n",
         body.len()
     );
