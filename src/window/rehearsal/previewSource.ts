@@ -73,6 +73,7 @@ const CATALOGS: AddonCatalog[] = [
   catalog("series", "picks", "Staff picks", SKIP),
   catalog("series", "airing", "Airing", extra("genre", ["Day", "Week"], true)),
   catalog("series", "picks-2", "Staff picks", SKIP),
+  catalog("series", "alike", "More like this", extra("similar", [], true)),
 ];
 
 export const PREVIEW_SOURCE = { id: ID, name: NAME, catalogs: CATALOGS };
