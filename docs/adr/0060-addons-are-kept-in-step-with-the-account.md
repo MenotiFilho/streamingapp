@@ -18,6 +18,9 @@ for sync, since holding the account *is* sync. That stays true of Watch progress
 Addons differ because something private leaves. It is off for whoever is already
 signed in.
 
+It is found where Addons are, and beside a sign-in made in Settings on a Host with
+none. The Library never shows it: that screen is for Titles.
+
 ## 2. Turning it on
 
 - A Host with no Addons takes the account's, with nothing more to ask.
