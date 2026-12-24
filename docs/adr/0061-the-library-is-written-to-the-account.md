@@ -15,6 +15,11 @@ own and no queue of pending writes. Offline, the control fails and says why.
 - Saving clears `removed` and `temp`. Removing sets `removed` and clears `temp`,
   and leaves the position and the watched episodes.
 - A Title the account holds twice is removed from both.
+- A Snapshot carries a count, `libraryRevision`, that moves with each save and
+  removal, so that every client reads the Library again. No item travels in it
+  ([ADR-0029](0029-the-library-is-the-stremio-account-collection.md) §2).
+- Where the Host's position is newer than the item, the write carries it. The
+  write moves the item's time, and the older position would then look newest.
 
 ## 2. The account's item is used under the id it has
 

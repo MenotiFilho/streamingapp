@@ -114,6 +114,7 @@ fn every_answer() {
                 position: Some(61.5),
                 duration: Some(2700.0),
                 continue_watching: true,
+                aliases: vec!["tmdb:1396".into()],
             }],
             failure: Some(ActionError::Library { detail: "the session expired".into() }),
         }),
@@ -195,6 +196,7 @@ fn every_refusal() {
         E::SyncUnavailable => E::SyncUnavailable,
         E::Sync { .. } => E::Sync { detail: text() },
         E::Library { .. } => E::Library { detail: text() },
+        E::UnsaveableTitle { .. } => E::UnsaveableTitle { title: TitleRef { r#type: text(), id: text() } },
         E::InvalidPairingCode(_) => E::InvalidPairingCode(InvalidPairingCode { code: text() }),
         E::InvalidDeviceId(_) => E::InvalidDeviceId(InvalidDeviceId { id: text() }),
         E::InvalidDeviceName(_) => E::InvalidDeviceName(InvalidDeviceName { name: text() }),
@@ -350,6 +352,7 @@ fn every_nested_variant() {
 fn full_snapshot() -> Snapshot {
     Snapshot {
         revision: 42,
+        library_revision: 2,
         playback: PlaybackSnapshot {
             state: PlaybackState::Playing,
             picture: Picture::InWindow,
@@ -508,6 +511,7 @@ fn full_snapshot() -> Snapshot {
 fn minimal_snapshot() -> Snapshot {
     Snapshot {
         revision: 0,
+        library_revision: 0,
         playback: PlaybackSnapshot {
             state: PlaybackState::Idle,
             picture: Picture::Nowhere,

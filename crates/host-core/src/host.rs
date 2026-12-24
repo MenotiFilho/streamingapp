@@ -53,6 +53,7 @@ pub(crate) mod account;
 mod code_sign_in;
 mod countdown;
 mod data;
+pub(crate) mod library_write;
 mod play;
 use countdown::CountdownEffect;
 use play::Claims;
@@ -203,6 +204,11 @@ pub struct Host {
     /// The raw account Library documents, shared with every view as a memo.
     /// Never state, never a Snapshot; cleared when the account changes.
     library_cache: Arc<Mutex<LibraryCache>>,
+    /// Held by whatever reads an account item and writes it back, so that two
+    /// never cross. Never taken while the Host is locked.
+    account_writes: Arc<Mutex<()>>,
+    /// How many saves and removals the account has taken.
+    library_writes: u64,
     /// The Titles the Host has read, kept in memory and written through the
     /// store (ADR-0038). Shared with every view: a question reads it before it
     /// fetches, and keeps what it fetches.
@@ -430,6 +436,8 @@ impl Host {
             code_wait: None,
             code_ticket: 0,
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
+            account_writes: Arc::default(),
+            library_writes: 0,
             titles,
             title_links,
             arm_misses,
@@ -529,7 +537,7 @@ impl Host {
             .title_links
             .lock()
             .expect("the title links are not poisoned");
-        Snapshot::build(
+        let mut snapshot = Snapshot::build(
             &self.state,
             titles.cached(),
             links.as_slice(),
@@ -540,7 +548,9 @@ impl Host {
                 .as_ref()
                 .map(|pending| pending.snapshot(self.clock.now_millis())),
             self.version.as_deref(),
-        )
+        );
+        snapshot.library_revision = self.library_writes;
+        snapshot
     }
 
     /// The device a presented token belongs to, or nothing.
@@ -1082,6 +1092,7 @@ impl Host {
                 let created = job.create();
                 self.finish_code(created)
             }
+            Planned::Library(job) => library_write::run(self, *job),
         }
     }
 
@@ -1987,6 +1998,11 @@ impl Host {
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "a Library write is planned, not applied".to_owned(),
                 })
             }
             ValidatedAction::PairDevice { code, name } => {

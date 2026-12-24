@@ -61,6 +61,7 @@ export const HOST_ERROR_KINDS = [
   "sync_unavailable",
   "sync",
   "library",
+  "unsaveable_title",
   "invalid_pairing_code",
   "invalid_device_id",
   "invalid_device_name",
@@ -319,6 +320,8 @@ export function explain(error: ActionError): string {
       return `The Host could not sign in to Stremio${error.detail ? `: ${error.detail}` : ""}.`;
     case "library":
       return `The Host could not read the Stremio Library${error.detail ? `: ${error.detail}` : ""}.`;
+    case "unsaveable_title":
+      return "This Title has no id the Stremio account can save it under.";
     case "invalid_pairing_code":
       return `${JSON.stringify(error.code)} is not a pairing code — a code is six letters and digits, like "4K7Q2M".`;
     case "invalid_device_id":

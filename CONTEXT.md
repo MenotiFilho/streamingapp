@@ -186,7 +186,7 @@ Optional, bidirectional reconciliation between the Host's Watch progress and a
 personal Stremio account. Remote progress newer than local records is pulled on
 open; local progress is pushed on pause, stop, and exit. Conflicts resolve by
 timestamp, and per-episode watched bitfields are merged without clobbering
-positions. It does not sync Library membership — that is not built.
+positions. It never saves a Title to the Library or removes one (ADR-0061).
 _Avoid_: backup, cloud storage
 
 ### Playback
@@ -288,12 +288,12 @@ Pausing, seeking, changing the volume or any other Change from a client counts a
 being there and starts the count again (#319, ADR-0040).
 
 **Library**:
-The collection of Titles held in the owner's Stremio account. The room reads the
-account's collection and is read-only: its *membership* — what is saved to the
-account and removed from it, and the sync that would carry those writes — is not
-built. One item is one Title, not one Video: a series carries its current episode
-and its watched episodes in that item. Account sync reconciles Watch progress,
-not membership.
+The collection of Titles held in the owner's Stremio account. A Title is saved to
+it and removed from it (ADR-0061): the Host reads the account's item, changes it
+and writes it back, keeps no Library of its own and queues nothing. One item is
+one Title, not one Video: a series carries its current episode and its watched
+episodes in that item. Saving and removing are the owner's alone; Account sync
+never changes what is saved.
 _Avoid_: history, watchlist, collection, continue watching
 
 **Playback position**:

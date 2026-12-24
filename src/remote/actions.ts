@@ -58,6 +58,8 @@ export const REMOTE_ACTIONS = [
   "play_up_next",
   "remove_from_continue_watching",
   "mark_watched",
+  "save_to_library",
+  "remove_from_library",
   "set_paused",
   "seek",
   "set_audio_track",

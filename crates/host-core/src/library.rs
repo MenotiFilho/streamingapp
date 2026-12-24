@@ -1,4 +1,5 @@
-//! The owner's Stremio account Library, as a read-only room.
+//! The owner's Stremio account Library, as the room reads it. Saving to it and
+//! removing from it is `host/library_write.rs` (ADR-0061).
 //!
 //! The account keeps the Library and its own Continue watching in one
 //! `libraryItem` collection (research note `stremio-account-api.md`). This
@@ -54,6 +55,10 @@ pub struct LibraryEntry {
     pub duration: Option<f64>,
     /// Whether the room draws the Continue mark: `timeOffset > 0`.
     pub continue_watching: bool,
+    /// The other ids the Title is known by, so that a card carrying one of them
+    /// is seen to be saved (#552).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 /// The answer to `Action::Library`.
@@ -88,6 +93,12 @@ pub(crate) struct LibraryPlan {
 pub(crate) struct LibraryCache {
     items: HashMap<String, CachedItem>,
     meta: Vec<LibraryMeta>,
+    /// Whether the account has answered one read.
+    read: bool,
+    /// How many writes this Host has made, and the one that last wrote each
+    /// item: a read begun before it must not put the old document back.
+    writes: u64,
+    written: HashMap<String, u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -105,7 +116,7 @@ impl LibraryCache {
     /// An empty index means there is nothing to fetch — the account's Library is
     /// empty — rather than a reason to ask for `all:true` on every visit.
     pub(crate) fn plan(&self, meta: &[LibraryMeta]) -> LibraryPlan {
-        if self.items.is_empty() && !meta.is_empty() {
+        if !self.read && !meta.is_empty() {
             return LibraryPlan {
                 all: true,
                 ids: Vec::new(),
@@ -154,12 +165,57 @@ impl LibraryCache {
     /// Record the index the cache was just read against.
     pub(crate) fn set_meta(&mut self, meta: &[LibraryMeta]) {
         self.meta = meta.to_vec();
+        self.read = true;
+    }
+
+    /// Where a read begins, for [`Self::drop_overtaken`].
+    pub(crate) fn mark(&self) -> u64 {
+        self.writes
+    }
+
+    /// Keep documents this Host has just written to the account.
+    pub(crate) fn wrote(&mut self, items: &[Value]) {
+        self.writes += 1;
+        for raw in items {
+            let Ok(item) = RemoteItem::parse(raw.clone()) else {
+                continue;
+            };
+            let (id, mtime) = (item.id().to_owned(), item.mtime().unwrap_or(0));
+            self.meta.retain(|entry| entry.id != id);
+            self.meta.push(LibraryMeta {
+                id: id.clone(),
+                mtime,
+            });
+            self.written.insert(id.clone(), self.writes);
+            self.items.insert(
+                id,
+                CachedItem {
+                    mtime,
+                    raw: raw.clone(),
+                },
+            );
+        }
+    }
+
+    /// Take out of what a read brought whatever was written after it began.
+    pub(crate) fn drop_overtaken(
+        &self,
+        since: u64,
+        items: &mut Vec<Value>,
+        meta: &mut Vec<LibraryMeta>,
+    ) {
+        let overtaken = |id: &str| self.written.get(id).is_some_and(|at| *at > since);
+        items.retain(|raw| !raw["_id"].as_str().is_some_and(overtaken));
+        meta.retain(|entry| !overtaken(&entry.id));
+        meta.extend(self.meta.iter().filter(|held| overtaken(&held.id)).cloned());
     }
 
     /// Empty the memo: a different account must not inherit this one's Library.
     pub(crate) fn clear(&mut self) {
         self.items.clear();
         self.meta.clear();
+        self.written.clear();
+        self.read = false;
     }
 
     /// The room's rows: indexed, not removed, ordered by `_mtime` descending.
@@ -189,6 +245,7 @@ impl LibraryCache {
                     position,
                     duration,
                     continue_watching: position.is_some_and(|at| at > 0.0),
+                    aliases: Vec::new(),
                 })
             })
             .collect();

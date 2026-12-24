@@ -276,6 +276,7 @@ const FULL: Complete<Snapshot> = {
   firewallCommand: "sudo ufw allow 8090/tcp",
   onWindows: true,
   hostVersion: "0.1.0",
+  libraryRevision: 2,
 };
 
 const MINIMAL: Snapshot = {
@@ -371,6 +372,7 @@ const ANSWERS: (Answer | { streams_so_far: StreamsSoFar })[] = [
           position: 61.5,
           duration: 2700,
           continueWatching: true,
+          aliases: ["tmdb:1396"],
         },
       ],
       failure: { kind: "library", detail: "the session expired" },
@@ -442,6 +444,7 @@ const REFUSALS: ActionError[] = [
   { kind: "sync_unavailable" },
   { kind: "sync", detail: text },
   { kind: "library", detail: text },
+  { kind: "unsaveable_title", title: { type: text, id: text } },
   { kind: "invalid_pairing_code", code: text },
   { kind: "invalid_device_id", id: text },
   { kind: "invalid_device_name", name: text },
