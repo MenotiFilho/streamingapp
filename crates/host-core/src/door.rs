@@ -29,6 +29,7 @@ use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
 use crate::host::{account, Drained, Host, Planned};
 use crate::log::millis;
+use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
 use crate::response::Response;
 use crate::snapshot::{Serving, Snapshot};
@@ -171,6 +172,27 @@ impl HostDoor {
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
         }
+    }
+
+    /// Write the Data file (ADR-0055). Not an Action: only the app shell, on
+    /// the Host's own machine, can ask.
+    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
+        self.host
+            .lock()
+            .expect(POISONED)
+            .export_data(with_credentials)
+    }
+
+    /// Take a Data file, serialized with every change.
+    pub fn import_data(
+        &self,
+        file: &[u8],
+        keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
+    ) -> Result<Snapshot, DataFileError> {
+        self.host
+            .lock()
+            .expect(POISONED)
+            .import_data(file, keep_previous)
     }
 
     /// Run the background queue, a bounded fan-out at a time, and answer what a

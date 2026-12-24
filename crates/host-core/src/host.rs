@@ -20,7 +20,7 @@ use crate::playback::{
     ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, StreamUrl,
     Telling, Track, TrackId, TrackKind,
 };
-use crate::preferences::{FeaturedCatalog, Language, StreamBuffer, TorrentCache};
+use crate::preferences::{FeaturedCatalog, Language, Preferences, StreamBuffer, TorrentCache};
 use crate::preview::{
     preview_ceiling, NoPreviewer, PreviewCeiling, Previewer, PREVIEW_BITRATE_GRACE_MS,
 };
@@ -51,6 +51,7 @@ use crate::watch_migrate;
 
 pub(crate) mod account;
 mod countdown;
+mod data;
 mod play;
 use countdown::CountdownEffect;
 use play::Claims;
@@ -285,6 +286,25 @@ struct EngineReports {
     exited: bool,
 }
 
+/// Tell the Player the preferences it draws and chooses by, at startup and
+/// after an import. A Player that refuses one is not a Host that cannot hold
+/// it, so a refusal is dropped.
+fn tell_player(player: &dyn Player, preferences: &Preferences) {
+    // Before anything is opened: the Player's first guess at a Stream's Tracks
+    // (ADR-0041), and how a Stream is drawn (ADR-0024).
+    let _ = player.tell(Telling::SubtitleLanguages(
+        preferences.subtitle_languages().clone(),
+    ));
+    let _ = player.tell(Telling::AudioLanguages(
+        preferences.audio_languages().clone(),
+    ));
+    let _ = player.tell(Telling::SubtitleColor(preferences.subtitle_color().clone()));
+    let _ = player.tell(Telling::SubtitleScale(preferences.subtitle_scale()));
+    // A Stream that starts before its limits are known begins with the
+    // Player's own (ADR-0026).
+    let _ = player.tell(Telling::StreamBuffer(preferences.stream_buffer()));
+}
+
 fn key_of(work: &Work) -> Option<TitleKey> {
     match work {
         Work::Addon { addon, asked } => Some(TitleKey::Addon {
@@ -356,29 +376,7 @@ impl Host {
         let paired = PairedDevices::default();
         paired.follow(state.devices());
         let picture = player.picture();
-        // The two language lists the owner stored are told to the Player once,
-        // before anything is opened: they are the Player's first guess at a
-        // Stream's Tracks, and have to be told before the `open` that would use
-        // them (ADR-0041). A Player that refuses a preference is
-        // not a Host that cannot hold one, so the refusal is dropped.
-        let _ = player.tell(Telling::SubtitleLanguages(
-            state.preferences().subtitle_languages().clone(),
-        ));
-        let _ = player.tell(Telling::AudioLanguages(
-            state.preferences().audio_languages().clone(),
-        ));
-        // The appearance follows, for the same reason and in the same order:
-        // the preferences are Host state, and a Stream opened after a restart
-        // must be drawn the way the owner left it (ADR-0024).
-        let _ = player.tell(Telling::SubtitleColor(
-            state.preferences().subtitle_color().clone(),
-        ));
-        let _ = player.tell(Telling::SubtitleScale(state.preferences().subtitle_scale()));
-        // The buffer is told before anything is opened for the same reason: a
-        // Stream that starts before its buffer limits are known would begin with
-        // the Player's own defaults and only reach the owner's on the next one
-        // (ADR-0026).
-        let _ = player.tell(Telling::StreamBuffer(state.preferences().stream_buffer()));
+        tell_player(player.as_ref(), state.preferences());
         let watch_migration_pending = watch_migrate::has_candidates(state.watch());
         let mut host = Self {
             store,

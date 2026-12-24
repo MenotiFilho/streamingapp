@@ -756,6 +756,11 @@ impl Store for CountingStore {
         self.inner.write_addons(addons)
     }
 
+    fn replace_owner_data(&self, replacement: &host_core::Replacement) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.replace_owner_data(replacement)
+    }
+
     fn read_watch_progress(&self) -> Result<Vec<host_core::WatchProgress>, StoreError> {
         self.inner.read_watch_progress()
     }

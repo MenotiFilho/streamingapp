@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use host_core::{
     Addon, AddonId, ArmMiss, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest,
-    ManifestUrl, Preferences, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
-    TorrentCache, UpNextPlayback,
+    ManifestUrl, Preferences, Replacement, Store, StoreError, StreamBuffer, SubtitleColor,
+    SubtitleScale, TitleLink, TorrentCache, UpNextPlayback,
 };
 use host_sqlite::SqliteStore;
 use rusqlite::Connection;
@@ -930,4 +930,80 @@ fn arm_misses_round_trip_replace_and_remove() {
         .remove_arm_miss("series", "kitsu:99999")
         .expect("removes");
     assert!(reopened.read_arm_misses().expect("reads").is_empty());
+}
+
+#[test]
+fn an_imports_replacement_is_taken_whole() {
+    let store = store();
+    let link = |source: &str, tmdb_id| TitleLink {
+        r#type: "movie".to_owned(),
+        source_id: source.to_owned(),
+        tmdb_id,
+        tmdb_season: None,
+    };
+    store.write_title_link(&link("tt0000001", 1)).unwrap();
+    let old = addon(
+        "org.example.old",
+        "https://old.example.org/manifest.json",
+        "1",
+        "top",
+    );
+    store.write_addons(std::slice::from_ref(&old)).unwrap();
+    let new = addon(
+        "org.example.new",
+        "https://new.example.org/manifest.json",
+        "1",
+        "top",
+    );
+
+    store
+        .replace_owner_data(&Replacement {
+            preferences: featured_preferences(featured("org.example.new", "movie", "top")),
+            addons: vec![new.clone()],
+            watch: Vec::new(),
+            title_links: vec![link("tt0000001", 9), link("tt0000002", 2)],
+        })
+        .unwrap();
+
+    assert_eq!(store.read_addons().unwrap(), vec![new]);
+    assert!(store
+        .read_preferences()
+        .unwrap()
+        .featured_catalog()
+        .is_some());
+    assert_eq!(
+        store.read_title_links().unwrap(),
+        vec![link("tt0000001", 1), link("tt0000002", 2)],
+        "a link is added and never overwritten"
+    );
+}
+
+#[test]
+fn an_imports_replacement_that_fails_midway_changes_nothing() {
+    let store = store();
+    let old = addon(
+        "org.example.old",
+        "https://old.example.org/manifest.json",
+        "1",
+        "top",
+    );
+    store.write_addons(std::slice::from_ref(&old)).unwrap();
+    let twice = addon(
+        "org.example.new",
+        "https://new.example.org/manifest.json",
+        "1",
+        "top",
+    );
+
+    // The preferences are written first, then the second Addon row refuses.
+    let refused = store.replace_owner_data(&Replacement {
+        preferences: featured_preferences(featured("org.example.new", "movie", "top")),
+        addons: vec![twice.clone(), twice],
+        watch: Vec::new(),
+        title_links: Vec::new(),
+    });
+
+    assert!(refused.is_err());
+    assert_eq!(store.read_addons().unwrap(), vec![old]);
+    assert_eq!(store.read_preferences().unwrap(), Preferences::new());
 }

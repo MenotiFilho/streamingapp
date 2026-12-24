@@ -149,6 +149,15 @@ impl TitleLinks {
         let _ = self.store.write_title_link(&link);
     }
 
+    /// Hold links the store has already written, keeping any held for the same id.
+    pub(crate) fn adopt(&mut self, links: Vec<TitleLink>) {
+        for link in links {
+            if self.link_for(&link.r#type, &link.source_id).is_none() {
+                self.links.push(link);
+            }
+        }
+    }
+
     /// Every link currently held.
     pub(crate) fn as_slice(&self) -> &[TitleLink] {
         &self.links

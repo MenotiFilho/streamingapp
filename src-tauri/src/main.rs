@@ -12,6 +12,9 @@
 //! (ADR-0013).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// The window's Export and Import call these (#538).
+#[allow(dead_code)]
+mod data_file;
 mod firewall;
 #[cfg(target_os = "linux")]
 mod gamepad;
