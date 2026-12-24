@@ -44,7 +44,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::addon::{AddonId, MAX_ITEMS, MAX_STRING_LEN};
+use crate::addon::{AddonId, MAX_STRING_LEN};
 use crate::request::TitleRef;
 /// The most of a meta body the Host will read.
 ///
@@ -52,6 +52,12 @@ use crate::request::TitleRef;
 /// kilobytes, and a series' full episode list is the largest of them. An Addon
 /// answering with megabytes is misbehaving or lying.
 pub const MAX_META_BYTES: usize = 4 * 1024 * 1024;
+
+/// The most Videos one Title may list.
+///
+/// Its own bound, not a manifest's [`MAX_ITEMS`](crate::MAX_ITEMS): a daily or
+/// long-running series passes that one. [`MAX_META_BYTES`] is the real guard.
+pub(crate) const MAX_VIDEOS: usize = 8192;
 
 /// A film or series, as its Addon describes it — the identity and the metadata a
 /// Title screen is drawn from, and the Videos it can be watched as.
@@ -383,10 +389,10 @@ fn videos(value: &Value) -> Result<Vec<Video>, MetaError> {
         field: "meta.videos".to_owned(),
         expected: "an array",
     })?;
-    if items.len() > MAX_ITEMS {
+    if items.len() > MAX_VIDEOS {
         return Err(MetaError::TooLarge {
             field: "meta.videos".to_owned(),
-            limit: MAX_ITEMS,
+            limit: MAX_VIDEOS,
         });
     }
 
@@ -985,6 +991,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_running_series_opens_with_every_one_of_its_videos() {
+        let videos: Vec<_> = (1..=1242)
+            .map(|episode| {
+                serde_json::json!({ "id": format!("tt1:1:{episode}"), "season": 1, "episode": episode })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "meta": { "id": "tt1", "type": "series", "name": "One", "videos": videos },
+        })
+        .to_string();
+
+        assert_eq!(parsed(&body, &asked("series", "tt1")).videos.len(), 1242);
+    }
+
+    #[test]
     fn a_videos_list_longer_than_the_host_holds_is_refused() {
         let too_many = serde_json::json!({
             "meta": {
@@ -993,7 +1014,7 @@ mod tests {
                 "name": "One",
                 "videos": vec![
                     serde_json::json!({ "id": "tt1:1:1", "season": 1, "episode": 1 });
-                    MAX_ITEMS + 1
+                    MAX_VIDEOS + 1
                 ],
             },
         })
@@ -1003,7 +1024,7 @@ mod tests {
             refused(&too_many, &asked("series", "tt1")),
             MetaError::TooLarge {
                 field: "meta.videos".to_owned(),
-                limit: MAX_ITEMS,
+                limit: MAX_VIDEOS,
             }
         );
     }

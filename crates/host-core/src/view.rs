@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::action::{ActionError, ValidatedAction};
-use crate::addon::{Addon, AddonId, Manifest, MAX_ITEMS};
+use crate::addon::{Addon, AddonId, Manifest};
 use crate::arm::{self, AnimeSource, ArmMisses};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
@@ -32,7 +32,7 @@ use crate::discover::DiscoverRow;
 use crate::fetcher::{FetchError, Fetcher};
 use crate::library::{Library, LibraryCache, LibraryEntry};
 use crate::log::millis;
-use crate::meta::{self, Title, TitleKey, Video};
+use crate::meta::{self, Title, TitleKey, Video, MAX_VIDEOS};
 use crate::preview::{PreviewCeiling, Previewer};
 use crate::progress::WatchProgress;
 use crate::provider::Provider;
@@ -1950,7 +1950,7 @@ impl HostView {
             read_any |= read.seasons > 0;
             videos.extend(read.videos);
         }
-        videos.truncate(MAX_ITEMS);
+        videos.truncate(MAX_VIDEOS);
 
         read_any.then_some(videos)
     }
