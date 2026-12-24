@@ -2,11 +2,11 @@ import { useLongPress } from "../../core/react/useLongPress";
 import { PhoneArt, PhoneBadge, PhoneProgress } from "./controls";
 
 export type PhoneWideCardProps = {
-  /** The Title's name: the accessible name, and the art's fallback. */
+  /** The Title's name: the accessible name, and the logo's fallback. */
   name: string;
   /** The backdrop, or the episode's still. */
   art?: string | null;
-  /** The Title's wordmark, drawn over the backdrop; a still carries none. */
+  /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
   /** The accent mark of a Video that is Up next. */
   upNext?: boolean;
@@ -52,10 +52,14 @@ export function PhoneWideCard({
         <PhoneArt
           src={art}
           className="mq-ph-cover"
-          fallback={<span className="mq-ph-plate">{name}</span>}
+          fallback={<span className="mq-ph-plate" />}
         />
         <span className="mq-ph-wide-scrim" aria-hidden="true" />
-        <PhoneArt src={logo} className="mq-ph-wide-logo" />
+        <PhoneArt
+          src={logo}
+          className="mq-ph-wide-logo"
+          fallback={<span className="mq-ph-wide-name">{name}</span>}
+        />
         {upNext ? (
           <span className="mq-ph-wide-badge">
             <PhoneBadge tone="accent">UP NEXT</PhoneBadge>
