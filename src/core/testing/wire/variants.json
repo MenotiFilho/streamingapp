@@ -1,0 +1,158 @@
+{
+  "aspect": [
+    {
+      "kind": "source"
+    },
+    {
+      "kind": "ratio",
+      "value": 2.35
+    }
+  ],
+  "autoplay": [
+    {
+      "duration": 10.0,
+      "next": {
+        "episode": {
+          "episode": 2,
+          "season": 1
+        },
+        "name": "Second",
+        "still": "https://example.com/still.jpg",
+        "title": {
+          "id": "tt0903747",
+          "type": "series"
+        },
+        "video": {
+          "id": "tt0903747:1:1",
+          "type": "series"
+        }
+      },
+      "phase": "countdown",
+      "remaining": 7.5
+    },
+    {
+      "next": {
+        "episode": {
+          "episode": 2,
+          "season": 1
+        },
+        "name": "Second",
+        "still": "https://example.com/still.jpg",
+        "title": {
+          "id": "tt0903747",
+          "type": "series"
+        },
+        "video": {
+          "id": "tt0903747:1:1",
+          "type": "series"
+        }
+      },
+      "phase": "unattended_limit"
+    },
+    {
+      "detail": "no candidate",
+      "next": {
+        "episode": {
+          "episode": 2,
+          "season": 1
+        },
+        "name": "Second",
+        "still": "https://example.com/still.jpg",
+        "title": {
+          "id": "tt0903747",
+          "type": "series"
+        },
+        "video": {
+          "id": "tt0903747:1:1",
+          "type": "series"
+        }
+      },
+      "phase": "no_stream"
+    }
+  ],
+  "control": [
+    "pause",
+    "seek",
+    "stop",
+    "audio_track",
+    "subtitle_track",
+    "subtitle_delay",
+    "speed",
+    "volume",
+    "mute",
+    "chapter",
+    "crop",
+    "autocrop",
+    "aspect",
+    "next_episode",
+    "previous_episode",
+    "switch_stream"
+  ],
+  "crop": [
+    {
+      "kind": "off"
+    },
+    {
+      "height": 800,
+      "kind": "rectangle",
+      "width": 1920,
+      "x": 0,
+      "y": 140
+    }
+  ],
+  "picture": [
+    "in_window",
+    "own_window",
+    "nowhere"
+  ],
+  "playback": [
+    {
+      "kind": "direct",
+      "url": "https://example.com/film.mkv"
+    },
+    {
+      "fileIdx": null,
+      "infoHash": "0123456789abcdef0123456789abcdef01234567",
+      "kind": "torrent",
+      "sources": []
+    },
+    {
+      "kind": "unsupported",
+      "location": "ytId"
+    }
+  ],
+  "playbackState": [
+    "idle",
+    "opening",
+    "playing",
+    "paused",
+    "ended"
+  ],
+  "secretBackend": [
+    "keyring",
+    "file"
+  ],
+  "titleKey": [
+    {
+      "id": 1396,
+      "kind": "tmdb"
+    },
+    {
+      "addon": "org.example.addon",
+      "id": "tt0903747",
+      "kind": "addon"
+    }
+  ],
+  "torrentPhase": [
+    "finding",
+    "fetching"
+  ],
+  "trackKind": [
+    "audio",
+    "subtitle"
+  ],
+  "upNextPlayback": [
+    "direct",
+    "picker"
+  ]
+}

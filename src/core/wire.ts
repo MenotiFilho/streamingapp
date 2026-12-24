@@ -503,7 +503,6 @@ export type CatalogExtra = {
   name: string;
   isRequired: boolean;
   options: string[];
-  optionsLimit: number;
 };
 
 /** One value a client chose about a catalog request: `skip=100`, `search=matrix`. */

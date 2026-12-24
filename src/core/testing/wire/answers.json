@@ -1,0 +1,270 @@
+[
+  {
+    "catalogs": [
+      {
+        "addon": "org.example.addon",
+        "type": "movie",
+        "id": "top",
+        "name": "Popular",
+        "sent": 2,
+        "metas": [
+          {
+            "id": "tt0133093",
+            "type": "movie",
+            "name": "A Film",
+            "poster": "https://example.com/poster.jpg",
+            "posterShape": "poster",
+            "background": "https://example.com/background.jpg",
+            "releaseInfo": "1999",
+            "imdbRating": "8.7",
+            "genres": [
+              "Action"
+            ],
+            "description": "A story."
+          },
+          {
+            "id": "tmdb:1",
+            "type": "movie",
+            "name": "Another Film",
+            "poster": null,
+            "posterShape": null,
+            "background": null,
+            "releaseInfo": null,
+            "imdbRating": null,
+            "genres": [],
+            "description": null
+          }
+        ],
+        "failure": {
+          "kind": "fetch",
+          "detail": "timed out"
+        }
+      }
+    ]
+  },
+  {
+    "discover": [
+      {
+        "type": "movie",
+        "sent": 1,
+        "metas": [
+          {
+            "id": "tt0133093",
+            "type": "movie",
+            "name": "A Film",
+            "poster": "https://example.com/poster.jpg",
+            "posterShape": "poster",
+            "background": "https://example.com/background.jpg",
+            "releaseInfo": "1999",
+            "imdbRating": "8.7",
+            "genres": [
+              "Action"
+            ],
+            "description": "A story."
+          }
+        ],
+        "failure": null
+      }
+    ]
+  },
+  {
+    "search": {
+      "type": "series",
+      "sent": 0,
+      "metas": [],
+      "failure": {
+        "kind": "no_tmdb_credential"
+      }
+    }
+  },
+  {
+    "title": {
+      "addon": "org.example.addon",
+      "id": "tt0903747",
+      "key": {
+        "kind": "tmdb",
+        "id": 1396
+      },
+      "type": "series",
+      "name": "A Series",
+      "poster": "https://example.com/poster.jpg",
+      "background": "https://example.com/background.jpg",
+      "logo": "https://example.com/logo.png",
+      "description": "A story.",
+      "releaseInfo": "2008",
+      "runtime": "47 min",
+      "imdbRating": "9.0",
+      "genres": [
+        "Drama"
+      ],
+      "videos": [
+        {
+          "id": "tt0903747:1:1",
+          "name": "First",
+          "season": 1,
+          "episode": 1,
+          "thumbnail": "https://example.com/still.jpg",
+          "airDate": "2008-01-20",
+          "description": "It begins."
+        }
+      ]
+    }
+  },
+  {
+    "revision": {
+      "addon": "org.example.addon",
+      "id": "tt0903747",
+      "key": {
+        "kind": "tmdb",
+        "id": 1396
+      },
+      "type": "series",
+      "name": "A Series",
+      "poster": "https://example.com/poster.jpg",
+      "background": "https://example.com/background.jpg",
+      "logo": "https://example.com/logo.png",
+      "description": "A story.",
+      "releaseInfo": "2008",
+      "runtime": "47 min",
+      "imdbRating": "9.0",
+      "genres": [
+        "Drama"
+      ],
+      "videos": [
+        {
+          "id": "tt0903747:1:1",
+          "name": "First",
+          "season": 1,
+          "episode": 1,
+          "thumbnail": "https://example.com/still.jpg",
+          "airDate": "2008-01-20",
+          "description": "It begins."
+        }
+      ]
+    }
+  },
+  {
+    "streams": [
+      {
+        "addon": "org.example.addon",
+        "streams": [
+          {
+            "name": "1080p",
+            "description": "a release",
+            "playback": {
+              "kind": "torrent",
+              "infoHash": "0123456789abcdef0123456789abcdef01234567",
+              "fileIdx": 1,
+              "sources": [
+                "tracker:udp://example.com:1337"
+              ]
+            },
+            "filename": "episode.mkv",
+            "bingeGroup": "example-1080p",
+            "videoSize": 1500000000
+          },
+          {
+            "name": null,
+            "description": null,
+            "playback": {
+              "kind": "direct",
+              "url": "https://example.com/film.mkv"
+            },
+            "filename": null,
+            "bingeGroup": null
+          }
+        ],
+        "failure": {
+          "kind": "stream",
+          "detail": "one item was not a Stream"
+        }
+      }
+    ]
+  },
+  {
+    "streams_so_far": {
+      "video": {
+        "type": "series",
+        "id": "tt0903747:1:1"
+      },
+      "groups": [
+        {
+          "addon": "org.example.addon",
+          "streams": [
+            {
+              "name": "1080p",
+              "description": "a release",
+              "playback": {
+                "kind": "torrent",
+                "infoHash": "0123456789abcdef0123456789abcdef01234567",
+                "fileIdx": 1,
+                "sources": [
+                  "tracker:udp://example.com:1337"
+                ]
+              },
+              "filename": "episode.mkv",
+              "bingeGroup": "example-1080p",
+              "videoSize": 1500000000
+            },
+            {
+              "name": null,
+              "description": null,
+              "playback": {
+                "kind": "direct",
+                "url": "https://example.com/film.mkv"
+              },
+              "filename": null,
+              "bingeGroup": null
+            }
+          ],
+          "failure": {
+            "kind": "stream",
+            "detail": "one item was not a Stream"
+          }
+        }
+      ],
+      "waiting": [
+        "org.example.addon"
+      ]
+    }
+  },
+  {
+    "preview": {
+      "at": 12.5,
+      "image": "data:image/jpeg;base64,AAAA"
+    }
+  },
+  {
+    "library": {
+      "entries": [
+        {
+          "id": "tt0903747",
+          "name": "A Series",
+          "type": "series",
+          "poster": "https://example.com/poster.jpg",
+          "posterShape": "poster",
+          "mtime": 1700000000000,
+          "videoId": "tt0903747:1:1",
+          "position": 61.5,
+          "duration": 2700.0,
+          "continueWatching": true
+        }
+      ],
+      "failure": {
+        "kind": "library",
+        "detail": "the session expired"
+      }
+    }
+  },
+  {
+    "paired": {
+      "device": {
+        "id": "device-1",
+        "name": "Phone",
+        "pairedAt": 1700000000000,
+        "lastConnectedAt": 1700000100000
+      },
+      "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+]

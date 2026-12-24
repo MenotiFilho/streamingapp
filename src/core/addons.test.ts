@@ -26,7 +26,7 @@ const ADDON: AddonManifest = {
       type: "movie",
       id: "top",
       name: "Top",
-      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 1 }],
+      extra: [{ name: "skip", isRequired: false, options: [] }],
     },
   ],
   idPrefixes: ["tt"],

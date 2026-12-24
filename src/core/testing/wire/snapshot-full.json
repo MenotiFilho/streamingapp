@@ -1,0 +1,254 @@
+{
+  "revision": 42,
+  "playback": {
+    "state": "playing",
+    "picture": "in_window",
+    "failure": "the Stream stopped answering",
+    "nowPlaying": {
+      "video": {
+        "type": "series",
+        "id": "tt0903747:1:1"
+      },
+      "addon": "org.example.addon",
+      "name": "1080p",
+      "description": "a release",
+      "filename": "episode.mkv",
+      "bingeGroup": "example-1080p"
+    },
+    "episode": {
+      "season": 1,
+      "episode": 1
+    },
+    "position": 61.5,
+    "duration": 2700.0,
+    "buffered": {
+      "start": 60.0,
+      "end": 360.0
+    },
+    "stalled": true,
+    "torrent": {
+      "phase": "fetching",
+      "peers": 12,
+      "rate": 1500000
+    },
+    "tracks": [
+      {
+        "id": 1,
+        "kind": "audio",
+        "language": "en",
+        "title": "Surround",
+        "codec": "aac",
+        "embedded": true,
+        "selected": true,
+        "default": true,
+        "forced": false,
+        "hearingImpaired": false
+      }
+    ],
+    "chapters": [
+      {
+        "index": 0,
+        "title": "Opening",
+        "time": 0.0
+      }
+    ],
+    "chapter": 0,
+    "speed": 1.25,
+    "volume": 80.0,
+    "muted": false,
+    "subtitleDelay": -0.5,
+    "crop": {
+      "width": 1920,
+      "height": 800,
+      "x": 0,
+      "y": 140
+    },
+    "aspect": {
+      "kind": "ratio",
+      "value": 2.35
+    },
+    "resolution": {
+      "width": 1920,
+      "height": 1080
+    },
+    "statistics": {
+      "bitrate": 8000000,
+      "droppedFrames": 3,
+      "hardwareDecode": "vaapi"
+    },
+    "autoplay": {
+      "next": {
+        "title": {
+          "type": "series",
+          "id": "tt0903747"
+        },
+        "video": {
+          "type": "series",
+          "id": "tt0903747:1:1"
+        },
+        "episode": {
+          "season": 1,
+          "episode": 2
+        },
+        "name": "Second",
+        "still": "https://example.com/still.jpg"
+      },
+      "phase": "countdown",
+      "remaining": 7.5,
+      "duration": 10.0
+    }
+  },
+  "preferences": {
+    "subtitleLanguages": [
+      "pt-BR"
+    ],
+    "audioLanguages": [
+      "en"
+    ],
+    "subtitleColor": "#FFFF00",
+    "subtitleScale": 1.5,
+    "streamBuffer": {
+      "seconds": 300,
+      "megabytes": 512
+    },
+    "torrentCache": {
+      "megabytes": 2000
+    },
+    "upNextPlayback": "picker",
+    "autoplay": true,
+    "armEnabled": true,
+    "showAddonText": true
+  },
+  "addons": [
+    {
+      "id": "org.example.addon",
+      "name": "Example",
+      "version": "1.0.0",
+      "resources": [
+        {
+          "name": "stream",
+          "types": [
+            "movie"
+          ],
+          "idPrefixes": [
+            "tt"
+          ]
+        }
+      ],
+      "types": [
+        "movie"
+      ],
+      "catalogs": [
+        {
+          "type": "movie",
+          "id": "top",
+          "name": "Popular",
+          "extra": [
+            {
+              "name": "genre",
+              "isRequired": true,
+              "options": [
+                "Drama"
+              ]
+            }
+          ]
+        }
+      ],
+      "idPrefixes": [
+        "tt"
+      ],
+      "behaviorHints": {
+        "configurable": true,
+        "configurationRequired": false
+      },
+      "logo": "https://example.com/logo.png",
+      "enabled": true
+    }
+  ],
+  "featuredCatalog": {
+    "addon": "org.example.addon",
+    "catalog": {
+      "type": "movie",
+      "id": "top"
+    }
+  },
+  "protection": {
+    "backend": "keyring",
+    "tmdbHeld": true,
+    "stremioHeld": true
+  },
+  "continueWatching": [
+    {
+      "video": {
+        "id": "tt0903747:1:1",
+        "name": "First",
+        "season": 1,
+        "episode": 1,
+        "thumbnail": "https://example.com/still.jpg",
+        "airDate": "2008-01-20",
+        "description": "It begins."
+      },
+      "title": {
+        "addon": "org.example.addon",
+        "id": "tt0903747",
+        "type": "series",
+        "name": "A Series",
+        "poster": "https://example.com/poster.jpg",
+        "background": "https://example.com/background.jpg",
+        "logo": "https://example.com/logo.png"
+      },
+      "position": 61.5,
+      "duration": 2700.0,
+      "watched": false,
+      "upNext": true,
+      "aliases": [
+        "kitsu:1"
+      ]
+    }
+  ],
+  "watchProgress": [
+    {
+      "video": {
+        "id": "tt0903747:1:1",
+        "name": "First",
+        "season": 1,
+        "episode": 1,
+        "thumbnail": "https://example.com/still.jpg",
+        "airDate": "2008-01-20",
+        "description": "It begins."
+      },
+      "title": {
+        "addon": "org.example.addon",
+        "id": "tt0903747",
+        "type": "series",
+        "name": "A Series",
+        "poster": "https://example.com/poster.jpg",
+        "background": "https://example.com/background.jpg",
+        "logo": "https://example.com/logo.png"
+      },
+      "position": 61.5,
+      "duration": 2700.0,
+      "watched": false,
+      "aliases": [
+        "kitsu:1"
+      ]
+    }
+  ],
+  "devices": [
+    {
+      "id": "device-1",
+      "name": "Phone",
+      "pairedAt": 1700000000000,
+      "lastConnectedAt": 1700000100000
+    }
+  ],
+  "pairingCode": "4K7Q2M",
+  "address": "192.0.2.1:8090",
+  "otherAddresses": [
+    "198.51.100.1:8090"
+  ],
+  "namedAddress": "host.local:8090",
+  "firewallCommand": "sudo ufw allow 8090/tcp",
+  "onWindows": true,
+  "hostVersion": "0.1.0"
+}
