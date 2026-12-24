@@ -7,7 +7,7 @@ use std::sync::Arc;
 use host_core::{
     Action, ActionError, Answer, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider,
     FixtureStremio, Host, InMemorySecretStore, InMemoryStore, Library, SecretBackend, Store,
-    ACTION_VERSION,
+    TitleLink, TmdbId, ACTION_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -23,8 +23,13 @@ fn account() -> FixtureStremio {
 }
 
 fn host_with(stremio: Arc<FixtureStremio>) -> Host {
+    host_linking(stremio, Vec::new())
+}
+
+/// A Host that already keeps `links` between outside ids and TMDB records.
+fn host_linking(stremio: Arc<FixtureStremio>, links: Vec<TitleLink>) -> Host {
     Host::new(
-        Arc::new(InMemoryStore::new()) as Arc<dyn Store>,
+        Arc::new(InMemoryStore::new().holding_title_links(links)) as Arc<dyn Store>,
         Arc::new(FixtureFetcher::new()),
         Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
         Arc::new(FixtureProvider::new()),
@@ -186,6 +191,62 @@ fn a_warm_read_asks_the_index_only_and_a_changed_item_is_the_only_document_fetch
     assert_eq!(
         library.entries[0].id, "second",
         "the changed item is the newest row"
+    );
+}
+
+#[test]
+fn a_title_the_account_holds_under_two_ids_is_one_card_with_its_newest_activity() {
+    let stremio = Arc::new(account().holding(vec![
+        series(
+            "tmdb:1396",
+            "Series",
+            "2020-01-02T00:00:00.000Z",
+            false,
+            612_000,
+        ),
+        series(
+            "tt0903747",
+            "Series",
+            "2020-01-05T00:00:00.000Z",
+            false,
+            30_000,
+        ),
+        item(
+            "tmdb:603",
+            "Film",
+            "2020-01-04T00:00:00.000Z",
+            false,
+            90_000,
+        ),
+        item("tt0133093", "Film", "2020-01-01T00:00:00.000Z", false, 0),
+        // Another Title of the same name, and a film whose id is linked only
+        // as a series.
+        item("tt7777777", "Film", "2020-01-03T00:00:00.000Z", false, 0),
+        item("tt8888888", "Series", "2019-01-01T00:00:00.000Z", false, 0),
+    ]));
+    let mut host = host_linking(
+        stremio.clone(),
+        vec![
+            TitleLink::whole("series", "tt0903747", TmdbId::from_number(1396).unwrap()),
+            TitleLink::whole("series", "tt8888888", TmdbId::from_number(1396).unwrap()),
+            TitleLink::whole("movie", "tt0133093", TmdbId::from_number(603).unwrap()),
+        ],
+    );
+    sign_in(&mut host);
+
+    let cards: Vec<_> = read(&mut host)
+        .entries
+        .into_iter()
+        .map(|entry| (entry.r#type, entry.id, entry.position))
+        .collect();
+    assert_eq!(
+        cards,
+        [
+            ("series".to_owned(), "tt0903747".to_owned(), Some(30.0)),
+            ("movie".to_owned(), "tmdb:603".to_owned(), Some(90.0)),
+            ("movie".to_owned(), "tt7777777".to_owned(), None),
+            ("movie".to_owned(), "tt8888888".to_owned(), None),
+        ]
     );
 }
 

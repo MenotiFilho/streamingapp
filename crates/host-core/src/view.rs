@@ -16,6 +16,7 @@
 //! `find_streams` — fan their asks out inside the question, under a bound, and
 //! still answer in configured order (ADR-0023).
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -29,7 +30,7 @@ use crate::catalog::{CatalogRow, MetaPreview, Page};
 use crate::clock::Clock;
 use crate::discover::DiscoverRow;
 use crate::fetcher::{FetchError, Fetcher};
-use crate::library::{Library, LibraryCache};
+use crate::library::{Library, LibraryCache, LibraryEntry};
 use crate::log::millis;
 use crate::meta::{self, Title, TitleKey, Video};
 use crate::preview::{PreviewCeiling, Previewer};
@@ -2092,13 +2093,8 @@ impl HostView {
         let meta = match stremio.library_meta(&key) {
             Ok(meta) => meta,
             Err(error) => {
-                let entries = self
-                    .library_cache
-                    .lock()
-                    .expect("the Library cache is not poisoned")
-                    .entries();
                 return Ok(Library {
-                    entries,
+                    entries: self.library_cards(),
                     failure: Some(ActionError::Library {
                         detail: error.to_string(),
                     }),
@@ -2129,25 +2125,42 @@ impl HostView {
                     cache.keep(items, &meta);
                 }
                 cache.set_meta(&meta);
+                drop(cache);
                 Ok(Library {
-                    entries: cache.entries(),
+                    entries: self.library_cards(),
                     failure: None,
                 })
             }
-            Err(error) => {
-                let entries = self
-                    .library_cache
-                    .lock()
-                    .expect("the Library cache is not poisoned")
-                    .entries();
-                Ok(Library {
-                    entries,
-                    failure: Some(ActionError::Library {
-                        detail: error.to_string(),
-                    }),
-                })
-            }
+            Err(error) => Ok(Library {
+                entries: self.library_cards(),
+                failure: Some(ActionError::Library {
+                    detail: error.to_string(),
+                }),
+            }),
         }
+    }
+
+    /// The room's rows, one a Title: an account can hold one Title under its
+    /// IMDb id and its TMDB id, and the kept links say so. The row last touched
+    /// is the one shown; the account keeps both (#444).
+    fn library_cards(&self) -> Vec<LibraryEntry> {
+        let mut entries = self
+            .library_cache
+            .lock()
+            .expect("the Library cache is not poisoned")
+            .entries();
+        let links = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned");
+        let mut shown = HashSet::new();
+        entries.retain(|entry| {
+            let id = links
+                .tmdb_for(&entry.r#type, &entry.id)
+                .map_or_else(|| entry.id.clone(), |id| tmdb::video_spelling(id, None));
+            shown.insert((entry.r#type.clone(), id))
+        });
+        entries
     }
 
     /// The Addons a Video's Streams — or subtitles — are asked of, each with

@@ -18,6 +18,12 @@ The Stremio account stores the Library and its own Continue watching in one
   the episode's release date, while playback writes now, so the field mixes two
   clocks (research note §4.1).
 
+(Amended 2026-12-23, #444.) **One Title is one row.** An account can hold a Title
+twice, under its IMDb id and its TMDB id. Where the Host keeps the link between
+the two (ADR-0048), the room shows the item touched last, with that item's own
+position. Without a link both stay: a name in common is not an identity. The
+account keeps both items.
+
 The room is **read-only**. Membership — saving a Title to the account, removing
 it, and the sync that would carry those writes — is not built here. It is a
 separate decision because a write can erase fields the Host does not model
