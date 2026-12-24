@@ -5,7 +5,7 @@ import { CardProgress, WatchedMark } from "./CardMarks";
 import { cardLabel, useArtChain } from "./cards";
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
-import { warmLogo } from "./warmLogo";
+import { warmLogo } from "./logoArt";
 
 export type PosterProps = Omit<
   ComponentPropsWithRef<"button">,

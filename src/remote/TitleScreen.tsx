@@ -31,6 +31,7 @@ import { centreInTrack } from "../kit/centreInTrack";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
 import { GroupLabel } from "../kit/GroupLabel";
+import { useLogoArt } from "../kit/logoArt";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneButton, PhoneIconButton } from "../kit/phone/controls";
@@ -86,7 +87,7 @@ export function TitleScreen({
     };
   }, []);
 
-  const [loadingLogo, failLoadingLogo] = useArtChain([card.logo]);
+  const [loadingLogo, failLoadingLogo] = useLogoArt([card.logo]);
 
   const open = useCallback(async () => {
     const action = titleOpenAction(card);
@@ -141,7 +142,7 @@ export function TitleScreen({
       data-testid="remote-title-screen"
     >
       {/* The logo names the page where the card carried one; the header would say it twice. */}
-      {loadingLogo ? (
+      {card.logo ? (
         <>
           {pop ? (
             <PhoneIconButton
@@ -154,12 +155,16 @@ export function TitleScreen({
             />
           ) : null}
           <div className="mq-remote-title-logo-box">
-            <img
-              className="mq-remote-title-logo"
-              src={loadingLogo}
-              alt={card.name}
-              onError={() => failLoadingLogo(loadingLogo)}
-            />
+            {loadingLogo ? (
+              <img
+                className="mq-remote-title-logo"
+                src={loadingLogo}
+                alt={card.name}
+                onError={() => failLoadingLogo(loadingLogo)}
+              />
+            ) : (
+              <p className="mq-remote-title-name">{card.name}</p>
+            )}
           </div>
         </>
       ) : pop ? (
@@ -227,7 +232,7 @@ function AnsweredTitleView({
     [title],
   );
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain(titleLogoCandidates(title, fallback));
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, fallback));
 
   const initialModel = titleActionsModel({
     title,

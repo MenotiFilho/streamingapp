@@ -7,6 +7,7 @@
 
 import { useState, type CSSProperties } from "react";
 
+import { useLogoArt } from "./logoArt";
 import { openingFill, type OpeningPhase } from "./openingPhase";
 
 export type OpeningProps = {
@@ -20,11 +21,9 @@ export type OpeningProps = {
 };
 
 export function Opening({ title, logo, phase, detail }: OpeningProps) {
-  /** The logo that failed to load; another one gets its own try. */
-  const [broken, setBroken] = useState<string | null>(null);
+  const [art, fail] = useLogoArt([logo]);
   /** The logo's own shape, so its box hugs it and the fill ends where it does. */
   const [shape, setShape] = useState<{ logo: string; ratio: number } | null>(null);
-  const art = logo && logo !== broken ? logo : null;
   const fill = openingFill(phase);
 
   return (
@@ -56,7 +55,7 @@ export function Opening({ title, logo, phase, detail }: OpeningProps) {
               const sized = naturalWidth > 0 && naturalHeight > 0;
               setShape({ logo: art, ratio: sized ? naturalWidth / naturalHeight : 3 });
             }}
-            onError={() => setBroken(art)}
+            onError={() => fail(art)}
           />
           <img className="mq-pp-opening-fill" src={art} alt="" />
         </span>

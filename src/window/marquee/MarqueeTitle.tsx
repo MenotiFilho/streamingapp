@@ -31,6 +31,7 @@ import { Chip } from "../../kit/Chip";
 import { EpisodeCard } from "../../kit/EpisodeCard";
 import { EpisodeCaption } from "../../kit/EpisodeCaption";
 import { IconButton } from "../../kit/IconButton";
+import { useLogoArt } from "../../kit/logoArt";
 import { MetaLine } from "../../kit/MetaLine";
 import { useShell, type NewShellLevel } from "../context";
 import { Carousel } from "../carousel/Carousel";
@@ -67,7 +68,7 @@ export function MarqueeTitleScreen({
 
   const backdropChain = titleBackdropCandidates(title, preview);
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain(titleLogoCandidates(title, preview));
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, preview));
 
   const initialModel = titleActionsModel({
     title,
@@ -382,7 +383,7 @@ export function MarqueeTitleScreen({
 export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
   const { pop } = useShell();
   const [art, failArt] = useArtChain([preview.background ?? null, preview.poster]);
-  const [logo, failLogo] = useArtChain(titleLogoCandidates(null, preview));
+  const [logo, failLogo] = useLogoArt(titleLogoCandidates(null, preview));
 
   return (
     <section
