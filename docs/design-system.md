@@ -650,7 +650,10 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
 | Episode card and row | still → surface-2 with S#E# and the name |
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
 
-A **near-black logo** is drawn white so it reads on the dark canvas. A logo is
+A **near-black logo** is drawn white so it reads on the dark canvas (its strongest
+channel is under 60, so a deep red one keeps its colour), and one with nothing
+drawn in it counts as no logo. Where a Title's own logo is missing, does not load
+or is blank, metahub's for its IMDb id is tried before the name is left to stand. A logo is
 never stretched, and art is cropped to cover its box from the centre, except the
 hero's backdrop, anchored 10% from its top: heads sit near the top and the foot is
 under a scrim, so a frame wider than the art crops mostly from below. A scrim is

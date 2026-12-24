@@ -403,7 +403,7 @@ function MarqueeStreamsShell({
   const heading = (
     <h1
       className={
-        headingRepeatsLogo(logoSrc, subject) ? "mq-visually-hidden" : "mq-streams-heading"
+        headingRepeatsLogo(logoSrc?.src ?? null, subject) ? "mq-visually-hidden" : "mq-streams-heading"
       }
       data-testid="streams-heading"
     >
@@ -447,10 +447,10 @@ function MarqueeStreamsShell({
           {logoSrc ? (
             <img
               className="mq-streams-logo"
-              src={logoSrc}
+              {...logoSrc}
               alt={subject.titleName}
               draggable={false}
-              onError={() => failLogo(logoSrc)}
+              onError={() => failLogo(logoSrc.src)}
             />
           ) : film ? null : (
             <p className="mq-title-name">{subject.titleName}</p>

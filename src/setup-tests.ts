@@ -7,6 +7,9 @@ Object.defineProperties(HTMLImageElement.prototype, {
   naturalWidth: { configurable: true, get: () => 1 },
 });
 
+// Nor has it a canvas: a logo's pixels are never read, so each is drawn as sent.
+HTMLCanvasElement.prototype.getContext = () => null;
+
 // jsdom draws nothing, so it has no ResizeObserver; nothing it would report exists here.
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {

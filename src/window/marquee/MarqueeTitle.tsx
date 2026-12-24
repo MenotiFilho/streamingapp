@@ -242,10 +242,10 @@ export function MarqueeTitleScreen({
             <img
               className="mq-title-logo"
               data-testid="title-logo"
-              src={logoSrc}
+              {...logoSrc}
               alt={name}
               draggable={false}
-              onError={() => failLogo(logoSrc)}
+              onError={() => failLogo(logoSrc.src)}
             />
           ) : (
             <span className="mq-title-name" data-testid="title-name">
@@ -444,10 +444,10 @@ export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
           {logo ? (
             <img
               className="mq-title-logo"
-              src={logo}
+              {...logo}
               alt={preview.name}
               draggable={false}
-              onError={() => failLogo(logo)}
+              onError={() => failLogo(logo.src)}
             />
           ) : (
             <span className="mq-title-name">{preview.name}</span>

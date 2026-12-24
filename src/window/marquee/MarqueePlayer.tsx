@@ -691,6 +691,7 @@ export function MarqueePlayer() {
               <Opening
                 title={view.openingPreview?.title ?? view.title}
                 logo={view.openingPreview?.logo ?? view.logo}
+                logoReserve={view.logoReserve}
                 phase={phase}
                 detail={
                   state === "opening"

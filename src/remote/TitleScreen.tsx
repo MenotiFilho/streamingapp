@@ -91,7 +91,7 @@ export function TitleScreen({
     };
   }, []);
 
-  const [loadingLogo, failLoadingLogo] = useLogoArt([card.logo]);
+  const [loadingLogo, failLoadingLogo] = useLogoArt(titleLogoCandidates(null, card));
 
   const open = useCallback(async () => {
     const action = titleOpenAction(card);
@@ -163,9 +163,9 @@ export function TitleScreen({
             {loadingLogo ? (
               <img
                 className="mq-remote-title-logo"
-                src={loadingLogo}
+                {...loadingLogo}
                 alt={card.name}
-                onError={() => failLoadingLogo(loadingLogo)}
+                onError={() => failLoadingLogo(loadingLogo.src)}
               />
             ) : (
               <p className="mq-remote-title-name">{card.name}</p>
@@ -382,10 +382,10 @@ function AnsweredTitleView({
           {logoSrc ? (
             <>
               <img
-                src={logoSrc}
+                {...logoSrc}
                 alt={name}
                 className="mq-remote-title-logo"
-                onError={() => failLogo(logoSrc)}
+                onError={() => failLogo(logoSrc.src)}
               />
               <h1 className="mq-remote-visually-hidden">{name}</h1>
             </>

@@ -23,6 +23,8 @@ export type HeroProps = {
   titleKey: string;
   name: string;
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   backdrop?: string | null;
   /** The landscape poster, drawn when no backdrop loads. */
   poster?: string | null;
@@ -96,11 +98,12 @@ function HeroCopy({
   mode,
   name,
   logo,
+  logoReserve,
   meta,
   synopsis,
-}: Pick<HeroProps, "mode" | "name" | "logo" | "meta" | "synopsis">) {
+}: Pick<HeroProps, "mode" | "name" | "logo" | "logoReserve" | "meta" | "synopsis">) {
   const present = useIsPresent();
-  const [wordmark, fail] = useLogoArt([logo]);
+  const [wordmark, fail] = useLogoArt([logo, logoReserve]);
 
   return (
     <motion.div
@@ -117,10 +120,10 @@ function HeroCopy({
         {wordmark ? (
           <img
             className="mq-hero-logo"
-            src={wordmark}
+            {...wordmark}
             alt={name}
             draggable={false}
-            onError={() => fail(wordmark)}
+            onError={() => fail(wordmark.src)}
           />
         ) : (
           <span className="mq-hero-name">{name}</span>
@@ -157,6 +160,7 @@ export function Hero({
   titleKey,
   name,
   logo,
+  logoReserve,
   backdrop,
   poster,
   meta,
@@ -194,6 +198,7 @@ export function Hero({
           mode={mode}
           name={name}
           logo={logo}
+          logoReserve={logoReserve}
           meta={meta}
           synopsis={synopsis}
         />

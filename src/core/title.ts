@@ -14,6 +14,7 @@
  * person already saw on the card stand in for what the Addon did not repeat.
  */
 
+import { logoReserve } from "./logoReserve";
 import type { Action, MetaPreview, ResumeEntry, Title, TitleKey, TitleStub, Video } from "./wire";
 
 /** The protocol's type for the episodic kind of Title, the one with seasons. */
@@ -325,9 +326,13 @@ export function openTitleAction(
  */
 export function titleLogoCandidates(
   title: Title | null,
-  preview?: Pick<MetaPreview, "logo"> | null,
+  preview?: (Pick<MetaPreview, "logo"> & Partial<Pick<MetaPreview, "id">>) | null,
 ): (string | null | undefined)[] {
-  return [title?.logo, preview?.logo];
+  return [
+    title?.logo,
+    preview?.logo,
+    logoReserve(title?.id, preview?.id, title?.videos[0]?.id),
+  ];
 }
 
 /** Whether a screen's heading only says again what the logo above it says. */

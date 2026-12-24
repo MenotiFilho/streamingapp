@@ -287,8 +287,16 @@ describe("the logo of a Title presented large", () => {
   const card = "https://images.test/card.png";
 
   test("is the Title's own, then the one of the card it was opened from", () => {
-    expect(titleLogoCandidates(title({ logo: own }), preview({ logo: card }))).toEqual([own, card]);
-    expect(titleLogoCandidates(null, preview({ logo: card }))).toEqual([undefined, card]);
+    expect(titleLogoCandidates(title({ logo: own }), preview({ logo: card }))).toEqual([
+      own,
+      card,
+      "https://images.metahub.space/logo/medium/tt0133093/img",
+    ]);
+    expect(titleLogoCandidates(null, preview({ logo: card }))).toEqual([
+      undefined,
+      card,
+      expect.stringContaining("/tt"),
+    ]);
   });
 
   test("goes into Watch progress with the card's where the Title has none", () => {

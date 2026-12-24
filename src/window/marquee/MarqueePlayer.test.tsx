@@ -1396,6 +1396,8 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
       });
     });
     const textStatus = within(screen.getByTestId("opening-preview")).getByRole("status");
+    // Neither its own nor the one in reserve.
+    fireEvent.error(textStatus.querySelector("img")!);
     expect(textStatus).toHaveAttribute("data-variant", "text");
     expect(within(textStatus).getByText("Severance")).toBeInTheDocument();
   });
