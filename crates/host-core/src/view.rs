@@ -231,6 +231,24 @@ impl HostView {
         &self.addons
     }
 
+    /// The seam an opening asks for a Video's Streams through (ADR-0052).
+    pub(crate) fn provider(&self) -> &dyn Provider {
+        self.provider.as_ref()
+    }
+
+    /// The kept copy of a TMDB record, for an episode step.
+    pub(crate) fn kept_tmdb_title(
+        &self,
+        id: tmdb::TmdbId,
+        kind: tmdb::Kind,
+    ) -> Option<CachedTitle> {
+        let now = self.clock.now_millis();
+        self.titles
+            .lock()
+            .expect("the Title cache is not poisoned")
+            .for_tmdb(id, kind, now)
+    }
+
     /// Resolve one of the nine questions.
     ///
     /// The door routes by [`ValidatedAction::is_question`](crate::ValidatedAction::is_question);

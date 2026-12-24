@@ -8,6 +8,11 @@ waited for the sum of every Addon's latency, Discover queued behind Home, and
 the window's `snapshot` command waited behind the same lock. This records the
 lock-scope decision that fixes it.
 
+(Amended 2026-12-23, #463.) **A change that opens a Stream no longer holds the
+lock across its Addons or the Torrent engine**:
+[ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) says which part of
+"a change keeps the exclusive lock" below still holds.
+
 ## The door stays one Action surface
 
 Nothing about the protocol changes. There is still one `Action` enum, one
