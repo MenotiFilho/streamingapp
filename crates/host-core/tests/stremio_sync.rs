@@ -980,8 +980,8 @@ fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
     let pushed = RemoteItem::parse(items[0].clone()).expect("a library item");
     assert_eq!(pushed.id(), "tt0903747");
     assert_eq!(pushed.video_id(), Some("tt0903747:1:3"));
-    let flags = pushed.watched().expect("a bitfield").resolve(&tmdb_order());
-    assert_eq!(flags, vec![true, false, true, false, false]);
+    let flags = pushed.watched().expect("a bitfield").resolve(&order());
+    assert_eq!(flags, vec![false, true, false, true, false]);
     assert!(
         fetcher.asked().is_empty(),
         "cached TMDB Videos and kept link required zero network calls: {:?}",
@@ -1241,8 +1241,8 @@ fn push_learns_imdb_id_from_external_ids_and_never_writes_tmdb_id() {
     .expect("valid item");
     assert_eq!(series.video_id(), Some("tt0903747:1:2"));
     assert_eq!(
-        series.watched().expect("bitfield").resolve(&tmdb_order()),
-        vec![false, true, false, false, false]
+        series.watched().expect("bitfield").resolve(&order()),
+        vec![false, false, true, false, false]
     );
 }
 
@@ -1648,4 +1648,94 @@ fn play_tmdb_title(host: &mut Host, title: &str, video: &str) {
     })))
     .expect("playing an episode");
     host.sync();
+}
+
+// The watched field is in stremio-core's order: specials first (#546).
+
+/// The episodes of `video`s the Host has as watched, after an account holding
+/// `field` is pulled over entries for each of them.
+fn watched_after_pull(field: &WatchedField) -> Vec<String> {
+    let mut held = account_item("tt0903747", "series", None, REMOTE_ISO);
+    held["state"]["watched"] = json!(field.encode());
+    let stremio = Arc::new(account().holding(vec![held]));
+    let (mut host, player, clock) = tmdb_host(
+        linked_store(),
+        Arc::new(FixtureFetcher::new()),
+        stremio,
+        OLDER,
+    );
+    for video in ["tmdb:1396:0:1", "tmdb:1396:1:1", "tmdb:1396:1:2"] {
+        play_tmdb_episode(&mut host, video);
+        player.now_reporting(Observation::playing(100.0, 2820.0));
+        clock.set(OLDER + 10);
+        host.sample().expect("progress");
+        host.sync();
+        host.dispatch(action(&json!({ "type": "stop_playback" })))
+            .expect("stopping");
+        host.sync();
+    }
+    sign_in_host(&mut host);
+    let mut watched: Vec<String> = host
+        .snapshot()
+        .watch_progress
+        .into_iter()
+        .filter(|entry| entry.watched)
+        .map(|entry| entry.video.id)
+        .collect();
+    watched.sort();
+    watched
+}
+
+#[test]
+fn episodes_and_specials_the_account_watched_are_read_in_its_order() {
+    let field = |flags: [bool; 5]| WatchedField::from_flags(&flags, &order());
+
+    assert_eq!(
+        watched_after_pull(&field([false, true, true, false, false])),
+        vec!["tmdb:1396:1:1", "tmdb:1396:1:2"]
+    );
+    assert_eq!(
+        watched_after_pull(&field([true, false, false, false, false])),
+        vec!["tmdb:1396:0:1"]
+    );
+    assert_eq!(
+        watched_after_pull(&field([true, true, false, false, false])),
+        vec!["tmdb:1396:0:1", "tmdb:1396:1:1"]
+    );
+}
+
+#[test]
+fn a_field_written_with_specials_last_still_reads_its_regular_episodes() {
+    let earlier = WatchedField::from_flags(&[true, true, false, false, false], &tmdb_order());
+
+    assert_eq!(
+        watched_after_pull(&earlier),
+        vec!["tmdb:1396:1:1", "tmdb:1396:1:2"]
+    );
+}
+
+#[test]
+fn an_episode_finished_here_is_written_as_stremio_would_write_it() {
+    // 1:2 is the third of 0:1, 1:1, 1:2, 1:3, 2:1.
+    let expected = WatchedField::from_flags(&[false, false, true, false, false], &order()).encode();
+    assert!(expected.starts_with("tt0903747:1:2:3:"), "{expected}");
+
+    // A TMDB Title, and one whose order comes from its Addon.
+    let (mut host, player, clock, stremio) = signed_in(Vec::new());
+    play_tmdb_episode(&mut host, "tmdb:1396:1:2");
+    player.now_reporting(Observation::playing(2810.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.sync();
+    host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+        .expect("pausing");
+    host.sync();
+    assert_eq!(stremio.stored()[0]["state"]["watched"], json!(expected));
+
+    let mut f = fixture(account(), NEWER);
+    sign_in(&mut f).expect("signing in");
+    play(&mut f, "tt0903747:1:2");
+    watching(&mut f, 2810.0, NEWER + 10);
+    pause(&mut f);
+    assert_eq!(f.stremio.stored()[0]["state"]["watched"], json!(expected));
 }

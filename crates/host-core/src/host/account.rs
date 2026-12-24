@@ -18,7 +18,8 @@ use crate::request::{ResourceRequest, TitleRef, META};
 use crate::snapshot::Snapshot;
 use crate::stremio::StremioApi;
 use crate::sync::{
-    is_account_safe, merge_for_account, respell_order, spelling_of, Merged, RemoteItem,
+    account_order, is_account_safe, merge_for_account, respell_order, spelling_of, Merged,
+    RemoteItem,
 };
 use crate::title_link::TitleLinks;
 use crate::tmdb;
@@ -622,5 +623,6 @@ fn videos_of(start: &Start, stub: &TitleStub, account_id: &str) -> Option<Vec<St
     if account_id != stub.id() {
         return Some(respell_order(account_id, &title.videos));
     }
-    Some(title.videos.iter().map(|video| video.id.clone()).collect())
+    let ordered = account_order(&title.videos);
+    Some(ordered.into_iter().map(|video| video.id.clone()).collect())
 }

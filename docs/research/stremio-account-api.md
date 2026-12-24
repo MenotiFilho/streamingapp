@@ -263,6 +263,10 @@ live account**).
   the spelling. The Host follows what the item shows, and leaves a `tmdb:` series
   item alone where it shows nothing, shows two spellings, or shows one that is
   not an id of the Title.
+- The watched field's bits follow `LibraryItemState::watched_bitfield`
+  (`library_item.rs`): season, then episode, then release, a missing one first,
+  so specials lead. The Host writes and reads the account in that order; its own
+  lists keep specials last.
 - A film's `video_id` is written as the item's own id. `stremio-core` uses
   `behaviorHints.defaultVideoId` first where the item has one (`library_item.rs`,
   `video_id`); the Host does not.

@@ -139,7 +139,10 @@ impl WatchedField {
     /// The field that says exactly these Videos, in this order, are watched.
     pub fn from_flags(flags: &[bool], order: &[String]) -> Self {
         let last = flags.iter().rposition(|flag| *flag).unwrap_or(0);
-        let mut bits = BitField::default();
+        // A byte for every eight Videos, set or not, as Stremio writes it.
+        let mut bits = BitField {
+            bytes: vec![0; flags.len().div_ceil(8)],
+        };
         for (index, flag) in flags.iter().enumerate() {
             if *flag {
                 bits.set(index, true);
@@ -432,6 +435,16 @@ pub struct Merged {
     pub remote: Option<RemoteItem>,
 }
 
+/// A Title's Videos in the order Stremio indexes its watched field by
+/// (`stremio-core`, `LibraryItemState::watched_bitfield`): season, then episode,
+/// then release, a missing one first. So the specials lead, unlike in the order
+/// the Host draws. A Video not numbered by both counts as neither.
+pub(crate) fn account_order(videos: &[Video]) -> Vec<&Video> {
+    let mut ordered: Vec<&Video> = videos.iter().collect();
+    ordered.sort_by_key(|video| (video.season.zip(video.episode), video.air_date.as_deref()));
+    ordered
+}
+
 /// Respell a Title's Videos into the Stremio account's `{imdb}:{s}:{e}` form.
 ///
 /// Uses each Video's `(season, episode)` numbers rather than any Addon's id
@@ -439,8 +452,8 @@ pub struct Merged {
 /// Video with no season/episode numbers is dropped so `tmdb:` never enters a
 /// watched bitfield or its anchor.
 pub(crate) fn respell_order(account_id: &str, videos: &[Video]) -> Vec<String> {
-    videos
-        .iter()
+    account_order(videos)
+        .into_iter()
         .filter_map(|video| match (video.season, video.episode) {
             (Some(season), Some(episode)) => Some(format!("{account_id}:{season}:{episode}")),
             _ if !video.id.starts_with("tmdb:") => Some(video.id.clone()),
@@ -1350,15 +1363,6 @@ mod tests {
 
     #[test]
     fn respell_order_uses_season_and_episode_and_drops_unnumbered_tmdb_videos() {
-        let video = |id: &str, season: Option<u32>, episode: Option<u32>| Video {
-            id: id.to_owned(),
-            name: None,
-            season,
-            episode,
-            thumbnail: None,
-            air_date: None,
-            description: None,
-        };
         let videos = vec![
             video("tmdb:1396:1:1", Some(1), Some(1)),
             video("tmdb:1396:1:2", Some(1), Some(2)),
@@ -1368,7 +1372,56 @@ mod tests {
 
         assert_eq!(
             respell_order("tt0903747", &videos),
-            vec!["tt0903747:1:1", "tt0903747:1:2", "tt0903747:0:1"]
+            vec!["tt0903747:0:1", "tt0903747:1:1", "tt0903747:1:2"]
+        );
+    }
+
+    fn video(id: &str, season: Option<u32>, episode: Option<u32>) -> Video {
+        Video {
+            id: id.to_owned(),
+            name: None,
+            season,
+            episode,
+            thumbnail: None,
+            air_date: None,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn the_accounts_order_puts_unnumbered_videos_first_and_breaks_ties_by_air_date() {
+        let aired = |id: &str, day: &str| Video {
+            air_date: Some(day.to_owned()),
+            ..video(id, Some(1), Some(1))
+        };
+        let videos = vec![
+            aired("late", "2009-01-01"),
+            aired("early", "2008-01-01"),
+            video("half", Some(1), None),
+        ];
+
+        let order: Vec<&str> = account_order(&videos)
+            .iter()
+            .map(|video| video.id.as_str())
+            .collect();
+
+        assert_eq!(order, vec!["half", "early", "late"]);
+    }
+
+    #[test]
+    fn a_field_holds_a_byte_for_every_eight_videos_as_stremios_does() {
+        let order: Vec<String> = (1..=10).map(|n| format!("tt1:1:{n}")).collect();
+        let flags: Vec<bool> = (0..10).map(|i| i == 1).collect();
+
+        // stremio-core: ceil(length / 8) bytes, zlib level 6.
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::new(6));
+        zlib.write_all(&[0b10, 0]).expect("writing to a Vec");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .encode(zlib.finish().expect("writing to a Vec"));
+
+        assert_eq!(
+            WatchedField::from_flags(&flags, &order).encode(),
+            format!("tt1:1:2:2:{bytes}")
         );
     }
 
