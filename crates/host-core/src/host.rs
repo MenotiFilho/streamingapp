@@ -1,9 +1,10 @@
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId, Manifest};
 use crate::arm::ArmMisses;
-use crate::autoplay::{self, Pending};
+use crate::autoplay::Pending;
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
 use crate::clock::Clock;
@@ -16,8 +17,8 @@ use crate::meta::{self, Title, TitleKey, Video};
 use crate::paired_devices::PairedDevices;
 use crate::pairing::PairingCode;
 use crate::playback::{
-    ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, Source,
-    StreamUrl, SwitchedStream, Telling, Track, TrackId, TrackKind, Unplayable,
+    ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, StreamUrl,
+    Telling, Track, TrackId, TrackKind,
 };
 use crate::preferences::{FeaturedCatalog, Language, StreamBuffer, TorrentCache};
 use crate::preview::{
@@ -25,7 +26,7 @@ use crate::preview::{
 };
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::provider::Provider;
-use crate::request::{ResourceRequest, TitleRef, VideoRef, META, STREAM, SUBTITLES};
+use crate::request::{ResourceRequest, TitleRef, VideoRef, META, SUBTITLES};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
 use crate::snapshot::{Serving, Snapshot};
@@ -41,8 +42,8 @@ use crate::title_cache::{
 use crate::title_link::TitleLinks;
 use crate::tmdb;
 use crate::torrent::{
-    FailureKind, InfoHash, NoTorrentEngine, TorrentEngine, TorrentLimits, TorrentPhase,
-    TorrentReport, TorrentStatus,
+    FailureKind, InfoHash, NoTorrentEngine, TorrentEngine, TorrentLimits, TorrentReport,
+    TorrentStatus,
 };
 use crate::tracks::{self, SubtitleChoice};
 use crate::view::{HostView, HostViewShared};
@@ -50,7 +51,10 @@ use crate::watch_migrate;
 
 pub(crate) mod account;
 mod countdown;
+mod play;
 use countdown::CountdownEffect;
+use play::Claims;
+pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
 
 /// How often the Host looks for a caught-up Title whose record is now due: a
 /// day, the shortest rhythm any caught-up check runs at. It is the scan that
@@ -99,6 +103,25 @@ pub struct Host {
     /// it, and keeps across `Ended` and across another file of the same infoHash
     /// (ADR-0042 §2).
     held_torrent: Option<InfoHash>,
+    /// The torrents being served for a Stream not yet applied (ADR-0052).
+    claims: Claims,
+    /// Counts clients' plays and what cancels them: only the newest is applied
+    /// (ADR-0052). Shared so a resolve can stop asking once it has lost.
+    asked: Arc<AtomicU64>,
+    /// The number of a client's play still being resolved.
+    standing: Option<u64>,
+    /// Which Stream is on: moved by a new play, a stop and a failure, never by a
+    /// reopen of the same Stream.
+    stream: u64,
+    /// The Autoplay resolve under way, and the count it is taken from.
+    advancing: Option<u64>,
+    advances: u64,
+    /// Whether the Stream is waiting for the restarted Torrent engine.
+    recovering: bool,
+    /// How many times a pause was asked for.
+    pauses: u64,
+    /// What a Stream applied off the clock still owes every client.
+    unpublished: bool,
     /// The engine's latest reading of the held torrent that has not been
     /// published yet: the Torrent status is published at most once every
     /// [`TORRENT_STATUS_EVERY_MS`], and what arrives between is kept, newest
@@ -366,6 +389,15 @@ impl Host {
             previewer: Arc::new(NoPreviewer),
             torrent_engine: Arc::new(NoTorrentEngine),
             held_torrent: None,
+            claims: Claims::default(),
+            asked: Arc::default(),
+            standing: None,
+            stream: 0,
+            advancing: None,
+            advances: 0,
+            recovering: false,
+            pauses: 0,
+            unpublished: false,
             torrent_reading: None,
             torrent_status_at: None,
             idle: Idle::default(),
@@ -1023,29 +1055,18 @@ impl Host {
     /// Apply one change, publishing the Snapshot it owes and answering where it
     /// also answers.
     ///
-    /// The door holds the Host's change lock for the whole of this, I/O
-    /// included; a direct caller is serialized by `&mut self`. A change may
-    /// fetch (an Addon's manifest), read the Player or write a credential, and
-    /// serializing those is what keeps two changes from interleaving into a
-    /// state neither asked for (ADR-0022).
+    /// A direct caller is serialized by `&mut self`. The door takes the same
+    /// two steps itself, so that an opening's resolve runs with the change lock
+    /// released (ADR-0052); every other change holds it, I/O included
+    /// (ADR-0022).
     pub fn apply(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
-        // A client doing anything but warming a Title is somebody being there:
-        // the unattended count starts again, whatever becomes of the Action.
-        if autoplay::attends(&validated) {
-            self.unattended = 0;
+        match self.plan(validated)? {
+            Planned::Done(response) => Ok(response),
+            Planned::Resolve(job) => {
+                let resolved = job.resolve();
+                self.finish(resolved)
+            }
         }
-        let (change, answer) = match self.change(validated)? {
-            Resolved::Change(change) => (change, None),
-            // The one Action that both changes state and answers the client that
-            // asked: pairing, where the token goes to the device and the device
-            // joining the list goes to every client (#31).
-            Resolved::Changed { change, answer } => (change, Some(answer)),
-            // A fire-and-forget hint queued its read-ahead and owes nobody a
-            // Snapshot or an Answer (ADR-0038 §3, #278).
-            Resolved::Silent => return Ok(Response::silent()),
-        };
-
-        self.commit(change, answer)
     }
 
     /// Fold one resolved change into the state, keep what it left behind, and
@@ -1220,21 +1241,59 @@ impl Host {
     /// timers — so whoever owns the shell's event loop calls this while
     /// something is playing (ADR-0013, ADR-0033).
     pub fn sample(&mut self) -> Option<Snapshot> {
+        let (snapshot, job) = self.sample_step();
+        match job {
+            None => snapshot,
+            Some(job) => {
+                let resolved = job.resolve();
+                self.finish_on_the_clock(resolved).or(snapshot)
+            }
+        }
+    }
+
+    /// One tick, without resolving what it found has to be opened.
+    pub(crate) fn sample_step(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
+        let owed = std::mem::take(&mut self.unpublished);
+        let (snapshot, job) = self.tick();
+        (snapshot.or_else(|| owed.then(|| self.snapshot())), job)
+    }
+
+    /// Apply what a tick's job found, which no client is waiting for.
+    pub(crate) fn finish_on_the_clock(&mut self, resolved: ResolvedPlay) -> Option<Snapshot> {
+        match self.finish(resolved) {
+            Ok(mut response) => response.snapshots.pop(),
+            Err(error) => {
+                tracing::warn!(
+                    kind = error.kind(),
+                    "what the Host opened on its own failed"
+                );
+                None
+            }
+        }
+    }
+
+    /// Note a Snapshot the next tick owes: a tick's job applied off the clock.
+    pub(crate) fn owe_snapshot(&mut self) {
+        self.unpublished = true;
+    }
+
+    fn tick(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
         let drained = self.drain_torrent_reports();
         if let Some(sentence) = drained.ending {
-            return Some(self.end_with_failure(sentence));
+            return (Some(self.end_with_failure(sentence)), None);
         }
         let status_moved = drained.status_moved;
         if drained.exited {
-            if let Some(snapshot) = self.recover_from_engine_exit() {
-                return Some(snapshot);
+            let (snapshot, job) = self.recover_from_engine_exit();
+            if snapshot.is_some() {
+                return (snapshot, job);
             }
         }
 
         // A released Stream is the Host's record of it: what the Player says
         // about a URL nobody serves is not news (ADR-0042 §3).
-        if self.released {
-            return None;
+        if self.released || self.recovering {
+            return (None, None);
         }
         let mut observation = self.player.observe();
         self.prefer_the_engines_failure(&mut observation);
@@ -1243,7 +1302,7 @@ impl Host {
         // opening, and never after: a Stream the Player has got past opening is
         // not measured again (ADR-0042 §5).
         if self.giving_up_on_opening(&observation) {
-            return Some(self.end_with_failure(NOBODY_SHARING.to_owned()));
+            return (Some(self.end_with_failure(NOBODY_SHARING.to_owned())), None);
         }
 
         // The Host's own countdown is checked against its clock *before* an
@@ -1255,11 +1314,13 @@ impl Host {
         if let Some(pending) = &self.autoplay {
             if observation.state != PlaybackState::Ended {
                 self.autoplay = None;
+                self.advancing = None;
                 countdown_ended = true;
-            } else if pending.expired(self.clock.now_millis()) {
-                // What the report said is about the Stream that ended, and the
-                // play that follows has replaced it: folding the stale report
-                // in would end the new Stream before it began.
+            } else if pending.expired(self.clock.now_millis())
+                // A client's play beats the countdown, even before it is found.
+                && self.advancing.is_none()
+                && !self.play_pending()
+            {
                 return self.autoplay_expired();
             }
         }
@@ -1268,8 +1329,8 @@ impl Host {
         // turn — an episode that is about to play is not idle — and the report
         // that was read is dropped with it: from now on the Host's record stands
         // (ADR-0042 §3).
-        if self.idle.due(self.clock.now_millis()) {
-            return self.release_idle_torrent();
+        if self.advancing.is_none() && self.idle.due(self.clock.now_millis()) {
+            return (self.release_idle_torrent(), None);
         }
 
         // The first report of a Stream is where the Seek preview's ceiling is
@@ -1330,9 +1391,9 @@ impl Host {
             // Nothing the Player said moved; only the countdown ending can.
             if countdown_ended || status_moved {
                 self.revision += 1;
-                return Some(self.snapshot());
+                return (Some(self.snapshot()), None);
             }
-            return None;
+            return (None, None);
         };
         if let Some(id) = initial.audio {
             next.select(TrackKind::Audio, Some(id));
@@ -1390,11 +1451,11 @@ impl Host {
         }
 
         if !published && !corrected && !countdown_ended && !status_moved {
-            return None;
+            return (None, None);
         }
 
         self.revision += 1;
-        Some(self.snapshot())
+        (Some(self.snapshot()), None)
     }
 
     /// The soundtrack and the subtitle the Host tells the Player to select, on
@@ -1906,53 +1967,28 @@ impl Host {
                     detail: "a question is not a change".to_owned(),
                 })
             }
-            ValidatedAction::PlayStream { chosen, title } => {
-                // The Player is handed the URL and nothing else; whether the
-                // Stream it leads to opens is found out later, through
-                // `observe`, because agreeing to try is not playing. The Title
-                // rides along so the play is recorded as progress in a Video of
-                // it (#29), and a fresh play starts at the Stream's beginning.
-                Resolved::Change(self.open_stream(chosen, Some(title), None)?)
-            }
-            ValidatedAction::SwitchStream { replacement } => {
-                Resolved::Change(self.switch_stream(*replacement)?)
-            }
-            ValidatedAction::Resume { video } => {
-                let (chosen, title, start) = self.resume(&video)?;
-                Resolved::Change(self.open_stream(Box::new(chosen), Some(title), start)?)
-            }
-            ValidatedAction::PlayUpNext { title } => {
-                let (entry, previous) = self.up_next(&title)?;
-                let chosen = self.up_next_stream(&entry, &previous)?;
-                Resolved::Change(self.open_stream(Box::new(chosen), Some(entry.title), None)?)
-            }
-            ValidatedAction::SetPaused { paused: false } if self.released => {
-                // Play on a torrent that was let go for being idle: it is served
-                // again and the same Stream reopens where it was left. A finished
-                // Stream has no position left to hold, and reopening at its end
-                // would end it again at once, so it starts over (ADR-0042 §3).
-                let held = self.state.playback();
-                let start = if held.has_ended() {
-                    None
-                } else {
-                    held.position()
-                };
-                Resolved::Change(self.reopen_released(start)?)
+            // Every Action that opens a Stream is planned, and never reaches
+            // here (ADR-0052).
+            ValidatedAction::PlayStream { .. }
+            | ValidatedAction::SwitchStream { .. }
+            | ValidatedAction::Resume { .. }
+            | ValidatedAction::PlayUpNext { .. }
+            | ValidatedAction::NextEpisode
+            | ValidatedAction::PreviousEpisode => {
+                return Err(ActionError::Malformed {
+                    detail: "an opening is planned, not applied".to_owned(),
+                })
             }
             ValidatedAction::SetPaused { paused } => {
                 self.playing(Control::Pause)?;
                 self.told(Telling::Pause(paused))?;
+                if paused {
+                    self.pauses += 1;
+                }
                 Resolved::Change(Change::SetPaused(paused))
             }
             ValidatedAction::Seek { target } => {
                 self.playing(Control::Seek)?;
-                if self.released {
-                    // The reopen is the seek: the Player is opened where the seek
-                    // lands, and is not told to seek a Stream that is still loading.
-                    let held = self.state.playback();
-                    let landing = target.landing(held.position().unwrap_or(0.0), held.duration());
-                    return Ok(Resolved::Change(self.reopen_released(Some(landing))?));
-                }
                 self.told(Telling::Seek(target))?;
                 Resolved::Change(Change::Seek(target))
             }
@@ -2020,13 +2056,18 @@ impl Host {
                 self.told(Telling::Aspect(aspect))?;
                 Resolved::Change(Change::SetAspect(aspect))
             }
-            ValidatedAction::NextEpisode => self.stepped(EpisodeStep::Next)?,
-            ValidatedAction::PreviousEpisode => self.stepped(EpisodeStep::Previous)?,
             ValidatedAction::StopPlayback => {
                 // A stop is allowed whenever the Host is on a Stream at all,
                 // including a Stream that failed to open: it is how a client
                 // clears the failure and goes back to what it was reading.
+                // Stopping cancels what is still being found, even before
+                // there is a Stream to stop (ADR-0052).
+                let pending = self.play_pending();
+                self.cancel_plays();
                 if !self.state.playback().has_stream() {
+                    if pending {
+                        return Ok(Resolved::Silent);
+                    }
                     return Err(ActionError::NothingPlaying {
                         control: Control::Stop,
                     });
@@ -2040,6 +2081,8 @@ impl Host {
                 self.disarm_preview();
                 self.let_go_held_torrent();
                 self.released = false;
+                self.recovering = false;
+                self.stream += 1;
                 self.cover_picture(0.0);
                 Resolved::Change(Change::Stop)
             }
@@ -2177,9 +2220,13 @@ impl Host {
     fn let_go_held_torrent(&mut self) {
         self.engine_failure = None;
         if let Some(info_hash) = self.held_torrent.take() {
-            self.torrent_engine.let_go(&info_hash);
+            self.let_go(&info_hash);
         }
         self.forget_torrent_readings();
+    }
+
+    fn let_go(&self, info_hash: &InfoHash) {
+        self.claims.let_go(&*self.torrent_engine, info_hash);
     }
 
     /// Let the torrent being opened go after the Player reported `Idle` (a failed
@@ -2188,7 +2235,7 @@ impl Host {
     /// keep the engine's `NoFile` sentence.
     fn let_go_failed_open_torrent(&mut self) {
         if let Some(info_hash) = self.held_torrent.take() {
-            self.torrent_engine.let_go(&info_hash);
+            self.let_go(&info_hash);
         }
         self.forget_torrent_readings();
         self.idle.clear();
@@ -2230,6 +2277,7 @@ impl Host {
         self.let_go_held_torrent();
         self.idle.clear();
         self.released = true;
+        self.recovering = false;
         let cleared = self.state.clear_torrent_status();
         tracing::info!("an idle torrent was let go; its Stream stays as Now playing");
         if cleared {
@@ -2239,57 +2287,21 @@ impl Host {
         None
     }
 
-    /// Serve the released torrent again and reopen the same Stream at `start`,
-    /// through the path a resume opens a Stream at a start position. Opening is
-    /// what clients see until the Player reports. A serve or an open that fails
-    /// leaves the Stream released, as it was, and a second try is a new try.
-    fn reopen_released(&mut self, start: Option<f64>) -> Result<Change, ActionError> {
-        let Some(chosen) = self.state.playback().chosen().cloned() else {
-            // Released is only ever set on a Stream; this is a refusal rather
-            // than a panic all the same.
-            return Err(ActionError::NothingPlaying {
-                control: Control::Pause,
-            });
-        };
-        let title = self.playing_title();
-        self.open_stream(Box::new(chosen), title, start)
-    }
-
-    /// A chapter jump: a seek to where the chapter starts. Told to the Player, or
-    /// — on a released torrent, whose Player has nothing served to jump in — the
-    /// Stream reopened at the chapter's start, as a seek reopens it at its landing
-    /// point. A list with no chapter to land on has nothing to reopen for.
+    /// A chapter jump: a seek to where the chapter starts, told to the Player. A
+    /// released torrent with a chapter to land on is reopened there instead (see
+    /// `play`); with none, there is nothing to tell.
     fn chapter_jump(&mut self, step: ChapterStep) -> Result<Resolved, ActionError> {
         self.playing(Control::Chapter)?;
-        if self.released {
-            if let Some(start) = self.state.playback().chapter_start(step) {
-                return Ok(Resolved::Change(self.reopen_released(Some(start))?));
-            }
-            return Ok(Resolved::Change(Change::Chapter(step)));
+        if !self.released {
+            self.told(Telling::Chapter(step))?;
         }
-        self.told(Telling::Chapter(step))?;
         Ok(Resolved::Change(Change::Chapter(step)))
     }
 
-    /// A track the owner picked: told to the Player and recorded, or — on a
-    /// released torrent — the Stream reopened first and the pick applied to it.
-    ///
-    /// The pick is recorded on the Stream as the owner saw it, with the Track's
-    /// language known, before the reopen's fresh session replaces it: the Host
-    /// chooses a reopened Stream's Tracks again from its first report, and a Hand
-    /// pick that lost its language would be chosen over (ADR-0041).
+    /// A track the owner picked: told to the Player and recorded.
     fn picked(&mut self, pick: Change, telling: Telling) -> Result<Resolved, ActionError> {
-        if !self.released {
-            self.told(telling)?;
-            return Ok(Resolved::Change(pick));
-        }
-        let start = self.state.playback().position();
-        let reopened = self.reopen_released(start)?;
-        self.commit(pick, None)?;
-        // The Player is already opening; a refusal here costs nothing, because
-        // the Host's choice from the reopened Stream's own Tracks follows the pick.
-        let _ = self.told(telling);
-        Ok(Resolved::Change(reopened))
+        self.told(telling)?;
+        Ok(Resolved::Change(pick))
     }
 
     /// Drop what the Host holds of a torrent's Torrent status: a reading kept
@@ -2369,71 +2381,6 @@ impl Host {
         }
     }
 
-    /// What the Torrent engine's exit means for the Stream open, if it is a
-    /// torrent that is: the engine is restarted once, and a second exit during
-    /// the same Stream ends it (ADR-0042 §5).
-    ///
-    /// The restart is a reopen at the position the Host holds, through the path
-    /// a resume opens a Stream at a start position, so the limits are told
-    /// again first — the next serve starts a fresh child, and it must have
-    /// them. A Stream that was paused is reopened paused. Opening is what every
-    /// client sees meanwhile, finding the torrent, and the Player's next report
-    /// takes it from there.
-    ///
-    /// An exit while nothing is held is not this Stream's business: nothing
-    /// published, and the next serve starts the engine as on first use. A
-    /// Stream that `Ended` holds its torrent but is not being read, so it is
-    /// not restarted either; playing it again serves it then.
-    fn recover_from_engine_exit(&mut self) -> Option<Snapshot> {
-        let state = self.state.playback().state();
-        let open = matches!(
-            state,
-            PlaybackState::Opening | PlaybackState::Playing | PlaybackState::Paused
-        );
-        if self.held_torrent.is_none() || self.released || !open {
-            return None;
-        }
-        if self.engine_restarted {
-            tracing::warn!("the torrent engine exited a second time during this Stream");
-            return Some(self.end_with_failure(ENGINE_STOPPED_TWICE.to_owned()));
-        }
-
-        tracing::warn!("the torrent engine exited; restarting it once and reopening the Stream");
-        let preferences = self.state.preferences();
-        self.tell_torrent_limits(preferences.stream_buffer(), preferences.torrent_cache());
-        let position = self.state.playback().position();
-        let chosen = self.state.playback().chosen().cloned()?;
-        let title = self.playing_title();
-        let reopened = match self.open_stream(Box::new(chosen), title, position) {
-            Ok(change) => change,
-            Err(ActionError::Playback { detail }) => return Some(self.end_with_failure(detail)),
-            Err(other) => return Some(self.end_with_failure(other.to_string())),
-        };
-        if let Err(error) = self.commit(reopened, None) {
-            return Some(self.end_with_failure(error.to_string()));
-        }
-        // The count is the Stream's, and reopening it is not a new Stream.
-        self.engine_restarted = true;
-        if state == PlaybackState::Paused {
-            // The pause property outlives a load: the Player holds the picture on
-            // its first frame, as the owner left it. A refusal costs nothing the
-            // next report would not correct.
-            let _ = self.player.tell(Telling::Pause(true));
-        }
-        // The engine has not said anything yet: the opening block is told it is
-        // finding the torrent.
-        let finding = TorrentStatus {
-            phase: TorrentPhase::Finding,
-            peers: 0,
-            rate: 0,
-        };
-        if self.state.set_torrent_status(finding) {
-            self.torrent_status_at = Some(self.clock.now_millis());
-        }
-        self.revision += 1;
-        Some(self.snapshot())
-    }
-
     /// Let the newest kept reading into the Snapshot, once a second has passed
     /// since the last one did. A reading equal to the one held is not news, and
     /// does not start the second over.
@@ -2487,6 +2434,9 @@ impl Host {
         self.disarm_preview();
         self.let_go_held_torrent();
         self.autoplay = None;
+        self.advancing = None;
+        self.recovering = false;
+        self.stream += 1;
 
         let leaving = self
             .playing_title()
@@ -2521,16 +2471,14 @@ impl Host {
         }
     }
 
-    /// Open `chosen` in the Player at `start`, arm the Seek preview for its
-    /// URL, and return the [`Change::Play`] every client is told.
-    ///
-    /// Every play Action (`play_stream`, `switch_stream`, `resume`,
-    /// `play_up_next`, `next_episode`, `previous_episode`) opens its Stream
-    /// here so opening, preview arming, and play-replacement side effects live
-    /// in one place.
+    /// Tell the Player to open a served Stream at `start`, arm the Seek preview
+    /// for its URL, and return the [`Change::Play`] every client is told. The
+    /// finding and the serving came before, outside the change lock (ADR-0052).
     fn open_stream(
         &mut self,
         chosen: Box<ChosenStream>,
+        url: StreamUrl,
+        served: Option<InfoHash>,
         title: Option<TitleStub>,
         start: Option<f64>,
     ) -> Result<Change, ActionError> {
@@ -2545,26 +2493,13 @@ impl Host {
 
         // A torrent is served before the Player is told to open: what the Player
         // is handed is the loopback URL the engine answered with, never the
-        // infoHash (ADR-0042 §2). A serve the engine refuses opens nothing.
-        let (url, served) = match &chosen.source {
-            Source::Url(url) => (url.clone(), None),
-            Source::Torrent(torrent) => {
-                let request = torrent.serve_request(&chosen.now_playing);
-                let url =
-                    self.torrent_engine
-                        .serve(&request)
-                        .map_err(|error| ActionError::Playback {
-                            detail: error.sentence,
-                        })?;
-                (url, Some(torrent.info_hash.clone()))
-            }
-        };
+        // infoHash (ADR-0042 §2).
         if let Err(error) = self.player.open(&url, start) {
             // A torrent served for a Stream that never opened is nobody's, unless
             // it is the one already held for the Stream that is still playing.
             if let Some(info_hash) = &served {
                 if self.held_torrent.as_ref() != Some(info_hash) {
-                    self.torrent_engine.let_go(info_hash);
+                    self.let_go(info_hash);
                 }
             }
             return Err(ActionError::Playback {
@@ -2596,7 +2531,7 @@ impl Host {
         }
         if let Some(previous) = previous {
             if self.held_torrent.as_ref() != Some(&previous) {
-                self.torrent_engine.let_go(&previous);
+                self.let_go(&previous);
             }
         }
         // The Player keeps the position of its subtitles from one file to the
@@ -2605,6 +2540,7 @@ impl Host {
         // Whatever Stream this replaces, a torrent let go for being idle was the
         // last of it: the one now open is served, or direct, and not released.
         self.released = false;
+        self.recovering = false;
         if let Some((r#type, title)) = leaving {
             self.queue_push(&r#type, &title);
         }
@@ -2614,221 +2550,6 @@ impl Host {
             start,
             switched: false,
         })
-    }
-
-    /// Replace the Stream playing now — or the one whose open failed — with
-    /// `replacement` for the same Video at the current Playback position,
-    /// preserving the Title's Hand pick and starting playback even if Playback
-    /// was paused (ADR-0044 §3). A failed open has no position of its own, so
-    /// the Watch progress kept through it says where to start.
-    fn switch_stream(&mut self, replacement: SwitchedStream) -> Result<Change, ActionError> {
-        self.switching()?;
-        let Some(current) = self.state.playback().chosen() else {
-            return Err(ActionError::NothingPlaying {
-                control: Control::SwitchStream,
-            });
-        };
-        let video = current.now_playing.video.clone();
-        let title = self.playing_title();
-        let start = self.state.playback().position().or_else(|| {
-            self.state
-                .watch_for(&video)
-                .and_then(|entry| entry.position)
-        });
-        let chosen = replacement.into_chosen(video);
-        Ok(self
-            .open_stream(Box::new(chosen), title, start)?
-            .into_switch())
-    }
-
-    /// Take one episode step: the neighbouring Stream chosen and opened, and
-    /// the change every client is told.
-    ///
-    /// A step is one of the two controls that legitimately open a Stream — the
-    /// other is a resume — so it is a change like a `PlayStream` and not a
-    /// telling: the Host asks the Addons beside what is playing and opens it.
-    /// The Title that is playing's is the neighbour's too — the Host was told it
-    /// when the Stream started — so the new Video's progress is recorded against
-    /// the same card.
-    fn stepped(&mut self, step: EpisodeStep) -> Result<Resolved, ActionError> {
-        self.stepping(step.control())?;
-        let chosen = self.adjacent_episode(step)?;
-        let title = self.playing_title();
-        Ok(Resolved::Change(self.open_stream(
-            Box::new(chosen),
-            title,
-            None,
-        )?))
-    }
-
-    /// The Stream one step from the one playing in the direction `step` names,
-    /// or why the Host will not open one.
-    fn adjacent_episode(&self, step: EpisodeStep) -> Result<ChosenStream, ActionError> {
-        let Some(playing) = self.state.playback().chosen() else {
-            // Behind `playing(Control::…)` this cannot happen, and it is a
-            // refusal rather than a panic all the same.
-            return Err(ActionError::NothingPlaying {
-                control: step.control(),
-            });
-        };
-        let now = &playing.now_playing;
-        let refused = |detail: String| step.refusal(detail);
-
-        let neighbour = self.neighbour_video(step, &now.video)?;
-        let video = VideoRef::parse(&now.video.r#type, &neighbour.id)
-            .map_err(|error| refused(error.to_string()))?;
-
-        // The neighbour is played from the Addon already playing, so that the
-        // release continues: another Addon's candidates would be a different set
-        // of releases, which is not "the episode beside what is playing".
-        self.stream_by_continuity(&now.addon, now.binge_group.as_deref(), &video)
-            .map_err(refused)
-    }
-
-    /// The neighbouring `Video` standing beside `from` in the direction `step`
-    /// names, keeping its name, still (`thumbnail`), and `air_date` — or why
-    /// the Host finds none.
-    ///
-    /// `from` must be an episode of a series — a reading of the id's own
-    /// shape, never of the Title's `type`. Where the Video is an Addon's, the
-    /// Host asks the Addons that answer `meta` for its Title, in the order they
-    /// were configured, for the list that still holds `from`, and the Video
-    /// standing beside it in the Host's series order is returned; where the
-    /// Video is TMDB's — a TMDB-first series' episode — the list is TMDB's own,
-    /// the one the client is looking at, whose numbering the Addons may not
-    /// share (ADR-0020's known hazard). That order is numbered seasons
-    /// ascending, episodes within each season, then the specials, and no step
-    /// crosses between the numbered seasons and the specials (ADR-0039).
-    fn neighbour_video(&self, step: EpisodeStep, from: &VideoRef) -> Result<Video, ActionError> {
-        let refused = |detail: String| step.refusal(detail);
-
-        match tmdb::video_id(&from.r#type, &from.id) {
-            Some(video) => self
-                .tmdb_neighbour_video(step, video)
-                .ok_or_else(|| refused(format!("TMDB lists no episode {} {}", step.side(), from))),
-            None => {
-                let title_id = episode_title(step, from)?;
-                let asked = TitleRef::parse(&from.r#type, &title_id)
-                    .map_err(|error| refused(error.to_string()))?;
-
-                // The Title's Videos come from the first Addon that answers `meta` for
-                // it and still lists the Video playing, and *that* list decides what
-                // stands beside it — whether or not anything does. Two Addons can
-                // number a series differently (ADR-0020), so only the list that
-                // contains the Video playing is known to put the right one next to it.
-                let requested_meta = ResourceRequest::new(META, &from.r#type, &title_id);
-                let view = self.view();
-                let mut neighbour = None;
-                for addon in view.addons().iter().filter(|addon| addon.is_enabled()) {
-                    if !addon.manifest().answers(&requested_meta) {
-                        continue;
-                    }
-                    let Ok(title) = view.fetch_title(addon, &asked, &requested_meta) else {
-                        continue;
-                    };
-                    // Only the list that still holds the Video playing is known
-                    // to put the right one beside it; a list that does not hold
-                    // it has nothing to say about it.
-                    if !title.videos.iter().any(|video| video.id == from.id) {
-                        continue;
-                    }
-                    neighbour = step.neighbour(&title.videos, &from.id).cloned();
-                    break;
-                }
-
-                neighbour.ok_or_else(|| {
-                    refused(format!(
-                        "no Addon lists an episode {} {}",
-                        step.side(),
-                        from
-                    ))
-                })
-            }
-        }
-    }
-
-    /// The Video standing beside what is playing in TMDB's own episodes, in the
-    /// direction `step` names — or nothing where TMDB lists none, the Video is
-    /// a film, this Host cannot read the list, or the step would cross into the
-    /// specials (ADR-0020, ADR-0039 §2).
-    fn tmdb_neighbour_video(&self, step: EpisodeStep, video: tmdb::TmdbVideo) -> Option<Video> {
-        let at = video.at?;
-        let id = tmdb::video_spelling(video.id, Some(at));
-        let now = self.clock.now_millis();
-        // Read the Title cache before TMDB so Autoplay and episode steps work
-        // from the kept copy, even offline or during a TMDB outage (ADR-0048).
-        // At the end of a cached list (which may be stale), ask TMDB instead of
-        // assuming there is no next episode; if TMDB does not answer, the
-        // cached answer (`None`) stands.
-        let cached = self
-            .titles
-            .lock()
-            .expect("the Title cache is not poisoned")
-            .for_tmdb(video.id, video.kind, now);
-        if let Some(ref cached) = cached {
-            if let Some(neighbour) = step.neighbour(&cached.title.videos, &id) {
-                return Some(neighbour.clone());
-            }
-        }
-
-        let view = self.view();
-        let key = view.tmdb_credential()?;
-        let read = view.tmdb_details(video.kind, video.id, &key, &[]).ok()?;
-        let videos = view.tmdb_videos(&read, video.id, &key)?;
-
-        step.neighbour(&videos, &id).cloned()
-    }
-
-    /// A playable Stream for `video` by continuity from `stream_addon` and
-    /// `binge_group`: that Addon's candidate with the same `bingeGroup` where
-    /// one was named, else that Addon's first playable candidate (ADR-0012,
-    /// ADR-0014).
-    ///
-    /// A different Addon is not a substitute for one that is still enabled:
-    /// continuing a release is continuity rather than a second ranking.
-    fn stream_by_continuity(
-        &self,
-        stream_addon: &AddonId,
-        binge_group: Option<&str>,
-        video: &VideoRef,
-    ) -> Result<ChosenStream, String> {
-        // An Addon that was removed or switched off since it streamed the
-        // previous Video cannot be continued from, and is not a reason to stop:
-        // the first enabled Addon with a Stream for the Video plays it.
-        let Some(addon) = self
-            .state
-            .addon(stream_addon)
-            .filter(|addon| addon.is_enabled())
-            .cloned()
-        else {
-            return self
-                .first_playable(video)
-                .ok_or_else(|| format!("no enabled Addon offers a Stream for {video}"));
-        };
-        let requested = self
-            .view()
-            .ask_of(&addon, STREAM, video)
-            .ok_or_else(|| format!("{stream_addon} has nothing for {video}"))?;
-        let streams = self
-            .provider
-            .streams(&addon, &requested)
-            .map_err(|error| error.to_string())?;
-
-        let same_release = binge_group
-            .and_then(|group| {
-                streams
-                    .iter()
-                    .find(|stream| stream.binge_group.as_deref() == Some(group))
-            })
-            .and_then(|stream| playable(video, stream_addon, stream));
-
-        same_release
-            .or_else(|| {
-                streams
-                    .iter()
-                    .find_map(|stream| playable(video, stream_addon, stream))
-            })
-            .ok_or_else(|| format!("no candidate for {video} is one this Host can play"))
     }
 
     /// The Title's card as the row holds it now, or why it has none.
@@ -2882,92 +2603,6 @@ impl Host {
             })?;
 
         Ok((entry, previous))
-    }
-
-    /// The Stream to play for an Up next: the Addon that streamed the Video
-    /// before it, and the same `bingeGroup` where that Addon still offers one,
-    /// and otherwise that Addon's first playable candidate (ADR-0012,
-    /// ADR-0014).
-    ///
-    /// A different Addon is not a substitute: the Up next is the release the
-    /// previous Video came from, which is continuity rather than a second
-    /// ranking. Where continuity has nothing, the refusal is the one the client
-    /// opens the Streams picker for (#276).
-    fn up_next_stream(
-        &self,
-        entry: &ContinueEntry,
-        previous: &WatchProgress,
-    ) -> Result<ChosenStream, ActionError> {
-        let refused = |detail: String| ActionError::NoUpNextStream { detail };
-        let video = VideoRef::parse(entry.title.r#type(), &entry.video.id)
-            .map_err(|error| refused(error.to_string()))?;
-        let Some(stream_addon) = previous.stream_addon.as_ref() else {
-            return Err(refused(format!(
-                "the Host does not know which Addon streamed {}/{}",
-                previous.video.r#type, previous.video.id
-            )));
-        };
-
-        self.stream_by_continuity(stream_addon, previous.binge_group.as_deref(), &video)
-            .map_err(refused)
-    }
-
-    /// The Stream a resume plays and where in it to start, or why the Host will
-    /// not resume the Video.
-    ///
-    /// The Host reads its own Watch progress — the client names only the Video —
-    /// asks every enabled Addon that answers for its Streams, and takes the
-    /// first candidate it can play. The Addon that supplied the Title is not
-    /// asked for by name: it may have been removed or switched off since, and a
-    /// Video's id is the same wherever it is asked, so whoever has a Stream for
-    /// it plays it, and where none does the refusal is the ordinary one.
-    fn resume(
-        &self,
-        video: &VideoRef,
-    ) -> Result<(ChosenStream, TitleStub, Option<f64>), ActionError> {
-        let entry =
-            self.state
-                .watch_for(video)
-                .cloned()
-                .ok_or_else(|| ActionError::NoProgress {
-                    video: video.clone(),
-                })?;
-
-        let chosen = self.first_playable(video).ok_or_else(|| {
-            ActionError::Unplayable(Unplayable {
-                detail: format!(
-                    "no configured Addon offers a Stream this Host can play for {video}"
-                ),
-            })
-        })?;
-
-        Ok((chosen, entry.title, entry.position))
-    }
-
-    /// The first candidate this Host can play for a Video, asked of every
-    /// configured Addon that answers for it, in the configured order — the rule
-    /// `FindStreams` asks every Addon by, folded to the one a Host that is
-    /// opening a Stream itself needs (a resume, ADR-0015). A TMDB-keyed Video
-    /// reaches each Addon in the spelling it declares (ADR-0020).
-    fn first_playable(&self, video: &VideoRef) -> Option<ChosenStream> {
-        for asked in self.view().asks_for(STREAM, video) {
-            let Some(requested) = asked.requested else {
-                continue;
-            };
-            // An Addon that cannot answer is one Addon with nothing, and the
-            // next is still asked (ADR-0010's rule for a search).
-            let Ok(streams) = self.provider.streams(&asked.addon, &requested) else {
-                continue;
-            };
-            if let Some(candidate) = streams
-                .iter()
-                .find_map(|stream| playable(video, asked.addon.id(), stream))
-            {
-                return Some(candidate);
-            }
-        }
-
-        None
     }
 
     /// The Title of the Video playing, as the Host was told it — which is also
@@ -3206,6 +2841,7 @@ mod tests {
 
         let s1e1 = VideoRef::parse("series", "tt0903747:1:1").unwrap();
         let next = host
+            .view()
             .neighbour_video(EpisodeStep::Next, &s1e1)
             .expect("S1E1 has a next Video in the Addon's meta");
         assert_eq!(
@@ -3225,6 +2861,7 @@ mod tests {
         );
 
         let prev = host
+            .view()
             .neighbour_video(
                 EpisodeStep::Previous,
                 &VideoRef::parse("series", &next.id).unwrap(),
@@ -3248,6 +2885,7 @@ mod tests {
 
         let finale = VideoRef::parse("series", "tt0903747:1:3").unwrap();
         let s2e1 = host
+            .view()
             .neighbour_video(EpisodeStep::Next, &finale)
             .expect("season finale steps into the next season");
         assert_eq!(s2e1.id, "tt0903747:2:1");
@@ -3261,7 +2899,8 @@ mod tests {
         let last_numbered = VideoRef::parse("series", "tt0903747:2:1").unwrap();
         assert!(
             matches!(
-                host.neighbour_video(EpisodeStep::Next, &last_numbered),
+                host.view()
+                    .neighbour_video(EpisodeStep::Next, &last_numbered),
                 Err(ActionError::NoNextEpisode { .. })
             ),
             "ADR-0039: numbered seasons never step into the specials"
@@ -3285,6 +2924,7 @@ mod tests {
 
         let s1e1 = VideoRef::parse("series", "tmdb:1396:1:1").unwrap();
         let next = host
+            .view()
             .neighbour_video(EpisodeStep::Next, &s1e1)
             .expect("S1E1 has a next Video in TMDB's list");
         assert_eq!(
@@ -3301,6 +2941,7 @@ mod tests {
         );
 
         let prev = host
+            .view()
             .neighbour_video(
                 EpisodeStep::Previous,
                 &VideoRef::parse("series", &next.id).unwrap(),
@@ -3321,6 +2962,7 @@ mod tests {
 
         let finale = VideoRef::parse("series", "tmdb:1396:1:3").unwrap();
         let s2e1 = host
+            .view()
             .neighbour_video(EpisodeStep::Next, &finale)
             .expect("TMDB season finale steps into season 2");
         assert_eq!(s2e1.id, "tmdb:1396:2:1");
@@ -3334,7 +2976,8 @@ mod tests {
         let last_numbered = VideoRef::parse("series", "tmdb:1396:2:1").unwrap();
         assert!(
             matches!(
-                host.neighbour_video(EpisodeStep::Next, &last_numbered),
+                host.view()
+                    .neighbour_video(EpisodeStep::Next, &last_numbered),
                 Err(ActionError::NoNextEpisode { .. })
             ),
             "ADR-0039: TMDB numbered seasons never step into the specials"
@@ -3394,6 +3037,7 @@ mod tests {
         .expect("key sets");
         let s1e1 = VideoRef::parse("series", "tmdb:1396:1:1").unwrap();
         let next = host
+            .view()
             .neighbour_video(EpisodeStep::Next, &s1e1)
             .expect("asks TMDB at end of stale cache and finds S1E2");
         assert_eq!(next.id, "tmdb:1396:1:2");
@@ -3421,7 +3065,7 @@ mod tests {
             .expect("key sets");
         assert!(
             matches!(
-                host_down.neighbour_video(EpisodeStep::Next, &s1e1),
+                host_down.view().neighbour_video(EpisodeStep::Next, &s1e1),
                 Err(ActionError::NoNextEpisode { .. })
             ),
             "when TMDB cannot answer, the cached end stands"
@@ -3463,11 +3107,13 @@ mod tests {
         let target = VideoRef::parse("series", "tt0903747:1:2").unwrap();
 
         let matched = host
+            .view()
             .stream_by_continuity(&addon, Some("the-release"), &target)
             .expect("matching bingeGroup is picked");
         assert_eq!(matched.url().unwrap().as_str(), same_group);
 
         let fallback = host
+            .view()
             .stream_by_continuity(&addon, Some("gone-group"), &target)
             .expect("a gone bingeGroup falls back to the first playable candidate");
         assert_eq!(
@@ -3477,12 +3123,14 @@ mod tests {
         );
 
         let no_group = host
+            .view()
             .stream_by_continuity(&addon, None, &target)
             .expect("missing bingeGroup takes the Addon's first playable candidate");
         assert_eq!(no_group.info_hash(), fallback.info_hash());
 
         let unknown_addon = AddonId::parse("org.example.missing").unwrap();
         let continued = host
+            .view()
             .stream_by_continuity(&unknown_addon, Some("the-release"), &target)
             .expect("an Addon that is gone is not continued from: the first enabled one plays");
         assert_eq!(
@@ -3523,7 +3171,13 @@ mod tests {
         .unwrap();
 
         let change = host
-            .open_stream(Box::new(chosen.clone()), Some(title.clone()), Some(42.5))
+            .open_stream(
+                Box::new(chosen.clone()),
+                chosen.url().unwrap().clone(),
+                None,
+                Some(title.clone()),
+                Some(42.5),
+            )
             .expect("open_stream succeeds when the Player opens");
 
         assert_eq!(
@@ -3610,7 +3264,8 @@ mod tests {
         let stream = direct_candidate("1080p", "https://stream.example.org/v/movie.mkv", None);
         let chosen = ChosenStream::parse(video, addon, &stream).unwrap();
 
-        let refused = host.open_stream(Box::new(chosen), None, None);
+        let url = chosen.url().unwrap().clone();
+        let refused = host.open_stream(Box::new(chosen), url, None, None, None);
         assert!(matches!(refused, Err(ActionError::Playback { .. })));
         assert_eq!(previewer.armed(), None);
     }

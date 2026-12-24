@@ -67,6 +67,13 @@ describe("the link's own clock", () => {
     ).toBe("replace");
   });
 
+  test("a silent socket outlasts a play waiting on a slow Addon and the engine", () => {
+    // 30 s is one Addon's fetch timeout, 5 s the Torrent engine's answer bound.
+    const asked = { ...QUIET, asking: 1 };
+    expect(onTick({ ...asked, quietFor: 35_000 })).not.toBe("replace");
+    expect(onTick({ ...asked, quietFor: 40_000 })).toBe("replace");
+  });
+
   test("greets while a command is on its way, and waits longer before replacing", () => {
     // Questions run off the connection thread so a greeting is answered promptly
     // while slow Addon fetches are in flight; `deadWhileAskingAfter` stays
