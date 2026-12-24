@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AddonManifest } from "./wire";
 import type { ActionError } from "./errors";
 import {
+  answeredAccount,
   libraryAddon,
   libraryExpired,
   libraryFailure,
@@ -143,5 +144,19 @@ describe("the Stremio account's readings", () => {
     expect(libraryFailure(null, UNREACHABLE)).toEqual(UNREACHABLE);
     expect(libraryFailure({ entries: [], failure: UNREACHABLE }, null)).toEqual(UNREACHABLE);
     expect(libraryFailure({ entries: [], failure: null }, null)).toBeNull();
+  });
+});
+
+describe("answeredAccount", () => {
+  const answered = (failure: ActionError | null) => ({
+    response: { snapshots: [], answer: { library: { entries: [], failure } } },
+    error: null,
+  });
+
+  it("is the Library only where the account answered", () => {
+    expect(answeredAccount(answered(null))).toEqual({ entries: [], failure: null });
+    expect(answeredAccount(answered({ kind: "library", detail: "Session does not exist" }))).toBeNull();
+    expect(answeredAccount({ response: null, error: { kind: "sync_unavailable" } })).toBeNull();
+    expect(answeredAccount({ response: null, error: null, interrupted: true })).toBeNull();
   });
 });

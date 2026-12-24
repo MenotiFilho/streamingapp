@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
+  answeredAccount,
   libraryAddon,
   libraryExpired,
   libraryFailure,
@@ -30,7 +31,9 @@ import { Spinner } from "../../kit/Spinner";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
+import { useSignInLanding } from "../useSignInLanding";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
+import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
 import "./browse.css";
 
 /**
@@ -43,6 +46,7 @@ import "./browse.css";
 export function MarqueeLibrary() {
   const { snapshot } = useShell();
   const held = snapshot?.protection.stremioHeld ?? false;
+  const onGone = useSignInLanding(held, enterLibrary);
 
   return (
     <section
@@ -65,11 +69,21 @@ export function MarqueeLibrary() {
       ) : (
         <div className="mq-library-gate" data-testid="library-gate">
           <p className="mq-library-gate-body">{LIBRARY_SIGNED_OUT_BODY}</p>
-          <MarqueeStremioSignIn />
+          <MarqueeSignInChoice onGone={onGone}>
+            <MarqueeStremioSignIn />
+          </MarqueeSignInChoice>
         </div>
       )}
     </section>
   );
+}
+
+/**
+ * Choose the Library on the rail again, which lands focus as arriving does: on
+ * the content once it is drawn, the rail shut meanwhile (#447).
+ */
+function enterLibrary() {
+  document.querySelector<HTMLElement>('[data-destination="library"][data-focusable]')?.click();
 }
 
 function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
@@ -168,6 +182,18 @@ function LibraryRoom() {
     void load();
   }, [load]);
 
+  // An approval of a Sign-in code shows only in the account answering again.
+  // Read aside, so a refusal leaves the code on the screen.
+  const readAgain = useCallback(async () => {
+    const answer = answeredAccount(await ask({ type: "library" }));
+    if (!answer) {
+      return false;
+    }
+    setLibrary(answer);
+    setError(null);
+    return true;
+  }, [ask]);
+
   const watchProgress = snapshot?.watchProgress ?? [];
   const addons = snapshot?.addons ?? [];
   const filteredEntries = useMemo(
@@ -176,8 +202,9 @@ function LibraryRoom() {
   );
 
   const failure = libraryFailure(library, error);
+  const expired = libraryExpired(failure);
+  const onGone = useSignInLanding(!expired, enterLibrary);
   if (failure) {
-    const expired = libraryExpired(failure);
     return (
       <div className="mq-library-failure" data-testid="library-failure">
         {expired ? (
@@ -188,7 +215,9 @@ function LibraryRoom() {
             <p className="mq-library-expired-note">
               The Stremio session has expired. Sign in again to read your Library.
             </p>
-            <MarqueeStremioSignIn onSignedIn={() => void load()} />
+            <MarqueeSignInChoice checkSignedIn={readAgain} onGone={onGone}>
+              <MarqueeStremioSignIn onSignedIn={() => void load()} />
+            </MarqueeSignInChoice>
           </>
         ) : (
           <div className="mq-browse-notice-wrap">

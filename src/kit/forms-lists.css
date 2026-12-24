@@ -1019,6 +1019,20 @@ html[data-input="navigation"] .mq-c7-category:focus,
   fill: #000;
 }
 
+/* The state line over a Sign-in code; empty until there is one to say. */
+.mq-c7-signin-status {
+  margin: 0;
+  color: var(--mq-text-muted);
+  font-family: var(--mq-font);
+  font-size: var(--mq-text-body);
+  font-weight: var(--mq-weight-medium);
+  line-height: var(--mq-leading-body);
+}
+
+.mq-c7-signin-status:empty {
+  position: absolute;
+}
+
 .mq-c7-firewall {
   display: flex;
   flex-direction: column;

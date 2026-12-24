@@ -118,6 +118,11 @@ const WITHOUT_KEY: Snapshot = {
   protection: { ...NOTHING.protection, tmdbHeld: false },
 };
 
+/** The e-mail and password form is the sign-in's second choice. */
+async function choosePassword() {
+  fireEvent.click(await screen.findByRole("button", { name: "Use email and password" }));
+}
+
 /** Every text field of the window, and how a person gets to it. */
 const FIELDS: [string, () => Promise<HTMLElement>][] = [
   [
@@ -152,6 +157,7 @@ const FIELDS: [string, () => Promise<HTMLElement>][] = [
     "the Stremio email in Settings",
     async () => {
       await visitCredentials();
+      await choosePassword();
       return screen.findByLabelText("Stremio email");
     },
   ],
@@ -159,6 +165,7 @@ const FIELDS: [string, () => Promise<HTMLElement>][] = [
     "the Stremio password in Settings",
     async () => {
       await visitCredentials();
+      await choosePassword();
       return screen.findByLabelText("Stremio password");
     },
   ],
@@ -166,6 +173,7 @@ const FIELDS: [string, () => Promise<HTMLElement>][] = [
     "the Stremio email in the Library",
     async () => {
       await visit("library");
+      await choosePassword();
       return screen.findByLabelText("Stremio email");
     },
   ],
@@ -173,6 +181,7 @@ const FIELDS: [string, () => Promise<HTMLElement>][] = [
     "the Stremio password in the Library",
     async () => {
       await visit("library");
+      await choosePassword();
       return screen.findByLabelText("Stremio password");
     },
   ],
@@ -224,6 +233,7 @@ describe("the open keyboard", () => {
 
   test("never draws a password, and leaves the field a password field", async () => {
     await visit("library");
+    await choosePassword();
     const field = (await screen.findByLabelText("Stremio password")) as HTMLInputElement;
     await open(field);
     fireEvent.change(field, { target: { value: "zebra-" } });
@@ -374,6 +384,7 @@ describe("the open keyboard", () => {
 
   test("Submit sends the field's form, with what was typed", async () => {
     const host = await visit("library");
+    await choosePassword();
     await open(await screen.findByLabelText("Stremio email"));
     await type("a", "At", "b", "Submit");
     expect(host.dispatched).toContainEqual({
