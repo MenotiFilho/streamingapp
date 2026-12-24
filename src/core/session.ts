@@ -11,7 +11,11 @@ import { SearchTyping } from "./searchTyping";
 import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
-import { INITIAL_DISCOVER_FILTERS, type DiscoverFilterState } from "./marqueeDiscover";
+import {
+  INITIAL_DISCOVER_FILTERS,
+  type AddonDiscoverChoice,
+  type DiscoverFilterState,
+} from "./marqueeDiscover";
 import { Selection } from "./selection";
 import type { Action, Response, Snapshot, StreamsSoFar, Title } from "./wire";
 
@@ -105,6 +109,8 @@ export class Session {
   readonly discoverGenre: Selection<string | null>;
   /** Marquee Discover's Type, Genre and Sort. */
   readonly discoverFilters: Selection<DiscoverFilterState>;
+  /** Its Catalog and filter where an Addon is the Metadata source; Type is above. */
+  readonly addonDiscover: Selection<AddonDiscoverChoice | null>;
   /** Search's field and committed query. */
   readonly searchView: Selection<SearchView>;
   /** When what is typed there becomes the query. */
@@ -127,6 +133,7 @@ export class Session {
     this.feeds = new FeedStore(this.ask);
     this.discoverGenre = new Selection<string | null>(null);
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
+    this.addonDiscover = new Selection<AddonDiscoverChoice | null>(null);
     this.searchView = new Selection<SearchView>(EMPTY_SEARCH_VIEW);
     this.searchCatalogs = new CatalogSearchStore(this.ask);
     this.searchShown = new ShownStore();

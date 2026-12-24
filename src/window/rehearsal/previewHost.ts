@@ -62,6 +62,13 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import {
+  PREVIEW_SOURCE,
+  previewSourceAnswer,
+  previewSourceAsks,
+  withPreviewSource,
+  withSourceInEffect,
+} from "./previewSource";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const ADDON = PREVIEW_ADDON;
@@ -175,6 +182,19 @@ function answerCatalog(
       kind: "addon_disabled",
       id: action.addon,
     } satisfies ActionError);
+  }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    // As the Host refuses a Catalog it has no value to ask with, so Home draws no row.
+    if (!previewSourceAsks(action.catalog)) {
+      return Promise.reject({
+        kind: "extra",
+        detail: "the Catalog needs a value",
+      } satisfies ActionError);
+    }
+    return Promise.resolve({
+      snapshots: [],
+      answer: { catalogs: [previewSourceAnswer(action)] },
+    });
   }
   const skip = Number(action.extra.find((extra) => extra.name === "skip")?.value ?? 0);
   const genre = action.extra.find((extra) => extra.name === "genre")?.value.trim() || null;
@@ -417,6 +437,10 @@ async function answerOpenTitle(
     }
     return refuse({ kind: "addon_disabled", id: action.addon });
   }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    const invented = fallbackTitleFromPreview(action);
+    return { snapshots: [], answer: invented ? { title: invented } : null };
+  }
   let body: { meta?: Record<string, unknown> };
   try {
     body = await readJson<{ meta?: Record<string, unknown> }>(
@@ -569,13 +593,14 @@ async function ensureSnapshot(): Promise<Snapshot> {
   }
   booting ??= buildSnapshot().then((state) => {
     storedFeaturedCatalog = state.featuredCatalog;
-    current = state;
-    return state;
+    current = withPreviewSource(state);
+    return current;
   });
   return booting;
 }
 
-function publish(next: Snapshot): Response {
+function publish(changed: Snapshot): Response {
+  const next = withSourceInEffect(changed);
   current = next;
   subscriber?.({ payload: next });
   return { snapshots: [next], answer: null };
