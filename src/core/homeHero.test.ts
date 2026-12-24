@@ -113,6 +113,7 @@ const SNAPSHOT: Snapshot = {
   },
   addons: [],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],

@@ -157,6 +157,7 @@ fn every_refusal() {
         E::Fetch { .. } => E::Fetch { detail: text() },
         E::UnknownAddon { .. } => E::UnknownAddon { id: text() },
         E::AddonDisabled { .. } => E::AddonDisabled { id: text() },
+        E::NotAMetadataSource { .. } => E::NotAMetadataSource { id: text() },
         E::UnknownCatalog { .. } => E::UnknownCatalog { addon: addon_id(), catalog: catalog_ref() },
         E::UnknownTitle { .. } => E::UnknownTitle { addon: addon_id(), title: title_ref() },
         E::NotDiscoveredTitle { .. } => E::NotDiscoveredTitle { detail: text() },
@@ -445,6 +446,11 @@ fn full_snapshot() -> Snapshot {
             addon: addon_id(),
             catalog: catalog_ref(),
         }),
+        metadata_source: MetadataSourceSnapshot {
+            chosen: Some(addon_id()),
+            in_effect: Some(addon_id()),
+            choices: vec![addon_id()],
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::Keyring,
             tmdb_held: true,
@@ -519,6 +525,11 @@ fn minimal_snapshot() -> Snapshot {
         },
         addons: Vec::new(),
         featured_catalog: None,
+        metadata_source: MetadataSourceSnapshot {
+            chosen: None,
+            in_effect: None,
+            choices: Vec::new(),
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::File,
             tmdb_held: false,

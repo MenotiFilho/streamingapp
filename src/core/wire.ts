@@ -97,6 +97,8 @@ export type Snapshot = {
    * offered it is removed, so it never names an Addon that is gone.
    */
   featuredCatalog: FeaturedCatalog | null;
+  /** The Metadata source (ADR-0054): what is chosen, in effect and on offer. */
+  metadataSource: MetadataSource;
   protection: Protection;
   /**
    * Continue watching: one entry per Title the Host has Watch progress in, the
@@ -204,6 +206,18 @@ export type Library = {
 export type FeaturedCatalog = {
   addon: string;
   catalog: { type: string; id: string };
+};
+
+/**
+ * Where Titles are read from and Discover is drawn from: `null` is TMDB.
+ * Mirrors `MetadataSourceSnapshot` in `host-core`. `chosen` is kept while its
+ * Addon is absent or disabled, when `inEffect` is `null`; `choices` are the
+ * configured Addons that may be chosen, disabled ones included.
+ */
+export type MetadataSource = {
+  chosen: string | null;
+  inEffect: string | null;
+  choices: string[];
 };
 
 /**
@@ -817,6 +831,9 @@ export type Action =
       catalog: { type: string; id: string };
     }
   | { type: "clear_featured_catalog" }
+  // The Metadata source (ADR-0054): an Addon of `metadataSource.choices`, or
+  // `null` for TMDB.
+  | { type: "set_metadata_source"; addon: string | null }
   | { type: "add_addon"; url: string }
   // The configured Addons' order is the Host's, and a client's rows follow it:
   // the move is a position in that list, 0-based, judged by the Host (#74).

@@ -1,4 +1,4 @@
-use crate::addon::{Addon, AddonId};
+use crate::addon::{metadata_source_in_effect, Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
 use crate::pairing::PairingCode;
@@ -220,6 +220,11 @@ impl State {
         self.addons.iter().find(|addon| addon.id() == id)
     }
 
+    /// The Addon that is the Metadata source in effect; `None` is TMDB.
+    pub(crate) fn metadata_source(&self) -> Option<&Addon> {
+        metadata_source_in_effect(self.preferences.metadata_source(), &self.addons)
+    }
+
     /// Whether a configured Addon with this id exists and is enabled.
     pub(crate) fn is_addon_enabled(&self, id: &AddonId) -> bool {
         self.addon(id).is_some_and(Addon::is_enabled)
@@ -290,6 +295,10 @@ impl State {
             }
             Change::ClearFeaturedCatalog => {
                 self.preferences.set_featured_catalog(None);
+                Persist::Preferences
+            }
+            Change::SetMetadataSource(addon) => {
+                self.preferences.set_metadata_source(addon);
                 Persist::Preferences
             }
             Change::AddAddon(addon) => {
@@ -653,6 +662,7 @@ pub(crate) enum Change {
     /// Addon that offers it (#74).
     SetFeaturedCatalog(FeaturedCatalog),
     ClearFeaturedCatalog,
+    SetMetadataSource(Option<AddonId>),
     AddAddon(Box<Addon>),
     /// The configured Addon written back at `position` in the order, which is
     /// the list itself: `position` was judged against it before this (#74).

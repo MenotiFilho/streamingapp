@@ -114,6 +114,7 @@ const SNAPSHOT: Snapshot = {
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "series", id: "top" } },
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],

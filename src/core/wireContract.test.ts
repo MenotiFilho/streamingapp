@@ -229,6 +229,7 @@ const FULL: Complete<Snapshot> = {
     },
   ],
   featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
+  metadataSource: { chosen: ADDON, inEffect: ADDON, choices: [ADDON] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: true },
   continueWatching: [
     {
@@ -301,6 +302,7 @@ const MINIMAL: Snapshot = {
   },
   addons: [],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -388,6 +390,7 @@ const REFUSALS: ActionError[] = [
   { kind: "fetch", detail: text },
   { kind: "unknown_addon", id: text },
   { kind: "addon_disabled", id: text },
+  { kind: "not_a_metadata_source", id: text },
   { kind: "unknown_catalog", addon: ADDON, catalog: { type: "movie", id: "top" } },
   { kind: "unknown_title", addon: ADDON, title: { type: "series", id: "tt0903747" } },
   { kind: "not_discovered_title", detail: text },

@@ -98,6 +98,7 @@ function snapshotWith(tmdbHeld: boolean): Snapshot {
     },
     addons: [CINEMETA],
     featuredCatalog: null,
+    metadataSource: { chosen: null, inEffect: null, choices: [] },
     protection: { backend: "file", tmdbHeld, stremioHeld: false },
     continueWatching: [],
     watchProgress: [],

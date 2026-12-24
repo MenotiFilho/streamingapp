@@ -76,6 +76,7 @@ const BASE_SNAPSHOT: Snapshot = {
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: true },
   continueWatching: [],
   watchProgress: [],

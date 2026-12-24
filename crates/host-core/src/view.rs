@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::action::{ActionError, ValidatedAction};
-use crate::addon::{Addon, AddonId, Manifest};
+use crate::addon::{metadata_source_in_effect, Addon, AddonId, Manifest};
 use crate::arm::{self, AnimeSource, ArmMisses};
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
 use crate::cache::CatalogCache;
@@ -75,6 +75,8 @@ pub(crate) struct HostViewShared {
     pub(crate) arm_misses: Arc<Mutex<ArmMisses>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     pub(crate) arm_enabled: bool,
+    /// The chosen Metadata source, frozen with this view.
+    pub(crate) metadata_source: Option<AddonId>,
     /// The work waiting to run outside the change lock. Shared so that a stale
     /// open, which resolves in a view, can hand a refresh to the Host's one
     /// queue (ADR-0038 §2).
@@ -128,6 +130,8 @@ pub struct HostView {
     arm_misses: Arc<Mutex<ArmMisses>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     arm_enabled: bool,
+    /// The chosen Metadata source, frozen with this view.
+    metadata_source: Option<AddonId>,
     /// The Host's background queue. A stale open pushes a refresh and answers
     /// the cached copy; the door runs the queue outside the change lock
     /// (ADR-0038 §2).
@@ -196,6 +200,13 @@ pub(crate) struct Answered {
 }
 
 impl HostView {
+    /// The Addon that is the Metadata source in effect, as this view was
+    /// frozen; `None` is TMDB.
+    #[expect(dead_code, reason = "Titles are read by it from #529 on")]
+    pub(crate) fn metadata_source(&self) -> Option<&Addon> {
+        metadata_source_in_effect(self.metadata_source.as_ref(), &self.addons)
+    }
+
     pub(crate) fn new(
         addons: Vec<Addon>,
         fetcher: Arc<dyn Fetcher>,
@@ -219,6 +230,7 @@ impl HostView {
             title_links: shared.title_links,
             arm_misses: shared.arm_misses,
             arm_enabled: shared.arm_enabled,
+            metadata_source: shared.metadata_source,
             background: shared.background,
             clock: shared.clock,
             watch: shared.watch,
@@ -502,6 +514,7 @@ impl HostView {
             | ValidatedAction::CancelAutoplay
             | ValidatedAction::SetFeaturedCatalog { .. }
             | ValidatedAction::ClearFeaturedCatalog
+            | ValidatedAction::SetMetadataSource(_)
             | ValidatedAction::AddAddon(_)
             | ValidatedAction::ReorderAddon { .. }
             | ValidatedAction::RemoveAddon(_)

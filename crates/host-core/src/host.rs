@@ -600,6 +600,7 @@ impl Host {
                 title_links: self.title_links.clone(),
                 arm_misses: self.arm_misses.clone(),
                 arm_enabled: self.state.preferences().arm_enabled(),
+                metadata_source: self.state.preferences().metadata_source().cloned(),
                 background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
@@ -1862,6 +1863,18 @@ impl Host {
                 }))
             }
             ValidatedAction::ClearFeaturedCatalog => Resolved::Change(Change::ClearFeaturedCatalog),
+            ValidatedAction::SetMetadataSource(chosen) => {
+                if let Some(id) = &chosen {
+                    // A disabled Addon may be chosen: it is in effect once
+                    // enabled.
+                    if !self.addon(id)?.manifest().can_be_metadata_source() {
+                        return Err(ActionError::NotAMetadataSource {
+                            id: id.as_str().to_owned(),
+                        });
+                    }
+                }
+                Resolved::Change(Change::SetMetadataSource(chosen))
+            }
             ValidatedAction::RemoveAddon(id) => {
                 if !self.state.has_addon(&id) {
                     return Err(ActionError::UnknownAddon {

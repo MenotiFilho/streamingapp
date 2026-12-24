@@ -51,6 +51,9 @@ const SHOW_ADDON_TEXT: &str = "show_addon_text";
 /// The key the Featured catalog preference is stored under.
 const FEATURED_CATALOG: &str = "featured_catalog";
 
+/// The key the Metadata source preference is stored under; no row is TMDB.
+const METADATA_SOURCE: &str = "metadata_source";
+
 /// Write one preference row, or drop it when the value is `None`: setting and
 /// clearing are one decision, so the two preferences cannot drift apart.
 fn put_preference(
@@ -215,6 +218,7 @@ impl Store for SqliteStore {
         let mut arm_enabled = true;
         let mut show_addon_text = false;
         let mut featured_catalog = None;
+        let mut metadata_source = None;
         for row in rows {
             let (key, value) = row.map_err(StoreError::read)?;
             match key.as_str() {
@@ -254,6 +258,12 @@ impl Store for SqliteStore {
                     CatalogRef::parse(&featured.catalog.r#type, &featured.catalog.id)
                         .map_err(|error| unusable(error.to_string()))?;
                     featured_catalog = Some(featured);
+                }
+                METADATA_SOURCE => {
+                    metadata_source =
+                        Some(AddonId::parse(&value).map_err(|error| StoreError::Read {
+                            detail: format!("the stored Metadata source is unusable: {error}"),
+                        })?);
                 }
                 STREAM_BUFFER => {
                     // The pair is read back as one document and judged as it
@@ -324,6 +334,7 @@ impl Store for SqliteStore {
             arm_enabled,
             show_addon_text,
             featured_catalog,
+            metadata_source,
         ))
     }
 
@@ -389,6 +400,11 @@ impl Store for SqliteStore {
             None => None,
         };
         put_preference(&transaction, FEATURED_CATALOG, featured.as_deref())?;
+        put_preference(
+            &transaction,
+            METADATA_SOURCE,
+            preferences.metadata_source().map(AddonId::as_str),
+        )?;
 
         transaction.commit().map_err(StoreError::write)
     }

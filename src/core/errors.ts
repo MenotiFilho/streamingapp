@@ -32,6 +32,7 @@ export const HOST_ERROR_KINDS = [
   "fetch",
   "unknown_addon",
   "addon_disabled",
+  "not_a_metadata_source",
   "unknown_catalog",
   "unknown_title",
   "not_discovered_title",
@@ -246,6 +247,8 @@ export function explain(error: ActionError): string {
       return `No Addon with the id ${JSON.stringify(error.id)} is configured.`;
     case "addon_disabled":
       return `The Addon ${JSON.stringify(error.id)} is disabled.`;
+    case "not_a_metadata_source":
+      return `The Addon ${JSON.stringify(error.id)} cannot be the Metadata source.`;
     case "unknown_catalog":
       return `The Addon ${JSON.stringify(error.addon)} offers no catalog ${error.catalog?.type ?? "?"}/${error.catalog?.id ?? "?"}.`;
     case "unknown_title":
