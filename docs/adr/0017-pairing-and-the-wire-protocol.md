@@ -89,6 +89,35 @@ receives is still self-contained, still needs no network asset, and still has no
 bundler between `cargo test` and the page the Host serves. The template on disk
 holds no `:root` block of its own.
 
+(Amended 2026-12-23, #469.) **The upgrade checks `Origin`.** Any page open in a
+browser on the network could otherwise open the socket and try to pair. It is
+taken when `Origin` names the same host and port as `Host` *and* that host is an
+IP address or a name only the local network answers: one word (`localhost`, the
+machine's name), or one ending in `.local`, as the announced name does, `.lan`,
+`.home`, `.home.arpa`, `.internal` or `.localdomain`. Anything else, `null`
+included, is a 403. Comparing the two headers alone is not enough: a page that
+points its own name at the Host's address (DNS rebinding) sends both alike, and
+it needs a public name to do so. An upgrade with no `Origin` is taken: only a client that is not a browser
+sends none, and it could write any value anyway. A public name the owner points
+at the Host serves the page and refuses its socket; the address works
+(`host-wire/src/origin.rs`).
+
+(Amended 2026-12-23, #471.) **Both clients run under a content security
+policy**, a second layer behind React's escaping of what Addons send. Scripts,
+styles and fonts are the client's own, artwork may come from anywhere (`https:`,
+`http:`, `data:`, `blob:`), nothing posts or frames, and the window connects only
+to Tauri's IPC (`ipc:` on Linux, `http://ipc.localhost` on Windows). The served
+page connects to its own origin, and names `ws://host:port` too, because older
+Safari does not take `'self'` for it; the `Host` header gets that far only when
+it is an address or local name the upgrade takes, spelled in what a policy
+allows. Neither client sends a referrer, so an artwork server does not learn the
+Host's address. No `<style>` element or `style` attribute in markup is allowed:
+React's and Motion's `style` go through the DOM, but Motion's `popLayout` mode
+would need a nonce. The page's policy is in `host-wire/src/remote_page.rs`, the
+window's in `src-tauri/tauri.conf.json`. Tauri puts it only on documents it
+serves itself, so a development window loaded from Vite runs without one;
+`devCsp` is what would let Vite's reload through if it did.
+
 ## 3. Pairing: a displayed single-use code, and a token per device
 
 The Host shows a six-character code, drawn from the operating system's
@@ -106,6 +135,12 @@ name }` and is answered with `Answer::Paired { device, token }`.
   spec asks to be pure. Guessing is made unattractive where it happens: a
   connection that offers wrong codes is hung up on after five (`MAX_PAIRING_ATTEMPTS`
   in `host-wire`), so thirty bits are not found by asking.
+  (Amended 2026-12-23, #460.) **The Host counts too**, since a new connection
+  starts its five over: twenty wrong codes from anybody within ten minutes change
+  the code, publish it, and start the count over. There is no lockout, so the
+  owner pairs with the new code at once. The wire also holds at most 64
+  connections, 16 from one address (`host-wire/src/limits.rs`), and closes one
+  over that before spending a thread on it.
 - **A TTL is not rejected forever**: it is an addition to a pure rule, and the
   seam for it (`PairingCode` plus a clock) is already there.
 - **The code is for a connection that is not in yet.** A paired connection is
@@ -233,6 +268,17 @@ Snapshot is built from); **closing on the Action's return** (it would need the
 adapter to know which sockets hold which tokens, which is the registry again);
 **trusting the connection's own recollection of having paired** (which is what
 lets one Action through after a revoke).
+
+(Amended 2026-12-23, #458.) **The check does not wait for the Host.** A change
+holds the Host's lock across its network fetch, and every other connection's push
+and command waited behind it for this lookup. The Devices' ids and token digests
+are now also held in `PairedDevices`, behind a lock of its own. The Host is its
+one writer and writes it from its state, after the store has kept a change and
+before the Response leaves, so it is the same single answer and not the session
+registry rejected below: it knows no connection. `Surface::device_id` asks it. A
+greeting still asks the Host, for the Device it welcomes. A command that arrives
+while a revocation is still being written passes the check, as one that arrived
+just before it did.
 
 ## 7. A reconnect is a greeting, and it is answered with current state
 

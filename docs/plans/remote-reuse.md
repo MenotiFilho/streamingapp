@@ -1,7 +1,8 @@
 # The Remote reuses the window: the migration plan
 
-**Ticket:** #193 (wayfinder map #187). **Decision:** ADR-0035. **State:** planned;
-nothing started. **Tickets:** 21, filed as #196–#216.
+**Ticket:** #193 (wayfinder map #187). **Decision:** ADR-0035. **State:** done;
+the served Remote is the window's second client and `/next` only redirects. What follows
+is the plan as it was written. **Tickets:** 21, filed as #196–#216.
 
 The decision is that the served Remote becomes a second entry of the window's
 client: one `src/core`, one `src/kit`, two clients, one build artifact served

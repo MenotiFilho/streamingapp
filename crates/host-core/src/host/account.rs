@@ -243,6 +243,9 @@ impl Host {
     /// Everything leaving does but reach the account: the last position is
     /// written and its push queued. Answers whether an account is held.
     pub(crate) fn begin_shutdown(&mut self) -> bool {
+        // Nothing still being found may open in a Host that is leaving.
+        self.cancel_plays();
+        self.stream += 1;
         let now = self.clock.now_millis();
         if let Some(entry) = self.state.refresh_watch(now, true) {
             let _ = self.store.write_watch_progress(&entry);

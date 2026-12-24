@@ -144,6 +144,8 @@ export type Snapshot = {
    * absent where none is on, or none the Host knows.
    */
   firewallCommand?: string;
+  /** Present where the Host runs on Windows, which a phone cannot know by itself. */
+  onWindows?: boolean;
   /** The version of the running app; absent where nothing told the Host. */
   hostVersion?: string;
 };
@@ -501,7 +503,6 @@ export type CatalogExtra = {
   name: string;
   isRequired: boolean;
   options: string[];
-  optionsLimit: number;
 };
 
 /** One value a client chose about a catalog request: `skip=100`, `search=matrix`. */

@@ -100,9 +100,19 @@ impl HostHandle {
         self.0.connected(device)
     }
 
+    /// Show another Pairing code (#460).
+    pub fn new_pairing_code(&self) -> Option<Snapshot> {
+        self.0.new_pairing_code()
+    }
+
     /// The device a presented token belongs to, or nothing (#31).
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.0.device(token)
+    }
+
+    /// The same, without waiting for the Host (#458).
+    pub fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.0.device_id(token)
     }
 }
 
@@ -211,12 +221,22 @@ impl Surface for WireSurface {
         self.app.state::<HostHandle>().device(token)
     }
 
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.app.state::<HostHandle>().device_id(token)
+    }
+
     fn snapshot(&self) -> Snapshot {
         self.app.state::<HostHandle>().snapshot()
     }
 
     fn connected(&self, device: &DeviceId) {
         if let Some(snapshot) = self.app.state::<HostHandle>().connected(device) {
+            publish(&self.app, &[snapshot]);
+        }
+    }
+
+    fn new_pairing_code(&self) {
+        if let Some(snapshot) = self.app.state::<HostHandle>().new_pairing_code() {
             publish(&self.app, &[snapshot]);
         }
     }

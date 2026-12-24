@@ -28,7 +28,7 @@
  *   must overlap the row on the cross axis (`gap <= ALIGNED`), so Right at a
  *   short row's end is a wall instead of a diagonal step into the row below,
  *   while the rail — a column, not a card row — stays reachable as the left
- *   edge (#245, ADR-0036). `rowExit: "level"` keeps #128's diagonal crossing for
+ *   edge (#245, ADR-0053). `rowExit: "level"` keeps #128's diagonal crossing for
  *   comparison. The window's full-width strip adds its own box to that search
  *   beside its one control, so Up from any top-row card still reaches it; the
  *   dialog's safe-head landing still applies. The rail's vertical ends stay
@@ -512,7 +512,7 @@ function levelRoot(regions: Record<string, Region>, region: Region): Region {
  * on that side even when it sits in a region the old overlap guard did not
  * reach — an off-side child or sibling — rather than stopping at the region's
  * wall. A horizontal exit from a row restores that guard for its own
- * candidates (#245, ADR-0036).
+ * candidates (#245, ADR-0053).
  */
 function controlInLevel(
   layout: Layout,
@@ -521,7 +521,7 @@ function controlInLevel(
   direction: Direction,
   /**
    * When set, only candidates that overlap the origin on the cross axis count.
-   * A horizontal exit from a row uses this (#245, ADR-0036); every other move
+   * A horizontal exit from a row uses this (#245, ADR-0053); every other move
    * keeps the whole-level search.
    */
   mustOverlap = false,

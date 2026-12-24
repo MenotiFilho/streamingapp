@@ -725,7 +725,9 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   connected shows no second half. The revoke confirmation keeps the name in its
   title and repeats that line before the consequence. *(#459.)*
 - **The Pairing card** carries a QR code of the page's address, dark on a white
-  tile in both clients: the one light surface, because cameras need it.
+  tile in both clients: the one light surface, because cameras need it. Under it,
+  *The phone cannot open the page?* gives the firewall command (Linux, window
+  only) or, on a Windows Host, three steps to check (both clients). *(#470.)*
 
 ## 12. What is provisional, and where it is judged
 

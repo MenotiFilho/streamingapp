@@ -1,0 +1,279 @@
+[
+  {
+    "kind": "malformed",
+    "detail": "text"
+  },
+  {
+    "kind": "unsupported_version",
+    "got": 1,
+    "supported": 2
+  },
+  {
+    "kind": "invalid_language",
+    "language": "text"
+  },
+  {
+    "kind": "duplicate_language",
+    "language": "text"
+  },
+  {
+    "kind": "too_many_languages",
+    "count": 4,
+    "max": 3
+  },
+  {
+    "kind": "invalid_subtitle_color",
+    "color": "text"
+  },
+  {
+    "kind": "invalid_subtitle_scale",
+    "scale": "text"
+  },
+  {
+    "kind": "invalid_stream_buffer",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_torrent_cache",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_manifest_url",
+    "url": "text"
+  },
+  {
+    "kind": "invalid_addon_id",
+    "id": "text"
+  },
+  {
+    "kind": "invalid_tmdb_key",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_catalog_ref",
+    "which": "type",
+    "value": "text"
+  },
+  {
+    "kind": "invalid_title_ref",
+    "which": "type",
+    "value": "text"
+  },
+  {
+    "kind": "invalid_video_ref",
+    "which": "type",
+    "value": "text"
+  },
+  {
+    "kind": "invalid_seek_target",
+    "seconds": "text"
+  },
+  {
+    "kind": "invalid_preview_at",
+    "seconds": "text"
+  },
+  {
+    "kind": "invalid_speed",
+    "rate": "text"
+  },
+  {
+    "kind": "invalid_volume",
+    "level": "text"
+  },
+  {
+    "kind": "invalid_subtitle_delay",
+    "seconds": "text"
+  },
+  {
+    "kind": "invalid_aspect",
+    "value": "text"
+  },
+  {
+    "kind": "invalid_crop",
+    "crop": "text"
+  },
+  {
+    "kind": "manifest",
+    "detail": "text"
+  },
+  {
+    "kind": "fetch",
+    "detail": "text"
+  },
+  {
+    "kind": "unknown_addon",
+    "id": "text"
+  },
+  {
+    "kind": "addon_disabled",
+    "id": "text"
+  },
+  {
+    "kind": "unknown_catalog",
+    "addon": "org.example.addon",
+    "catalog": {
+      "type": "movie",
+      "id": "top"
+    }
+  },
+  {
+    "kind": "unknown_title",
+    "addon": "org.example.addon",
+    "title": {
+      "type": "series",
+      "id": "tt0903747"
+    }
+  },
+  {
+    "kind": "not_discovered_title",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_discover",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_search",
+    "detail": "text"
+  },
+  {
+    "kind": "no_tmdb_credential"
+  },
+  {
+    "kind": "tmdb_key_refused"
+  },
+  {
+    "kind": "tmdb",
+    "detail": "text"
+  },
+  {
+    "kind": "unknown_track",
+    "control": "audio_track",
+    "id": 7
+  },
+  {
+    "kind": "unknown_chapter",
+    "index": 7
+  },
+  {
+    "kind": "invalid_position",
+    "id": "text",
+    "position": 7,
+    "count": 2
+  },
+  {
+    "kind": "no_next_episode",
+    "detail": "text"
+  },
+  {
+    "kind": "no_previous_episode",
+    "detail": "text"
+  },
+  {
+    "kind": "no_up_next",
+    "detail": "text"
+  },
+  {
+    "kind": "not_on_continue_watching",
+    "detail": "text"
+  },
+  {
+    "kind": "no_up_next_stream",
+    "detail": "text"
+  },
+  {
+    "kind": "no_progress",
+    "video": {
+      "type": "series",
+      "id": "tt0903747:1:1"
+    }
+  },
+  {
+    "kind": "extra",
+    "detail": "text"
+  },
+  {
+    "kind": "query",
+    "detail": "text"
+  },
+  {
+    "kind": "catalog",
+    "detail": "text"
+  },
+  {
+    "kind": "meta",
+    "detail": "text"
+  },
+  {
+    "kind": "stream",
+    "detail": "text"
+  },
+  {
+    "kind": "subtitles",
+    "detail": "text"
+  },
+  {
+    "kind": "unplayable",
+    "detail": "text"
+  },
+  {
+    "kind": "nothing_playing",
+    "control": "pause"
+  },
+  {
+    "kind": "playback",
+    "detail": "text"
+  },
+  {
+    "kind": "store",
+    "detail": "text"
+  },
+  {
+    "kind": "secret",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_stremio_login",
+    "detail": "text"
+  },
+  {
+    "kind": "sync_unavailable"
+  },
+  {
+    "kind": "sync",
+    "detail": "text"
+  },
+  {
+    "kind": "library",
+    "detail": "text"
+  },
+  {
+    "kind": "invalid_pairing_code",
+    "code": "text"
+  },
+  {
+    "kind": "invalid_device_id",
+    "id": "text"
+  },
+  {
+    "kind": "invalid_device_name",
+    "name": "text"
+  },
+  {
+    "kind": "pairing"
+  },
+  {
+    "kind": "unknown_device",
+    "id": "text"
+  },
+  {
+    "kind": "unpaired"
+  },
+  {
+    "kind": "already_paired"
+  },
+  {
+    "kind": "too_many_questions",
+    "limit": 8
+  }
+]

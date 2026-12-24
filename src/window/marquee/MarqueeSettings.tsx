@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import tmdbLogo from "../../assets/tmdb-logo.svg";
+import { stremioSignIn } from "../../core/accountLibrary";
 import { explain, type ActionError } from "../../core/errors";
 import { inputModality } from "../../core/inputModality";
 import {
@@ -465,11 +466,7 @@ function MarqueeStremioAccount() {
     }
     setError(null);
     setWorking(true);
-    const outcome = await ask({
-      type: "sign_in_stremio",
-      email: email.trim(),
-      password,
-    });
+    const outcome = await ask(stremioSignIn(email, password));
     setWorking(false);
     if (outcome.error) {
       setError(outcome.error);
@@ -566,7 +563,7 @@ function RemoteDevicesPane() {
             otherAddresses={snapshot.otherAddresses}
             namedAddress={snapshot.namedAddress}
           />
-          {snapshot.firewallCommand ? <FirewallHint command={snapshot.firewallCommand} /> : null}
+          <FirewallHint command={snapshot.firewallCommand} onWindows={snapshot.onWindows} />
         </div>
       ) : (
         <p className="mq-settings-note" role="status">

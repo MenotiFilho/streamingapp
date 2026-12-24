@@ -14,7 +14,7 @@
 //! use host_core::{Action, DeviceToken, Response, RevisionSink, Snapshot};
 //! use host_wire::{Broadcast, Server, Surface};
 //!
-//! // The app shell's implementation; a test's is the same four methods over a
+//! // The app shell's implementation; a test's is the same six methods over a
 //! // real `Host`.
 //! struct Echo;
 //! impl Surface for Echo {
@@ -26,8 +26,10 @@
 //!         unimplemented!("the shell's implementation drives the Host")
 //!     }
 //!     fn device(&self, _token: &DeviceToken) -> Option<host_core::DeviceSummary> { None }
+//!     fn device_id(&self, _token: &DeviceToken) -> Option<host_core::DeviceId> { None }
 //!     fn snapshot(&self) -> Snapshot { unimplemented!("the shell's implementation reads the Host") }
 //!     fn connected(&self, _device: &host_core::DeviceId) {}
+//!     fn new_pairing_code(&self) {}
 //! }
 //!
 //! let broadcast = Broadcast::new();
@@ -43,6 +45,8 @@
 mod address;
 mod discovery;
 mod http;
+mod limits;
+mod origin;
 mod remote;
 mod remote_page;
 mod server;
@@ -51,6 +55,7 @@ pub use address::{choose, lan_addresses, Interface};
 pub use discovery::{
     host_name, service, Advertisement, Discovery, DiscoveryError, Mdns, NoDiscovery, SERVICE_TYPE,
 };
+pub use limits::{CONNECTIONS, CONNECTIONS_PER_ADDRESS};
 pub use server::{
     Broadcast, Server, Subscription, Surface, DEFAULT_PORT, QUESTION_QUEUE, QUESTION_WORKERS,
 };

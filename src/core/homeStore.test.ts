@@ -38,7 +38,7 @@ function catalog(addon: string, id: string): DeclaredCatalog {
       type: "movie",
       id,
       name: id,
-      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 1 }],
+      extra: [{ name: "skip", isRequired: false, options: [] }],
     },
   };
 }

@@ -21,7 +21,7 @@ use std::net::TcpStream;
 use include_dir::{include_dir, Dir};
 
 use crate::http::{self, Request};
-use crate::remote;
+use crate::{origin, remote};
 
 /// The built client, as `pnpm build:remote` wrote it.
 static REMOTE: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/remote");
@@ -89,6 +89,21 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
+/// What the page may load and reach (ADR-0017 §2): its own bundle, faces and
+/// socket, and the artwork Addons name anywhere.
+///
+/// `'self'` is all a current browser needs for the socket, but older Safari does
+/// not take it for `ws:`, so the socket is named too when the `Host` allows.
+fn policy(host: Option<&str>) -> String {
+    let socket = origin::socket_source(host).map_or(String::new(), |source| format!(" {source}"));
+    format!(
+        "default-src 'none'; script-src 'self'; style-src 'self'; \
+         img-src 'self' https: http: data: blob:; font-src 'self'; \
+         connect-src 'self'{socket}; object-src 'none'; base-uri 'none'; \
+         form-action 'none'; frame-ancestors 'none'"
+    )
+}
+
 /// Answer one request that is not a WebSocket upgrade.
 pub(crate) fn serve(stream: &mut TcpStream, request: &Request) -> io::Result<()> {
     // The token sheet's `@font-face` rules name these files by absolute path.
@@ -104,12 +119,9 @@ pub(crate) fn serve(stream: &mut TcpStream, request: &Request) -> io::Result<()>
 
     match route(&request.path) {
         Route::Document if request.method == "GET" => match REMOTE.get_file(DOCUMENT) {
-            Some(document) => http::write_document(
-                stream,
-                "200 OK",
-                "text/html; charset=utf-8",
-                document.contents(),
-            ),
+            Some(document) => {
+                http::write_page(stream, &policy(request.header("host")), document.contents())
+            }
             None => remote::not_found(stream),
         },
         Route::Asset(name) if request.method == "GET" => {
@@ -128,8 +140,11 @@ pub(crate) fn serve(stream: &mut TcpStream, request: &Request) -> io::Result<()>
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::io::Read as _;
+    use std::net::{TcpListener, TcpStream};
 
-    use super::{content_type, route, Route, BUILD_INFO, DOCUMENT, LICENSES, REMOTE};
+    use super::{content_type, route, serve, Route, BUILD_INFO, DOCUMENT, LICENSES, REMOTE};
+    use crate::http::Request;
 
     /// The asset names the built document asks for, in the order it names them.
     fn document_assets() -> Vec<String> {
@@ -149,6 +164,86 @@ mod tests {
             rest = &after[end..];
         }
         names
+    }
+
+    /// The head the Host answers `GET path` with, asked for as `host`.
+    fn head_of(path: &str, host: Option<&str>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let address = listener.local_addr().expect("the listener's address");
+        let host = host.map_or(String::new(), |host| format!("Host: {host}\r\n"));
+        let request =
+            Request::parse(&format!("GET {path} HTTP/1.1\r\n{host}\r\n")).expect("a request head");
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("one client");
+            serve(&mut stream, &request).expect("the answer is written");
+        });
+
+        let mut client = TcpStream::connect(address).expect("a loopback client");
+        let mut response = Vec::new();
+        client
+            .read_to_end(&mut response)
+            .expect("the response is read");
+        serving.join().expect("the writer finished");
+
+        let response = String::from_utf8_lossy(&response);
+        let (head, _) = response.split_once("\r\n\r\n").expect("a head");
+        format!("{head}\r\n")
+    }
+
+    /// The page's policy, with whatever `connect-src` names beyond `'self'`.
+    fn policy(socket: &str) -> String {
+        format!(
+            "\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; \
+             style-src 'self'; img-src 'self' https: http: data: blob:; font-src 'self'; \
+             connect-src 'self'{socket}; object-src 'none'; base-uri 'none'; \
+             form-action 'none'; frame-ancestors 'none'\r\n"
+        )
+    }
+
+    #[test]
+    fn the_page_is_answered_with_its_policy_naming_its_own_socket() {
+        for (host, socket) in [
+            ("192.168.1.9:8090", " ws://192.168.1.9:8090"),
+            ("Streamingapp.local:8090", " ws://streamingapp.local:8090"),
+            ("192.168.1.9", " ws://192.168.1.9:80"),
+        ] {
+            let head = head_of("/", Some(host));
+            assert!(head.contains(&policy(socket)), "{host}: {head}");
+        }
+    }
+
+    #[test]
+    fn a_host_header_that_is_not_the_hosts_own_stays_out_of_the_policy() {
+        for host in [
+            None,
+            Some("pages.example:8090"),
+            Some("x;script-src"),
+            Some("den 'unsafe-inline'"),
+            Some("den\nSet-Cookie:x"),
+            // A policy has no way to write these.
+            Some("[fe80::1]:8090"),
+            Some("my_pc:8090"),
+        ] {
+            let head = head_of("/", host);
+            assert!(head.contains(&policy("")), "{host:?}: {head}");
+            assert!(!head.contains("Set-Cookie"), "{host:?}: {head}");
+        }
+    }
+
+    #[test]
+    fn every_answer_keeps_its_type_and_sends_no_referrer() {
+        let asset = format!("/assets/{}", document_assets()[0]);
+        for path in ["/", asset.as_str(), "/nothing"] {
+            let head = head_of(path, Some("192.168.1.9:8090"));
+            assert!(
+                head.contains("\r\nX-Content-Type-Options: nosniff\r\n"),
+                "{path}"
+            );
+            assert!(
+                head.contains("\r\nReferrer-Policy: no-referrer\r\n"),
+                "{path}"
+            );
+        }
     }
 
     #[test]

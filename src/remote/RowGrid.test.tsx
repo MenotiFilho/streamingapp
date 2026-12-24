@@ -52,8 +52,8 @@ const TOP: AddonCatalog = {
   id: "top",
   name: "Popular",
   extra: [
-    { name: "skip", isRequired: false, options: [], optionsLimit: 0 },
-    { name: "search", isRequired: false, options: [], optionsLimit: 0 },
+    { name: "skip", isRequired: false, options: [] },
+    { name: "search", isRequired: false, options: [] },
   ],
 };
 
@@ -289,7 +289,7 @@ describe("See all on Search", () => {
         catalogs: [
           {
             ...TOP,
-            extra: [{ name: "search", isRequired: true, options: [], optionsLimit: 0 }],
+            extra: [{ name: "search", isRequired: true, options: [] }],
           },
         ],
       },

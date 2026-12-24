@@ -26,12 +26,14 @@ export const LIVENESS = {
   /** Quiet this long with nothing asked, the socket is dead. */
   deadAfter: 30_000,
   /**
-   * Quiet this long while a command is on its way. Questions resolve off the
-   * Host's connection thread so a greeting is answered promptly even behind a
-   * slow Addon, while a slow Change (such as adding an Addon or resuming across
-   * Addons) still runs on it up to the 30-second fetch timeout.
+   * Quiet this long while a command is on its way. A Change runs on the Host's
+   * connection thread, so this socket hears nothing until it is done. The
+   * longest ordinary one is a play: one Addon up to the 30-second fetch
+   * timeout, then up to 5 seconds for the Torrent engine. It no longer queues
+   * behind other clients' plays (ADR-0052). Several slow Addons asked in turn
+   * can still pass this: the socket is replaced and the Host plays regardless.
    */
-  deadWhileAskingAfter: 45_000,
+  deadWhileAskingAfter: 40_000,
   /**
    * A page looked at again greets at once, and something must come back this
    * soon. Generous, because a phone's radio takes a moment to come back from

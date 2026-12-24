@@ -14,6 +14,11 @@ import {
   SUBTITLE_SCALE_MAX,
   SUBTITLE_SCALE_MIN,
   SUBTITLE_SCALE_STEP,
+  bufferAfter,
+  bufferRequest,
+  heldPreferences,
+  subtitleColorRequest,
+  subtitleScaleRequest,
   TORRENT_CACHE_DEFAULT_MEGABYTES,
   TORRENT_CACHE_MAX_MEGABYTES,
   TORRENT_CACHE_MEGABYTES,
@@ -532,5 +537,37 @@ describe("the Torrent cache a person picks", () => {
 
   test("the Stream buffer says a torrent is fetched that far ahead too", () => {
     expect(TORRENT_FETCH_NOTE).toBe("Torrents are fetched this far ahead too.");
+  });
+});
+
+describe("the Preferences both clients draw", () => {
+  test("appearance presses are the Host's own Actions", () => {
+    expect(subtitleColorRequest("#FFFF00")).toEqual({
+      type: "set_subtitle_color",
+      color: "#FFFF00",
+    });
+    expect(subtitleScaleRequest(1.25)).toEqual({ type: "set_subtitle_scale", scale: 1.25 });
+  });
+
+  test("one press moves one half of the buffer pair and keeps the other", () => {
+    const held = { seconds: 300, megabytes: 512 };
+
+    expect(bufferAfter(held, { seconds: 600 })).toEqual({ seconds: 600, megabytes: 512 });
+    expect(bufferAfter(held, { megabytes: 1024 })).toEqual({ seconds: 300, megabytes: 1024 });
+    expect(bufferRequest(bufferAfter(held, { seconds: 60 }))).toEqual({
+      type: "set_stream_buffer",
+      seconds: 60,
+      megabytes: 512,
+    });
+  });
+
+  test("before a Snapshot the screens draw the Host's defaults", () => {
+    expect(heldPreferences(null)).toEqual({
+      subtitleColor: "#FFFFFF",
+      subtitleScale: SUBTITLE_SCALE_DEFAULT,
+      streamBuffer: { seconds: 300, megabytes: 512 },
+      torrentCacheMegabytes: TORRENT_CACHE_DEFAULT_MEGABYTES,
+      upNextPlayback: "direct",
+    });
   });
 });

@@ -2289,7 +2289,7 @@ function Step-27($ctx) {
         $destinations -contains $at) "focus is on '$at'"
 
     # A rail is a line of cards: Right on its last control is a wall, even when
-    # a control exists diagonally in the rail below (#245, ADR-0036). Continue
+    # a control exists diagonally in the rail below (#245, ADR-0053). Continue
     # watching has no More card (#412), so the wall is its last card; paging
     # arrows are pointer furniture and are not in the spatial focus model.
     $cards = Continue-Cards $app

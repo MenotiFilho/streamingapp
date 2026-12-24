@@ -16,7 +16,9 @@ use host_core::{
     Fetcher, FixtureClock, FixtureFetcher, FixturePlayer, Host, HostDoor, InMemorySecretStore,
     InMemoryStore, Response, RevisionSink, Snapshot, WIRE_VERSION,
 };
-use host_wire::{Broadcast, Server, Surface, QUESTION_QUEUE, QUESTION_WORKERS};
+use host_wire::{
+    Broadcast, Server, Surface, CONNECTIONS_PER_ADDRESS, QUESTION_QUEUE, QUESTION_WORKERS,
+};
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{connect, Message, WebSocket};
@@ -90,6 +92,10 @@ impl Surface for Fixture {
         self.door.device(token)
     }
 
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.door.device_id(token)
+    }
+
     fn connected(&self, device: &DeviceId) {
         if let Some(snapshot) = self.door.connected(device) {
             self.broadcast.publish(&snapshot);
@@ -98,6 +104,12 @@ impl Surface for Fixture {
 
     fn snapshot(&self) -> Snapshot {
         self.door.snapshot()
+    }
+
+    fn new_pairing_code(&self) {
+        if let Some(snapshot) = self.door.new_pairing_code() {
+            self.broadcast.publish(&snapshot);
+        }
     }
 }
 
@@ -1151,6 +1163,37 @@ fn a_revoked_devices_command_is_not_taken_before_a_snapshot_would_have_cut_it_of
 }
 
 #[test]
+fn a_push_and_its_token_check_do_not_wait_for_the_host() {
+    let (fetcher, entered_rx) =
+        BlockingFetcher::new(FixtureFetcher::new().serving(MANIFEST_URL, MANIFEST));
+    let (fixture, server) = server_over_fetcher(fetcher.clone());
+    let mut phone = Client::connect(&server);
+    phone.hello(None);
+    pair(&mut phone, &fixture, "Phone");
+    let mut television = Client::connect(&server);
+    television.hello(None);
+    pair(&mut television, &fixture, "Television");
+    let mut published = fixture.snapshot();
+    published.revision += 1_000;
+
+    // A change that is out on the network holds the Host's lock.
+    let release = fetcher.gate(MANIFEST_URL);
+    phone.send(json!({
+        "version": WIRE_VERSION,
+        "id": 10,
+        "command": { "type": "add_addon", "url": MANIFEST_URL },
+    }));
+    entered_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the change enters its fetch");
+
+    fixture.broadcast.publish(&published);
+    television.snapshot_where(|snapshot| snapshot["revision"] == json!(published.revision));
+
+    release.send(()).expect("release the change");
+}
+
+#[test]
 fn a_paired_connection_may_not_pair_again() {
     let (fixture, server) = server();
     let mut client = Client::connect(&server);
@@ -1227,6 +1270,140 @@ fn a_client_that_mistypes_the_code_too_often_is_hung_up_on() {
 
     assert_eq!(refusals, 5, "five wrong codes are five refusals");
     assert!(closed, "the Host hangs up rather than guessing forever");
+}
+
+/// A code that is certainly not the one showing.
+fn wrong_code(fixture: &Fixture) -> &'static str {
+    if fixture.code() == "AAAAAA" {
+        "BBBBBB"
+    } else {
+        "AAAAAA"
+    }
+}
+
+fn pair_with(client: &mut Client, id: u64, code: &str) -> Value {
+    client.command(
+        id,
+        json!({ "type": "pair_device", "code": code, "name": "Phone" }),
+    )
+}
+
+#[test]
+fn wrong_codes_over_successive_connections_change_the_pairing_code() {
+    let (fixture, server) = server();
+    let mut owner = Client::connect(&server);
+    owner.hello(None);
+    pair(&mut owner, &fixture, "Owner");
+    let code = fixture.code();
+    let wrong = wrong_code(&fixture);
+
+    // Twenty wrong codes, none of its four connections past its own five.
+    for connection in 0..4 {
+        let mut client = Client::connect(&server);
+        client.hello(None);
+        for id in 0..5 {
+            assert_eq!(fixture.code(), code, "nothing changes before the twentieth");
+            let refused = pair_with(&mut client, id, wrong);
+            assert_eq!(refused["error"]["kind"], "pairing", "{connection}.{id}");
+        }
+    }
+
+    let new = fixture.code();
+    assert_ne!(new, code, "the Host shows another code");
+    owner.snapshot_where(|snapshot| snapshot["pairingCode"] == json!(new));
+
+    let mut late = Client::connect(&server);
+    late.hello(None);
+    assert_eq!(pair_with(&mut late, 1, &code)["error"]["kind"], "pairing");
+    // No lockout: the code now showing works at once.
+    assert!(pair_with(&mut late, 2, &new).get("response").is_some());
+}
+
+/// Whether the Host takes one more connection, by asking it for a greeting.
+fn greeted(server: &Server) -> Option<Client> {
+    let url = format!("ws://{}/", server.address());
+    let (socket, _) = connect(&url).ok()?;
+    let mut client = Client { socket };
+    client.send(json!({ "version": WIRE_VERSION, "hello": { "token": null } }));
+    client.read()?;
+    Some(client)
+}
+
+#[test]
+fn a_connection_over_the_ceiling_is_refused_and_one_that_ends_frees_its_place() {
+    let (_fixture, server) = server();
+    let mut held: Vec<Client> = (0..CONNECTIONS_PER_ADDRESS)
+        .map(|_| greeted(&server).expect("under the ceiling"))
+        .collect();
+
+    assert!(greeted(&server).is_none(), "one over is refused");
+
+    drop(held.pop());
+    // The Host notices the end on its own thread.
+    let freed = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        greeted(&server).is_some()
+    });
+    assert!(freed, "an ended connection gives its place back");
+}
+
+/// The status line an upgrade is answered with, sent as a browser spells it.
+fn upgrade_status(server: &Server, host: &str, origin: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(server.address()).expect("the Host is listening");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("the test client can be given a read timeout");
+    let origin = origin
+        .map(|origin| format!("Origin: {origin}\r\n"))
+        .unwrap_or_default();
+    stream
+        .write_all(
+            format!(
+                "GET / HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n\
+                 Connection: Upgrade\r\n{origin}\
+                 Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+                 Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .expect("the request is sent");
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while !line.ends_with(b"\r\n") && matches!(stream.read(&mut byte), Ok(1)) {
+        line.push(byte[0]);
+    }
+    String::from_utf8_lossy(&line).trim_end().to_owned()
+}
+
+#[test]
+fn an_upgrade_is_taken_only_from_the_hosts_own_page() {
+    let (_fixture, server) = server();
+    let switched = "HTTP/1.1 101 Switching Protocols";
+    let forbidden = "HTTP/1.1 403 Forbidden";
+
+    // The page opened by address, by name, and a client that is not a browser.
+    for (host, origin) in [
+        ("192.168.1.9:8090", Some("http://192.168.1.9:8090")),
+        (
+            "streamingapp.local:8090",
+            Some("http://streamingapp.local:8090"),
+        ),
+        ("192.168.1.9:8090", None),
+    ] {
+        assert_eq!(upgrade_status(&server, host, origin), switched, "{host}");
+    }
+    // Somebody else's page, and one that rebound its own name to the Host.
+    for (host, origin) in [
+        ("192.168.1.9:8090", "http://pages.example"),
+        ("pages.example:8090", "http://pages.example:8090"),
+        ("192.168.1.9:8090", "null"),
+    ] {
+        assert_eq!(
+            upgrade_status(&server, host, Some(origin)),
+            forbidden,
+            "{origin}"
+        );
+    }
 }
 
 #[test]

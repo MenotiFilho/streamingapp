@@ -1,11 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import type { AddonManifest, Response } from "../core/wire";
-import { NOTHING } from "./fakeSocket.testing";
+import type { AddonManifest } from "../core/wire";
 import {
   ADDONS_EMPTY,
-  addRequest,
-  addOutcomeAfter,
   moveRequest,
   removeBody,
   removeLevel,
@@ -42,46 +39,6 @@ const SUBTITLES: AddonManifest = {
   behaviorHints: { configurable: false, configurationRequired: false },
   enabled: true,
 };
-
-/** An answer that carries one Snapshot, as a successful Change publishes. */
-function answerWith(addons: AddonManifest[]): Response {
-  return { snapshots: [{ ...NOTHING, revision: 2, addons }], answer: null };
-}
-
-describe("the Addons form's submit", () => {
-  test("a pasted manifest is sent trimmed, and a blank field is not a question", () => {
-    expect(addRequest("  https://example.com/manifest.json  ")).toEqual({
-      type: "add_addon",
-      url: "https://example.com/manifest.json",
-    });
-    expect(addRequest("")).toBeNull();
-    expect(addRequest("   \n\t ")).toBeNull();
-  });
-});
-
-describe("what a successful add says", () => {
-  test("a new Addon is read from the answer's last Snapshot", () => {
-    expect(addOutcomeAfter([], answerWith([CINEMETA]))).toEqual({
-      kind: "added",
-      name: "Cinemeta",
-    });
-  });
-
-  test("an Addon the Host already knew is a refresh, not a failed add", () => {
-    expect(addOutcomeAfter([CINEMETA], answerWith([CINEMETA]))).toEqual({
-      kind: "refreshed",
-      name: null,
-    });
-    expect(
-      addOutcomeAfter([CINEMETA], answerWith([{ ...CINEMETA, version: "3.0.15" }])),
-    ).toEqual({ kind: "refreshed", name: "Cinemeta" });
-  });
-
-  test("an answer that carries no Snapshot has nothing to say", () => {
-    expect(addOutcomeAfter([CINEMETA], null)).toBeNull();
-    expect(addOutcomeAfter([CINEMETA], { snapshots: [], answer: null })).toBeNull();
-  });
-});
 
 describe("a Move press", () => {
   test("asks for the position moveTarget names", () => {

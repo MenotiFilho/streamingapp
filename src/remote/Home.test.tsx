@@ -427,7 +427,7 @@ describe("Home at hand scale", () => {
       type: "movie",
       id: "top",
       name: "Popular",
-      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 0 }],
+      extra: [{ name: "skip", isRequired: false, options: [] }],
     };
     const many = (from: number, count: number) =>
       Array.from({ length: count }, (_, index) => meta(`tt${from + index}`, `Title ${from + index}`));

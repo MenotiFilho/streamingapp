@@ -4,6 +4,7 @@ import type { MetaPreview, ResumeEntry, Title, Video } from "./wire";
 import {
   airsNote,
   discoveredKeyOf,
+  discoveredTitleAction,
   entryMatchesTitle,
   isMetaPreview,
   openTitleAction,
@@ -263,5 +264,16 @@ describe("TMDB identity and outside-id aliases", () => {
       addon: "cinemeta",
       title: { type: "movie", id: "tt0133093" },
     });
+  });
+});
+
+describe("opening a Discovered Title", () => {
+  test("a TMDB card asks by its key, and any other card asks nothing", () => {
+    expect(discoveredTitleAction("tmdb:603", "movie")).toEqual({
+      type: "open_discovered_title",
+      key: { kind: "tmdb", id: 603 },
+      kind: "movie",
+    });
+    expect(discoveredTitleAction("tt0133093", "movie")).toBeNull();
   });
 });

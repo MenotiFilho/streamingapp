@@ -6,7 +6,6 @@ import {
   LIBRARY_EMPTY,
   LIBRARY_SETTINGS_CONTROL,
   SIGNED_OUT,
-  libraryFailure,
   libraryFailureCopy,
   libraryPhase,
 } from "./libraryScreen";
@@ -67,15 +66,9 @@ describe("the Library's four states", () => {
     expect(libraryPhase(library([entry()]), null, false)).toBe("list");
   });
 
-  test("a failure is a failure whether the link refused or the answer carried it", () => {
-    expect(libraryFailure(null, UNREACHABLE)).toEqual(UNREACHABLE);
-    expect(libraryFailure(library([], UNREACHABLE), null)).toEqual(UNREACHABLE);
-    expect(libraryFailure(library([]), null)).toBeNull();
+  test("an answer that names a failure never draws a list over it", () => {
     expect(libraryPhase(library([], UNREACHABLE), null, false)).toBe("failure");
-    expect(
-      libraryPhase(library([entry()], UNREACHABLE), null, false),
-      "an answer that names a failure never draws a list over it",
-    ).toBe("failure");
+    expect(libraryPhase(library([entry()], UNREACHABLE), null, false)).toBe("failure");
   });
 });
 

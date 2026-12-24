@@ -10,15 +10,12 @@ import {
   ADDON_TEXT_SWITCH_LABEL,
   ARM_SWITCH_LABEL,
   AUTOPLAY_SWITCH_LABEL,
-  STREAM_BUFFER_DEFAULT_MEGABYTES,
-  STREAM_BUFFER_DEFAULT_SECONDS,
   STREAM_BUFFER_MEGABYTES,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
   SUBTITLE_SCALE_DEFAULT,
   SUBTITLE_SCALE_MAX,
   SUBTITLE_SCALE_MIN,
-  TORRENT_CACHE_DEFAULT_MEGABYTES,
   UP_NEXT_PLAYBACK_CHOICES,
   addonTextShown,
   armEnabled,
@@ -28,6 +25,7 @@ import {
   formatBufferSeconds,
   formatScale,
   formatTorrentCache,
+  heldPreferences,
   scaleSelected,
 } from "./controls";
 import { FOLLOW_THE_FILE, languageName } from "./languages";
@@ -218,18 +216,9 @@ export type PreferenceListEntry =
 
 /** Ordered Preferences list rows matching `19 Settings · preferences`. */
 export function preferenceListEntries(snapshot: Snapshot | null): PreferenceListEntry[] {
-  const preferences = snapshot?.preferences;
-  const subtitleLanguages = preferences?.subtitleLanguages ?? [];
-  const audioLanguages = preferences?.audioLanguages ?? [];
-  const subtitleColor = preferences?.subtitleColor ?? "#FFFFFF";
-  const subtitleScale = preferences?.subtitleScale ?? SUBTITLE_SCALE_DEFAULT;
-  const buffer = preferences?.streamBuffer ?? {
-    seconds: STREAM_BUFFER_DEFAULT_SECONDS,
-    megabytes: STREAM_BUFFER_DEFAULT_MEGABYTES,
-  };
-  const torrentCacheMb =
-    preferences?.torrentCache.megabytes ?? TORRENT_CACHE_DEFAULT_MEGABYTES;
-  const upNextPlayback = preferences?.upNextPlayback ?? "direct";
+  const subtitleLanguages = snapshot?.preferences.subtitleLanguages ?? [];
+  const audioLanguages = snapshot?.preferences.audioLanguages ?? [];
+  const held = heldPreferences(snapshot);
 
   return [
     {
@@ -253,7 +242,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       id: "subtitle-appearance",
       icon: "sliders-horizontal",
       label: "Subtitle appearance",
-      value: subtitleAppearanceSummary(subtitleColor, subtitleScale),
+      value: subtitleAppearanceSummary(held.subtitleColor, held.subtitleScale),
       subLevel: "subtitle-appearance",
     },
     {
@@ -268,7 +257,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       id: "up-next-playback",
       icon: "play",
       label: "Play on an Up next",
-      value: upNextPlaybackLabel(upNextPlayback),
+      value: upNextPlaybackLabel(held.upNextPlayback),
       subLevel: "up-next",
     },
     {
@@ -284,7 +273,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       id: "stream-buffer",
       icon: "gauge",
       label: "Stream buffer",
-      value: streamBufferSummary(buffer),
+      value: streamBufferSummary(held.streamBuffer),
       subLevel: "stream-buffer",
     },
     {
@@ -292,7 +281,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       id: "torrent-cache",
       icon: "disk",
       label: "Torrent cache",
-      value: formatTorrentCache(torrentCacheMb),
+      value: formatTorrentCache(held.torrentCacheMegabytes),
       subLevel: "stream-buffer",
     },
     {

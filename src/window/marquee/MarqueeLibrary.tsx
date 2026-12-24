@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import {
   libraryAddon,
   libraryExpired,
+  libraryFailure,
   libraryPreview,
+  stremioSignIn,
 } from "../../core/accountLibrary";
 import { answeredLibrary } from "../../core/answers";
 import { explain, type ActionError } from "../../core/errors";
@@ -84,11 +86,7 @@ function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
     }
     setError(null);
     setWorking(true);
-    const outcome = await ask({
-      type: "sign_in_stremio",
-      email: email.trim(),
-      password,
-    });
+    const outcome = await ask(stremioSignIn(email, password));
     setWorking(false);
     if (outcome.error) {
       setError(outcome.error);
@@ -177,7 +175,7 @@ function LibraryRoom() {
     [library?.entries, filter],
   );
 
-  const failure = error ?? library?.failure ?? null;
+  const failure = libraryFailure(library, error);
   if (failure) {
     const expired = libraryExpired(failure);
     return (

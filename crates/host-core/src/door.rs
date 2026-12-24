@@ -4,7 +4,9 @@
 //! Every client — the window and the wire — reaches the Host through one Action
 //! surface (ADR-0002, ADR-0008). This is that surface's lock: a question clones a
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
-//! keeps the exclusive lock for the whole of its I/O. The distinction is
+//! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
+//! whose finding and serving run between two short locks (ADR-0052). The
+//! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
 //! read-only `live_check` run is not a client here: it composes the addon path
@@ -18,15 +20,16 @@
 //! (ADR-0023); this one stays the Action's total.
 
 use std::sync::{mpsc, Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, Drained, Host};
+use crate::host::{account, Drained, Host, Planned};
 use crate::log::millis;
+use crate::paired_devices::PairedDevices;
 use crate::response::Response;
 use crate::snapshot::{Serving, Snapshot};
 
@@ -47,8 +50,9 @@ const EXIT_PUSH_WAIT: Duration = Duration::from_secs(15);
 
 /// The Host behind one mutex, with the lock scope each kind of Action deserves.
 ///
-/// A question never holds the lock across its fetch; a change always does, and
-/// account sync, which a change only queues, never does (#455). The
+/// A question never holds the lock across its fetch; a change does, except
+/// while it finds and serves a Stream to open (ADR-0052), and account sync,
+/// which a change only queues, never does (#455). The
 /// same door is used by the app shell's IPC bridge and the wire server's
 /// `Surface` implementation, so there is one lock policy in the repository
 /// rather than one per adapter.
@@ -56,14 +60,20 @@ pub struct HostDoor {
     host: Arc<Mutex<Host>>,
     /// Held across one push, so two never write the account out of order.
     pushing: Arc<Mutex<()>>,
+    /// The Host's own list, read without `host` (#458).
+    paired: PairedDevices,
+    /// What the Host's clock is opening on its own.
+    openings: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl HostDoor {
     /// Wrap a Host in the one lock every client reaches it through.
     pub fn new(host: Host) -> Self {
         Self {
+            paired: host.paired_devices(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
+            openings: Mutex::default(),
         }
     }
 
@@ -148,7 +158,16 @@ impl HostDoor {
             // A change is serialized, I/O included. Two changes must not
             // interleave into a state neither client asked for, and a change
             // never waits for a question because no question holds this lock.
-            let result = self.host.lock().expect(POISONED).apply(validated);
+            // An opening is the exception: only its plan and its apply hold it,
+            // and only this caller waits for the Addons in between (ADR-0052).
+            let planned = self.host.lock().expect(POISONED).plan(validated);
+            let result = planned.and_then(|planned| match planned {
+                Planned::Done(response) => Ok(response),
+                Planned::Resolve(job) => {
+                    let resolved = job.resolve();
+                    self.host.lock().expect(POISONED).finish(resolved)
+                }
+            });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
         }
@@ -222,9 +241,35 @@ impl HostDoor {
     }
 
     /// Read the Player and fold what it reports into state. Serialized with
-    /// changes for the same reason they are.
+    /// changes for the same reason they are. What the tick finds has to be
+    /// opened — Autoplay's next episode, a restarted engine's Stream — is found
+    /// on a thread of its own, so the clock never waits for an Addon, and a
+    /// later tick publishes it (ADR-0052).
     pub fn sample(&self) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).sample()
+        let (snapshot, job) = self.host.lock().expect(POISONED).sample_step();
+        if let Some(job) = job {
+            let host = self.host.clone();
+            let opening = thread::spawn(move || {
+                let resolved = job.resolve();
+                let mut host = host.lock().expect(POISONED);
+                if host.finish_on_the_clock(resolved).is_some() {
+                    host.owe_snapshot();
+                }
+            });
+            let mut openings = self.openings.lock().expect(POISONED);
+            openings.retain(|held| !held.is_finished());
+            openings.push(opening);
+        }
+        snapshot
+    }
+
+    /// Wait for what the clock is opening, for a test.
+    #[doc(hidden)]
+    pub fn wait_for_background_plays(&self) {
+        let openings = std::mem::take(&mut *self.openings.lock().expect(POISONED));
+        for opening in openings {
+            opening.join().expect("an opening does not panic");
+        }
     }
 
     /// Run the next piece of account sync with the change lock released, and
@@ -306,9 +351,19 @@ impl HostDoor {
         self.host.lock().expect(POISONED).connected(device)
     }
 
+    /// Show another Pairing code (#460).
+    pub fn new_pairing_code(&self) -> Option<Snapshot> {
+        self.host.lock().expect(POISONED).new_pairing_code()
+    }
+
     /// The device a presented token belongs to, or nothing (#31).
     pub fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
         self.host.lock().expect(POISONED).device(token)
+    }
+
+    /// The same, as far as the id, without waiting for the Host (#458).
+    pub fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.paired.id_for(token)
     }
 }
 

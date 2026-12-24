@@ -1,9 +1,5 @@
-import type { DeclaredCatalog } from "../core/browse";
+import { stremioSignIn } from "../core/accountLibrary";
 import type { LanguageKind } from "../core/languageList";
-import {
-  FOLLOW_THE_FILE_AUDIO_LINE,
-  FOLLOW_THE_FILE_SUBTITLE_LINE,
-} from "../core/languages";
 import { PREFERENCE_SUB_LEVELS, type PreferenceSubLevelId } from "../core/marqueeSettings";
 import type { NewLevel } from "../core/navigation";
 import {
@@ -84,18 +80,12 @@ export const STREMIO_SIGN_OUT = "Sign out";
 
 export { tmdbKeyRequest };
 
-/**
- * The Action a Sign in press asks for, or null where the pair is not one yet.
- * The address is trimmed; the password is sent exactly as it was typed, because
- * a password may begin or end with a space and the Host is the one that judges
- * it.
- */
+/** The Action a Sign in press asks for, or null where the pair is not one yet. */
 export function signInRequest(email: string, password: string): Action | null {
-  const address = email.trim();
-  if (address === "" || password === "") {
+  if (email.trim() === "" || password === "") {
     return null;
   }
-  return { type: "sign_in_stremio", email: address, password };
+  return stremioSignIn(email, password);
 }
 
 /** The question a Sign out press pushes, in the window's own words. */
@@ -127,12 +117,6 @@ export const LANGUAGE_GROUP_HEADS: Record<LanguageKind, string> = {
   audio: "Audio languages",
 };
 
-/** What an empty list means, in the words the window prints under its field. */
-export const LANGUAGE_FOLLOW_LINES: Record<LanguageKind, string> = {
-  subtitle: FOLLOW_THE_FILE_SUBTITLE_LINE,
-  audio: FOLLOW_THE_FILE_AUDIO_LINE,
-};
-
 /**
  * The preference sub-level a row in Preferences pushes.
  */
@@ -146,52 +130,6 @@ export function preferenceSubLevel(
     kind: "overlay",
     payload: { kind: "settings-pref", subLevel },
   };
-}
-
-export function colorRequest(color: string): Action {
-  return { type: "set_subtitle_color", color };
-}
-
-export function scaleRequest(scale: number): Action {
-  return { type: "set_subtitle_scale", scale };
-}
-
-/** The look-ahead and the memory that look-ahead may take, always as a pair. */
-export type StreamBuffer = { seconds: number; megabytes: number };
-
-/**
- * One press moves one half of the pair and keeps the other where the client
- * last put it, so two quick presses compose instead of the second reverting the
- * first (ADR-0026).
- */
-export function bufferAfter(
-  held: StreamBuffer,
-  change: Partial<StreamBuffer>,
-): StreamBuffer {
-  return {
-    seconds: change.seconds ?? held.seconds,
-    megabytes: change.megabytes ?? held.megabytes,
-  };
-}
-
-/** One Action carries the pair, so the Host cannot half-apply it (ADR-0026). */
-export function bufferRequest(pair: StreamBuffer): Action {
-  return { type: "set_stream_buffer", ...pair };
-}
-
-/**
- * The Featured catalog choice: one Catalog an Addon declared, or none at all.
- * The Addon travels beside the Catalog because a catalog id is only unique
- * within the Addon that declared it.
- */
-export function featuredRequest(choice: DeclaredCatalog | null): Action {
-  return choice === null
-    ? { type: "clear_featured_catalog" }
-    : {
-        type: "set_featured_catalog",
-        addon: choice.addon,
-        catalog: { type: choice.catalog.type, id: choice.catalog.id },
-      };
 }
 
 /* ------------------------------------------------------------- Remote devices */

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { addStatusText } from "../core/addons";
+import { addOutcomeAfter, addRequest, addStatusText } from "../core/addons";
 import { explain, type ActionError } from "../core/errors";
 import {
   addonDetailsFacts,
@@ -23,8 +23,6 @@ import {
   ADDON_FIELD_LABEL,
   ADDON_SUBMIT,
   ADDON_WAITING,
-  addOutcomeAfter,
-  addRequest,
   removeLevel,
 } from "./addonsScreen";
 import type { RemotePayload } from "./levels";

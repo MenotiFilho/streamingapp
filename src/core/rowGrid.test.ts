@@ -42,7 +42,7 @@ const ADDON: AddonManifest = {
       type: "movie",
       id: "top",
       name: "Popular",
-      extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 0 }],
+      extra: [{ name: "skip", isRequired: false, options: [] }],
     },
     { type: "movie", id: "fixed", name: "Fixed", extra: [] },
   ],

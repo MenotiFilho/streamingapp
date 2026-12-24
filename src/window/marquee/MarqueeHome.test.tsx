@@ -25,7 +25,7 @@ const CATALOG = {
   type: "movie",
   id: "top",
   name: "Popular",
-  extra: [{ name: "skip", isRequired: false, options: [], optionsLimit: 0 }],
+  extra: [{ name: "skip", isRequired: false, options: [] }],
 };
 
 const CINEMETA: AddonManifest = {

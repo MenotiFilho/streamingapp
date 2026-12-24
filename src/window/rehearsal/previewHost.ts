@@ -69,11 +69,11 @@ const ADDON = PREVIEW_ADDON;
 const TORRENTIO = "https://torrentio.strem.fun";
 const TORRENTIO_ID = "torrentio";
 
-const SKIP = { name: "skip", isRequired: false, options: [], optionsLimit: 0 };
-const SEARCH = { name: "search", isRequired: false, options: [], optionsLimit: 0 };
+const SKIP = { name: "skip", isRequired: false, options: [] };
+const SEARCH = { name: "search", isRequired: false, options: [] };
 
 function genreExtra(options: readonly string[]) {
-  return { name: "genre", isRequired: false, options: [...options], optionsLimit: 0 };
+  return { name: "genre", isRequired: false, options: [...options] };
 }
 
 const CATALOGS = [

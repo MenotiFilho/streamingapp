@@ -1,0 +1,93 @@
+{
+  "snapshots": [
+    {
+      "revision": 0,
+      "playback": {
+        "state": "idle",
+        "picture": "nowhere",
+        "failure": null,
+        "nowPlaying": null,
+        "episode": null,
+        "position": null,
+        "duration": null,
+        "buffered": null,
+        "stalled": false,
+        "torrent": null,
+        "tracks": [],
+        "chapters": [],
+        "chapter": null,
+        "speed": null,
+        "volume": null,
+        "muted": null,
+        "subtitleDelay": null,
+        "crop": null,
+        "aspect": null,
+        "resolution": null,
+        "statistics": null,
+        "autoplay": null
+      },
+      "preferences": {
+        "subtitleLanguages": [],
+        "audioLanguages": [],
+        "subtitleColor": "#FFFFFF",
+        "subtitleScale": 1.0,
+        "streamBuffer": {
+          "seconds": 300,
+          "megabytes": 512
+        },
+        "torrentCache": {
+          "megabytes": 2000
+        },
+        "upNextPlayback": "direct",
+        "autoplay": false,
+        "armEnabled": false,
+        "showAddonText": false
+      },
+      "addons": [],
+      "featuredCatalog": null,
+      "protection": {
+        "backend": "file",
+        "tmdbHeld": false,
+        "stremioHeld": false
+      },
+      "continueWatching": [],
+      "watchProgress": [],
+      "devices": [],
+      "pairingCode": "4K7Q2M",
+      "address": null
+    }
+  ],
+  "answer": {
+    "title": {
+      "addon": "org.example.addon",
+      "id": "tt0903747",
+      "key": {
+        "kind": "tmdb",
+        "id": 1396
+      },
+      "type": "series",
+      "name": "A Series",
+      "poster": "https://example.com/poster.jpg",
+      "background": "https://example.com/background.jpg",
+      "logo": "https://example.com/logo.png",
+      "description": "A story.",
+      "releaseInfo": "2008",
+      "runtime": "47 min",
+      "imdbRating": "9.0",
+      "genres": [
+        "Drama"
+      ],
+      "videos": [
+        {
+          "id": "tt0903747:1:1",
+          "name": "First",
+          "season": 1,
+          "episode": 1,
+          "thumbnail": "https://example.com/still.jpg",
+          "airDate": "2008-01-20",
+          "description": "It begins."
+        }
+      ]
+    }
+  }
+}

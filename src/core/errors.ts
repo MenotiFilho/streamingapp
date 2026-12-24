@@ -91,6 +91,7 @@ export type Control =
   | "mute"
   | "chapter"
   | "crop"
+  | "autocrop"
   | "aspect"
   | "next_episode"
   | "previous_episode"

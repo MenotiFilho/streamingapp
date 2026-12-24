@@ -38,6 +38,8 @@ use host_core::{
 use tungstenite::protocol::{Message, Role, WebSocket};
 
 use crate::http;
+use crate::limits::{Places, WrongCodes};
+use crate::origin;
 use crate::remote_page;
 
 /// How long a connection waits for a client's frame before looking at what the
@@ -118,6 +120,10 @@ pub trait Surface: Send + Sync + 'static {
     /// and a connection should not be believed about itself.
     fn device(&self, token: &DeviceToken) -> Option<DeviceSummary>;
 
+    /// Which Device a token names now, as [`Surface::device`] would, but never
+    /// waiting for the Host: this is the check on every push and command (#458).
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId>;
+
     /// The state as it stands — what a client that has just connected, or just
     /// reconnected, is owed.
     fn snapshot(&self) -> Snapshot;
@@ -126,6 +132,10 @@ pub trait Surface: Send + Sync + 'static {
     /// never per message; the implementation keeps the date and publishes what
     /// that changed. It refuses nothing.
     fn connected(&self, device: &DeviceId);
+
+    /// Show another Pairing code and publish it: too many wrong ones were
+    /// offered against this one (#460).
+    fn new_pairing_code(&self);
 }
 
 /// The running server, and the address it is answering on.
@@ -186,9 +196,17 @@ fn accept_loop(
     broadcast: Broadcast,
     stop: Arc<AtomicBool>,
 ) {
+    let places = Places::default();
+    let wrong_codes = Arc::<Mutex<WrongCodes>>::default();
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
+                // Refused by closing it, before a thread is spent on it.
+                let Some(place) = places.take(peer.ip()) else {
+                    tracing::debug!(%peer, "a remote connection was over the ceiling");
+                    continue;
+                };
+                let wrong_codes = wrong_codes.clone();
                 let surface = surface.clone();
                 let broadcast = broadcast.clone();
                 // One thread per connection. A connection that cannot be named
@@ -197,7 +215,10 @@ fn accept_loop(
                 let _ = thread::Builder::new()
                     .name("host-wire-connection".to_owned())
                     .spawn(move || {
-                        if let Err(error) = serve(&surface, &broadcast, stream, PING_EVERY) {
+                        let _place = place;
+                        if let Err(error) =
+                            serve(&surface, &broadcast, &wrong_codes, stream, PING_EVERY)
+                        {
                             // A request that ends before it is answered — a page
                             // load abandoned, a handshake cut short — is the
                             // ordinary end of a connection, not a failure of the
@@ -221,6 +242,7 @@ fn accept_loop(
 fn serve(
     surface: &Arc<dyn Surface>,
     broadcast: &Broadcast,
+    everyones: &Mutex<WrongCodes>,
     mut stream: TcpStream,
     ping_every: Duration,
 ) -> io::Result<()> {
@@ -248,6 +270,20 @@ fn serve(
         return remote_page::serve(&mut stream, &request);
     }
 
+    if !origin::allowed(request.header("origin"), request.header("host")) {
+        // Without the Origin: it names a page somebody was reading.
+        tracing::info!(
+            peer = %Peer(stream.peer_addr().ok()),
+            "refused a socket asked for by another page",
+        );
+        return http::write_document(
+            &mut stream,
+            "403 Forbidden",
+            "text/plain; charset=utf-8",
+            b"",
+        );
+    }
+
     let Some(accept) = request.accept_key() else {
         return http::write_document(
             &mut stream,
@@ -265,7 +301,7 @@ fn serve(
 
     let peer = stream.peer_addr().ok();
     let mut socket = WebSocket::from_raw_socket(stream, Role::Server, None);
-    connection(surface, broadcast, &mut socket, peer, ping_every)
+    connection(surface, broadcast, everyones, &mut socket, peer, ping_every)
 }
 
 /// The conversation: a greeting, then commands, with pushed Snapshots between.
@@ -276,13 +312,22 @@ fn serve(
 fn connection(
     surface: &Arc<dyn Surface>,
     broadcast: &Broadcast,
+    everyones: &Mutex<WrongCodes>,
     socket: &mut WebSocket<TcpStream>,
     peer: Option<SocketAddr>,
     ping_every: Duration,
 ) -> io::Result<()> {
     let opened = Instant::now();
     let mut device = None;
-    let ended = converse(surface, broadcast, socket, peer, &mut device, ping_every);
+    let ended = converse(
+        surface,
+        broadcast,
+        everyones,
+        socket,
+        peer,
+        &mut device,
+        ping_every,
+    );
     let why = match &ended {
         Ok(why) => why.clone(),
         Err(error) => format!("it failed: {error}"),
@@ -313,6 +358,7 @@ impl std::fmt::Display for Peer {
 fn converse(
     surface: &Arc<dyn Surface>,
     broadcast: &Broadcast,
+    everyones: &Mutex<WrongCodes>,
     socket: &mut WebSocket<TcpStream>,
     peer: Option<SocketAddr>,
     device: &mut Option<String>,
@@ -338,6 +384,7 @@ fn converse(
                     owed: &mut owed,
                     paired: &mut paired,
                     wrong_codes: &mut wrong_codes,
+                    everyones,
                 };
                 let outcome = conversation.handle(&text, socket)?;
                 if let Some(now_paired) = &paired {
@@ -466,13 +513,11 @@ struct Paired {
 }
 
 impl Paired {
-    /// Whether the Host still knows this device. Asked of the Host rather than
+    /// Whether the Host still knows this device. Asked each time rather than
     /// remembered, so that a revoke is noticed at the next command and the next
     /// Snapshot rather than at some later convenience.
     fn still_known(&self, surface: &dyn Surface) -> bool {
-        surface
-            .device(&self.token)
-            .is_some_and(|device| device.id == self.id)
+        surface.device_id(&self.token).as_ref() == Some(&self.id)
     }
 }
 
@@ -502,7 +547,7 @@ fn push(
             // A connection that has not paired is not told what is playing.
             continue;
         };
-        // Asked of the Host now rather than remembered from the greeting: a
+        // Asked now rather than remembered from the greeting: a
         // revoke is a change, and a connection holding a token that no longer
         // names a device is not a connection any more.
         if paired.still_known(&**surface) {
@@ -535,6 +580,8 @@ struct Conversation<'a> {
     owed: &'a mut Owed,
     paired: &'a mut Option<Arc<Paired>>,
     wrong_codes: &'a mut u32,
+    /// The wrong codes of every connection.
+    everyones: &'a Mutex<WrongCodes>,
 }
 
 impl Conversation<'_> {
@@ -676,6 +723,17 @@ impl Conversation<'_> {
                     Err(error) => {
                         if matches!(error, ActionError::Pairing) {
                             *self.wrong_codes += 1;
+                            let too_many = self
+                                .everyones
+                                .lock()
+                                .expect("nothing panics while counting wrong codes")
+                                .note(Instant::now());
+                            // Before the refusal, so whoever reads it finds the
+                            // old code already gone.
+                            if too_many {
+                                tracing::warn!("too many wrong pairing codes: showing a new one");
+                                self.surface.new_pairing_code();
+                            }
                         }
                         let exhausted = *self.wrong_codes >= MAX_PAIRING_ATTEMPTS;
                         send(
@@ -1156,7 +1214,13 @@ mod tests {
             Some(self.device.clone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(self.device.id.clone())
+        }
+
         fn connected(&self, _device: &DeviceId) {}
+
+        fn new_pairing_code(&self) {}
 
         fn snapshot(&self) -> Snapshot {
             self.state.clone()
@@ -1198,7 +1262,13 @@ mod tests {
             .expect("the client can be given a read timeout");
 
         let serving = thread::spawn(move || {
-            let _ = serve(&surface, &Broadcast::new(), accepted, ping_every);
+            let _ = serve(
+                &surface,
+                &Broadcast::new(),
+                &Mutex::default(),
+                accepted,
+                ping_every,
+            );
         });
         (client, serving)
     }
@@ -1458,7 +1528,13 @@ mod tests {
             Some(phone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
+        }
+
         fn connected(&self, _device: &DeviceId) {}
+
+        fn new_pairing_code(&self) {}
 
         fn snapshot(&self) -> Snapshot {
             snapshot()
@@ -1628,7 +1704,13 @@ mod tests {
             Some(phone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
+        }
+
         fn connected(&self, _device: &DeviceId) {}
+
+        fn new_pairing_code(&self) {}
 
         fn snapshot(&self) -> Snapshot {
             snapshot()
@@ -1780,7 +1862,13 @@ mod tests {
             Some(phone())
         }
 
+        fn device_id(&self, _token: &DeviceToken) -> Option<DeviceId> {
+            Some(phone().id)
+        }
+
         fn connected(&self, _device: &DeviceId) {}
+
+        fn new_pairing_code(&self) {}
 
         fn snapshot(&self) -> Snapshot {
             snapshot()

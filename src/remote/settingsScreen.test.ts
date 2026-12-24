@@ -1,23 +1,15 @@
 import { describe, expect, test } from "vitest";
 
-import { declaredCatalogs } from "../core/browse";
 import {
   SETTINGS_CATEGORIES,
   settingsLevelId,
   settingsLevelName,
 } from "../core/settingsRegister";
-import type { AddonManifest } from "../core/wire";
-import { NOTHING, PHONE } from "./fakeSocket.testing";
+import { PHONE } from "./fakeSocket.testing";
 import {
-  bufferAfter,
-  bufferRequest,
-  colorRequest,
-  featuredRequest,
-  LANGUAGE_FOLLOW_LINES,
   LANGUAGE_GROUP_HEADS,
   preferenceSubLevel,
   revokeLevel,
-  scaleRequest,
   settingsCategoryOf,
   settingsLevel,
   signInRequest,
@@ -34,18 +26,6 @@ import {
  * what each form sends, and what the destructive controls ask before anything
  * leaves.
  */
-
-const ADDON = {
-  id: "cinemeta",
-  name: "Cinemeta",
-  version: "3.0.14",
-  resources: [],
-  types: ["movie"],
-  catalogs: [{ type: "movie", id: "top", name: "Top", extra: [] }],
-  idPrefixes: ["tt"],
-  behaviorHints: { configurable: false, configurationRequired: false },
-  enabled: true,
-} satisfies AddonManifest;
 
 describe("the Settings register's levels", () => {
   test("every category is pushed with the register's own id and name", () => {
@@ -107,42 +87,6 @@ describe("the Preferences leaf's Actions", () => {
     });
   });
 
-  test("appearance and the Featured catalog are the Host's own Actions", () => {
-    expect(colorRequest("#FFFF00")).toEqual({
-      type: "set_subtitle_color",
-      color: "#FFFF00",
-    });
-    expect(scaleRequest(1.25)).toEqual({ type: "set_subtitle_scale", scale: 1.25 });
-    expect(featuredRequest(null)).toEqual({ type: "clear_featured_catalog" });
-
-    const catalog = declaredCatalogs({ ...NOTHING, addons: [ADDON] })[0];
-    if (!catalog) {
-      throw new Error("the fixture Addon declares one Catalog");
-    }
-    expect(featuredRequest(catalog)).toEqual({
-      type: "set_featured_catalog",
-      addon: ADDON.id,
-      catalog: { type: catalog.catalog.type, id: catalog.catalog.id },
-    });
-  });
-
-  test("one press moves one half of the buffer pair and keeps the other", () => {
-    const held = { seconds: 300, megabytes: 512 };
-
-    expect(bufferAfter(held, { seconds: 600 })).toEqual({
-      seconds: 600,
-      megabytes: 512,
-    });
-    expect(bufferAfter(held, { megabytes: 1024 })).toEqual({
-      seconds: 300,
-      megabytes: 1024,
-    });
-    expect(bufferRequest(bufferAfter(held, { seconds: 60 }))).toEqual({
-      type: "set_stream_buffer",
-      seconds: 60,
-      megabytes: 512,
-    });
-  });
 });
 
 describe("revoking a device", () => {
@@ -175,9 +119,5 @@ describe("preference sub-levels opened from Preferences", () => {
       kind: "settings-pref",
       subLevel: "audio-languages",
     });
-  });
-
-  test("an empty list says what following the file means for each list", () => {
-    expect(LANGUAGE_FOLLOW_LINES.subtitle).not.toBe(LANGUAGE_FOLLOW_LINES.audio);
   });
 });
