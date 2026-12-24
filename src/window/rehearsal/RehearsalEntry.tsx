@@ -1,8 +1,12 @@
 import { useMemo } from "react";
 
+import { dataFilesOver } from "../dataFiles";
 import { MarqueeEntry } from "../marquee/MarqueeEntry";
 import { PreviewLink } from "../previewLink";
 import { PreviewDataProvider } from "./previewData";
+import { previewTransport } from "./previewHost";
+
+const dataFiles = dataFilesOver(previewTransport);
 
 /**
  * The rehearsal: the window in a plain browser, with no Tauri Host behind it.
@@ -16,7 +20,7 @@ export function RehearsalEntry() {
 
   return (
     <PreviewDataProvider value={true}>
-      <MarqueeEntry client={client} />
+      <MarqueeEntry client={client} dataFiles={dataFiles} />
     </PreviewDataProvider>
   );
 }

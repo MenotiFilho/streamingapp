@@ -48,6 +48,7 @@ tracing = { workspace = true }
 
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
 
 # The Host's own window, on Windows: `wid` is a raw window handle, and putting
 # mpv's child window behind the interface is four Win32 calls with no safe

@@ -12,8 +12,6 @@
 //! (ADR-0013).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// The window's Export and Import call these (#538).
-#[allow(dead_code)]
 mod data_file;
 mod firewall;
 #[cfg(target_os = "linux")]
@@ -93,7 +91,18 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![ipc::dispatch, ipc::snapshot])
+        // The system's file dialog, for the Data file. Only Rust opens it: the
+        // window has no permission of the plugin's.
+        .plugin(tauri_plugin_dialog::init())
+        .manage(data_file::Chosen::default())
+        .invoke_handler(tauri::generate_handler![
+            ipc::dispatch,
+            ipc::snapshot,
+            data_file::export_data,
+            data_file::choose_data_file,
+            data_file::import_data,
+            data_file::forget_data_file,
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let data_dir = paths::data_dir(&handle)?;
