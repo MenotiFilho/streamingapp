@@ -807,6 +807,24 @@ describe("the firewall hint", () => {
   });
 });
 
+describe("the hint for a phone that cannot open the page", () => {
+  test("on Windows gives the steps, with no command to copy", () => {
+    render(<FirewallHint onWindows />);
+
+    expect(screen.getByText("The phone cannot open the page?")).toBeInTheDocument();
+    expect(screen.getByText(/same network/)).toBeInTheDocument();
+    expect(screen.getByText(/private networks/)).toBeInTheDocument();
+    expect(screen.getByText(/VPN/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  });
+
+  test("says nothing where the Host has neither a command nor Windows", () => {
+    const { container } = render(<FirewallHint />);
+
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
 describe("the rows that take one press", () => {
   test("revoking asks for that Device alone", () => {
     const first = vi.fn();

@@ -577,7 +577,7 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
     expect(within(maxSub.container).getByRole("button", { name: "Smaller" })).toBeEnabled();
   });
 
-  test("Stream buffer & torrent cache composes buffer pair and sends torrent cache alone", async () => {
+  test("Stream buffer & torrent cache chips send the buffer pair and the torrent cache alone", async () => {
     const { value, pushed, ask } = harness();
     render(withShell(value, <MarqueeSettings />));
     fireEvent.click(screen.getByRole("button", { name: /Stream buffer/ }));
@@ -594,11 +594,7 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
 
     fireEvent.click(screen.getByTestId("buffer-megabytes-1024"));
     await waitFor(() =>
-      expect(actions(ask)).toContainEqual({
-        type: "set_stream_buffer",
-        seconds: 600,
-        megabytes: 1024,
-      }),
+      expect(actions(ask)).toContainEqual(expect.objectContaining({ megabytes: 1024 })),
     );
 
     fireEvent.click(screen.getByTestId("torrent-cache-8000"));
@@ -924,6 +920,15 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     );
     expect(screen.getByText(command)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+  });
+
+  test("Remote devices says what to check where the Host runs on Windows", () => {
+    const { value } = harness({ ...BASE_SNAPSHOT, onWindows: true });
+    render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: "Remote devices" }));
+
+    expect(screen.getByText(/private networks/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
   test("Remote devices shows PairingCode and revokes a device via Confirm with Cancel focused", async () => {

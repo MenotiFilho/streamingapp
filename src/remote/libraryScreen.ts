@@ -1,4 +1,4 @@
-import { libraryExpired } from "../core/accountLibrary";
+import { libraryExpired, libraryFailure } from "../core/accountLibrary";
 import type { ActionError } from "../core/errors";
 import type { Library } from "../core/wire";
 
@@ -17,18 +17,6 @@ export const LIBRARY_ASK = { type: "library" } as const;
 
 /** What the Library screen is doing, decided from the answer and the Session. */
 export type LibraryPhase = "reading" | "empty" | "list" | "failure";
-
-/**
- * The failure a read is answered with, whether the link refused the ask or the
- * answer carried its own: both are the Host's words, and neither is an empty
- * account (ADR-0029).
- */
-export function libraryFailure(
-  answer: Library | null,
-  refused: ActionError | null,
-): ActionError | null {
-  return refused ?? answer?.failure ?? null;
-}
 
 /**
  * The screen's state. A failure wins while it is held, because the retry's wait

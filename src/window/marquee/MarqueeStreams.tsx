@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
-import { answeredStreams } from "../../core/answers";
 import { explain, type ActionError } from "../../core/errors";
 import { addonLabel } from "../../core/home";
 import {
   addonFilterChips,
   filterStreamGroups,
   isPlayingStream,
-  mergeRetriedAddonGroup,
+  mergeRetryOutcome,
   resolveSelectedAddon,
   streamRowView,
   streamsEmptyState,
@@ -87,15 +86,7 @@ export function MarqueeStreamsLoader({
           return;
         }
         // Dropped where the Video changed meanwhile.
-        update((groups) =>
-          error
-            ? groups.map((group) =>
-                group.addon === addonId
-                  ? { addon: addonId, streams: [], failure: error }
-                  : group,
-              )
-            : mergeRetriedAddonGroup(groups, addonId, answeredStreams(response)),
-        );
+        update((groups) => mergeRetryOutcome(groups, addonId, { response, error }));
       } finally {
         if (mounted.current) {
           setRetryingAddons((current) => {

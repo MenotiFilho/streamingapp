@@ -6,6 +6,7 @@ import {
 
 import { actionKey } from "../core/actionKey";
 import { AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../core/controls";
+import { chapterName } from "../core/playerPanels";
 import type { NewLevel } from "../core/navigation";
 import { marqueeTopBarFacts } from "../core/osd";
 import { formatTime, watching } from "../core/playback";
@@ -38,7 +39,6 @@ import {
   cardStateNote,
   cardTorrentLine,
   CARD_NAME,
-  chapterName,
   COLLAPSE_LABEL,
   FAILED_HINT,
   FAILED_TITLE,

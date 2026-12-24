@@ -7,6 +7,8 @@
  * re-ranking), and per-Addon Try again state merging.
  */
 
+import { answeredStreams } from "./answers";
+import type { ActionError } from "./errors";
 import { badgeLines, streamName } from "./stream";
 import { formatBytes } from "./streamFacts";
 import { NO_CANDIDATES } from "./streamsList";
@@ -15,6 +17,7 @@ import type {
   AddonManifest,
   AddonStreams,
   PlaybackSnapshot,
+  Response,
   Stream,
   Title,
   Video,
@@ -116,6 +119,25 @@ export function mergeRetriedAddonGroup(
     return current.filter((group) => group.addon !== retriedAddon);
   }
   return current.map((group) => (group.addon === retriedAddon ? replacement : group));
+}
+
+/**
+ * The groups after one Addon's Try again: its refusal where the ask was
+ * refused, else what it answered this time.
+ */
+export function mergeRetryOutcome(
+  current: readonly AddonStreams[],
+  retriedAddon: string,
+  { response, error }: { response: Response | null; error: ActionError | null },
+): AddonStreams[] {
+  if (error) {
+    return current.map((group) =>
+      group.addon === retriedAddon
+        ? { addon: retriedAddon, streams: [], failure: error }
+        : group,
+    );
+  }
+  return mergeRetriedAddonGroup(current, retriedAddon, answeredStreams(response));
 }
 
 export type StreamsSubjectParts = {

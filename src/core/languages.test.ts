@@ -5,6 +5,7 @@ import {
   FOLLOW_THE_FILE_AUDIO_LINE,
   FOLLOW_THE_FILE_SUBTITLE_LINE,
   LANGUAGES,
+  followTheFileLine,
   languageName,
 } from "./languages";
 
@@ -27,5 +28,12 @@ describe("the curated language list", () => {
       "The subtitle the file marks as default, if it has one.",
     );
     expect(FOLLOW_THE_FILE_AUDIO_LINE).toBe("The soundtrack the file marks as default.");
+  });
+});
+
+describe("an empty language list", () => {
+  test("says what following the file means for each list", () => {
+    expect(followTheFileLine("subtitle")).toBe(FOLLOW_THE_FILE_SUBTITLE_LINE);
+    expect(followTheFileLine("audio")).toBe(FOLLOW_THE_FILE_AUDIO_LINE);
   });
 });

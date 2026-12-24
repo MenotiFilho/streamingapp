@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   libraryAddon,
   libraryExpired,
+  libraryFailure,
   libraryPreview,
 } from "../core/accountLibrary";
 import { answeredLibrary } from "../core/answers";
@@ -108,7 +109,7 @@ function LibraryRoom({
     void load();
   }, [load]);
 
-  const failure = error ?? library?.failure ?? null;
+  const failure = libraryFailure(library, error);
   const expired = libraryExpired(failure);
   const entries = library?.entries ?? [];
   const addons = snapshot?.addons ?? [];

@@ -5,6 +5,7 @@ import {
   filterStreamGroups,
   isPlayingStream,
   mergeRetriedAddonGroup,
+  mergeRetryOutcome,
   resolveSelectedAddon,
   streamRowView,
   streamsEmptyState,
@@ -268,5 +269,25 @@ describe("isPlayingStream and streamsEmptyState", () => {
       "No Streams found",
     );
     expect(streamsEmptyState(GROUPS)).toBeNull();
+  });
+});
+
+describe("mergeRetryOutcome", () => {
+  it("marks only the retried Addon with a refusal", () => {
+    const error = { kind: "unreachable" } as const;
+    const merged = mergeRetryOutcome(GROUPS, "comet", { response: null, error });
+
+    expect(merged[0]).toBe(GROUPS[0]);
+    expect(merged[1]).toEqual({ addon: "comet", streams: [], failure: error });
+  });
+
+  it("merges the retried Addon's group from the answer", () => {
+    const recovered: AddonStreams = { addon: "comet", streams: [STREAM_HD], failure: null };
+    const merged = mergeRetryOutcome(GROUPS, "comet", {
+      response: { snapshots: [], answer: { streams: [recovered] } },
+      error: null,
+    });
+
+    expect(merged[1]).toEqual(recovered);
   });
 });

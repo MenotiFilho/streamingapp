@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { AddonManifest } from "./wire";
 import type { ActionError } from "./errors";
-import { libraryAddon, libraryExpired, libraryPreview } from "./accountLibrary";
+import {
+  libraryAddon,
+  libraryExpired,
+  libraryFailure,
+  libraryPreview,
+  stremioSignIn,
+} from "./accountLibrary";
 
 const CINEMETA: AddonManifest = {
   id: "com.linvo.cinemeta",
@@ -119,5 +125,23 @@ describe("the account Library's Addon bridge", () => {
     expect(libraryExpired(expired)).toBe(true);
     expect(libraryExpired(unreachable)).toBe(false);
     expect(libraryExpired(null)).toBe(false);
+  });
+});
+
+describe("the Stremio account's readings", () => {
+  const UNREACHABLE: ActionError = { kind: "unreachable" };
+
+  it("trims the address and sends the password as typed", () => {
+    expect(stremioSignIn("  owner@example.com ", " hunter2 ")).toEqual({
+      type: "sign_in_stremio",
+      email: "owner@example.com",
+      password: " hunter2 ",
+    });
+  });
+
+  it("reads a failure whether the link refused or the answer carried it", () => {
+    expect(libraryFailure(null, UNREACHABLE)).toEqual(UNREACHABLE);
+    expect(libraryFailure({ entries: [], failure: UNREACHABLE }, null)).toEqual(UNREACHABLE);
+    expect(libraryFailure({ entries: [], failure: null }, null)).toBeNull();
   });
 });

@@ -138,6 +138,15 @@ it there, so a reinstall picks up where you left off. Nothing is sent anywhere
 except to the addons you added, to TMDB if you gave it a key, and to Stremio if
 you signed in.
 
+## Security on your network
+
+The phone talks to the Host over plain HTTP on your local network, so nothing
+between them is encrypted. Whoever captures a phone's token controls the Host
+until that device is revoked. Use the phone remote only on a network you trust.
+
+To revoke a device, open **Settings → Remote devices** and press **Revoke** next
+to it. [Pair your phone](#4-pair-your-phone) says how one gets paired.
+
 ## Troubleshooting
 
 - **The phone can't reach the address.** Make sure the phone is on the same

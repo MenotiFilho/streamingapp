@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsPresent } from "motion/react";
 
-import { answeredStreams, answeredTitle } from "../../core/answers";
-import { addonTextShown, AUTOPLAY_SWITCH_LABEL, autoplayOn } from "../../core/controls";
+import { answeredTitle } from "../../core/answers";
+import {
+  addonTextShown,
+  AUTOPLAY_SWITCH_LABEL,
+  autoplayOn,
+  subtitleScaleRequest,
+} from "../../core/controls";
 import { episodesOf, seriesAction, seriesRef } from "../../core/episodes";
 import { explain, type ActionError } from "../../core/errors";
 import { addonLabel } from "../../core/home";
-import { isPlayingStream, mergeRetriedAddonGroup, streamRowView } from "../../core/marqueeStreams";
+import { isPlayingStream, mergeRetryOutcome, streamRowView } from "../../core/marqueeStreams";
 import { marqueeEpisodeCode, streamTitle } from "../../core/osd";
 import {
   marqueeAudioOptions,
@@ -270,7 +275,7 @@ function AudioSubtitlesPanel({
           >
             <SizeStepper
               scale={subtitleScale}
-              onChange={(scale) => void take({ type: "set_subtitle_scale", scale })}
+              onChange={(scale) => void take(subtitleScaleRequest(scale))}
             />
           </div>
         </div>
@@ -702,15 +707,7 @@ function StreamsPanel({
           return;
         }
         // Dropped where the Video changed meanwhile.
-        update((groups) =>
-          error
-            ? groups.map((group) =>
-                group.addon === addonId
-                  ? { addon: addonId, streams: [], failure: error }
-                  : group,
-              )
-            : mergeRetriedAddonGroup(groups, addonId, answeredStreams(response)),
-        );
+        update((groups) => mergeRetryOutcome(groups, addonId, { response, error }));
       } finally {
         if (mountedRef.current) {
           setRetryingAddons((current) => {

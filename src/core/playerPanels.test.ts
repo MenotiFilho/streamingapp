@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   audioSection,
+  chapterName,
   chaptersSection,
   marqueeAudioOptions,
   marqueeChaptersPanel,
@@ -720,5 +721,12 @@ describe("Marquee player panels", () => {
       playing: false,
       progress: null,
     });
+  });
+});
+
+describe("chapterName", () => {
+  test("is the container's title, else the Chapter's place", () => {
+    expect(chapterName({ index: 2, title: "Cold open" })).toBe("Cold open");
+    expect(chapterName({ index: 2, title: null })).toBe("Chapter 3");
   });
 });

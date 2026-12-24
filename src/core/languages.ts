@@ -120,3 +120,8 @@ export function tagLanguage(tag: string | null): TagLanguage | null {
   }
   return { name: found.name, also: [found.english, found.tag, ...found.words, ...(plain?.words ?? [])] };
 }
+
+/** What an empty list means, for each of the Host's two lists (ADR-0041). */
+export function followTheFileLine(kind: "subtitle" | "audio"): string {
+  return kind === "subtitle" ? FOLLOW_THE_FILE_SUBTITLE_LINE : FOLLOW_THE_FILE_AUDIO_LINE;
+}

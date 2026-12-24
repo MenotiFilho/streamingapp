@@ -30,7 +30,7 @@ import { usePreview } from "../../core/react/usePreview";
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { useStallShown } from "../../core/react/useStallShown";
 import { playingName } from "../../core/playback";
-import { marqueeChaptersPanel } from "../../core/playerPanels";
+import { chapterName, marqueeChaptersPanel } from "../../core/playerPanels";
 import { SEEK_STEP_SECONDS } from "../../core/seek";
 import type { Session } from "../../core/session";
 import {
@@ -39,7 +39,7 @@ import {
   type TransportControl,
   type TransportControlId,
 } from "../../core/transportControls";
-import type { Action, Chapter } from "../../core/wire";
+import type { Action } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { Opening } from "../../kit/Opening";
 import { PlayerControls, type PlayerControlId } from "../../kit/PlayerControls";
@@ -99,10 +99,6 @@ function usable(element: HTMLElement | null, cluster: HTMLElement | null): eleme
       element.matches(FOCUSABLE) &&
       (!cluster || cluster.contains(element)),
   );
-}
-
-function chapterName(chapter: Chapter): string {
-  return chapter.title ?? `Chapter ${chapter.index + 1}`;
 }
 
 function isPanelMenuId(value: string): value is MarqueePanelName {

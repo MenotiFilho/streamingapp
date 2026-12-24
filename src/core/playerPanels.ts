@@ -321,6 +321,11 @@ export function speedSection(playback: PlaybackSnapshot): PanelGroup {
   };
 }
 
+/** A chapter's name: its title where the container gave one, else its place. */
+export function chapterName(chapter: { index: number; title: string | null }): string {
+  return chapter.title ?? `Chapter ${chapter.index + 1}`;
+}
+
 /**
  * The container's chapters, in its own order, with the two steps the Remote's
  * sheet offers. The window deliberately has no Previous/Next chapter buttons
@@ -542,7 +547,7 @@ export function marqueeChaptersPanel(playback: PlaybackSnapshot): {
     nextDisabled: current === null || current >= chapters.length - 1,
     chapters: chapters.map((chapter) => ({
       key: `chapter-${chapter.index}`,
-      title: `${chapter.index + 1} · ${chapter.title ?? `Chapter ${chapter.index + 1}`}`,
+      title: `${chapter.index + 1} · ${chapterName(chapter)}`,
       detail: formatTime(chapter.time),
       selected: current === chapter.index,
       action: { type: "set_chapter", index: chapter.index },

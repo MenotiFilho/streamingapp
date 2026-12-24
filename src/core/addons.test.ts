@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 
-import type { AddonManifest } from "./wire";
+import type { AddonManifest, Response } from "./wire";
 import {
   addOutcome,
+  addOutcomeAfter,
+  addRequest,
   addStatusText,
   catalogsOf,
   joinOrNone,
@@ -77,5 +79,41 @@ describe("the Addons screen's readings", () => {
     expect(addStatusText({ kind: "refreshed", name: null })).toBe(
       "That manifest is already configured; the Host refreshed that Addon instead of adding a second one.",
     );
+  });
+});
+
+describe("the add form both clients submit", () => {
+  const answerWith = (addons: AddonManifest[]) =>
+    ({ snapshots: [{ addons }], answer: null }) as unknown as Response;
+
+  test("a pasted manifest is sent trimmed, and a blank field is not a question", () => {
+    expect(addRequest("  https://example.com/manifest.json  ")).toEqual({
+      type: "add_addon",
+      url: "https://example.com/manifest.json",
+    });
+    expect(addRequest("")).toBeNull();
+    expect(addRequest("   \n\t ")).toBeNull();
+  });
+
+  test("a new Addon is read from the answer's last Snapshot", () => {
+    expect(addOutcomeAfter([], answerWith([ADDON]))).toEqual({
+      kind: "added",
+      name: "Cinemeta",
+    });
+  });
+
+  test("an Addon the Host already knew is a refresh, not a failed add", () => {
+    expect(addOutcomeAfter([ADDON], answerWith([ADDON]))).toEqual({
+      kind: "refreshed",
+      name: null,
+    });
+    expect(
+      addOutcomeAfter([ADDON], answerWith([{ ...ADDON, version: "3.0.15" }])),
+    ).toEqual({ kind: "refreshed", name: "Cinemeta" });
+  });
+
+  test("an answer that carries no Snapshot has nothing to say", () => {
+    expect(addOutcomeAfter([ADDON], null)).toBeNull();
+    expect(addOutcomeAfter([ADDON], { snapshots: [], answer: null })).toBeNull();
   });
 });

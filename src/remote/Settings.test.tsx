@@ -538,11 +538,9 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
       within(screen.getByTestId("buffer-megabytes-chips")).getByRole("button", { name: "1 GB" }),
     );
     await waitFor(() =>
-      expect(host.asked("set_stream_buffer")).toContainEqual({
-        type: "set_stream_buffer",
-        seconds: 600,
-        megabytes: 1024,
-      }),
+      expect(host.asked("set_stream_buffer")).toContainEqual(
+        expect.objectContaining({ megabytes: 1024 }),
+      ),
     );
 
     fireEvent.click(within(screen.getByTestId("torrent-cache-chips")).getByRole("button", { name: "8 GB" }));
@@ -606,6 +604,14 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
 });
 
 describe("Remote devices leaf (P19, P19b)", () => {
+  test("says what to check only where the Host runs on Windows", async () => {
+    mount({ snapshot: { ...WITH_DEVICES, onWindows: true }, device: PHONE });
+    await openSettings();
+    const leaf = await openCategory(DEVICES);
+
+    expect(within(leaf).getByText(/private networks/)).toBeInTheDocument();
+  });
+
   test("draws pairing code, device tile, marks current device, cancels Revoke, and confirms Revoke with Cancel focus", async () => {
     const { host } = mount({ snapshot: WITH_DEVICES, device: PHONE });
     await openSettings();

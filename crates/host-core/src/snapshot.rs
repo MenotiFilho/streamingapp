@@ -91,6 +91,10 @@ pub struct Snapshot {
     /// it: opening a port is the owner's to decide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firewall_command: Option<String>,
+    /// Whether the Host runs on Windows, which a phone cannot know by itself and
+    /// which decides what it is told to check when its page does not open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_windows: bool,
     /// The version of the running app, as its shell told the Host: a release
     /// numbers itself when it is built, so no client can know it by itself.
     /// Absent where nothing told the Host.
@@ -105,6 +109,7 @@ pub struct Serving {
     pub other_addresses: Vec<String>,
     pub named_address: Option<String>,
     pub firewall_command: Option<String>,
+    pub on_windows: bool,
 }
 
 /// One configured Addon as a Snapshot carries it: what its manifest says it
@@ -303,6 +308,7 @@ impl Snapshot {
                 .unwrap_or_default(),
             named_address: serving.and_then(|serving| serving.named_address.clone()),
             firewall_command: serving.and_then(|serving| serving.firewall_command.clone()),
+            on_windows: serving.is_some_and(|serving| serving.on_windows),
             host_version: host_version.map(str::to_owned),
         }
     }

@@ -220,11 +220,6 @@ export function autoplayBanner(
   }
 }
 
-/** A chapter's name: its title where the container gave one, else its place. */
-export function chapterName(chapter: { index: number; title: string | null }): string {
-  return chapter.title ?? `Chapter ${chapter.index + 1}`;
-}
-
 /**
  * The expanded card, as the level a strip press pushes. It is a `player` level
  * so the core's Back pops it, and the destination underneath does not move;

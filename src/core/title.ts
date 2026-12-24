@@ -241,6 +241,12 @@ export function discoveredKeyOf(
   return tmdb === null ? null : { kind: "tmdb", id: tmdb };
 }
 
+/** What opening a Discovered Title's card asks, or null where it is not one. */
+export function discoveredTitleAction(id: string, kind: string): Action | null {
+  const key = discoveredKeyOf(id);
+  return key === null ? null : { type: "open_discovered_title", key, kind };
+}
+
 /**
  * Whether a Watch progress or Continue watching entry names `(type, id)`, either
  * directly or through one of the outside-id aliases the Host published from its

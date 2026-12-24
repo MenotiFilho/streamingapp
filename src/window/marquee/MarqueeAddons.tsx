@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import {
-  addOutcome,
+  addOutcomeAfter,
+  addRequest,
   addStatusText,
   moveTarget,
   type AddOutcome,
@@ -81,21 +82,21 @@ export function MarqueeAddons() {
 
   const install = async (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = url.trim();
-    if (!trimmed || adding) {
+    const action = addRequest(url);
+    if (!action || adding) {
       return;
     }
     setAddError(null);
     setAddStatus(null);
     setAdding(true);
     const before = addons;
-    const outcome = await ask({ type: "add_addon", url: trimmed });
+    const outcome = await ask(action);
     setAdding(false);
     if (outcome.error) {
       setAddError(outcome.error);
       return;
     }
-    setAddStatus(addOutcome(before, outcome.response?.snapshots.at(-1)?.addons ?? null));
+    setAddStatus(addOutcomeAfter(before, outcome.response));
     setUrl("");
   };
 
