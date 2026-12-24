@@ -77,6 +77,15 @@
   line-height: var(--mq-leading);
 }
 
+/* The page scrolls to its cast, with no bar, as the other screens do. */
+.mq-level-shell:has(.mq-title-screen) {
+  scrollbar-width: none;
+}
+
+.mq-level-shell:has(.mq-title-screen)::-webkit-scrollbar {
+  display: none;
+}
+
 /* One window high: a page that scrolls to its cast must not stretch the art. */
 .mq-title-screen .mq-title-backdrop {
   bottom: auto;
@@ -128,6 +137,8 @@
 .mq-title-meta {
   max-width: calc(var(--mq-u) * 1328);
   margin-top: calc(var(--mq-u) * 20);
+  /* The scrim is thin at the line's end, and a backdrop may be bright there. */
+  text-shadow: 0 0 calc(var(--mq-u) * 8) rgb(0 0 0 / 0.7);
 }
 
 .mq-title-scores {
@@ -374,8 +385,11 @@
   font-size: var(--mq-text-heading);
 }
 
+/* Over the shadow of a focused photo. */
 .mq-cast-name,
 .mq-cast-character {
+  position: relative;
+  z-index: 2;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
