@@ -7,6 +7,7 @@ import {
   moveTarget,
   type AddOutcome,
 } from "../../core/addons";
+import { ADDON_OFF_HERE, ADDON_REMOVED_THERE, keptInStep } from "../../core/addonSync";
 import { explain, type ActionError } from "../../core/errors";
 import {
   addonDetailsFacts,
@@ -23,6 +24,8 @@ import { ScreenTitle } from "../../kit/ScreenTitle";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { focusAndReveal } from "../reveal";
+import { useListFocusKept } from "../useListFocusKept";
+import { MarqueeAddonSync } from "./MarqueeAddonSync";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
 import "./marqueeSettingsAddons.css";
 
@@ -56,6 +59,12 @@ export function MarqueeAddons() {
   const addons = snapshot?.addons ?? [];
   const addonsRef = useRef(addons);
   addonsRef.current = addons;
+  const synced = keptInStep(snapshot);
+  useListFocusKept(
+    screenRef,
+    addons.map((addon) => addon.id),
+    '[data-testid="add-addon-submit"]',
+  );
 
   useEffect(() => {
     if (movingId && !addons.some((addon) => addon.id === movingId)) {
@@ -172,7 +181,9 @@ export function MarqueeAddons() {
         confirmLabel: "Remove",
         danger: true,
         action: { type: "remove_addon", id: addon.id },
-        body: addonRemoveBody(addon),
+        body: synced
+          ? `${addonRemoveBody(addon)} ${ADDON_REMOVED_THERE}`
+          : addonRemoveBody(addon),
         onConfirmed: () => {
           setDetailsId((held) => (held === addon.id ? null : held));
           setMovingId((held) => (held === addon.id ? null : held));
@@ -236,6 +247,8 @@ export function MarqueeAddons() {
         </p>
       ) : null}
 
+      {snapshot === null ? null : <MarqueeAddonSync visit />}
+
       {snapshot === null ? (
         <p className="mq-addons-waiting" role="status">
           Waiting for the Host…
@@ -283,6 +296,10 @@ export function MarqueeAddons() {
                   onPlace={() => setMovingId(null)}
                   onRemove={() => remove(addon, index)}
                 />
+
+                {synced && !addon.enabled ? (
+                  <p className="mq-settings-note">{ADDON_OFF_HERE}</p>
+                ) : null}
 
                 {isDetailsOpen ? (
                   <dl

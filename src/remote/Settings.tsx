@@ -73,6 +73,7 @@ import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneListRow } from "../kit/phone/PhoneListRow";
 import { PhoneSwitchRow } from "../kit/phone/PhoneSwitchRow";
 import { PhoneButton, PhoneIconButton } from "../kit/phone/controls";
+import { AddonSyncOffer } from "./AddonSync";
 import type { RemotePayload } from "./levels";
 import {
   SETTINGS_WAITING,
@@ -358,6 +359,7 @@ function CredentialsLeaf({
           </form>
         </StremioSignIn>
       )}
+      <AddonSyncOffer session={session} state={state} />
     </div>
   );
 }

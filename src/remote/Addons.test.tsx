@@ -163,9 +163,8 @@ describe("adding a manifest", () => {
 
     const field = await submitManifest("https://example.com/manifest.json");
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      statusOf([], [CINEMETA]),
-    );
+    // By its words: signed out, the sign-in panel has a status of its own.
+    expect(await screen.findByText(statusOf([], [CINEMETA]))).toHaveRole("status");
     expect(field).toHaveValue("");
     expect(host.asked("add_addon")).toHaveLength(1);
   });
@@ -180,9 +179,8 @@ describe("adding a manifest", () => {
 
     await submitManifest("https://example.com/manifest.json");
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      statusOf(before, before),
-    );
+    // By its words: signed out, the sign-in panel has a status of its own.
+    expect(await screen.findByText(statusOf(before, before))).toHaveRole("status");
     expect(screen.getByLabelText(ADDON_FIELD_LABEL)).toHaveValue("");
     expect(host.asked("add_addon")).toHaveLength(1);
   });

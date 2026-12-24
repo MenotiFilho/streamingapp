@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { addOutcomeAfter, addRequest, addStatusText } from "../core/addons";
+import { ADDON_OFF_HERE, keptInStep } from "../core/addonSync";
 import { explain, type ActionError } from "../core/errors";
 import {
   addonDetailsFacts,
@@ -18,6 +19,7 @@ import { PhoneAddonRow } from "../kit/phone/PhoneAddonRow";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneSwitchRow } from "../kit/phone/PhoneSwitchRow";
 import { PhoneButton, PhoneIconButton } from "../kit/phone/controls";
+import { AddonSync } from "./AddonSync";
 import {
   ADDONS_EMPTY,
   ADDON_FIELD_LABEL,
@@ -36,6 +38,7 @@ export type AddonsProps = {
 export function Addons({ session, state, push }: AddonsProps) {
   const snapshot = state.snapshot;
   const addons = snapshot?.addons ?? [];
+  const synced = keptInStep(snapshot);
 
   const [url, setUrl] = useState("");
   const [addError, setAddError] = useState<ActionError | null>(null);
@@ -167,6 +170,8 @@ export function Addons({ session, state, push }: AddonsProps) {
             </p>
           ) : null}
 
+          <AddonSync session={session} state={state} visit />
+
           {addons.length === 0 ? (
             <div data-testid="addons-empty">
               <EmptyState
@@ -189,7 +194,7 @@ export function Addons({ session, state, push }: AddonsProps) {
                         index={index}
                         count={addons.length}
                         disabled={busyAddon === addon.id}
-                        onRemove={() => push(removeLevel(addon))}
+                        onRemove={() => push(removeLevel(addon, synced))}
                         onMove={(target) => void moveTo(addon, target)}
                       />
                     ) : (
@@ -209,6 +214,9 @@ export function Addons({ session, state, push }: AddonsProps) {
                         }
                       />
                     )}
+                    {synced && !addon.enabled ? (
+                      <p className="mq-remote-gate-body">{ADDON_OFF_HERE}</p>
+                    ) : null}
                     {rowError?.addon === addon.id ? (
                       <p role="alert" className="mq-remote-inline-error">
                         {explain(rowError.error)}
@@ -265,6 +273,7 @@ export function AddonDetails({
   }
 
   const facts = addonDetailsFacts(addon);
+  const synced = keptInStep(state.snapshot);
   const upTarget = addonReorderTarget(addons, addon.id, -1);
   const downTarget = addonReorderTarget(addons, addon.id, 1);
 
@@ -316,6 +325,9 @@ export function AddonDetails({
             disabled={busy}
             onChange={(next) => void toggle(next)}
           />
+          {synced && !addon.enabled ? (
+            <p className="mq-remote-gate-body">{ADDON_OFF_HERE}</p>
+          ) : null}
         </div>
 
         <GroupLabel>Manifest</GroupLabel>
@@ -358,7 +370,7 @@ export function AddonDetails({
           kind="danger"
           icon="trash"
           disabled={busy}
-          onClick={() => push(removeLevel(addon))}
+          onClick={() => push(removeLevel(addon, synced))}
         >
           Remove
         </PhoneButton>
