@@ -11,6 +11,7 @@ import type { Action, ContinueEntry, MetaPreview, Title, Video } from "../core/w
 import { Confirm } from "../kit/Confirm";
 import { AddonDetails } from "./Addons";
 import { CardMenu } from "./CardMenu";
+import { DiscoverSheet, type RemoteDiscoverMenu } from "./DiscoverSheet";
 import { PlayerCard } from "./Player";
 import { RowGridScreen } from "./RowGridScreen";
 import { PlayerSheets } from "./PlayerSheets";
@@ -48,11 +49,17 @@ export type RemotePayload =
   | { kind: "confirm"; confirm: RemoteConfirm }
   /** A Continue watching card's menu, over the screen that holds the card. */
   | { kind: "card-menu"; entry: ContinueEntry; card: HTMLElement }
+  | RemoteDiscoverMenu
   | RemotePlayer
   | RemoteSheet;
 
 export function isSheetPayload(payload: RemotePayload): boolean {
-  return payload.kind === "sheet" || payload.kind === "confirm" || payload.kind === "card-menu";
+  return (
+    payload.kind === "sheet" ||
+    payload.kind === "confirm" ||
+    payload.kind === "card-menu" ||
+    payload.kind === "discover-menu"
+  );
 }
 
 export function levelTitle(payload: RemotePayload): Title | null {
@@ -210,6 +217,16 @@ export function RemoteLevel({
           session={session}
           pop={pop}
           openDetails={() => push(continueLevel(payload.entry))}
+        />
+      );
+    case "discover-menu":
+      return (
+        <DiscoverSheet
+          menu={payload.menu}
+          addonId={payload.addonId}
+          session={session}
+          state={state}
+          pop={pop}
         />
       );
     case "confirm":

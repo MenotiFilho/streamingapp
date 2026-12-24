@@ -929,6 +929,17 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   padding: 0 16px 12px;
 }
 
+/* An Addon's Catalog names run long: the Catalog takes what Type leaves, and
+   its filter a line of its own. */
+.mq-remote-filters[data-source="addon"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.mq-remote-filters[data-source="addon"] > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+
 .mq-remote-chips {
   display: flex;
   flex-wrap: nowrap;

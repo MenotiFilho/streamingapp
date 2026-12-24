@@ -705,6 +705,10 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   entry whose Addon is gone is drawn and pressed like any other. It opens at the top, reads the
   next page as its end nears, and says *Reading more…*; a failure, a retry and an
   empty row use the Addon notice and the quiet note the window's grid prints.
+- **Discover over an Addon** (ADR-0054): Type keeps its menu; **Catalog** and
+  **Filter** are pills that open a bottom sheet, one row a choice, the chosen one
+  checked and a long name wrapping. Catalog shares Type's line; Filter has its
+  own.
 - **Lists** use the phone's rows: stream rows 358×112, episode rows with the
   still, the description under it, and Settings and Addon rows of 60–76px. Addons
   has an **Edit** mode with remove (red minus) and drag handles.
