@@ -117,6 +117,11 @@ fn every_answer() {
             }],
             failure: Some(ActionError::Library { detail: "the session expired".into() }),
         }),
+        Answer::StremioCode(_) => Answer::StremioCode(StremioCode {
+            code: "AB12".into(),
+            link: "https://link.example.com/AB12".into(),
+            wait_seconds: 300,
+        }),
         Answer::Paired { .. } => Answer::Paired {
             device: device(),
             token: DeviceToken::parse(&"a".repeat(43)).expect("a token"),

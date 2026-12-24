@@ -160,6 +160,13 @@ pub enum Action {
     /// answers with goes to the secret store and only the fact that one is held
     /// travels outward; the password is sent once and not kept.
     SignInStremio { email: String, password: Password },
+    /// Ask Stremio for a code the owner approves on their own phone, and wait for
+    /// the key (ADR-0059). The code goes to the client that asked and to nobody
+    /// else; `stremio_held` in a later Snapshot is how it is known to have
+    /// worked. A second one replaces the wait before it.
+    StartStremioCode,
+    /// Give that wait up. With none running it changes nothing.
+    CancelStremioCode,
     /// Forget the account: the `authKey` is taken out, and nothing talks to
     /// Stremio afterwards. Watch progress already merged stays where it is.
     SignOutStremio,
@@ -498,6 +505,8 @@ action_spellings! {
     Action::SetTmdbKey { .. } => "set_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
+    Action::StartStremioCode => "start_stremio_code",
+    Action::CancelStremioCode => "cancel_stremio_code",
     Action::PairDevice { .. } => "pair_device",
     Action::RevokeDevice { .. } => "revoke_device",
     Action::BrowseCatalog { .. } => "browse_catalog",
@@ -611,6 +620,8 @@ impl Action {
             | Self::SetTmdbKey { .. }
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice { .. }
             | Self::PlayStream { .. }
@@ -712,6 +723,8 @@ impl Action {
                 StremioLogin::parse(&email, password.expose())?,
             )),
             Action::SignOutStremio => Ok(ValidatedAction::SignOutStremio),
+            Action::StartStremioCode => Ok(ValidatedAction::StartStremioCode),
+            Action::CancelStremioCode => Ok(ValidatedAction::CancelStremioCode),
             Action::PairDevice { code, name } => Ok(ValidatedAction::PairDevice {
                 code: PairingCode::parse(&code)?,
                 name: DeviceName::parse(&name)?,
@@ -1035,6 +1048,8 @@ pub enum ValidatedAction {
     SetTmdbKey(TmdbKey),
     SignInStremio(StremioLogin),
     SignOutStremio,
+    StartStremioCode,
+    CancelStremioCode,
     /// A redeemed pairing code and the name to pair the device under, both judged
     /// before anything is minted.
     PairDevice {
@@ -1211,6 +1226,8 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice(_)
             | Self::PlayStream { .. }
@@ -1283,6 +1300,8 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice(_)
             | Self::PlayStream { .. }
@@ -2766,6 +2785,8 @@ mod tests {
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
         r#"{"type":"sign_out_stremio"}"#,
+        r#"{"type":"start_stremio_code"}"#,
+        r#"{"type":"cancel_stremio_code"}"#,
         r#"{"type":"pair_device","code":"ABCDEF","name":"Phone"}"#,
         r#"{"type":"revoke_device","id":"4K7Q2M"}"#,
         r#"{"type":"browse_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"},"extra":[]}"#,

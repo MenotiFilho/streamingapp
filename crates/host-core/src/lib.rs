@@ -143,7 +143,7 @@ pub use request::{
     ResourceRequest, TitleRef, VideoRef, CATALOG, MAX_EXTRAS, META, SEARCH, SKIP, STREAM,
     SUBTITLES,
 };
-pub use response::{Answer, Response, StreamsSoFar};
+pub use response::{Answer, Response, StreamsSoFar, StremioCode};
 pub use search::SearchRow;
 pub use secret::{
     CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
@@ -155,7 +155,7 @@ pub use snapshot::{
 };
 pub use store::{InMemoryStore, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
-pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
+pub use stremio::{CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};
 pub use title_cache::{

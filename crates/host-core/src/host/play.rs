@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::code_sign_in::CodeJob;
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
@@ -101,6 +102,8 @@ impl Claims {
 pub(crate) enum Planned {
     Done(Response),
     Resolve(Box<PlayJob>),
+    /// A code to ask Stremio for (ADR-0059).
+    Code(Box<CodeJob>),
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -275,6 +278,9 @@ impl Host {
                     Find::UpNext(Box::new((entry, previous))),
                     Then::Play { title },
                 )
+            }
+            ValidatedAction::StartStremioCode => {
+                return Ok(Planned::Code(Box::new(self.plan_code()?)))
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,

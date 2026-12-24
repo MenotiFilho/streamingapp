@@ -537,6 +537,8 @@ impl HostView {
             | ValidatedAction::SetTmdbKey(_)
             | ValidatedAction::SignInStremio(_)
             | ValidatedAction::SignOutStremio
+            | ValidatedAction::StartStremioCode
+            | ValidatedAction::CancelStremioCode
             | ValidatedAction::PairDevice { .. }
             | ValidatedAction::RevokeDevice(_)
             | ValidatedAction::PlayStream { .. }

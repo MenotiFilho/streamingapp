@@ -39,6 +39,8 @@ export const REMOTE_ACTIONS = [
   "set_tmdb_key",
   "sign_in_stremio",
   "sign_out_stremio",
+  "start_stremio_code",
+  "cancel_stremio_code",
   "pair_device",
   "revoke_device",
   "browse_catalog",
