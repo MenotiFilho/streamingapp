@@ -11,6 +11,7 @@ import {
   titleInitialFocusTarget,
 } from "../../core/marqueeTitle";
 import { pictureBehind } from "../../core/playback";
+import { titleStory } from "../../core/titleExtras";
 import { useRevisedTitle } from "../../core/react/useRevisedTitle";
 import {
   discoveredTitleAction,
@@ -30,13 +31,14 @@ import { Chip } from "../../kit/Chip";
 import { EpisodeCard } from "../../kit/EpisodeCard";
 import { EpisodeCaption } from "../../kit/EpisodeCaption";
 import { IconButton } from "../../kit/IconButton";
-import { MetaLine } from "../../kit/MetaLine";
 import { useShell, type NewShellLevel } from "../context";
 import { Carousel } from "../carousel/Carousel";
 import { PLAYER_LEVEL } from "../navigation";
 import { focusAndReveal } from "../reveal";
+import { MarqueeCast } from "./MarqueeCast";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
 import { MarqueeSynopsis } from "./MarqueeSynopsis";
+import { MarqueeTitleMeta } from "./MarqueeTitleFacts";
 import "./title-streams.css";
 
 /**
@@ -47,6 +49,8 @@ import "./title-streams.css";
  *   **Choose stream** for both movies and series.
  * - Season selector Chips and horizontal EpisodeCard + EpisodeCaption rail
  *   displaying each episode's `Video.description`.
+ * - Scores and certification on the meta line, a film's tagline and crew, and
+ *   the cast row under the actions or the episodes (#533).
  */
 export function MarqueeTitleScreen({
   title: answered,
@@ -186,6 +190,7 @@ export function MarqueeTitleScreen({
   });
 
   const today = new Date();
+  const story = titleStory(title, side.kind);
 
   return (
     <article
@@ -196,6 +201,8 @@ export function MarqueeTitleScreen({
       data-kind="branch"
       data-label={name}
       data-side={side.kind}
+      // A series scrolls down to its cast, and centring would move its episodes.
+      data-reveal="nearest"
       aria-label={name}
     >
       <div className="mq-title-backdrop" aria-hidden="true">
@@ -241,17 +248,26 @@ export function MarqueeTitleScreen({
           )}
         </h1>
 
-        <MetaLine
-          className="mq-title-meta"
+        <MarqueeTitleMeta
+          certification={title.certification}
+          ratings={title.ratings}
           rating={title.imdbRating}
           year={releaseOf(title, preview)}
           runtime={title.runtime}
           genres={title.genres}
         />
 
+        {story.tagline ? <p className="mq-title-tagline">{story.tagline}</p> : null}
+
         {title.description ? (
           <MarqueeSynopsis name={name} text={title.description} />
         ) : null}
+
+        {story.crew.map((line) => (
+          <p key={line.label} className="mq-title-crew">
+            {line.label} <span className="mq-title-crew-names">{line.names}</span>
+          </p>
+        ))}
 
         {suppliedBy || unmappedOf(title) ? (
           <div className="mq-title-attribution">
@@ -312,7 +328,6 @@ export function MarqueeTitleScreen({
               data-region="title-seasons"
               data-kind="row"
               data-label="Seasons"
-              data-reveal-axis="x"
             >
               {seasons.map(({ season }) => (
                 <Chip
@@ -333,7 +348,6 @@ export function MarqueeTitleScreen({
               data-region="title-episodes"
               data-kind="row"
               data-label="Episodes"
-              data-reveal-axis="x"
             >
               {shown?.videos.map((video) => {
                 const code = labelOf(video);
@@ -372,6 +386,8 @@ export function MarqueeTitleScreen({
             </p>
           </div>
         ) : null}
+
+        <MarqueeCast cast={title.cast} />
       </div>
     </article>
   );

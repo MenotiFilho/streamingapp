@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -501,5 +501,19 @@ describe("an unstarted series", () => {
 
     render(withShell(harness().value, <MarqueeTitleScreen title={FILM} />));
     expect(screen.getByTestId("title-choose-stream").textContent).toBe("Choose stream");
+  });
+});
+
+describe("the cast row", () => {
+  const cast = [{ name: "Ana Vell", character: "Wren", photo: null, tmdbId: null }];
+
+  it("is a stop for the D-pad that offers no button, and starts no focus there", () => {
+    render(withShell(harness().value, <MarqueeTitleScreen title={{ ...FILM, cast }} />));
+
+    const row = screen.getByRole("list", { name: "Cast" });
+    const [card] = within(row).getAllByRole("listitem");
+    expect(card!.hasAttribute("data-focusable")).toBe(true);
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
   });
 });

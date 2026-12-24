@@ -382,8 +382,27 @@ to three genres separated by dots.
 
 ### Title page
 
-*(#450)*
+*(#450, #533)*
 
+From the top: Back, the logo or name, the meta line, a film's tagline, the
+synopsis, a film's crew, the actions, a series' seasons and episodes, and the
+cast. What a Title does not carry takes no room. The backdrop is one window high.
+
+- **Meta line**: the IMDb badge (from the Title's scores where it has no rating of
+  its own), then certification, year, runtime, genres and the other scores, each a
+  text label and value on its own scale: *Rotten Tomatoes 83%*, *Audience 85%*,
+  *Metacritic 73*, *Letterboxd 4.2*, *Roger Ebert 3/4*, *Trakt 87%*, *TMDB 8.2*,
+  *MyAnimeList 8.7*. It is one line, as wide as the left scrim (1328); a score
+  that does not fit is left out whole, the last first. No third-party logos.
+- **Tagline** (film): one line over the synopsis.
+- **Crew** (film): *Directed by* and *Written by* under the synopsis, one line
+  *Written and directed by* when it is the same people, three names at most.
+- **Series**: no tagline and no crew, so nothing moves the seasons and episodes.
+- **Cast**: one sideways row, under the actions on a film (its top in the first
+  view) and under the episodes on a series. A card is a 168 portrait (276:350)
+  with the name and the character; a missing or broken photo shows initials. A
+  card takes focus and grows as a poster does, and opens nothing yet. The page
+  scrolls down to the row as little as it takes (§6).
 - **Synopsis**: whole where the page has room, up to twelve lines, and four on a
   series, whose episodes stay in view. A cut one is a stop between Back and the
   actions, with the row focus. A, Enter or a click opens its whole text in a

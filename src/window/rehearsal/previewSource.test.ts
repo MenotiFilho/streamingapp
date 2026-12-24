@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addonDiscoverView } from "../../core/marqueeDiscover";
-import { PREVIEW_SOURCE, previewSourceAnswer } from "./previewSource";
+import { PREVIEW_SOURCE, previewSourceAnswer, previewSourceTitle } from "./previewSource";
 
 const ask = (type: string, id: string, extra: { name: string; value: string }[] = []) =>
   previewSourceAnswer({ catalog: { type, id }, extra });
@@ -29,5 +29,16 @@ describe("the rehearsal's source Addon", () => {
 
   it("answers nothing for the genre with no cards", () => {
     expect(ask("movie", "popular", [{ name: "genre", value: "Lost Reels" }]).sent).toBe(0);
+  });
+
+  it("leads Staff picks with the Title page's cases", () => {
+    const [film, plain] = ask("movie", "picks").metas;
+    expect(previewSourceTitle(film!.id).cast?.length).toBeGreaterThan(0);
+    expect(previewSourceTitle(plain!.id)).toEqual({});
+
+    const [told, bare] = ask("series", "picks").metas.map((meta) => previewSourceTitle(meta.id));
+    expect(told!.videos).toEqual(bare!.videos);
+    expect(told!.cast?.length).toBeGreaterThan(0);
+    expect(bare!.cast).toBeUndefined();
   });
 });
