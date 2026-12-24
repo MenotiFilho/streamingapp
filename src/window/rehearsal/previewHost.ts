@@ -64,6 +64,7 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import { previewCode } from "./previewCode";
 import { previewDataFile } from "./previewDataFile";
 import {
   PREVIEW_SOURCE,
@@ -339,6 +340,13 @@ async function answerStreams(
  * the Tauri window asks the Host (#165, ADR-0029).
  */
 async function answerLibrary(): Promise<Response> {
+  if (sessionExpired) {
+    const detail = "Stremio refused the request: Session does not exist";
+    return {
+      snapshots: [],
+      answer: { library: { entries: [], failure: { kind: "library", detail } } },
+    };
+  }
   try {
     const page = await fetchPage("movie", "top", 0);
     return {
@@ -537,6 +545,25 @@ function rehearsalQuery(name: string): string | null {
     : new URLSearchParams(window.location.search).get(name);
 }
 
+/** `?session=expired`: signed in, and the account no longer answers. */
+let sessionExpired = rehearsalQuery("session") === "expired";
+
+/** The approval of the code on the screen, on its way. */
+let approval: ReturnType<typeof setTimeout> | undefined;
+
+/** A sign-in of any kind, or giving the code up, ends the wait. */
+function endCodeWait(): void {
+  clearTimeout(approval);
+}
+
+function signedIn(): Response {
+  endCodeWait();
+  sessionExpired = false;
+  return change((state) => ({
+    protection: { ...state.protection, stremioHeld: true },
+  }));
+}
+
 function rehearsalHoldsTmdbKey(): boolean {
   return rehearsalQuery("gate") !== "tmdb";
 }
@@ -589,7 +616,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
     metadataSource: publishedMetadataSource(previewSourceChosen(ADDON), [source]),
-    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
+    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: sessionExpired },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
     // move on to.
@@ -998,11 +1025,21 @@ async function dispatch(action: Action): Promise<Response> {
           detail: "an email and a password are needed",
         });
       }
-      return change((state) => ({
-        protection: { ...state.protection, stremioHeld: true },
-      }));
+      return signedIn();
     }
+    case "start_stremio_code": {
+      endCodeWait();
+      const script = previewCode(rehearsalQuery("code"));
+      if (script.approveAfterMs !== null) {
+        approval = setTimeout(signedIn, script.approveAfterMs);
+      }
+      return { snapshots: [], answer: { stremio_code: script.answer } };
+    }
+    case "cancel_stremio_code":
+      endCodeWait();
+      return { snapshots: [], answer: null };
     case "sign_out_stremio":
+      endCodeWait();
       return change((state) => ({
         protection: { ...state.protection, stremioHeld: false },
       }));

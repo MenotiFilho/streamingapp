@@ -404,6 +404,82 @@ const railSettings = () =>
   });
 const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
 
+describe("Signing in by code with a D-pad (#548)", () => {
+  beforeEach(layOutSettings);
+
+  const codeAsk = vi.fn(async (action: Action): Promise<ActionOutcome> =>
+    ok(
+      action.type === "start_stremio_code"
+        ? {
+            snapshots: [],
+            answer: {
+              stremio_code: { code: "AB12", link: "https://example.org/c", waitSeconds: 300 },
+            },
+          }
+        : null,
+    ),
+  );
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  async function openCredentials() {
+    codeAsk.mockClear();
+    render(<SettingsFrameHarness ask={codeAsk} />);
+    fireEvent.click(category("Credentials"));
+    await screen.findByRole("button", { name: "Sign in with a code" });
+  }
+
+  test("focus stays on the one button, and Back closes the code before anything else", async () => {
+    await openCredentials();
+    const start = button("Sign in with a code");
+    act(() => start.focus());
+
+    await act(async () => {
+      fireEvent.click(start);
+    });
+
+    expect(document.activeElement).toBe(button("Cancel"));
+    await screen.findByRole("img", { name: "Stremio code A B 1 2" });
+
+    press("Escape");
+
+    expect(codeAsk.mock.calls.map(([action]) => action.type)).toEqual([
+      "start_stremio_code",
+      "cancel_stremio_code",
+    ]);
+    expect(document.activeElement).toBe(button("Sign in with a code"));
+    expect(screen.queryByTestId("home-base")).not.toBeInTheDocument();
+
+    press("Escape");
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("the password form takes focus, and Back closes it onto the code", async () => {
+    await openCredentials();
+    act(() => button("Use email and password").focus());
+
+    await act(async () => {
+      fireEvent.click(button("Use email and password"));
+    });
+    expect(document.activeElement).toBe(screen.getByLabelText("Stremio email"));
+
+    press("Escape");
+
+    expect(screen.queryByLabelText("Stremio email")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(button("Sign in with a code"));
+  });
+
+  test("leaving the section cancels the code", async () => {
+    await openCredentials();
+    await act(async () => {
+      fireEvent.click(button("Sign in with a code"));
+    });
+
+    fireEvent.click(category("About/Credits"));
+
+    expect(codeAsk).toHaveBeenLastCalledWith({ type: "cancel_stremio_code" });
+  });
+});
+
 describe("Settings focus and Back (#448)", () => {
   beforeEach(layOutSettings);
 
@@ -903,6 +979,7 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(tmdbInput).toHaveValue("bad-key");
 
     // Signed-out Stremio form signs in; refused login shows inline error.
+    fireEvent.click(screen.getByRole("button", { name: "Use email and password" }));
     ask.mockImplementationOnce(async () =>
       refusal({ kind: "invalid_stremio_login", detail: "wrong password" }),
     );

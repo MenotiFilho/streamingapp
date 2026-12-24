@@ -338,6 +338,18 @@ measurements below are its own.
 - **TMDB key gate**: the brand mark, the key field and Save, then a ghost Button M,
   *Import a Data file*, which opens the same dialog and card. Back cancels the
   card. A file with no key leaves the gate up and says the rest was imported.
+- **Sign-in choice** (#548, ADR-0059), wherever the Stremio account is signed
+  out (Settings, the Library) or its session expired (the Library): a line, then
+  a primary Button M, *Sign in with a code*, beside *Use email and password*.
+  Nothing is asked before the press. With a code, the **Sign-in code card** sits
+  above the buttons, in the Pairing card's dress: a cell per character, the QR
+  code of Stremio's page, its address and *Time left*. One button stays through
+  the states and changes its words (*Cancel*, *Get a new code*, *Try again*), so
+  focus does not move. Choosing the form puts it under the button and focuses
+  its first field. Back closes the code or the form before anything else. A line
+  over the card says each change of state, politely; the time is not announced.
+  Only an `https` address is a link or a QR code. The Remote stacks the same, and
+  adds *Open Stremio's page*, which opens it in a new tab.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from

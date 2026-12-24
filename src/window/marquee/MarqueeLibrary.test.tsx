@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { HomeStore } from "../../core/homeStore";
 import { rightOf } from "../gridMove.testing";
 import { quietSession } from "../session.testing";
-import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
-import type { Action, AddonManifest, LibraryEntry, Snapshot } from "../../core/wire";
+import { ShellContext, useShell, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
+import type { Action, AddonManifest, Library, LibraryEntry, Snapshot } from "../../core/wire";
 import { MarqueeLibrary } from "./MarqueeLibrary";
 import { MarqueeDestinationScreen } from "./MarqueeScreens";
 
@@ -173,6 +174,7 @@ describe("Marquee Library boundary contracts", () => {
       "Your Library holds the Titles saved in your Stremio account",
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Use email and password" }));
     fireEvent.change(screen.getByLabelText("Stremio email"), {
       target: { value: "  you@example.test  " },
     });
@@ -321,7 +323,70 @@ describe("Marquee Library boundary contracts", () => {
 
     const failure = await screen.findByTestId("library-failure");
     expect(failure).toHaveTextContent("Session does not exist");
+    fireEvent.click(screen.getByRole("button", { name: "Use email and password" }));
     expect(screen.getByLabelText("Stremio email")).toBeInTheDocument();
     expect(screen.queryByTestId("library-empty")).not.toBeInTheDocument();
   });
+
+  it("asks for no code until the button, then offers to give it up", async () => {
+    const { actions } = renderLibrary({ snapshot: snapshotWith(false), ask: codeAsk() });
+    expect(actions()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a code" }));
+
+    await screen.findByRole("img", { name: "Stremio code A B 1 2" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(actions()).toEqual([{ type: "start_stremio_code" }, { type: "cancel_stremio_code" }]);
+  });
+
+  it("reads the Library again when a newer Snapshot follows the code of an expired session", async () => {
+    let approved = false;
+    const ask = codeAsk(() => ({
+      entries: approved ? [libraryEntry({ id: "tt1", name: "Back again", type: "movie" })] : [],
+      failure: approved
+        ? null
+        : { kind: "library", detail: "Stremio refused the request: Session does not exist" },
+    }));
+    let publish: (snapshot: Snapshot) => void = () => {};
+    function Published() {
+      const shell = useShell();
+      const [snapshot, setSnapshot] = useState(shell.snapshot);
+      publish = setSnapshot;
+      return (
+        <ShellContext.Provider value={{ ...shell, snapshot }}>
+          <MarqueeLibrary />
+        </ShellContext.Provider>
+      );
+    }
+    renderLibrary({ ask, node: <Published /> });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a code" }));
+    await screen.findByRole("img", { name: "Stremio code A B 1 2" });
+
+    approved = true;
+    act(() => publish(snapshotWith(true, { revision: 99 })));
+
+    expect(await screen.findByTestId("library-card-tt1")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Stremio code A B 1 2" })).not.toBeInTheDocument();
+  });
 });
+
+function codeAsk(library: () => Library = () => ({ entries: [], failure: null })) {
+  return async (action: Action): Promise<ActionOutcome> => ({
+    response: {
+      snapshots: [],
+      answer:
+        action.type === "library"
+          ? { library: library() }
+          : action.type === "start_stremio_code"
+            ? {
+                stremio_code: {
+                  code: "AB12",
+                  link: "https://example.org/c",
+                  waitSeconds: 300,
+                },
+              }
+            : null,
+    },
+    error: null,
+  });
+}

@@ -47,6 +47,7 @@ import { useShell, type NewShellLevel } from "../context";
 import { focusAndReveal } from "../reveal";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
 import { DataPane } from "./MarqueeDataFile";
+import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
 import { renderPreferenceSubLevel } from "./MarqueeSettingsSubLevels";
 import "./marqueeSettingsAddons.css";
 
@@ -439,7 +440,9 @@ function MarqueeStremioAccount() {
     return (
       <div className="mq-account-card" data-testid="stremio-signed-in">
         <div className="mq-account-copy">
-          <span className="mq-account-state">Signed in</span>
+          <span className="mq-account-state" role="status">
+            Signed in
+          </span>
           <span className="mq-account-detail">
             Watch progress syncs both ways · the Library is read from the account
           </span>
@@ -484,36 +487,38 @@ function MarqueeStremioAccount() {
   };
 
   return (
-    <form className="mq-settings-form" onSubmit={(event) => void signIn(event)} noValidate>
-      <TextField
-        id="settings-stremio-email"
-        label="Stremio email"
-        // Not `type="email"`: it hides the caret from the on-screen keyboard.
-        inputMode="email"
-        autoCapitalize="none"
-        placeholder="you@example.com"
-        value={email}
-        onChange={setEmail}
-      />
-      <TextField
-        id="settings-stremio-password"
-        label="Stremio password"
-        masked
-        placeholder="the password Stremio knows"
-        value={password}
-        onChange={setPassword}
-      />
-      <div className="mq-settings-actions">
-        <Button type="submit" kind="primary" size="md" disabled={working}>
-          Sign in
-        </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="mq-inline-refusal" data-testid="stremio-sign-in-error">
-          {explain(error)}
-        </p>
-      ) : null}
-    </form>
+    <MarqueeSignInChoice>
+      <form className="mq-settings-form" onSubmit={(event) => void signIn(event)} noValidate>
+        <TextField
+          id="settings-stremio-email"
+          label="Stremio email"
+          // Not `type="email"`: it hides the caret from the on-screen keyboard.
+          inputMode="email"
+          autoCapitalize="none"
+          placeholder="you@example.com"
+          value={email}
+          onChange={setEmail}
+        />
+        <TextField
+          id="settings-stremio-password"
+          label="Stremio password"
+          masked
+          placeholder="the password Stremio knows"
+          value={password}
+          onChange={setPassword}
+        />
+        <div className="mq-settings-actions">
+          <Button type="submit" kind="primary" size="md" disabled={working}>
+            Sign in
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="mq-inline-refusal" data-testid="stremio-sign-in-error">
+            {explain(error)}
+          </p>
+        ) : null}
+      </form>
+    </MarqueeSignInChoice>
   );
 }
 

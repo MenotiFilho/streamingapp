@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
+  answeredAccount,
   libraryAddon,
   libraryExpired,
   libraryFailure,
@@ -31,6 +32,7 @@ import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
+import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
 import "./browse.css";
 
 /**
@@ -65,7 +67,9 @@ export function MarqueeLibrary() {
       ) : (
         <div className="mq-library-gate" data-testid="library-gate">
           <p className="mq-library-gate-body">{LIBRARY_SIGNED_OUT_BODY}</p>
-          <MarqueeStremioSignIn />
+          <MarqueeSignInChoice>
+            <MarqueeStremioSignIn />
+          </MarqueeSignInChoice>
         </div>
       )}
     </section>
@@ -168,6 +172,18 @@ function LibraryRoom() {
     void load();
   }, [load]);
 
+  // An approval of a Sign-in code shows only in the account answering again.
+  // Read aside, so a refusal leaves the code on the screen.
+  const readAgain = useCallback(async () => {
+    const answer = answeredAccount(await ask({ type: "library" }));
+    if (!answer) {
+      return false;
+    }
+    setLibrary(answer);
+    setError(null);
+    return true;
+  }, [ask]);
+
   const watchProgress = snapshot?.watchProgress ?? [];
   const addons = snapshot?.addons ?? [];
   const filteredEntries = useMemo(
@@ -188,7 +204,9 @@ function LibraryRoom() {
             <p className="mq-library-expired-note">
               The Stremio session has expired. Sign in again to read your Library.
             </p>
-            <MarqueeStremioSignIn onSignedIn={() => void load()} />
+            <MarqueeSignInChoice checkSignedIn={readAgain}>
+              <MarqueeStremioSignIn onSignedIn={() => void load()} />
+            </MarqueeSignInChoice>
           </>
         ) : (
           <div className="mq-browse-notice-wrap">

@@ -21,6 +21,7 @@ import {
 } from "../core/settingsRegister";
 import type { AddonManifest, DeviceSummary, Snapshot } from "../core/wire";
 import { TMDB_REPLACE_KEY } from "../core/tmdbGate";
+import { USE_PASSWORD } from "../core/stremioCode";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING, PAIRING_CODE, PHONE } from "./fakeSocket.testing";
 import { RemoteApp } from "./RemoteApp";
@@ -166,6 +167,7 @@ describe("Credentials leaf (P14)", () => {
       ]),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     const email = within(leaf).getByLabelText(STREMIO_EMAIL_LABEL);
     const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
     fireEvent.change(email, { target: { value: "user@example.com" } });
@@ -192,6 +194,7 @@ describe("Credentials leaf (P14)", () => {
     const key = within(leaf).getByLabelText(TMDB_FIELD_LABEL);
     fireEvent.change(key, { target: { value: "the-key" } });
     fireEvent.click(within(leaf).getByRole("button", { name: TMDB_REPLACE_KEY }));
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
     fireEvent.change(within(leaf).getByLabelText(STREMIO_EMAIL_LABEL), {
       target: { value: "user@example.com" },

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import {
+  answeredAccount,
   libraryAddon,
   libraryExpired,
   libraryFailure,
@@ -36,6 +37,7 @@ import {
   STREMIO_SIGN_IN,
   signInRequest,
 } from "./settingsScreen";
+import { StremioSignIn } from "./StremioSignIn";
 
 export type LibraryProps = {
   session: Session;
@@ -70,7 +72,9 @@ export function Library({ session, state, push }: LibraryProps) {
         <div className="mq-remote-gate" data-testid="remote-library-gate">
           <h2 className="mq-remote-gate-title">Sign in to Stremio</h2>
           <p className="mq-remote-gate-body">{LIBRARY_SIGNED_OUT_BODY}</p>
-          <StremioSignInForm session={session} />
+          <StremioSignIn session={session} state={state}>
+            <StremioSignInForm session={session} />
+          </StremioSignIn>
         </div>
       )}
     </section>
@@ -109,6 +113,18 @@ function LibraryRoom({
     void load();
   }, [load]);
 
+  // An approval of a Sign-in code shows only in the account answering again.
+  // Read aside, so a refusal leaves the code on the screen.
+  const readAgain = useCallback(async () => {
+    const answer = answeredAccount(await session.ask({ type: "library" }));
+    if (!answer) {
+      return false;
+    }
+    setLibrary(answer);
+    setError(null);
+    return true;
+  }, [session]);
+
   const failure = libraryFailure(library, error);
   const expired = libraryExpired(failure);
   const entries = library?.entries ?? [];
@@ -146,7 +162,9 @@ function LibraryRoom({
           <p className="mq-remote-gate-body" role="alert">
             {failure ? explain(failure) : "Your Stremio session has expired."}
           </p>
-          <StremioSignInForm session={session} onSignedIn={() => void load()} />
+          <StremioSignIn session={session} state={state} checkSignedIn={readAgain}>
+            <StremioSignInForm session={session} onSignedIn={() => void load()} />
+          </StremioSignIn>
         </div>
       ) : (
         <>

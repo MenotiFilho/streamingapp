@@ -29,6 +29,7 @@ import {
   levelRises,
   rootBack,
 } from "./frame";
+import { BackTrapContext, type BackTrap } from "../backTrap";
 import { ScreenCovered } from "../context";
 import { MarqueeNav } from "./MarqueeNav";
 
@@ -260,7 +261,18 @@ export function MarqueeFrame({
     [],
   );
 
+  const backTraps = useRef<BackTrap[]>([]);
+  const holdBack = useCallback((trap: BackTrap) => {
+    backTraps.current.push(trap);
+    return () => {
+      backTraps.current = backTraps.current.filter((held) => held !== trap);
+    };
+  }, []);
+
   const back = () => {
+    if ([...backTraps.current].reverse().some((trap) => trap())) {
+      return;
+    }
     if (levels.length > 0) {
       onBack();
       return;
@@ -393,56 +405,58 @@ export function MarqueeFrame({
   }, [docked, top?.id]);
 
   return (
-    <div
-      ref={frame}
-      className="mq-frame"
-      data-testid="shell-frame"
-      data-reveal="center"
-      data-region="frame"
-      data-kind="branch"
-      data-label="the window"
-    >
+    <BackTrapContext.Provider value={holdBack}>
       <div
-        className="mq-nav-slot"
-        inert={navInteractive ? undefined : true}
-        aria-hidden={navInteractive ? undefined : true}
-      >
-        <MarqueeNav active={destination} onChoose={chooseFromRail} />
-      </div>
-
-      <div
-        ref={base}
-        className="mq-base"
-        data-region="shell"
+        ref={frame}
+        className="mq-frame"
+        data-testid="shell-frame"
+        data-reveal="center"
+        data-region="frame"
         data-kind="branch"
-        data-label="the shell"
-        data-takeover={takeover ? "true" : undefined}
-        aria-hidden={levels.length > 0 ? true : undefined}
-        inert={levels.length > 0 ? true : undefined}
+        data-label="the window"
       >
-        <main className="mq-stage">
-          <ScreenCovered.Provider value={levels.length > 0}>
-            <MarqueeScreenStack destination={destination}>{screen}</MarqueeScreenStack>
-          </ScreenCovered.Provider>
-        </main>
-        {levels.length === 0 ? <WindowChrome /> : null}
+        <div
+          className="mq-nav-slot"
+          inert={navInteractive ? undefined : true}
+          aria-hidden={navInteractive ? undefined : true}
+        >
+          <MarqueeNav active={destination} onChoose={chooseFromRail} />
+        </div>
+
+        <div
+          ref={base}
+          className="mq-base"
+          data-region="shell"
+          data-kind="branch"
+          data-label="the shell"
+          data-takeover={takeover ? "true" : undefined}
+          aria-hidden={levels.length > 0 ? true : undefined}
+          inert={levels.length > 0 ? true : undefined}
+        >
+          <main className="mq-stage">
+            <ScreenCovered.Provider value={levels.length > 0}>
+              <MarqueeScreenStack destination={destination}>{screen}</MarqueeScreenStack>
+            </ScreenCovered.Provider>
+          </main>
+          {levels.length === 0 ? <WindowChrome /> : null}
+        </div>
+
+        <AnimatePresence initial={false}>
+          {levels.map((level, index) => (
+            <MarqueeLevelShell
+              key={level.id}
+              level={level}
+              hidden={index < topIndex}
+              underPlayer={playerIndex >= 0 && index < playerIndex}
+              // A menu is not a screen: Up from its first item stays in it (#457).
+              chrome={index === topIndex && !takeover && level.kind !== "popover"}
+              attach={attachLevel}
+            />
+          ))}
+        </AnimatePresence>
+
+        {dock}
       </div>
-
-      <AnimatePresence initial={false}>
-        {levels.map((level, index) => (
-          <MarqueeLevelShell
-            key={level.id}
-            level={level}
-            hidden={index < topIndex}
-            underPlayer={playerIndex >= 0 && index < playerIndex}
-            // A menu is not a screen: Up from its first item stays in it (#457).
-            chrome={index === topIndex && !takeover && level.kind !== "popover"}
-            attach={attachLevel}
-          />
-        ))}
-      </AnimatePresence>
-
-      {dock}
-    </div>
+    </BackTrapContext.Provider>
   );
 }

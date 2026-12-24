@@ -90,6 +90,7 @@ import {
   signInRequest,
   signOutLevel,
 } from "./settingsScreen";
+import { StremioSignIn } from "./StremioSignIn";
 
 export type SettingsProps = {
   session: Session;
@@ -326,34 +327,36 @@ function CredentialsLeaf({
           </PhoneButton>
         </div>
       ) : (
-        <form className="mq-remote-settings-group" onSubmit={signIn}>
-          <TextField
-            label={STREMIO_EMAIL_LABEL}
-            type="email"
-            autoComplete="email"
-            placeholder={STREMIO_EMAIL_PLACEHOLDER}
-            value={email}
-            onChange={setEmail}
-            disabled={stremioBusy}
-          />
-          <TextField
-            label={STREMIO_PASSWORD_LABEL}
-            type="password"
-            autoComplete="current-password"
-            placeholder={STREMIO_PASSWORD_PLACEHOLDER}
-            value={password}
-            onChange={setPassword}
-            disabled={stremioBusy}
-          />
-          {stremioError ? (
-            <p role="alert" className="mq-remote-inline-error">
-              {explain(stremioError)}
-            </p>
-          ) : null}
-          <PhoneButton type="submit" kind="primary" disabled={stremioBusy}>
-            {stremioBusy ? "Signing in…" : STREMIO_SIGN_IN}
-          </PhoneButton>
-        </form>
+        <StremioSignIn session={session} state={state}>
+          <form className="mq-remote-settings-group" onSubmit={signIn}>
+            <TextField
+              label={STREMIO_EMAIL_LABEL}
+              type="email"
+              autoComplete="email"
+              placeholder={STREMIO_EMAIL_PLACEHOLDER}
+              value={email}
+              onChange={setEmail}
+              disabled={stremioBusy}
+            />
+            <TextField
+              label={STREMIO_PASSWORD_LABEL}
+              type="password"
+              autoComplete="current-password"
+              placeholder={STREMIO_PASSWORD_PLACEHOLDER}
+              value={password}
+              onChange={setPassword}
+              disabled={stremioBusy}
+            />
+            {stremioError ? (
+              <p role="alert" className="mq-remote-inline-error">
+                {explain(stremioError)}
+              </p>
+            ) : null}
+            <PhoneButton type="submit" kind="primary" disabled={stremioBusy}>
+              {stremioBusy ? "Signing in…" : STREMIO_SIGN_IN}
+            </PhoneButton>
+          </form>
+        </StremioSignIn>
       )}
     </div>
   );
