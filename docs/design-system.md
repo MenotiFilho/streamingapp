@@ -430,6 +430,10 @@ to three genres separated by dots.
 - **Dropdown** (46px pill): a faint label, the value and a caret. Open, it is
   lavender at 18% with a lavender outline, and its menu (radius 20, rows of 52px)
   drops under it.
+- **Discover's filters**: Type, then by the Metadata source. With TMDB: **Genre**
+  and **Sort**. With an Addon (ADR-0054): **Catalog**, the Addon's own names in
+  its order, and **Filter**, that Catalog's genre options, led by **All** unless
+  one is required; a Catalog with none has no Filter.
 - **Badge**: neutral (glass), accent, IMDb and danger.
 - **Switch** 60×34: lavender with an ink knob when on.
 - **Search field** and **text field** (72px, radius 18 or full). A field's label

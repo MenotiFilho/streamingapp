@@ -63,6 +63,13 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import {
+  PREVIEW_SOURCE,
+  previewSourceAnswer,
+  previewSourceAsks,
+  previewSourceChosen,
+  previewSourceManifest,
+} from "./previewSource";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const ADDON = PREVIEW_ADDON;
@@ -112,19 +119,6 @@ const TORRENTIO_MANIFEST: AddonManifest = {
   types: ["movie", "series"],
   catalogs: [],
   idPrefixes: ["tt"],
-  behaviorHints: { configurable: false, configurationRequired: false },
-  enabled: true,
-};
-
-/** An Addon that qualifies as the Metadata source; it answers nothing here. */
-const SAMPLE_METADATA_MANIFEST: AddonManifest = {
-  id: "preview.metadata",
-  name: "Sample metadata (preview)",
-  version: "1.0.0",
-  resources: [{ name: "meta", types: ["movie", "series"], idPrefixes: ["tmdb:"] }],
-  types: ["movie", "series"],
-  catalogs: [],
-  idPrefixes: ["tmdb:"],
   behaviorHints: { configurable: false, configurationRequired: false },
   enabled: true,
 };
@@ -189,6 +183,19 @@ function answerCatalog(
       kind: "addon_disabled",
       id: action.addon,
     } satisfies ActionError);
+  }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    // As the Host refuses a Catalog it has no value to ask with, so Home draws no row.
+    if (!previewSourceAsks(action.catalog)) {
+      return Promise.reject({
+        kind: "extra",
+        detail: "the Catalog needs a value",
+      } satisfies ActionError);
+    }
+    return Promise.resolve({
+      snapshots: [],
+      answer: { catalogs: [previewSourceAnswer(action)] },
+    });
   }
   const skip = Number(action.extra.find((extra) => extra.name === "skip")?.value ?? 0);
   const genre = action.extra.find((extra) => extra.name === "genre")?.value.trim() || null;
@@ -431,6 +438,10 @@ async function answerOpenTitle(
     }
     return refuse({ kind: "addon_disabled", id: action.addon });
   }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    const invented = fallbackTitleFromPreview(action);
+    return { snapshots: [], answer: invented ? { title: invented } : null };
+  }
   let body: { meta?: Record<string, unknown> };
   try {
     body = await readJson<{ meta?: Record<string, unknown> }>(
@@ -505,19 +516,6 @@ function rehearsalHoldsTmdbKey(): boolean {
   return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
 }
 
-/**
- * `?source=ineligible` boots with an Addon chosen that does not qualify, the one
- * state the screens cannot reach by themselves.
- */
-function rehearsalChosenSource(): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  return new URLSearchParams(window.location.search).get("source") === "ineligible"
-    ? ADDON
-    : null;
-}
-
 async function buildSnapshot(): Promise<Snapshot> {
   let watchProgress: Snapshot["watchProgress"] = [];
   try {
@@ -528,6 +526,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     // thing that needs this page before the rows arrive.
   }
 
+  const source = previewSourceManifest();
   return {
     revision: 1,
     playback: idlePlayback(),
@@ -559,12 +558,10 @@ async function buildSnapshot(): Promise<Snapshot> {
         enabled: true,
       },
       TORRENTIO_MANIFEST,
-      SAMPLE_METADATA_MANIFEST,
+      source,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
-    metadataSource: publishedMetadataSource(rehearsalChosenSource(), [
-      SAMPLE_METADATA_MANIFEST,
-    ]),
+    metadataSource: publishedMetadataSource(previewSourceChosen(ADDON), [source]),
     protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
