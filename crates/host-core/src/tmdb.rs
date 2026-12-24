@@ -57,7 +57,7 @@ use serde_json::{Map, Value};
 use crate::addon::{MAX_ITEMS, MAX_STRING_LEN};
 use crate::catalog::MetaPreview;
 use crate::fetcher::FetchError;
-use crate::meta::Video;
+use crate::meta::{Video, MAX_VIDEOS};
 
 /// Where TMDB answers questions at, in the version the marked one.
 pub const TMDB_ROOT: &str = "https://api.themoviedb.org/3";
@@ -957,10 +957,10 @@ fn read_episodes(
             detail: "a season's episodes should be an array".to_owned(),
         })?,
     };
-    if episodes.len() > MAX_ITEMS {
+    if episodes.len() > MAX_VIDEOS {
         return Err(TmdbError::TooLarge {
             field: "episodes".to_owned(),
-            limit: MAX_ITEMS,
+            limit: MAX_VIDEOS,
         });
     }
 

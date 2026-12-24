@@ -934,8 +934,9 @@ fn a_long_running_series_keeps_every_video_tmdb_lists() {
     let mut details: serde_json::Value =
         serde_json::from_str(TMDB_TV_DETAILS_APPENDED).expect("the fixture is JSON");
     details["season/0"]["episodes"] = serde_json::json!([]);
-    for season in ["season/1", "season/2"] {
-        details[season]["episodes"] = (1..=621)
+    // One season alone passes the old bound, as a daily series' can.
+    for (season, last) in [("season/1", 1242), ("season/2", 8)] {
+        details[season]["episodes"] = (1..=last)
             .map(|episode| serde_json::json!({ "episode_number": episode }))
             .collect();
     }
@@ -949,5 +950,5 @@ fn a_long_running_series_keeps_every_video_tmdb_lists() {
 
     let title = opened(&mut host, open_discovered(1396, "series"));
 
-    assert_eq!(title.videos.len(), 1242);
+    assert_eq!(title.videos.len(), 1250);
 }
