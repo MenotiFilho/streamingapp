@@ -160,6 +160,8 @@ enum Then {
     Resume {
         title: TitleStub,
         start: Option<f64>,
+        /// Whether that Video was the one loaded when Resume was pressed.
+        loaded: bool,
     },
 }
 
@@ -269,11 +271,13 @@ impl Host {
                         video: video.clone(),
                     }
                 })?;
+                let loaded = self.is_loaded(&video);
                 (
                     Find::First(video),
                     Then::Resume {
                         title: entry.title,
                         start: entry.position,
+                        loaded,
                     },
                 )
             }
@@ -511,15 +515,29 @@ impl Host {
         Response::silent()
     }
 
+    fn is_loaded(&self, video: &VideoRef) -> bool {
+        self.state
+            .playback()
+            .chosen()
+            .is_some_and(|chosen| chosen.now_playing.video == *video)
+    }
+
     fn finish_play(&mut self, then: Then, served: Served) -> Result<Response, ActionError> {
         let change = match then {
             Then::Play { title } => self.open_served(served, title, None)?,
-            Then::Resume { title, start } => {
+            Then::Resume {
+                title,
+                start,
+                loaded,
+            } => {
                 // What plays may be this very Video, and have moved on since.
+                // Any other starts where it was pressed: a pull may have moved
+                // its entry while the Stream was being found (#554).
                 let video = &served.chosen.now_playing.video;
                 let start = self
                     .state
                     .watch_for(video)
+                    .filter(|_| loaded || self.is_loaded(video))
                     .map_or(start, |entry| entry.position);
                 self.open_served(served, Some(title), start)?
             }

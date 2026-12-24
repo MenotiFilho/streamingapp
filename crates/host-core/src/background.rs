@@ -136,7 +136,14 @@ pub(crate) struct Push {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SyncJob {
     Push(Push),
-    Pull { epoch: u64 },
+    Pull {
+        epoch: u64,
+    },
+    /// One opened Title's items (#554).
+    TitlePull {
+        epoch: u64,
+        title: TitleRef,
+    },
 }
 
 /// The work waiting to run, oldest first. One Title is one job.
@@ -145,6 +152,10 @@ pub(crate) struct BackgroundQueue {
     jobs: Vec<Job>,
     pushes: VecDeque<Push>,
     pull: Option<u64>,
+    /// The Titles opened since their pull was last looked at.
+    title_pulls: VecDeque<TitleRef>,
+    /// The app came to the front.
+    returned: bool,
 }
 
 impl BackgroundQueue {
@@ -203,10 +214,34 @@ impl BackgroundQueue {
         self.pull.take().map(|epoch| SyncJob::Pull { epoch })
     }
 
+    pub(crate) fn enqueue_title_pull(&mut self, title: TitleRef) {
+        if !self.title_pulls.contains(&title) {
+            self.title_pulls.push_back(title);
+        }
+    }
+
+    pub(crate) fn take_title_pull(&mut self) -> Option<TitleRef> {
+        self.title_pulls.pop_front()
+    }
+
+    pub(crate) fn came_back(&mut self) {
+        self.returned = true;
+    }
+
+    pub(crate) fn take_return(&mut self) -> bool {
+        std::mem::take(&mut self.returned)
+    }
+
+    pub(crate) fn owes_a_pull(&self) -> bool {
+        self.pull.is_some() || self.returned || !self.title_pulls.is_empty()
+    }
+
     /// Drop the sync queued for an account that is no longer held.
     pub(crate) fn clear_sync(&mut self) {
         self.pushes.clear();
         self.pull = None;
+        self.title_pulls.clear();
+        self.returned = false;
     }
 
     /// Take everything waiting, so the caller can run it with no queue lock

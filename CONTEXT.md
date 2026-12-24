@@ -185,8 +185,9 @@ _Avoid_: storage, security, exposure
 
 **Account sync** (or **Stremio sync**):
 Optional, bidirectional reconciliation between the Host's Watch progress and a
-personal Stremio account. Remote progress newer than local records is pulled on
-open; local progress is pushed on pause, stop, and exit. Conflicts resolve by
+personal Stremio account. Remote progress newer than local records is pulled at
+start, on signing in, when a Title is opened and when the app comes back to the
+front; local progress is pushed on pause, stop, and exit. Conflicts resolve by
 timestamp, and per-episode watched bitfields are merged without clobbering
 positions. It never saves a Title to the Library or removes one (ADR-0061).
 The Addons are kept in step too, by a permission of their own that is off until

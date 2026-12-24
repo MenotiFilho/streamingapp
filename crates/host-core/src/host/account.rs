@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
+use super::pull::run_title_pull;
 use super::{addon_sync, Host};
 use crate::background::{Push, SyncJob};
 use crate::progress::{TitleStub, WatchProgress};
@@ -48,6 +49,7 @@ pub(crate) fn run(mut host: impl Reach, job: SyncJob) -> bool {
     match job {
         SyncJob::Push(push) => run_push(&mut host, &push),
         SyncJob::Pull { epoch } => run_pull(&mut host, epoch),
+        SyncJob::TitlePull { epoch, title } => run_title_pull(&mut host, epoch, &title),
     }
 }
 
@@ -176,9 +178,16 @@ fn run_pull(host: &mut impl Reach, epoch: u64) -> bool {
         .iter()
         .filter_map(|raw| RemoteItem::parse(raw.clone()).ok())
         .collect();
+    let orders = orders_for(&start, &parsed);
+
+    host.reach(|host| host.commit_pull(epoch, &start, &items, &parsed, &orders))
+}
+
+/// The episode order each pulled item's merge needs, read off the lock.
+pub(super) fn orders_for(start: &Start, parsed: &[RemoteItem]) -> HashMap<String, Vec<String>> {
     // By the item's id: two items of one Title may spell their Videos apart.
     let mut orders: HashMap<String, Vec<String>> = HashMap::new();
-    for item in &parsed {
+    for item in parsed {
         let pulled = {
             let links = start
                 .links
@@ -190,12 +199,11 @@ fn run_pull(host: &mut impl Reach, epoch: u64) -> bool {
             continue;
         };
         let held = entries_of(&start.watch, item.r#type(), &local_id);
-        if let Some(order) = order_for(&start, &held, &account_id, Some(item)) {
+        if let Some(order) = order_for(start, &held, &account_id, Some(item)) {
             orders.insert(item.id().to_owned(), order);
         }
     }
-
-    host.reach(|host| host.commit_pull(epoch, &start, &items, &parsed, &orders))
+    orders
 }
 
 impl Host {
@@ -231,13 +239,6 @@ impl Host {
             .expect("the background queue is not poisoned")
             .take_push()
             .map(SyncJob::Push)
-    }
-
-    pub(crate) fn take_pull(&mut self) -> Option<SyncJob> {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .take_pull()
     }
 
     /// Run the account sync waiting, inline, and answer a Snapshot where it
@@ -335,6 +336,35 @@ impl Host {
             return false;
         }
         let now = self.clock.now_millis();
+        let mut moved = self.merge_pulled(start, parsed, orders);
+
+        // The Library is read after the Title cache, so this is the one moment
+        // the bound can tell a Library-only Title from a cache entry nobody
+        // protects — now including the progress this pull just merged
+        // (ADR-0038 §1). A Library that could not be read settles nothing:
+        // evicting a Title the row needs is the worse error.
+        self.settle_titles(items, now);
+
+        // The Library is read at startup, so its Titles are read ahead here.
+        // Remote progress that arrived with it joins the row, and any Title it
+        // named that the Host had not seen is read ahead too (#277).
+        self.queue_library_read_ahead(items, now);
+        self.queue_watch_read_ahead(false, now);
+
+        moved |= start.view.moved();
+        if moved {
+            self.revision += 1;
+        }
+        moved
+    }
+
+    /// Merge each pulled item into the local Title it belongs to.
+    pub(super) fn merge_pulled(
+        &mut self,
+        start: &Start,
+        parsed: &[RemoteItem],
+        orders: &HashMap<String, Vec<String>>,
+    ) -> bool {
         let mut moved = false;
         for item in parsed {
             let pulled = {
@@ -356,24 +386,6 @@ impl Host {
                 order.map(Vec::as_slice),
             );
             moved |= self.adopt_synced(merged.local, start);
-        }
-
-        // The Library is read after the Title cache, so this is the one moment
-        // the bound can tell a Library-only Title from a cache entry nobody
-        // protects — now including the progress this pull just merged
-        // (ADR-0038 §1). A Library that could not be read settles nothing:
-        // evicting a Title the row needs is the worse error.
-        self.settle_titles(items, now);
-
-        // The Library is read at startup, so its Titles are read ahead here.
-        // Remote progress that arrived with it joins the row, and any Title it
-        // named that the Host had not seen is read ahead too (#277).
-        self.queue_library_read_ahead(items, now);
-        self.queue_watch_read_ahead(false, now);
-
-        moved |= start.view.moved();
-        if moved {
-            self.revision += 1;
         }
         moved
     }
