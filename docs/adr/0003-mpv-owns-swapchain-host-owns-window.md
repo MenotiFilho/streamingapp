@@ -1,5 +1,8 @@
 # mpv owns the video swapchain; the Host owns the window
 
+> **Amended 2026-12-24.** On Android the Player is Media3, for the same reason, HDR
+> ([ADR-0057](0057-on-android-the-player-is-media3.md)).
+
 Status: revised. The first version of this ADR said playback "runs in a libmpv
 instance inside the Host process, rendering into a surface the Host owns". That
 premise is contradicted by research (`docs/research/media-quality-hdr-audio-passthrough.md`):

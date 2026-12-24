@@ -192,3 +192,63 @@ Three things this settles that the README does not:
 
 - **The account's Continue watching is not this Host's.** `CONTEXT.md` defines Continue watching as the Host's own record, drawn offline from Watch progress, one card per Video, unplayable entries kept. The account's row is per Title, needs the network, and carries a different resume point. Reading both is fine; **merging them silently is not**, because two rows would then disagree about the same Title with no way for a client to tell which is authoritative.
 - **ADR-0015's "the Host does not have the name and poster" argument does not apply to the account's Library.** That ADR rejected fetching meta at `PlayStream` for the Host's *own* cards. The account's items already carry both fields, so a Library room costs no Addon round trip — provided the room accepts that the card is as fresh as the account's last refresh.
+
+## 9. Second look: Addons, sign-in by code, profiles (2026-12-24)
+
+Read from `stremio-core` at `e0b1862f` (2026-12-22), with anonymous live calls, and
+one read-only run of [`stremio-account-shape.py`](stremio-account-shape.py) by the owner on a real
+account the same day. *Seen* marks what that run showed; it is one account.
+
+**Addons.**
+
+- `addonCollectionGet` answers `{addons, lastModified}`; an entry is `{manifest,
+  transportUrl, flags: {official, protected}}` (`descriptor.rs`). *Seen:* entries
+  also carry `transportName`, which `stremio-core` does not model.
+- *Seen:* protected entries, and one whose address answers only on the machine it
+  runs on. No repeated manifest id.
+- `addonCollectionSet` replaces the whole list. It also takes `addAddon` and
+  `removeAddon`, which touch **every profile** (`request.rs`, `AddonAction`).
+- There is no conditional write: `lastModified` comes back and is never sent.
+- Identity is `transportUrl`. This Host's is the manifest id (ADR-0009), so an
+  account can hold two entries the Host reads as one Addon.
+- After a pull that failed, the official client locks Addon changes until one
+  works (`addons_locked`, `update_profile.rs`). A profile may also forbid them
+  (`canManageAddons`), and a `protected` entry is not removed.
+
+**Sign-in by code.**
+
+- `GET link.stremio.com/api/v2/create?type=Create` gives a 4-character code, a
+  link and a QR image address. The link redirects to `stremio.com/login?code=…`.
+- `GET …/read?type=Read&code=…` gives `{authKey}` once approved. **Before that it
+  answers `Invalid or expired token` (101), exactly as for a dead code**, so the
+  Host needs a time limit of its own and cannot say which one happened.
+- Whoever holds the code can ask for the key. The code is a secret while it lives.
+- *Seen:* approval works end to end, and **the code still gives the key on a second
+  read**, so it stays a secret after use, until it expires.
+- *Open:* how long a code lives, and whether the key is a session of its own or the
+  approving browser's. Until known, signing out here must not call `logout`.
+
+**Profile.** `getUser` carries the e-mail, avatar, `premiumPrefs.userProfiles` and
+`features`; anonymously `features.profiles` is 3. A profile is an account of its
+own, with its own `authKey` from `premiumPrefs/authenticateProfile`. The app's
+settings (languages, subtitles, player) are **not** in the user document: they
+stay on each device (`user.rs`, `settings.rs`), so there is nothing to sync.
+
+**Library.** Saving clears `removed` and `temp`; removing sets `removed` and
+clears `temp`. Both send the whole document (`update_library.rs`).
+
+- *Seen:* besides IMDb ids, **many items had a `tmdb:` id**, and an Addon's own id
+  is possible too.
+- *Seen:* none was `removed` or `temp`. Either this account has none or the server
+  leaves them out, so §7's first question stays open.
+- *Seen:* items carry `background`, `logo`, `year`, `state.season` and
+  `state.episode`, which `stremio-core` does not model. A write must keep them.
+- This Host creates the item of an unsaved Title with `removed: false` and `temp:
+  false` (`sync.rs`, `created_with_id`), which saves it to the Library;
+  `stremio-core` creates it with both `true` (`library_item.rs`).
+- This Host pushes only to a `tt` id (`account.rs`, `account_id_for_title`), so a
+  Title the account holds under `tmdb:` gets a second item.
+
+**Skip gaps.** Out. `getSkipGaps` refuses an anonymous call, and the official
+client asks only with an active paid plan (`player.rs`, `skip_gaps_update`); its
+request type says it "requires premium account". Never tried with an account.

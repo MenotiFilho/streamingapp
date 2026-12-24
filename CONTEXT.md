@@ -7,8 +7,9 @@ Netflix-style browsing UI, and an API that lets any client control the Host.
 ## Language
 
 **Host**:
-The process on the user's computer that owns all state — configured addons,
-catalogs, watch progress and playback — and exposes an API to clients.
+The process on the user's computer or TV that owns all state — configured addons,
+catalogs, watch progress and playback — and exposes an API to clients. Each
+device's is its own (ADR-0056).
 _Avoid_: server, core, daemon, backend, instance
 
 **Snapshot**:
@@ -429,6 +430,19 @@ one, a settings category, a confirm — and pops one at a time with Back. A Leve
 is client-side only: it moves nothing on the Host and is not shared between
 devices (ADR-0005).
 _Avoid_: screen, page, route, modal
+
+### On a TV
+
+**Full mode**:
+A TV's Host drawn with the window's client, used with the physical remote. A
+preference of that Host's, the other choice being Receiver mode (ADR-0056).
+_Avoid_: TV mode, leanback, big-picture
+
+**Receiver mode**:
+A TV's Host with no browsing interface: it shows how to pair while idle, and the
+video with a few controls while playing. Everything else is done from a Remote
+client. It is still a whole Host, not a screen for another one (ADR-0056).
+_Avoid_: receiver (alone), cast target, player-only app, light mode
 
 ### Remote clients
 

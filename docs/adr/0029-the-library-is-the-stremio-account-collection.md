@@ -1,5 +1,8 @@
 # The Library is the Stremio account collection, read-only
 
+> **Amended 2026-12-24.** The Library is no longer read-only: Titles are saved to it
+> and removed from it ([ADR-0061](0061-the-library-is-written-to-the-account.md)).
+
 Ticket #165 ("Read the Stremio account Library into a real Library room"). The
 research note `docs/research/stremio-account-api.md` (merged by #164) established
 what the account API exposes. This records the decision the room needs, and it

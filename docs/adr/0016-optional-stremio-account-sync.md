@@ -1,5 +1,11 @@
 # Optional Stremio account sync: bidirectional merge, pure decision surface, and credential storage
 
+> **Amended 2026-12-24.** Signing in is also by code
+> ([ADR-0059](0059-signing-in-to-stremio-by-code.md)); Addons are kept in step by a preference of
+> their own ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md)); progress is pulled more often and
+> goes to the item the account holds, never saving it
+> ([ADR-0061](0061-the-library-is-written-to-the-account.md)).
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #416).**
 > Because Watch progress is now keyed by `tmdb:<id>` for TMDB-linked Titles
 > while the Stremio account names its items by IMDb (`tt...`) ids:
