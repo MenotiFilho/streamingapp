@@ -141,6 +141,10 @@
   text-shadow: 0 0 calc(var(--mq-u) * 8) rgb(0 0 0 / 0.7);
 }
 
+.mq-title-meta .mq-badge {
+  text-shadow: none;
+}
+
 .mq-title-scores {
   display: flex;
   flex: 1 1 0;
@@ -403,6 +407,33 @@
 .mq-cast-character {
   color: var(--mq-text-muted);
   font-size: var(--mq-text-caption-sm);
+}
+
+/* A series is drawn tighter, so the top of its cast shows under the episodes and
+ * says that there is more below. The same with no cast, so nothing moves. */
+.mq-title-screen[data-side="series"] .mq-title-top {
+  margin-bottom: calc(var(--mq-u) * 8);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-heading {
+  height: calc(var(--mq-u) * 110);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-actions {
+  margin-top: calc(var(--mq-u) * 16);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-series {
+  margin-top: calc(var(--mq-u) * 18);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-episodes {
+  padding-bottom: calc(var(--mq-u) * 12);
+}
+
+.mq-title-screen[data-side="series"] .mq-title-cast {
+  margin-top: 0;
+  padding-top: calc(var(--mq-u) * 16);
 }
 
 .mq-title-empty-series {

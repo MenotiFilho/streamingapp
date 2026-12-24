@@ -399,7 +399,8 @@ cast. What a Title does not carry takes no room. The backdrop is one window high
   *Written and directed by* when it is the same people, three names at most.
 - **Series**: no tagline and no crew, so nothing moves the seasons and episodes.
 - **Cast**: one sideways row, under the actions on a film (its top in the first
-  view) and under the episodes on a series. A card is a 168 portrait (276:350)
+  view) and under the episodes on a series, where the top of the photos shows in
+  the first view and says that the page goes on. A card is a 168 portrait (276:350)
   with the name and the character; a missing or broken photo shows initials. A
   card takes focus and grows as a poster does, and opens nothing yet. The page
   scrolls down to the row as little as it takes (§6).
