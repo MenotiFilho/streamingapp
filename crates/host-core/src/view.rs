@@ -2462,6 +2462,23 @@ impl HostView {
         Some(imdb)
     }
 
+    /// The inverse: the TMDB id of an IMDb one, from the kept links first, then
+    /// from `/find` and kept.
+    pub(crate) fn imdb_tmdb(&self, kind: tmdb::Kind, imdb: &str) -> Option<tmdb::TmdbId> {
+        let kept = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(kind.as_protocol(), imdb);
+        if kept.is_some() {
+            return kept;
+        }
+        let id = self.tmdb_find(kind, imdb).ok().flatten()?;
+        self.keep_tmdb_link(kind, imdb.to_owned(), id);
+
+        Some(id)
+    }
+
     /// Fetch one TMDB answer, or why it could not be fetched. The URL a query
     /// credential built carries the credential in it and is dropped when the
     /// fetch is over: a caller reads the answer, or TMDB's failure, and never
