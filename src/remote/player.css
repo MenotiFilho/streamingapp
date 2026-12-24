@@ -381,6 +381,18 @@
   width: 100%;
 }
 
+/* An Addon's names are read whole, over as many lines as they take. */
+.mq-remote-sheet[data-sheet="discover"] button.mq-pp-track {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
+}
+
+.mq-remote-sheet[data-sheet="discover"] .mq-pp-track-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .mq-remote-sheet-note {
   margin: 0;
   color: var(--mq-text-faint);

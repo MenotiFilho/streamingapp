@@ -17,6 +17,13 @@ import { explain } from "../core/errors";
 import { gridPaging, type PageState } from "../core/gridPaging";
 import {
   DISCOVER_TYPES,
+  addonDiscoverBody,
+  addonDiscoverEmptyCopy,
+  addonDiscoverNoCatalogCopy,
+  addonDiscoverOnType,
+  addonDiscoverRead,
+  addonDiscoverView,
+  discoverAddonOf,
   discoverEmptyCopy,
   discoverGenreOptions,
   discoverGridBody,
@@ -34,6 +41,7 @@ import type { MetaPreview } from "../core/wire";
 import { Dropdown } from "../kit/Dropdown";
 import { EmptyState } from "../kit/EmptyState";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
+import { discoverMenuLevel, type DiscoverMenu } from "./DiscoverSheet";
 import { PosterSlot } from "./PosterSlot";
 import { titleLevelOf, type RemotePayload } from "./levels";
 
@@ -54,6 +62,17 @@ export function Discover({ session, state, push }: DiscoverProps) {
   const filters = useSyncExternalStore(
     session.discoverFilters.subscribe,
     session.discoverFilters.get,
+  );
+
+  const addonChoice = useSyncExternalStore(
+    session.addonDiscover.subscribe,
+    session.addonDiscover.get,
+  );
+  const sourceAddon = useMemo(() => discoverAddonOf(snapshot), [snapshot]);
+  // `null` where TMDB is in effect.
+  const view = useMemo(
+    () => (sourceAddon ? addonDiscoverView(sourceAddon, filters.kind, addonChoice) : null),
+    [sourceAddon, filters.kind, addonChoice],
   );
 
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
@@ -102,7 +121,12 @@ export function Discover({ session, state, push }: DiscoverProps) {
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [openMenu]);
 
-  const readPlan = useMemo(
+  // A menu of the old source's must not stay down over the new one.
+  useEffect(() => {
+    setOpenMenu(null);
+  }, [sourceAddon?.id]);
+
+  const tmdbRead = useMemo(
     () =>
       snapshot !== null
         ? marqueeDiscoverRead({
@@ -115,6 +139,10 @@ export function Discover({ session, state, push }: DiscoverProps) {
         : null,
     [filters.kind, selectedGenre, selectedSort, snapshot],
   );
+  const addonRead = useMemo(() => (view ? addonDiscoverRead(view) : null), [view]);
+  // `null` where the source Addon has no Catalog of this Type.
+  const readPlan = view ? addonRead : tmdbRead;
+  const pageable = addonRead?.pageable ?? true;
 
   useEffect(() => {
     if (!readPlan || session.discoverFilters.get() !== filters) {
@@ -131,11 +159,15 @@ export function Discover({ session, state, push }: DiscoverProps) {
   const feed = (readPlan ? feeds.rows.get(readPlan.key) : null) ?? blankFeed();
   const reading = readPlan !== null && feeds.reading.has(readPlan.key);
   const stateOf = feedState(feed, reading);
-  const body = discoverGridBody(feed, stateOf);
+  const body = !view
+    ? discoverGridBody(feed, stateOf)
+    : view.catalog
+      ? addonDiscoverBody(feed, stateOf, pageable)
+      : "empty";
   const paging = gridPaging({
     done: feed.done,
     failure: feed.failure,
-    pageable: true,
+    pageable,
     reading,
     count: feed.items.length,
   });
@@ -154,6 +186,9 @@ export function Discover({ session, state, push }: DiscoverProps) {
 
   const pickKind = (nextKind: DiscoverKind) => {
     setOpenMenu(null);
+    if (view) {
+      session.addonDiscover.set(addonDiscoverOnType(view, nextKind));
+    }
     session.discoverFilters.set(
       reconcileDiscoverFilters({
         nextKind,
@@ -178,10 +213,19 @@ export function Discover({ session, state, push }: DiscoverProps) {
   };
 
   const openMeta = (meta: MetaPreview) => {
-    push(titleLevelOf(null, meta));
+    push(titleLevelOf(view?.addon.id ?? null, meta));
   };
 
-  const emptyCopy = discoverEmptyCopy(selectedGenre);
+  const openChoices = (menu: DiscoverMenu, addonId: string) => {
+    setOpenMenu(null);
+    push(discoverMenuLevel(menu, addonId));
+  };
+
+  const emptyCopy = !view
+    ? discoverEmptyCopy(selectedGenre)
+    : view.catalog
+      ? addonDiscoverEmptyCopy(view)
+      : addonDiscoverNoCatalogCopy(view);
   const readOnCopy = discoverReadOnCopy();
 
   return (
@@ -193,7 +237,7 @@ export function Discover({ session, state, push }: DiscoverProps) {
       <header className="mq-remote-large-head">
         <div className="mq-remote-large-head-titles">
           <h1 className="mq-remote-large-title">Discover</h1>
-          {snapshot !== null ? <p className="mq-remote-large-subtitle">From TMDB</p> : null}
+          {snapshot !== null ? <p className="mq-remote-large-subtitle">From {view?.addon.name ?? "TMDB"}</p> : null}
         </div>
       </header>
 
@@ -203,7 +247,12 @@ export function Discover({ session, state, push }: DiscoverProps) {
         </p>
       ) : (
         <>
-          <div className="mq-remote-filters" ref={filtersRef} data-testid="discover-filters">
+          <div
+            className="mq-remote-filters"
+            ref={filtersRef}
+            data-source={view ? "addon" : undefined}
+            data-testid="discover-filters"
+          >
             <Dropdown
               label="Type"
               hideLabel
@@ -213,24 +262,51 @@ export function Discover({ session, state, push }: DiscoverProps) {
               selected={filters.kind}
               onSelect={(id) => pickKind(id as DiscoverKind)}
             />
-            <Dropdown
-              label="Genre"
-              hideLabel
-              open={openMenu === "genre"}
-              onOpenChange={(next) => setOpenMenu(next ? "genre" : null)}
-              options={genres.map((item) => ({ id: item.id, label: item.label }))}
-              selected={selectedGenre.id}
-              onSelect={pickGenre}
-            />
-            <Dropdown
-              label="Sort"
-              hideLabel
-              open={openMenu === "sort"}
-              onOpenChange={(next) => setOpenMenu(next ? "sort" : null)}
-              options={sorts.map((item) => ({ id: item.id, label: item.label }))}
-              selected={selectedSort.id}
-              onSelect={pickSort}
-            />
+            {view ? (
+              <>
+                {view.catalog ? (
+                  <Dropdown
+                    label="Catalog"
+                    open={false}
+                    onOpenChange={() => openChoices("catalog", view.addon.id)}
+                    options={view.catalogs}
+                    selected={view.catalog.id}
+                    onSelect={() => {}}
+                  />
+                ) : null}
+                {view.filter !== null ? (
+                  <Dropdown
+                    label="Filter"
+                    open={false}
+                    onOpenChange={() => openChoices("filter", view.addon.id)}
+                    options={view.filters}
+                    selected={view.filter}
+                    onSelect={() => {}}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Dropdown
+                  label="Genre"
+                  hideLabel
+                  open={openMenu === "genre"}
+                  onOpenChange={(next) => setOpenMenu(next ? "genre" : null)}
+                  options={genres.map((item) => ({ id: item.id, label: item.label }))}
+                  selected={selectedGenre.id}
+                  onSelect={pickGenre}
+                />
+                <Dropdown
+                  label="Sort"
+                  hideLabel
+                  open={openMenu === "sort"}
+                  onOpenChange={(next) => setOpenMenu(next ? "sort" : null)}
+                  options={sorts.map((item) => ({ id: item.id, label: item.label }))}
+                  selected={selectedSort.id}
+                  onSelect={pickSort}
+                />
+              </>
+            )}
           </div>
 
           <DiscoverGridBodyView
@@ -240,6 +316,7 @@ export function Discover({ session, state, push }: DiscoverProps) {
             reading={reading}
             failureReason={feed.failure ? explain(feed.failure) : null}
             emptyCopy={emptyCopy}
+            sourceName={view?.addon.name ?? "Discover"}
             readOnCopy={readOnCopy}
             watchedFilmKeys={watchedFilmKeys}
             onOpen={openMeta}
@@ -267,6 +344,7 @@ function DiscoverGridBodyView({
   reading,
   failureReason,
   emptyCopy,
+  sourceName,
   readOnCopy,
   watchedFilmKeys,
   onOpen,
@@ -279,6 +357,8 @@ function DiscoverGridBodyView({
   reading: boolean;
   failureReason: string | null;
   emptyCopy: { title: string; body: string };
+  /** Who the failure notice names. */
+  sourceName: string;
   readOnCopy: { title: string; body: string; actionLabel: string };
   watchedFilmKeys: ReadonlySet<string>;
   onOpen: (meta: MetaPreview) => void;
@@ -342,7 +422,7 @@ function DiscoverGridBodyView({
       {failureReason ? (
         <div className="mq-remote-row-notice" data-testid="discover-failure">
           <PhoneAddonNotice
-            title="Discover"
+            title={sourceName}
             reason={failureReason}
             disabled={reading}
             onRetry={onRetry}
