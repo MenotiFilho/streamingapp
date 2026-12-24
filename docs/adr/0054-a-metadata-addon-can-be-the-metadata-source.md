@@ -2,9 +2,10 @@
 
 Decision date: 2026-12-24 (map [#524](https://github.com/MenotiFilho/streamingapp/issues/524), ticket [#525](https://github.com/MenotiFilho/streamingapp/issues/525)).
 
-**This is a trial.** Ticket
-[#536](https://github.com/MenotiFilho/streamingapp/issues/536) settles whether
-it stays.
+**Kept as a choice.** This began as a trial. After trying it the owner kept it,
+with TMDB still the default and the fallback
+([#536](https://github.com/MenotiFilho/streamingapp/issues/536), released in
+v0.1.995). Whether Search and the TMDB key requirement follow was left open.
 
 The owner asked to draw Discover and the Title page from a metadata Addon they
 already have, for what it knows that TMDB does not (critics' scores,
@@ -61,7 +62,7 @@ With TMDB in effect, Discover is as ADR-0020 has it.
 
 ## 5. The same data, for an older Host and across a switch
 
-- An older Host must still open the same data. The trial adds no migration and
+- An older Host must still open the same data. This adds no migration and
   stores no word an older Host refuses: the preference is one more row it reads
   past, and a copy in the Title cache carries a source word it already knows.
   TMDB's six-month ceiling
@@ -115,4 +116,4 @@ TMDB should be.
   Titles, and on all of them while TMDB is in effect.
 - The new preference only adds to the Action surface, so `ACTION_VERSION` stays.
 - Discover's order and filters are the Addon's, and may offer less than TMDB's.
-- If #536 ends the trial, the data needs no undoing.
+- Were the choice ever withdrawn, the data would need no undoing (§5).
