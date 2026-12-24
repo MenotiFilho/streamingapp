@@ -19,6 +19,7 @@ import {
   openTitleAction,
   releaseOf,
   seasonName,
+  titleLogoCandidates,
   type OpenablePreview,
 } from "../../core/title";
 import { titleMainPress, titlePlayOutcome, unmappedOf } from "../../core/titlePage";
@@ -66,7 +67,7 @@ export function MarqueeTitleScreen({
 
   const backdropChain = titleBackdropCandidates(title, preview);
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain([title.logo]);
+  const [logoSrc, failLogo] = useArtChain(titleLogoCandidates(title, preview));
 
   const initialModel = titleActionsModel({
     title,
@@ -381,6 +382,7 @@ export function MarqueeTitleScreen({
 export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
   const { pop } = useShell();
   const [art, failArt] = useArtChain([preview.background ?? null, preview.poster]);
+  const [logo, failLogo] = useArtChain(titleLogoCandidates(null, preview));
 
   return (
     <section
@@ -417,7 +419,17 @@ export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
           />
         </header>
         <h1 className="mq-title-heading">
-          <span className="mq-title-name">{preview.name}</span>
+          {logo ? (
+            <img
+              className="mq-title-logo"
+              src={logo}
+              alt={preview.name}
+              draggable={false}
+              onError={() => failLogo(logo)}
+            />
+          ) : (
+            <span className="mq-title-name">{preview.name}</span>
+          )}
         </h1>
         <p className="mq-title-loading-note" data-testid="title-loading-note">
           Looking for this Title…

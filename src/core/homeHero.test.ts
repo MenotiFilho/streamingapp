@@ -597,3 +597,24 @@ describe("the hero's synopsis (#445)", () => {
     expect(shown("#11", new Map([["movie:tt2", "Another's."]]))).toBeNull();
   });
 });
+
+describe("the rotating hero's logo", () => {
+  const held = continueEntry();
+  const shown = (own: string | null) =>
+    heroDisplayFor({
+      mode: "rotating",
+      slide: {
+        kind: "catalog",
+        addon: "cinemeta",
+        meta: meta({ id: "tt3582092", type: "series", logo: own }),
+      },
+      target: null,
+      continueWatching: [held],
+      rows: [],
+    })?.logo;
+
+  it("is the preview's own, else the one Continue watching holds", () => {
+    expect(shown("https://images.test/own.png")).toBe("https://images.test/own.png");
+    expect(shown(null)).toBe(held.title.logo);
+  });
+});

@@ -256,7 +256,13 @@ describe("Home at hand scale", () => {
 
     fireEvent.click(screen.getByTestId("resume-tt1:1:1"));
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "series", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "series",
+        name: "One",
+        logo: playable.title.logo,
+      }),
     ]);
   });
 

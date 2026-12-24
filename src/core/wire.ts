@@ -522,6 +522,8 @@ export type MetaPreview = {
    * poster, the text, or the Title's own poster still has something to draw.
    */
   background?: string | null;
+  /** The wordmark, drawn for the name where the Title is presented large (#540). */
+  logo?: string | null;
   releaseInfo: string | null;
   imdbRating: string | null;
   genres: string[];

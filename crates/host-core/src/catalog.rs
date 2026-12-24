@@ -27,10 +27,8 @@ pub const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 /// One item in a catalog row, as the Host needs it to draw a card.
 ///
 /// A *preview*: the protocol's shorter Meta shape, which is what a catalog
-/// returns. Fields the Host has no use for — `logo`, `links`, `trailers`,
-/// `behaviorHints`, `videos` — are ignored rather than refused. `logo` stays
-/// unread though real Addons send it, because Home's hero draws the backdrop,
-/// the name and the description and not a wordmark.
+/// returns. Fields the Host has no use for — `links`, `trailers`,
+/// `behaviorHints`, `videos` — are ignored rather than refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaPreview {
@@ -49,6 +47,10 @@ pub struct MetaPreview {
     /// and real Addons send it on every item; a Discover row carries TMDB's
     /// here (#75, ADR-0020).
     pub background: Option<String>,
+    /// The wordmark's address, drawn instead of the name where the Title is
+    /// presented large (#540). Absent from an older cache, client or Host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
     /// The year, or a series' years: `1999`, `2008-2013`, `2020-`.
     pub release_info: Option<String>,
     pub imdb_rating: Option<String>,
@@ -193,6 +195,7 @@ fn meta_preview(value: &serde_json::Value) -> Option<MetaPreview> {
         poster: object.get("poster").and_then(non_empty_string),
         poster_shape: object.get("posterShape").and_then(non_empty_string),
         background: object.get("background").and_then(non_empty_string),
+        logo: object.get("logo").and_then(non_empty_string),
         release_info: object.get("releaseInfo").and_then(non_empty_string),
         imdb_rating: object.get("imdbRating").and_then(non_empty_string),
         // A genre list that is not a list of strings is ignored rather than
@@ -302,22 +305,30 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_items_backdrop_is_read_and_its_logo_is_left_unread() {
-        // Cinemeta sends both on every catalog item; Home's hero draws the
-        // backdrop with the name and description, and no wordmark (ADR-0011's
-        // #62 amendment).
+    fn a_recorded_items_backdrop_and_logo_are_read() {
         let page = parsed(TOP);
 
         assert_eq!(
             page.metas[0].background.as_deref(),
             Some("https://images.metahub.space/background/medium/tt22084616/img")
         );
-        let published = serde_json::to_value(&page.metas[0]).expect("an item serializes");
-        assert_eq!(
-            published.get("logo"),
-            None,
-            "an item carries the art a hero draws, and a logo is not one"
-        );
+        assert!(page.metas[0]
+            .logo
+            .as_deref()
+            .is_some_and(|logo| logo.starts_with("https://images.metahub.space/logo/")));
+    }
+
+    #[test]
+    fn a_preview_kept_without_a_logo_still_reads_and_writes_none() {
+        let kept = r#"{"id":"tt1","type":"movie","name":"A","poster":null,"posterShape":null,
+            "background":null,"releaseInfo":null,"imdbRating":null,"genres":[],"description":null}"#;
+        let preview: MetaPreview = serde_json::from_str(kept).expect("an older preview reads");
+
+        assert_eq!(preview.logo, None);
+        assert!(serde_json::to_value(&preview)
+            .expect("a preview serializes")
+            .get("logo")
+            .is_none());
     }
 
     #[test]

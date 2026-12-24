@@ -38,7 +38,9 @@
   "type": "Scripted",
   "vote_average": 8.9,
   "vote_count": 11000,
-  "logo_path": "/bb-logo.png",
+  "images": {
+    "logos": [{ "file_path": "/bb-logo.png", "iso_639_1": "en", "vote_average": 5.0 }]
+  },
   "seasons": [
     {
       "air_date": "2009-02-17",

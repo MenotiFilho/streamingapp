@@ -401,7 +401,7 @@ export function heroDisplayFor(params: {
         ? `catalog:${addon}:${meta.type}:${meta.id}`
         : `featured:${meta.type}:${meta.id}`,
     name: meta.name,
-    logo: findMatchingContinueLogo(meta.type, meta.id, continueWatching),
+    logo: meta.logo ?? findMatchingContinueLogo(meta.type, meta.id, continueWatching),
     backdrop: meta.background ?? null,
     poster: landscapePoster(meta),
     meta: {

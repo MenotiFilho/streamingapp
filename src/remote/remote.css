@@ -1104,6 +1104,14 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   text-align: center;
 }
 
+.mq-remote-title-logo-box {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  min-height: 76px;
+}
+
 .mq-remote-title-logo {
   max-width: 280px;
   max-height: 76px;

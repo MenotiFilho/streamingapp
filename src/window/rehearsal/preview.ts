@@ -62,6 +62,7 @@ export type CinemetaMeta = {
   type?: string;
   poster?: string;
   background?: string;
+  logo?: string;
   description?: string;
   year?: string;
   releaseInfo?: string;
@@ -101,6 +102,7 @@ export function cinemetaPreview(meta: CinemetaMeta, fallbackType: string): MetaP
     poster: meta.poster?.trim() || null,
     posterShape: "poster",
     background: meta.background?.trim() || null,
+    ...(meta.logo?.trim() ? { logo: meta.logo.trim() } : {}),
     releaseInfo: meta.releaseInfo?.trim() || meta.year?.trim() || null,
     imdbRating: meta.imdbRating?.trim() || null,
     genres: (meta.genres ?? meta.genre ?? []).filter((genre) => genre.trim().length > 0),
@@ -226,6 +228,7 @@ export function sampleResumeEntries(
         name: preview.name,
         poster: preview.poster,
         background: preview.background ?? null,
+        logo: preview.logo,
       },
       position,
       duration,

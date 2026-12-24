@@ -20,6 +20,19 @@
 > them. The `meta.rs`/`catalog.rs` comments and the `meta.rs` test comment that
 > repeat the old list move with the build ticket, not with this decision.
 
+> **Amended 2026-12-24 (#540).** A Title's logo is drawn wherever the Title is
+> presented large, and its name only where there is none or the image fails. So
+> `logo` is read from a catalog item too (`MetaPreview`), optional and absent
+> from an older cache, client or Host. TMDB's details records carry no
+> `logo_path`: its logos are `images.logos`, appended to the details request
+> (`append_to_response=images`, `include_image_language=en,null`). That takes one
+> of the twenty appended items, so the request carries nineteen seasons; further
+> batches still carry twenty, and a series whose record lists twenty or more
+> seasons, specials included, can cost one request more than before. A raster
+> logo is preferred, at `w500`; an SVG, which TMDB does not resize, is asked at
+> `original`. A copy already in the Title cache with no logo gains one when it is
+> refreshed as stale; nothing is migrated.
+
 Ticket #24 ("Open a Title and see its Videos") is the second ticket that reads
 from an Addon, and the first whose answer is about **one item** rather than a page
 of them. ADR-0010 said a question is answered with an `Answer` rather than a

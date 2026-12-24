@@ -329,8 +329,9 @@
 .mq-streams-logo-box {
   display: flex;
   align-items: flex-end;
+  flex: none;
   max-width: calc(var(--mq-u) * 640);
-  max-height: calc(var(--mq-u) * 170);
+  height: calc(var(--mq-u) * 170);
   margin-bottom: calc(var(--mq-u) * 28);
 }
 

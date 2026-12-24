@@ -50,6 +50,7 @@ import {
   type CinemetaMeta,
   type PreviewStream,
 } from "./preview";
+import { inventedAnswer } from "./invented";
 import {
   manifestFrom,
   PREVIEW_ADDRESS,
@@ -127,6 +128,9 @@ function pageKey(type: string, id: string, skip: number, genre: string | null): 
 }
 
 async function readJson<T>(url: string): Promise<T> {
+  if (rehearsalQuery("titles") === "invented") {
+    return inventedAnswer(url) as T;
+  }
   const response = await fetch(url, { headers: { Accept: "application/json" } });
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText || "the Addon did not answer"}`);
@@ -393,7 +397,7 @@ function fallbackTitleFromPreview(
     name: preview.name || action.title.id,
     poster: preview.poster ?? null,
     background: preview.background ?? null,
-    logo: null,
+    logo: preview.logo ?? null,
     description: preview.description ?? null,
     releaseInfo: preview.releaseInfo ?? null,
     runtime: null,
@@ -484,11 +488,15 @@ function idlePlayback(): PlaybackSnapshot {
   };
 }
 
+/** A switch on the rehearsal page's address. */
+function rehearsalQuery(name: string): string | null {
+  return typeof window === "undefined"
+    ? null
+    : new URLSearchParams(window.location.search).get(name);
+}
+
 function rehearsalHoldsTmdbKey(): boolean {
-  if (typeof window === "undefined") {
-    return true;
-  }
-  return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
+  return rehearsalQuery("gate") !== "tmdb";
 }
 
 async function buildSnapshot(): Promise<Snapshot> {
