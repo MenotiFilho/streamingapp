@@ -26,7 +26,7 @@ use flate2::Compression;
 use serde_json::{json, Map, Value};
 
 use crate::meta::{self, Video};
-use crate::progress::{finished, WatchProgress};
+use crate::progress::{finished, TitleStub, WatchProgress};
 use crate::request::VideoRef;
 use crate::stremio::SyncError;
 use crate::tmdb::{self, TmdbId};
@@ -215,13 +215,18 @@ impl RemoteItem {
 
     /// A library item for a Title the account has never held, under `id`.
     fn created_with_id(latest: &WatchProgress, id: &str, now: i64) -> Self {
+        Self::blank(&latest.title, id, now)
+    }
+
+    /// A new item for `title` under `id`, with nothing watched.
+    pub(crate) fn blank(title: &TitleStub, id: &str, now: i64) -> Self {
         let stamp = iso_from_millis(now);
         Self {
             raw: json!({
                 "_id": id,
-                "name": latest.title.name(),
-                "type": latest.title.r#type(),
-                "poster": latest.title.poster().unwrap_or(""),
+                "name": title.name(),
+                "type": title.r#type(),
+                "poster": title.poster().unwrap_or(""),
                 "posterShape": "poster",
                 // Watching never saves: the item is in Continue watching and
                 // not in the Library (ADR-0061 §3).
@@ -416,7 +421,57 @@ impl RemoteItem {
         self.state().insert("timesWatched".to_owned(), json!(1));
     }
 
-    fn touch(&mut self, now: i64) {
+    /// Save the item to the Library, or take it off (ADR-0061 §1), stamped as
+    /// a change so that other clients take it.
+    pub(crate) fn set_saved(&mut self, saved: bool, now: i64) {
+        if let Some(object) = self.raw.as_object_mut() {
+            object.insert("removed".to_owned(), json!(!saved));
+            object.insert("temp".to_owned(), json!(false));
+        }
+        self.touch(now);
+    }
+
+    /// Whether the owner has saved it, and not only watched it.
+    pub(crate) fn is_saved(&self) -> bool {
+        !self.removed() && self.raw.get("temp").and_then(Value::as_bool) != Some(true)
+    }
+
+    /// The Host's position, where it was written after the item. A write that
+    /// moves `_mtime` would otherwise make the account's older position look
+    /// newest, and the next pull would take it over the Host's (#552).
+    pub(crate) fn carry_progress(&mut self, latest: &WatchProgress, account_id: &str) {
+        if latest.updated_at <= self.mtime().unwrap_or(0) {
+            return;
+        }
+        if latest.dismissed {
+            if self.offset_seconds().is_some() {
+                self.rewind();
+            }
+            return;
+        }
+        let movie = latest.title.r#type() == "movie";
+        let Some(video) = to_remote_video(latest.title.id(), account_id, &latest.video.id, movie)
+        else {
+            return;
+        };
+        if self.video_id() != Some(video.as_str())
+            || differs(self.offset_seconds(), latest.position)
+            || differs(self.duration_seconds(), latest.duration)
+        {
+            self.place_video(&video, latest);
+        }
+    }
+
+    /// A new item that saving creates is stamped as watched at once, as
+    /// Stremio's own client does.
+    pub(crate) fn watched_now_if_never(&mut self, now: i64) {
+        let state = self.state();
+        if state.get("lastWatched").is_none_or(Value::is_null) {
+            state.insert("lastWatched".to_owned(), json!(iso_from_millis(now)));
+        }
+    }
+
+    pub(crate) fn touch(&mut self, now: i64) {
         if let Some(object) = self.raw.as_object_mut() {
             object.insert("_mtime".to_owned(), json!(iso_from_millis(now)));
         }

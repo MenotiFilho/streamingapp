@@ -365,6 +365,11 @@ pub enum Action {
     RemoveFromContinueWatching { title: TitleRef },
     /// Mark the Video on a Title's Continue watching card as watched.
     MarkWatched { title: TitleRef },
+    /// Save a Title to the account's Library (#552, ADR-0061). The name and
+    /// poster are what a new item carries.
+    SaveToLibrary { title: TitleCard },
+    /// Take a Title off the account's Library, under every id it holds it by.
+    RemoveFromLibrary { title: TitleRef },
     /// Hold the picture where it is, or let it run.
     SetPaused { paused: bool },
     /// Move within the Stream being played.
@@ -524,6 +529,8 @@ action_spellings! {
     Action::PlayUpNext { .. } => "play_up_next",
     Action::RemoveFromContinueWatching { .. } => "remove_from_continue_watching",
     Action::MarkWatched { .. } => "mark_watched",
+    Action::SaveToLibrary { .. } => "save_to_library",
+    Action::RemoveFromLibrary { .. } => "remove_from_library",
     Action::SetPaused { .. } => "set_paused",
     Action::Seek { .. } => "seek",
     Action::SetAudioTrack { .. } => "set_audio_track",
@@ -630,6 +637,8 @@ impl Action {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -853,6 +862,13 @@ impl Action {
             Action::MarkWatched { title } => {
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
                 Ok(ValidatedAction::MarkWatched { title })
+            }
+            Action::SaveToLibrary { title } => {
+                Ok(ValidatedAction::SaveToLibrary(TitleStub::parse(&title)?))
+            }
+            Action::RemoveFromLibrary { title } => {
+                let title = TitleRef::parse(&title.r#type, &title.id)?;
+                Ok(ValidatedAction::RemoveFromLibrary(title))
             }
             // A seek that is not a number of seconds is refused before a Player
             // hears of it, the way a Video that is not one is refused before an
@@ -1107,6 +1123,8 @@ pub enum ValidatedAction {
         chosen: Box<ChosenStream>,
         title: TitleStub,
     },
+    SaveToLibrary(TitleStub),
+    RemoveFromLibrary(TitleRef),
     /// A replacement Stream for the active Video, judged ahead of reading the
     /// Host's playback session (ADR-0044 §3).
     SwitchStream {
@@ -1236,6 +1254,8 @@ impl ValidatedAction {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1310,6 +1330,8 @@ impl ValidatedAction {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1541,6 +1563,10 @@ pub enum ActionError {
     /// A refusal is not an empty Library (ADR-0029).
     #[error("the Stremio Library could not be read: {detail}")]
     Library { detail: String },
+    /// The account has no id this Title can be saved under: no IMDb id and no
+    /// item held, or another type of item under the id (ADR-0061 §2).
+    #[error("the Stremio account has no id to save {title} under")]
+    UnsaveableTitle { title: TitleRef },
     #[error("{0}")]
     InvalidPairingCode(#[from] InvalidPairingCode),
     #[error("{0}")]
@@ -1651,6 +1677,7 @@ impl ActionError {
             Self::SyncUnavailable => "sync_unavailable",
             Self::Sync { .. } => "sync",
             Self::Library { .. } => "library",
+            Self::UnsaveableTitle { .. } => "unsaveable_title",
             Self::InvalidPairingCode(_) => "invalid_pairing_code",
             Self::InvalidDeviceId(_) => "invalid_device_id",
             Self::InvalidDeviceName(_) => "invalid_device_name",
@@ -2804,6 +2831,8 @@ mod tests {
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"remove_from_continue_watching","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"mark_watched","title":{"type":"series","id":"tt0903747"}}"#,
+        r#"{"type":"save_to_library","title":{"addon":null,"id":"tt0133093","type":"movie","name":"The Matrix","poster":null}}"#,
+        r#"{"type":"remove_from_library","title":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"set_paused","paused":true}"#,
         r#"{"type":"seek","target":{"kind":"to","seconds":1.0}}"#,
         r#"{"type":"set_audio_track","track":1}"#,

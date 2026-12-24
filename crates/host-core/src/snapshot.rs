@@ -32,6 +32,11 @@ pub struct Snapshot {
     /// Moves forward by one with every Action that changes state, so a client can
     /// tell a newer Snapshot from an older one and ignore the older.
     pub revision: u64,
+    /// Moves when this Host saves a Title to the Library or removes one: what a
+    /// client drew of the Library is then read again. No item travels here
+    /// (ADR-0029 §2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub library_revision: u64,
     /// What is playing, where it is, and how the last open went — the one
     /// genuinely shared state the spec names, which is why it is a Snapshot and
     /// not an answer.
@@ -103,6 +108,10 @@ pub struct Snapshot {
     /// Absent where nothing told the Host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_version: Option<String>,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// Where a Host answers remote clients, as the shell that bound it found out.
@@ -286,6 +295,7 @@ impl Snapshot {
 
         Self {
             revision,
+            library_revision: 0,
             playback,
             preferences: PreferencesSnapshot {
                 subtitle_languages: state.preferences().subtitle_languages().to_vec(),

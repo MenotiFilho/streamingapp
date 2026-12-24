@@ -252,6 +252,13 @@
     "detail": "text"
   },
   {
+    "kind": "unsaveable_title",
+    "title": {
+      "type": "text",
+      "id": "text"
+    }
+  },
+  {
     "kind": "invalid_pairing_code",
     "code": "text"
   },

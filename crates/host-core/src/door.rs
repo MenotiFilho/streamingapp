@@ -27,7 +27,7 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, Drained, Host, Planned};
+use crate::host::{account, library_write, Drained, Host, Planned};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
@@ -172,6 +172,7 @@ impl HostDoor {
                     let created = job.create();
                     self.host.lock().expect(POISONED).finish_code(created)
                 }
+                Planned::Library(job) => library_write::run(&*self.host, *job),
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result

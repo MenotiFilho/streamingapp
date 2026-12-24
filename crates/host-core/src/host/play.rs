@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::code_sign_in::CodeJob;
+use super::library_write::Wish;
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
@@ -104,6 +105,8 @@ pub(crate) enum Planned {
     Resolve(Box<PlayJob>),
     /// A code to ask Stremio for (ADR-0059).
     Code(Box<CodeJob>),
+    /// A save or removal, whose account calls run with the lock released.
+    Library(Box<crate::host::library_write::LibraryJob>),
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -281,6 +284,14 @@ impl Host {
             }
             ValidatedAction::StartStremioCode => {
                 return Ok(Planned::Code(Box::new(self.plan_code()?)))
+            }
+            ValidatedAction::SaveToLibrary(stub) => {
+                let job = self.plan_library(Wish::Save(stub))?;
+                return Ok(Planned::Library(Box::new(job)));
+            }
+            ValidatedAction::RemoveFromLibrary(title) => {
+                let job = self.plan_library(Wish::Remove(title))?;
+                return Ok(Planned::Library(Box::new(job)));
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,

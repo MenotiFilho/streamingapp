@@ -46,7 +46,7 @@ use crate::stremio::StremioApi;
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource, FALLBACK_FRESH_MILLIS,
 };
-use crate::title_link::{TitleLink, TitleLinks};
+use crate::title_link::{known_aliases, TitleLink, TitleLinks};
 use crate::title_open::{
     as_tmdb_identity, as_tmdb_identity_for_season, cache_unmapped_fallback, fallback_source,
     plan_open, CacheState, FallbackSource, OpenIdKind, OpenPlan,
@@ -546,6 +546,8 @@ impl HostView {
             | ValidatedAction::Resume { .. }
             | ValidatedAction::PlayUpNext { .. }
             | ValidatedAction::RemoveFromContinueWatching { .. }
+            | ValidatedAction::SaveToLibrary(_)
+            | ValidatedAction::RemoveFromLibrary(_)
             | ValidatedAction::MarkWatched { .. }
             | ValidatedAction::SetPaused { .. }
             | ValidatedAction::Seek { .. }
@@ -2259,7 +2261,12 @@ impl HostView {
             .flatten()
             .ok_or(ActionError::SyncUnavailable)?;
 
-        let meta = match stremio.library_meta(&key) {
+        let since = self
+            .library_cache
+            .lock()
+            .expect("the Library cache is not poisoned")
+            .mark();
+        let mut meta = match stremio.library_meta(&key) {
             Ok(meta) => meta,
             Err(error) => {
                 return Ok(Library {
@@ -2285,11 +2292,12 @@ impl HostView {
         };
 
         match fetched {
-            Ok(items) => {
+            Ok(mut items) => {
                 let mut cache = self
                     .library_cache
                     .lock()
                     .expect("the Library cache is not poisoned");
+                cache.drop_overtaken(since, &mut items, &mut meta);
                 if plan.all || !plan.ids.is_empty() {
                     cache.keep(items, &meta);
                 }
@@ -2329,6 +2337,9 @@ impl HostView {
                 .map_or_else(|| entry.id.clone(), |id| tmdb::video_spelling(id, None));
             shown.insert((entry.r#type.clone(), id))
         });
+        for entry in &mut entries {
+            entry.aliases = known_aliases(&entry.r#type, &entry.id, links.as_slice());
+        }
         entries
     }
 

@@ -1,5 +1,6 @@
 {
   "revision": 42,
+  "libraryRevision": 2,
   "playback": {
     "state": "playing",
     "picture": "in_window",

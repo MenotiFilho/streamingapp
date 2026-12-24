@@ -52,15 +52,23 @@ pub(crate) fn run(mut host: impl Reach, job: SyncJob) -> bool {
 }
 
 /// What a piece of sync carries off the lock.
-struct Start {
-    stremio: Arc<dyn StremioApi>,
-    key: String,
+pub(super) struct Start {
+    pub(super) stremio: Arc<dyn StremioApi>,
+    pub(super) key: String,
+    /// [`Host::account_writes`].
+    writes: Arc<Mutex<()>>,
     /// Watch progress and the time as the sync began: what tells an entry that
     /// moved while it ran.
     watch: Vec<WatchProgress>,
     at: i64,
-    view: HostView,
+    pub(super) view: HostView,
     links: Arc<Mutex<TitleLinks>>,
+}
+
+impl Start {
+    pub(super) fn writes(&self) -> Arc<Mutex<()>> {
+        self.writes.clone()
+    }
 }
 
 fn run_push(host: &mut impl Reach, push: &Push) -> bool {
@@ -72,6 +80,8 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
     if ids.is_empty() {
         return false;
     }
+    let writing = start.writes();
+    let _writing = writing.lock().expect("nothing panics while writing");
     let Ok(items) = start.stremio.library(&start.key, Some(&ids)) else {
         return false;
     };
@@ -290,7 +300,7 @@ impl Host {
         account
     }
 
-    fn begin_sync(&mut self, epoch: u64) -> Option<Start> {
+    pub(super) fn begin_sync(&mut self, epoch: u64) -> Option<Start> {
         if self.account_epoch != epoch {
             return None;
         }
@@ -298,6 +308,7 @@ impl Host {
         Some(Start {
             stremio,
             key,
+            writes: self.account_writes.clone(),
             watch: self.state.watch().to_vec(),
             at: self.clock.now_millis(),
             view: self.view(),
@@ -529,14 +540,14 @@ fn pulled_title(
 /// What an item spells a Title's Videos under. An item of TMDB's has to show
 /// it; any other falls back to its own id, as a saved series never played shows
 /// nothing.
-fn account_spelling(item: &RemoteItem, title_ids: &[String]) -> Option<String> {
+pub(super) fn account_spelling(item: &RemoteItem, title_ids: &[String]) -> Option<String> {
     spelling_of(item, title_ids)
         .or_else(|| (!item.id().starts_with("tmdb:")).then(|| item.id().to_owned()))
 }
 
 /// Whether an item the account answered with is the Title's. A film and a series
 /// can share a TMDB number, so a TMDB item has to say it is the same type.
-fn is_of_title(item: &RemoteItem, r#type: &str, ids: &[String]) -> bool {
+pub(super) fn is_of_title(item: &RemoteItem, r#type: &str, ids: &[String]) -> bool {
     ids.iter().any(|id| id == item.id())
         && match item.r#type() {
             Some(held) => held == r#type,
@@ -546,7 +557,7 @@ fn is_of_title(item: &RemoteItem, r#type: &str, ids: &[String]) -> bool {
 
 /// The ids the account may hold a local Title under: IMDb's, then TMDB's. Empty
 /// for a Title with neither.
-fn account_ids(start: &Start, title_type: &str, title: &str) -> Vec<String> {
+pub(super) fn account_ids(start: &Start, title_type: &str, title: &str) -> Vec<String> {
     let kind = tmdb::Kind::parse(title_type);
     if tmdb::is_imdb_id(title) {
         let tmdb_id = kind.and_then(|kind| start.view.imdb_tmdb(kind, title));
@@ -564,7 +575,7 @@ fn account_ids(start: &Start, title_type: &str, title: &str) -> Vec<String> {
 /// The Title's Videos, where the merge can need them: they are read only when
 /// an episode is watched on one side or the other, so a merge of plain
 /// positions is not a fetch per Title.
-fn order_for(
+pub(super) fn order_for(
     start: &Start,
     local: &[WatchProgress],
     account_id: &str,

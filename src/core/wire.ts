@@ -104,6 +104,11 @@ export type Snapshot = {
   metadataSource: MetadataSource;
   protection: Protection;
   /**
+   * Moves when the Host saves a Title to the Library or removes one; absent
+   * until the first time. What was drawn of the Library is then asked again.
+   */
+  libraryRevision?: number;
+  /**
    * Continue watching: one entry per Title the Host has Watch progress in, the
    * Title's card — the Video it played last, or that Video's Up next once it is
    * finished — most recently played first, the row every client draws (#273,
@@ -189,6 +194,8 @@ export type LibraryEntry = {
   duration: number | null;
   /** Whether the room draws the Continue mark: `timeOffset > 0`. */
   continueWatching: boolean;
+  /** The other ids the Title is known by; absent where there are none. */
+  aliases?: string[];
 };
 
 /**
@@ -975,6 +982,10 @@ export type Action =
   // is played again, or mark the Video on its card watched.
   | { type: "remove_from_continue_watching"; title: { type: string; id: string } }
   | { type: "mark_watched"; title: { type: string; id: string } }
+  // Save a Title to the account's Library, or take it off (#552). The card's
+  // name and poster are what a new item carries.
+  | { type: "save_to_library"; title: TitleStub }
+  | { type: "remove_from_library"; title: { type: string; id: string } }
   | { type: "set_paused"; paused: boolean }
   | { type: "seek"; target: SeekTarget }
   | { type: "stop_playback" }

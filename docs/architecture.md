@@ -200,10 +200,13 @@ carried one.
   in is by a code approved on Stremio's page, or by email and password exchanged
   once; either way the `authKey` goes to the secret store. Both calls about a
   code run outside the change lock, and the Host's clock drives the asking
-  (`host/code_sign_in.rs`, ADR-0059). The Library room is a read-only projection of the account's
-  `libraryItem` collection. Account sync merges Watch progress both ways,
+  (`host/code_sign_in.rs`, ADR-0059). The Library room reads the account's
+  `libraryItem` collection. Saving and removing a Title write that item back
+  whole (`host/library_write.rs`), outside the change lock and one write at a
+  time, and move the Snapshot's `libraryRevision`; no item travels in a
+  Snapshot. Account sync merges Watch progress both ways,
   newest timestamp wins, and per-episode watched bitfields are merged. With no
-  sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029)
+  sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
 
 ### 3.4 Caches and the background queue
 
