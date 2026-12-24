@@ -11,6 +11,7 @@ import {
   sheetEpisode,
   sheetLevelStale,
 } from "./playerSheets";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The fullscreen Remote's sheet decisions (#214, #364): the level a menu pushes,
@@ -21,6 +22,7 @@ import {
 const TITLE: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "series",
   name: "One",

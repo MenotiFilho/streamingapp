@@ -17,6 +17,7 @@ import {
 } from "./fakeSocket.testing";
 import { LIVENESS } from "./liveness";
 import { WebSocketLink } from "./websocketLink";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 const DISCONNECTED = "This device was disconnected by the Host. Pair it again to use it.";
 
@@ -190,6 +191,7 @@ describe("the Remote's link: a revised Title", () => {
   const REVISED: Title = {
     addon: "cinemeta",
     id: "tt1",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "cinemeta", id: "tt1" },
     type: "movie",
     name: "One, again",

@@ -598,6 +598,34 @@ export type TitleKey =
   | { kind: "tmdb"; id: number }
   | { kind: "addon"; addon: string; id: string };
 
+/** Who gave a score. Mirrors `RatingSource` in `host-core`. */
+export type RatingSource =
+  | "imdb"
+  | "tomatoes"
+  | "tomatoesAudience"
+  | "metacritic"
+  | "letterboxd"
+  | "rogerebert"
+  | "trakt"
+  | "tmdb"
+  | "mal";
+
+/** One source's score of a Title, on that source's own scale. */
+export type Rating = {
+  source: RatingSource;
+  value: number;
+  scale: number;
+};
+
+/** One person of a Title's cast or crew. Mirrors `Person` in `host-core`. */
+export type Person = {
+  name: string;
+  /** Who they play; `null` for a director or a writer. */
+  character: string | null;
+  photo: string | null;
+  tmdbId: number | null;
+};
+
 /**
  * A film or series as its Addon describes it, and the Videos it can be watched
  * as. Mirrors `Title` in `host-core`; `addon` is the Addon that answered — which
@@ -621,6 +649,14 @@ export type Title = {
   imdbRating: string | null;
   genres: string[];
   videos: Video[];
+  /** Scores from the sources the Host knows, in the Addon's order. */
+  ratings: Rating[];
+  /** The age certification, the local one where the Addon gave it. */
+  certification: string | null;
+  tagline: string | null;
+  cast: Person[];
+  directors: Person[];
+  writers: Person[];
 };
 
 /**

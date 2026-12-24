@@ -15,6 +15,7 @@ import { rightOf } from "../gridMove.testing";
 import { readLevel } from "../layout";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 /**
  * *See all* at the boundary (#391, ADR-0032): what a press sends, which Level is
@@ -168,6 +169,7 @@ function titleAnswer(id: string): Title {
   return {
     addon: "cinemeta",
     id,
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "cinemeta", id },
     type: "movie",
     name: `Title ${id}`,

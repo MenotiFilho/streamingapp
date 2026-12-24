@@ -1665,6 +1665,12 @@ mod tests {
             imdb_rating: None,
             genres: Vec::new(),
             videos: Vec::new(),
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         }))
     }
 

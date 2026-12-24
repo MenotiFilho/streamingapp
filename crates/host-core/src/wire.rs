@@ -464,6 +464,12 @@ mod tests {
             imdb_rating: None,
             genres: Vec::new(),
             videos: Vec::new(),
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         };
         let answer = Answer::Revision(Box::new(title));
         let spelled = json!({
@@ -482,6 +488,12 @@ mod tests {
                 "imdbRating": null,
                 "genres": [],
                 "videos": [],
+                "ratings": [],
+                "certification": null,
+                "tagline": null,
+                "cast": [],
+                "directors": [],
+                "writers": [],
             }
         });
 

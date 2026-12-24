@@ -33,6 +33,7 @@ import {
   answeredTitleLevel,
   streamsLevelFor,
 } from "./titleScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 const POPULAR: AddonCatalog = { type: "movie", id: "top", name: "Popular", extra: [] };
 
@@ -75,6 +76,7 @@ const ROW: CatalogRow = {
 const FILM: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "movie",
   name: "One",

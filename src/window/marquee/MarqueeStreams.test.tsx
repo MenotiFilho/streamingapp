@@ -13,6 +13,7 @@ import { ShellContext, type ActionOutcome, type ShellContextValue } from "../con
 import { quietSession } from "../session.testing";
 import { useSpatialFocus } from "../useSpatialFocus";
 import { MarqueeStreamsLoader, MarqueeStreamsScreen } from "./MarqueeStreams";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -101,6 +102,7 @@ const SNAPSHOT: Snapshot = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt11280740",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt11280740" },
   type: "series",
   name: "Severance",

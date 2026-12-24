@@ -12,6 +12,7 @@ import type { AddonStreams, AddonManifest, Response, Snapshot, Stream, Title, Vi
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING } from "./fakeSocket.testing";
 import { StreamsScreen } from "./StreamsScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 const CINEMETA: AddonManifest = {
   id: "cinemeta",
@@ -36,6 +37,7 @@ const SNAPSHOT: Snapshot = { ...NOTHING, addons: [CINEMETA, TORRENTIO] };
 const TITLE: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "movie",
   name: "One",

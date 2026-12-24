@@ -4,11 +4,13 @@ import { describe, expect, test } from "vitest";
 import type { Session } from "../session";
 import type { Title } from "../wire";
 import { useRevisedTitle } from "./useRevisedTitle";
+import { NO_TITLE_FACTS } from "../testing/titleFacts";
 
 function title(overrides: Partial<Title> = {}): Title {
   return {
     addon: "cinemeta",
     id: "tt1",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "cinemeta", id: "tt1" },
     type: "series",
     name: "One",

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Title, Video } from "../core/wire";
 import { streamsAsk } from "./streamsScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The Streams level's decisions (#210, ADR-0035 §1, ADR-0032).
@@ -12,6 +13,7 @@ import { streamsAsk } from "./streamsScreen";
 const TITLE: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "series",
   name: "One",

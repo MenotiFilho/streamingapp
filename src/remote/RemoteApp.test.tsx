@@ -13,6 +13,7 @@ import {
   PHONE,
   fakeLink,
 } from "./fakeSocket.testing";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The link, with the one call the first-mount rule is about counted.
@@ -343,6 +344,7 @@ describe("the Remote's app", () => {
               title: {
                 addon: "cinemeta",
                 id: "tt1",
+                ...NO_TITLE_FACTS,
                 key: { kind: "addon", addon: "cinemeta", id: "tt1" },
                 type: "movie",
                 name: "One",

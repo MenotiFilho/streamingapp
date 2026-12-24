@@ -1838,6 +1838,12 @@ impl HostView {
             imdb_rating: None,
             genres: Vec::new(),
             videos: Vec::new(),
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         };
         details.with_videos(videos).onto(&mut title);
 
@@ -2426,6 +2432,12 @@ fn title_from_preview(addon: &AddonId, asked: &TitleRef, preview: &MetaPreview) 
         imdb_rating: preview.imdb_rating.clone(),
         genres: preview.genres.clone(),
         videos: Vec::new(),
+        ratings: Vec::new(),
+        certification: None,
+        tagline: None,
+        cast: Vec::new(),
+        directors: Vec::new(),
+        writers: Vec::new(),
     }
 }
 

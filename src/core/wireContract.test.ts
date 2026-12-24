@@ -25,6 +25,7 @@ import type {
   Picture,
   Playback,
   PlaybackState,
+  RatingSource,
   Response,
   SecretBackend,
   Snapshot,
@@ -94,6 +95,18 @@ const TITLE: Complete<Title> = {
   imdbRating: "9.0",
   genres: ["Drama"],
   videos: [VIDEO],
+  ratings: [{ source: "letterboxd", value: 4.2, scale: 5 }],
+  certification: "12",
+  tagline: "A line.",
+  cast: [
+    { name: "An Actor", character: "A Part", photo: "https://example.com/face.jpg", tmdbId: 1 },
+  ],
+  directors: [
+    { name: "A Director", character: null, photo: "https://example.com/face.jpg", tmdbId: 2 },
+  ],
+  writers: [
+    { name: "A Writer", character: null, photo: "https://example.com/face.jpg", tmdbId: 3 },
+  ],
 };
 
 const META: Complete<MetaPreview> = {
@@ -510,6 +523,7 @@ describe("what the Host writes is what the client's types say", () => {
       secretBackend: [...variantsJson.secretBackend].sort(),
       upNextPlayback: [...variantsJson.upNextPlayback].sort(),
       control: [...variantsJson.control].sort(),
+      ratingSource: [...variantsJson.ratingSource].sort(),
     }).toStrictEqual({
       playbackState: names<PlaybackState>({
         idle: true,
@@ -517,6 +531,17 @@ describe("what the Host writes is what the client's types say", () => {
         playing: true,
         paused: true,
         ended: true,
+      }),
+      ratingSource: names<RatingSource>({
+        imdb: true,
+        tomatoes: true,
+        tomatoesAudience: true,
+        metacritic: true,
+        letterboxd: true,
+        rogerebert: true,
+        trakt: true,
+        tmdb: true,
+        mal: true,
       }),
       picture: names<Picture>({ in_window: true, own_window: true, nowhere: true }),
       trackKind: names<TrackKind>({ audio: true, subtitle: true }),

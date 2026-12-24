@@ -583,6 +583,12 @@ mod tests {
                     description: None,
                 },
             ],
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         };
 
         as_tmdb_identity(&mut title, TmdbId(1396));
