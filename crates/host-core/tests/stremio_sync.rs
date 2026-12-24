@@ -1559,6 +1559,15 @@ fn a_tmdb_item_of_another_type_or_of_none_is_not_the_title() {
 }
 
 #[test]
+fn an_item_of_another_type_under_the_imdb_id_is_not_overwritten_by_creating() {
+    let held = account_item("tt0903747", "movie", Some("tt0903747"), REMOTE_ISO);
+
+    let stored = push_episode(vec![held.clone()]);
+
+    assert_eq!(stored, vec![held]);
+}
+
+#[test]
 fn a_title_known_by_imdb_id_is_written_to_the_tmdb_item_that_holds_it() {
     let held = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), REMOTE_ISO);
     let (mut host, player, clock, stremio) = signed_in(vec![held]);

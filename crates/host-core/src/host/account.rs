@@ -75,8 +75,8 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
         return false;
     };
     let held: Vec<RemoteItem> = items
-        .into_iter()
-        .filter_map(|raw| RemoteItem::parse(raw).ok())
+        .iter()
+        .filter_map(|raw| RemoteItem::parse(raw.clone()).ok())
         .filter(|item| is_of_title(item, r#type, &ids))
         .collect();
     let (account_id, remote) = if held.is_empty() {
@@ -84,6 +84,11 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
         let Some(imdb) = ids.into_iter().find(|id| tmdb::is_imdb_id(id)) else {
             return false;
         };
+        // A write replaces the whole document: an item already under that id,
+        // though not this Title's, would be lost.
+        if items.iter().any(|raw| raw["_id"] == imdb.as_str()) {
+            return false;
+        }
         (imdb, None)
     } else {
         // The one touched last of those that can be written to; a tie goes to
