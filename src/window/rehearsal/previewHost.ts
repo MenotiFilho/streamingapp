@@ -188,7 +188,7 @@ function answerCatalog(
   }
   if (action.addon === PREVIEW_SOURCE.id) {
     // As the Host refuses a Catalog it has no value to ask with, so Home draws no row.
-    if (!previewSourceAsks(action.catalog)) {
+    if (!previewSourceAsks(action.catalog, action.extra)) {
       return Promise.reject({
         kind: "extra",
         detail: "the Catalog needs a value",

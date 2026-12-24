@@ -12,6 +12,11 @@
  * - films: *The Paper Lighthouse* (every fact), then *Staff picks Picture 2* (none);
  * - series: *Harbour of Clocks* (cast and scores), then *Harbour of Quiet Clocks*
  *   (the same seasons and synopsis with no facts, to compare positions).
+ *
+ * For *More like this* (#534) those four are keyed by TMDB, as the Host keys a
+ * Title. The first of each kind has a row, and so does every card in it, to any
+ * depth. *Staff picks Picture 2* is the one whose ask fails, and *Harbour of
+ * Quiet Clocks* the one it answers empty.
  */
 
 import type {
@@ -20,6 +25,7 @@ import type {
   CatalogExtra,
   CatalogRow,
   Extra,
+  MetaPreview,
   Person,
   Rating,
   Title,
@@ -174,32 +180,88 @@ const series = (name: string): Partial<Title> => ({
   videos: EPISODES,
 });
 
+/** A Title keyed as the Host keys one, so *More like this* can be asked. */
+const onTmdb = (tmdb: number): Partial<Title> => ({
+  addon: null,
+  id: `tmdb:${tmdb}`,
+  key: { kind: "tmdb", id: tmdb },
+});
+
+const FILM: Partial<Title> = {
+  description: FILM_SYNOPSIS,
+  background: BACKDROP,
+  releaseInfo: "2025",
+  runtime: "128 min",
+  genres: ["Drama", "Mystery"],
+  ratings: RATINGS,
+  certification: "PG-13",
+  tagline: "Some lights are waiting for an answer.",
+  cast,
+  directors: [crew("Hollis Vane")],
+  writers: [crew("Hollis Vane"), crew("Ada Merriwether")],
+};
+
+const TOLD_SERIES: Partial<Title> = {
+  ratings: RATINGS.slice(1),
+  certification: "TV-14",
+  tagline: "Never drawn on a series.",
+  cast,
+  directors: [crew("Hollis Vane")],
+};
+
+/** The Titles with every fact, which are each other's *More like this*. */
+const ALIKE: Record<string, [number, string][]> = {
+  movie: [
+    "The Paper Lighthouse",
+    "The Salt Atlas",
+    "A Ferry at Dusk",
+    "The Borrowed Map",
+    "Breakwater",
+    "The Last Lamp",
+    "Tide Ledger",
+    "An Inspector in Autumn",
+    "The Quiet Cartographer",
+    "Storm Season",
+  ].map((name, index) => [9001 + index, name]),
+  series: [
+    "Harbour of Clocks",
+    "The Missing Hour",
+    "Ledgers of the Tide",
+    "The Night Repairer",
+    "Neighbours' Accounts",
+    "Low Water",
+    "The Pendulum House",
+    "Winding Day",
+    "Harbour Lights",
+  ].map((name, index) => [9101 + index, name]),
+};
+
+/** *Staff picks Picture 2*, whose ask fails. */
+const FAILS = 9201;
+/** *Harbour of Quiet Clocks*, which nothing is like. */
+const EMPTY = 9202;
+
 /** The cards of **Staff picks** that open with more than a card says. */
 const PICKS: Record<string, Partial<Title>> = {
-  "reel-movie-picks-all-1": {
-    name: "The Paper Lighthouse",
-    description: FILM_SYNOPSIS,
-    background: BACKDROP,
-    releaseInfo: "2025",
-    runtime: "128 min",
-    genres: ["Drama", "Mystery"],
-    ratings: RATINGS,
-    certification: "PG-13",
-    tagline: "Some lights are waiting for an answer.",
-    cast,
-    directors: [crew("Hollis Vane")],
-    writers: [crew("Hollis Vane"), crew("Ada Merriwether")],
-  },
+  "reel-movie-picks-all-1": { name: "The Paper Lighthouse", ...FILM, ...onTmdb(9001) },
+  "reel-movie-picks-all-2": onTmdb(FAILS),
   "reel-series-picks-all-1": {
     ...series("Harbour of Clocks"),
-    ratings: RATINGS.slice(1),
-    certification: "TV-14",
-    tagline: "Never drawn on a series.",
-    cast,
-    directors: [crew("Hollis Vane")],
+    ...TOLD_SERIES,
+    ...onTmdb(9101),
   },
-  "reel-series-picks-all-2": series("Harbour of Quiet Clocks"),
+  "reel-series-picks-all-2": { ...series("Harbour of Quiet Clocks"), ...onTmdb(EMPTY) },
 };
+
+for (const [type, titles] of Object.entries(ALIKE)) {
+  for (const [tmdb, name] of titles) {
+    PICKS[`tmdb:${tmdb}`] = {
+      ...(type === "movie" ? FILM : { ...series(name), ...TOLD_SERIES }),
+      name,
+      ...onTmdb(tmdb),
+    };
+  }
+}
 
 /** What opening a card adds to it. */
 export function previewSourceTitle(id: string): Partial<Title> {
@@ -239,14 +301,38 @@ export function previewSourceChosen(ineligible: string): string | null {
 }
 
 /** Whether a Catalog can be asked without a person's words or dates. */
-export function previewSourceAsks(asked: { type: string; id: string }): boolean {
+export function previewSourceAsks(
+  asked: { type: string; id: string },
+  extra: readonly Extra[] = [],
+): boolean {
   const declared = CATALOGS.find((held) => held.type === asked.type && held.id === asked.id);
   return Boolean(
-    declared?.extra.every((held) => !held.isRequired || held.name === "genre"),
+    declared?.extra.every(
+      (held) =>
+        !held.isRequired ||
+        held.name === "genre" ||
+        extra.some((sent) => sent.name === held.name && held.name === "similar"),
+    ),
   );
 }
 
 let unsteadyAsks = 0;
+
+const preview = (id: string, type: string, name: string): MetaPreview => ({
+  id,
+  type,
+  name,
+  poster: null,
+  posterShape: "poster",
+  background: null,
+  releaseInfo: "2026",
+  imdbRating: null,
+  genres: [],
+  description: "An invented Title of the rehearsal.",
+});
+
+const alikeCards = (type: string): MetaPreview[] =>
+  (ALIKE[type] ?? []).map(([tmdb, name]) => preview(`tmdb:${tmdb}`, type, name));
 
 /** One page of a Catalog; `Unsteady` fails every other first ask. */
 export function previewSourceAnswer(asked: {
@@ -260,7 +346,8 @@ export function previewSourceAnswer(asked: {
   const skip = Number(value("skip") ?? 0);
   const row = { addon: ID, type, id, name: declared?.name ?? id };
 
-  if (id === "unsteady" && unsteadyAsks++ % 2 === 0) {
+  const similar = id === "alike" ? value("similar") : undefined;
+  if ((id === "unsteady" && unsteadyAsks++ % 2 === 0) || similar === `tmdb:${FAILS}`) {
     return {
       ...row,
       sent: 0,
@@ -268,23 +355,21 @@ export function previewSourceAnswer(asked: {
       failure: { kind: "fetch", detail: "503 the Addon did not answer" },
     };
   }
+  if (similar !== undefined) {
+    // The Title itself is among them, as an Addon may send it.
+    const metas = similar === `tmdb:${EMPTY}` ? [] : alikeCards(type);
+    return { ...row, sent: metas.length, metas, failure: null };
+  }
   const left = genre === NO_CARDS ? 0 : Math.max(0, Math.min(PAGE, TOTAL - skip));
   const metas = Array.from({ length: left }, (_, index) => {
     const number = skip + index + 1;
-    return {
-      id: `reel-${type}-${id}-${genre ?? "all"}-${number}`,
+    const card = `reel-${type}-${id}-${genre ?? "all"}-${number}`;
+    return preview(
+      card,
       type,
-      name:
-        PICKS[`reel-${type}-${id}-${genre ?? "all"}-${number}`]?.name ??
+      PICKS[card]?.name ??
         `${genre ?? row.name} ${type === "movie" ? "Picture" : "Serial"} ${number}`,
-      poster: null,
-      posterShape: "poster" as const,
-      background: null,
-      releaseInfo: "2026",
-      imdbRating: null,
-      genres: [],
-      description: "An invented Title of the rehearsal.",
-    };
+    );
   });
   return { ...row, sent: metas.length, metas, failure: null };
 }

@@ -11,6 +11,7 @@ import { SearchTyping } from "./searchTyping";
 import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
 import type { HostLink, LinkState } from "./link";
+import { MoreLikeThisStore } from "./moreLikeThis";
 import {
   INITIAL_DISCOVER_FILTERS,
   type AddonDiscoverChoice,
@@ -99,6 +100,9 @@ export class Session {
   /** The hero's asked-for synopses, so no Title is asked twice (#445). */
   readonly heroSynopses: HeroSynopsisStore;
 
+  /** Each Title's *More like this* cards, so none is asked twice (#534). */
+  readonly moreLikeThis: MoreLikeThisStore;
+
   /**
    * Discover's and Search's feeds belong to the Session, like Home's rows: a
    * pushed Title or grid unmounts those screens on the Remote, and the return
@@ -130,6 +134,7 @@ export class Session {
   ) {
     this.home = new HomeStore(this.ask);
     this.heroSynopses = new HeroSynopsisStore(this.ask);
+    this.moreLikeThis = new MoreLikeThisStore(this.ask);
     this.feeds = new FeedStore(this.ask);
     this.discoverGenre = new Selection<string | null>(null);
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
