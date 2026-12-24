@@ -216,6 +216,10 @@ pub struct PreferencesSnapshot {
     /// default (ADR-0049).
     pub arm_enabled: bool,
     pub show_addon_text: bool,
+    /// Whether the Title page draws its cast row, and *More like this*. Both on
+    /// by default.
+    pub show_cast: bool,
+    pub show_more_like_this: bool,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -292,6 +296,8 @@ impl Snapshot {
                 autoplay: state.preferences().autoplay(),
                 arm_enabled: state.preferences().arm_enabled(),
                 show_addon_text: state.preferences().show_addon_text(),
+                show_cast: state.preferences().show_cast(),
+                show_more_like_this: state.preferences().show_more_like_this(),
             },
             addons: state
                 .addons()

@@ -76,6 +76,8 @@ function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): 
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [CINEMETA],
     featuredCatalog: null,

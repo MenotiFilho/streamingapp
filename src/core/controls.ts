@@ -428,6 +428,23 @@ export function addonTextShown(snapshot: Pick<Snapshot, "preferences"> | null): 
   return snapshot?.preferences.showAddonText ?? false;
 }
 
+/** The Title page's two row switches and their one line of help, on both clients. */
+export const CAST_SWITCH_LABEL = "Cast";
+export const CAST_SWITCH_HELP = "Actors on a Title page";
+export const MORE_LIKE_THIS_SWITCH_LABEL = "More like this";
+export const MORE_LIKE_THIS_SWITCH_HELP = "Similar Titles on a Title page";
+
+/** Which of those rows are on. A Snapshot that does not say counts as on. */
+export function titleRowsOn(snapshot: Pick<Snapshot, "preferences"> | null): {
+  cast: boolean;
+  moreLikeThis: boolean;
+} {
+  return {
+    cast: snapshot?.preferences.showCast ?? true,
+    moreLikeThis: snapshot?.preferences.showMoreLikeThis ?? true,
+  };
+}
+
 /** Default for `PreferencesSnapshot.armEnabled` before a Snapshot arrives. */
 export const ARM_ENABLED_DEFAULT = true;
 

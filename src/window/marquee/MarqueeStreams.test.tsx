@@ -88,6 +88,8 @@ const SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [TORRENTIO, COMET, MEDIAFUSION],
   featuredCatalog: null,

@@ -1815,6 +1815,10 @@ impl Host {
             ValidatedAction::SetShowAddonText(show) => {
                 Resolved::Change(Change::SetShowAddonText(show))
             }
+            ValidatedAction::SetShowCast(show) => Resolved::Change(Change::SetShowCast(show)),
+            ValidatedAction::SetShowMoreLikeThis(show) => {
+                Resolved::Change(Change::SetShowMoreLikeThis(show))
+            }
             ValidatedAction::SetArmEnabled(enabled) => {
                 Resolved::Change(Change::SetArmEnabled(enabled))
             }

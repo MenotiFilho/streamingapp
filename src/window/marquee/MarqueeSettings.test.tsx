@@ -101,6 +101,8 @@ const BASE_SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -290,6 +292,21 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_arm_enabled", enabled: false }),
     );
+  });
+
+  test.each([
+    ["Cast", "set_show_cast"],
+    ["More like this", "set_show_more_like_this"],
+  ])("the %s switch is on, a stop for the D-pad, and turns off through the Host", async (name, type) => {
+    const { value, ask } = harness();
+    render(withShell(value, <MarqueeSettings />));
+
+    const toggle = screen.getByRole("switch", { name });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).toHaveAttribute("data-focusable");
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(actions(ask)).toContainEqual({ type, show: false }));
   });
 
   test("the Addon's own text switch is off and turns on through the Host", async () => {

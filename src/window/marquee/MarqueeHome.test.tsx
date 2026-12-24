@@ -77,6 +77,8 @@ const BASE_SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },

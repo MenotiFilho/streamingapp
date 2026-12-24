@@ -48,6 +48,10 @@ const AUTOPLAY: &str = "autoplay";
 const ARM_ENABLED: &str = "arm_enabled";
 const SHOW_ADDON_TEXT: &str = "show_addon_text";
 
+/// The keys the Title page's two row preferences are stored under.
+const SHOW_CAST: &str = "show_cast";
+const SHOW_MORE_LIKE_THIS: &str = "show_more_like_this";
+
 /// The key the Featured catalog preference is stored under.
 const FEATURED_CATALOG: &str = "featured_catalog";
 
@@ -183,6 +187,10 @@ fn put_preferences(
     put_preference(transaction, ARM_ENABLED, Some(arm_enabled))?;
     let show_addon_text = preferences.show_addon_text().to_string();
     put_preference(transaction, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
+    let show_cast = preferences.show_cast().to_string();
+    put_preference(transaction, SHOW_CAST, Some(&show_cast))?;
+    let show_more_like_this = preferences.show_more_like_this().to_string();
+    put_preference(transaction, SHOW_MORE_LIKE_THIS, Some(&show_more_like_this))?;
     // The whole pair as one document: an id is only half of what an Addon's
     // Catalog is, and two rows could disagree.
     let featured = match preferences.featured_catalog() {
@@ -324,6 +332,8 @@ impl Store for SqliteStore {
         let mut autoplay = true;
         let mut arm_enabled = true;
         let mut show_addon_text = false;
+        let mut show_cast = true;
+        let mut show_more_like_this = true;
         let mut featured_catalog = None;
         let mut metadata_source = None;
         let mut metadata_source_changed_at = None;
@@ -432,6 +442,19 @@ impl Store for SqliteStore {
                         detail: format!("the stored Addon text preference is unusable: {error}"),
                     })?;
                 }
+                SHOW_CAST => {
+                    show_cast = value.parse::<bool>().map_err(|error| StoreError::Read {
+                        detail: format!("the stored Cast preference is unusable: {error}"),
+                    })?;
+                }
+                SHOW_MORE_LIKE_THIS => {
+                    show_more_like_this =
+                        value.parse::<bool>().map_err(|error| StoreError::Read {
+                            detail: format!(
+                                "the stored More like this preference is unusable: {error}"
+                            ),
+                        })?;
+                }
                 // A preference written by a newer Host than this one: leaving it
                 // alone keeps it for the Host that understands it.
                 _ => continue,
@@ -449,6 +472,8 @@ impl Store for SqliteStore {
             autoplay,
             arm_enabled,
             show_addon_text,
+            show_cast,
+            show_more_like_this,
             featured_catalog,
             metadata_source,
         );

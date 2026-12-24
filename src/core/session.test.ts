@@ -45,6 +45,8 @@ function nothing(revision: number, address: string | null = null): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [],
     featuredCatalog: null,

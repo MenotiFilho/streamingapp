@@ -417,6 +417,10 @@ cast. What a Title does not carry takes no room. The backdrop is one window high
   with the name and the character; a missing or broken photo shows initials. A
   card takes focus and grows as a poster does, and opens nothing yet. The page
   scrolls down to the row as little as it takes (§6).
+- **Turning rows off** (#539): two switch rows under Settings → Preferences,
+  **Cast** (*Actors on a Title page*) and **More like this** (*Similar Titles on a
+  Title page*), both on. The Host holds them, so the Remote follows. A row that is
+  off takes no room and is no stop for the D-pad, on a page already open too.
 - **Synopsis**: whole where the page has room, up to twelve lines, and four on a
   series, whose episodes stay in view. A cut one is a stop between Back and the
   actions, with the row focus. A, Enter or a click opens its whole text in a

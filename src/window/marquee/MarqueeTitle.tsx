@@ -10,6 +10,7 @@ import {
   titleBackdropCandidates,
   titleInitialFocusTarget,
 } from "../../core/marqueeTitle";
+import { titleRowsOn } from "../../core/controls";
 import { pictureBehind } from "../../core/playback";
 import { titleStory } from "../../core/titleExtras";
 import { useRevisedTitle } from "../../core/react/useRevisedTitle";
@@ -387,7 +388,7 @@ export function MarqueeTitleScreen({
           </div>
         ) : null}
 
-        <MarqueeCast cast={title.cast} />
+        <MarqueeCast cast={titleRowsOn(snapshot).cast ? title.cast : []} />
       </div>
     </article>
   );

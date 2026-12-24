@@ -219,6 +219,8 @@ const FULL: Complete<Snapshot> = {
     autoplay: true,
     armEnabled: true,
     showAddonText: true,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [
     {
@@ -312,6 +314,8 @@ const MINIMAL: Snapshot = {
     autoplay: false,
     armEnabled: false,
     showAddonText: false,
+    showCast: false,
+    showMoreLikeThis: false,
   },
   addons: [],
   featuredCatalog: null,
