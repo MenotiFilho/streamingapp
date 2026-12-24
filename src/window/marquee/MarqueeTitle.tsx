@@ -36,6 +36,7 @@ import { Carousel } from "../carousel/Carousel";
 import { PLAYER_LEVEL } from "../navigation";
 import { focusAndReveal } from "../reveal";
 import { MarqueeCast } from "./MarqueeCast";
+import { MarqueeMoreLikeThis } from "./MarqueeMoreLikeThis";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
 import { MarqueeSynopsis } from "./MarqueeSynopsis";
 import { MarqueeTitleMeta } from "./MarqueeTitleFacts";
@@ -51,6 +52,7 @@ import "./title-streams.css";
  *   displaying each episode's `Video.description`.
  * - Scores and certification on the meta line, a film's tagline and crew, and
  *   the cast row under the actions or the episodes (#533).
+ * - *More like this* under the cast; a card opens its Title over this one (#534).
  */
 export function MarqueeTitleScreen({
   title: answered,
@@ -61,6 +63,7 @@ export function MarqueeTitleScreen({
 }) {
   const { snapshot, pop, push, session, take, pending, levelExists } = useShell();
   const title = useRevisedTitle(answered, session);
+  const { openTitle } = useMarqueeTitleOpener();
 
   const continueWatching = snapshot?.continueWatching ?? [];
   const watchProgress = snapshot?.watchProgress ?? [];
@@ -388,6 +391,7 @@ export function MarqueeTitleScreen({
         ) : null}
 
         <MarqueeCast cast={title.cast} />
+        <MarqueeMoreLikeThis title={title} onOpen={openTitle} />
       </div>
     </article>
   );

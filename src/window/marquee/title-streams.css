@@ -409,6 +409,31 @@
   font-size: var(--mq-text-caption-sm);
 }
 
+/* Under the cast; its head sits at the page's margin, its track bleeds as the
+ * cast's does, so the arrows and the focused poster have the whole width. */
+.mq-title-similar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: calc(var(--mq-u) * 16);
+}
+
+.mq-title-similar-track {
+  display: flex;
+  gap: calc(var(--mq-u) * 24);
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+  margin: 0 calc(var(--mq-margin-full) * -1);
+  padding: calc(var(--mq-u) * 20) var(--mq-margin-full);
+  scroll-padding-left: var(--mq-margin-full);
+  scroll-padding-right: var(--mq-margin-full);
+}
+
+.mq-title-similar-track::-webkit-scrollbar {
+  display: none;
+}
+
 /* A series is drawn tighter, so the top of its cast shows under the episodes and
  * says that there is more below. The same with no cast, so nothing moves. */
 .mq-title-screen[data-side="series"] .mq-title-top {

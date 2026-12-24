@@ -517,3 +517,107 @@ describe("the cast row", () => {
     expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
   });
 });
+
+describe("More like this", () => {
+  const source: Snapshot = {
+    ...SNAPSHOT,
+    addons: [
+      {
+        ...CINEMETA,
+        catalogs: [
+          {
+            type: "movie",
+            id: "alike",
+            name: "Alike",
+            extra: [{ name: "similar", isRequired: true, options: [] }],
+          },
+        ],
+      },
+    ],
+    metadataSource: { chosen: "cinemeta", inEffect: "cinemeta", choices: ["cinemeta"] },
+  };
+  const film: Title = { ...FILM, addon: null, id: "tmdb:693134" };
+  const card = (id: string, name: string) => ({
+    id,
+    type: "movie",
+    name,
+    poster: null,
+    posterShape: "poster",
+    releaseInfo: null,
+    imdbRating: null,
+    genres: [],
+    description: null,
+  });
+  const answer = (...metas: ReturnType<typeof card>[]): ActionOutcome => ({
+    response: {
+      snapshots: [],
+      answer: {
+        catalogs: [
+          {
+            addon: "cinemeta",
+            type: "movie",
+            id: "alike",
+            name: "Alike",
+            sent: metas.length,
+            metas,
+            failure: null,
+          },
+        ],
+      },
+    },
+    error: null,
+  });
+
+  it("opens a card of the answer through the source Addon, the Title itself left out", async () => {
+    const ask = vi.fn(async (_action: Action) =>
+      answer(card("tmdb:693134", "Dune: Part Two"), card("tmdb:438631", "Dune")),
+    );
+    const { value, take } = harness({ snapshot: source, ask });
+    render(withShell(value, <MarqueeTitleScreen title={film} />));
+
+    const row = await screen.findByRole("list", { name: "More like this" });
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
+
+    fireEvent.click(within(row).getByRole("button", { name: "Dune" }));
+    expect(take.mock.calls[0]![0]).toMatchObject({
+      type: "open_title",
+      addon: "cinemeta",
+      title: { type: "movie", id: "tmdb:438631" },
+    });
+  });
+
+  it("asks once for a Title, a revision of it included, and nothing with TMDB in effect", async () => {
+    const ask = vi.fn(async (_action: Action) => answer(card("tmdb:438631", "Dune")));
+    const { value } = harness({ snapshot: source, ask });
+    const view = render(withShell(value, <MarqueeTitleScreen title={film} />));
+    await screen.findByRole("list", { name: "More like this" });
+    view.rerender(
+      withShell(value, <MarqueeTitleScreen title={{ ...film, description: "Revised." }} />),
+    );
+    expect(ask).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    const quiet = harness({ ask: vi.fn(async (_action: Action) => answer()) });
+    render(withShell(quiet.value, <MarqueeTitleScreen title={film} />));
+    expect(quiet.ask).not.toHaveBeenCalled();
+  });
+
+  it("drops an answer that comes for a page already left", async () => {
+    const waiting: ((outcome: ActionOutcome) => void)[] = [];
+    const ask = vi.fn(
+      (_action: Action) => new Promise<ActionOutcome>((resolve) => waiting.push(resolve)),
+    );
+    const { value } = harness({ snapshot: source, ask });
+    const view = render(withShell(value, <MarqueeTitleScreen title={film} />));
+    view.rerender(
+      withShell(
+        value,
+        <MarqueeTitleScreen title={{ ...film, id: "tmdb:1", key: { kind: "tmdb", id: 1 } }} />,
+      ),
+    );
+
+    await act(async () => waiting[0]!(answer(card("tmdb:438631", "Dune"))));
+    expect(screen.queryByRole("list", { name: "More like this" })).toBeNull();
+  });
+});
