@@ -195,7 +195,10 @@ fn meta_preview(value: &serde_json::Value) -> Option<MetaPreview> {
         poster: object.get("poster").and_then(non_empty_string),
         poster_shape: object.get("posterShape").and_then(non_empty_string),
         background: object.get("background").and_then(non_empty_string),
-        logo: object.get("logo").and_then(non_empty_string),
+        logo: object
+            .get("logo")
+            .and_then(non_empty_string)
+            .map(crate::tmdb::drawn_logo),
         release_info: object.get("releaseInfo").and_then(non_empty_string),
         imdb_rating: object.get("imdbRating").and_then(non_empty_string),
         // A genre list that is not a list of strings is ignored rather than

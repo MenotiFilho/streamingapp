@@ -354,7 +354,9 @@ impl Title {
                 .unwrap_or_else(|| asked.id.clone()),
             poster: meta.and_then(|meta| field(meta, "poster")),
             background: meta.and_then(|meta| field(meta, "background")),
-            logo: meta.and_then(|meta| field(meta, "logo")),
+            logo: meta
+                .and_then(|meta| field(meta, "logo"))
+                .map(crate::tmdb::drawn_logo),
             description: meta.and_then(|meta| field(meta, "description")),
             release_info: meta.and_then(|meta| field(meta, "releaseInfo")),
             runtime: meta.and_then(|meta| field(meta, "runtime")),

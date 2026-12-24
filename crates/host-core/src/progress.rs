@@ -467,9 +467,10 @@ pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> 
 }
 
 /// A Title taken into Watch progress with no logo draws the one its cached copy
-/// holds. Only what is published: the stored entry is not rewritten (#540).
+/// holds, and either is asked at the size drawn. Only what is published: the stored entry is not rewritten (#540).
 pub(crate) fn fill_logo(title: &mut TitleStub, cached: &[CachedTitle]) {
-    if title.logo.is_some() {
+    if let Some(logo) = title.logo.take() {
+        title.logo = Some(crate::tmdb::drawn_logo(logo));
         return;
     }
     let probe = TitleProbe::from_stub(title);
@@ -477,7 +478,8 @@ pub(crate) fn fill_logo(title: &mut TitleStub, cached: &[CachedTitle]) {
         .iter()
         .filter(|held| held.names(&probe) && held.title.logo.is_some())
         .max_by_key(|held| held.read_at)
-        .and_then(|held| held.title.logo.clone());
+        .and_then(|held| held.title.logo.clone())
+        .map(crate::tmdb::drawn_logo);
 }
 
 /// The write that takes a Title off the row: its newest entry, rewound and

@@ -87,6 +87,18 @@ pub const LOGO_ROOT: &str = "https://image.tmdb.org/t/p/w500";
 /// original size is documented.
 const VECTOR_LOGO_ROOT: &str = "https://image.tmdb.org/t/p/original";
 
+/// An Addon's logo at the size one is drawn. Addons hand out TMDB's `original`
+/// files, often megabytes each, so the logo came long after the page; any other
+/// address, and an SVG, is as sent.
+pub(crate) fn drawn_logo(logo: String) -> String {
+    match logo.strip_prefix(VECTOR_LOGO_ROOT) {
+        Some(path) if path.starts_with('/') && !path.to_ascii_lowercase().ends_with(".svg") => {
+            format!("{LOGO_ROOT}{path}")
+        }
+        _ => logo,
+    }
+}
+
 /// What a details request appends for a record's logos, in English and in no
 /// language at all. It counts against [`MAX_APPENDED_SEASONS`]'s cap.
 const IMAGES: &str = "images";
@@ -2329,6 +2341,30 @@ mod tests {
             logo_of(serde_json::json!([{ "file_path": "/vector.svg", "iso_639_1": "en" }])),
             Some("https://image.tmdb.org/t/p/original/vector.svg".to_owned())
         );
+    }
+
+    #[test]
+    fn an_addons_logo_is_asked_at_the_size_it_is_drawn() {
+        for (sent, drawn) in [
+            (
+                "https://image.tmdb.org/t/p/original/mark.png",
+                "https://image.tmdb.org/t/p/w500/mark.png",
+            ),
+            (
+                "https://image.tmdb.org/t/p/original/mark.SVG",
+                "https://image.tmdb.org/t/p/original/mark.SVG",
+            ),
+            (
+                "https://image.tmdb.org/t/p/w300/mark.png",
+                "https://image.tmdb.org/t/p/w300/mark.png",
+            ),
+            (
+                "https://art.example.org/original/mark.png",
+                "https://art.example.org/original/mark.png",
+            ),
+        ] {
+            assert_eq!(drawn_logo(sent.to_owned()), drawn);
+        }
     }
 
     #[test]

@@ -207,6 +207,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   data-testid={`row-grid-card-${meta.id}`}
                   name={meta.name}
                   poster={meta.poster}
+                  logo={meta.logo}
                   watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                   onClick={() => openMeta(meta)}
                 />

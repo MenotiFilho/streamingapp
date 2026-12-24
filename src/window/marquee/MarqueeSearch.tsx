@@ -291,6 +291,7 @@ function BestMatchRow({
               data-testid={`best-match-card-${key}`}
               name={meta.name}
               poster={meta.poster}
+              logo={meta.logo}
               watched={watchedFilmKeys.has(`${open.meta.type}:${open.meta.id}`)}
               onClick={() => onOpen(open)}
             />
@@ -379,6 +380,7 @@ function CatalogSearchRow({
                 data-testid={`search-card-${row.addon}-${meta.id}`}
                 name={meta.name}
                 poster={meta.poster}
+                logo={meta.logo}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 onClick={() => onOpen(meta)}
               />
@@ -496,6 +498,7 @@ function TmdbSearchRow({
                 data-testid={`search-card-${kind}-${meta.id}`}
                 name={meta.name}
                 poster={meta.poster}
+                logo={meta.logo}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 onClick={() => onOpen(meta)}
               />
