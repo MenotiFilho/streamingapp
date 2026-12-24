@@ -29,12 +29,12 @@ pub fn start(
     let surface = WireSurface::new(app.clone());
 
     // A Host that cannot have the port it wants is not a Host that cannot serve.
-    let held = kept_port(port_file);
-    let server = bind_first(&ports(held), |port| {
+    let known = known_ports(port_file);
+    let server = bind_first(&ports(&known), |port| {
         let on = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
         Server::start(surface.clone(), broadcast.clone(), on)
     })?;
-    keep(port_file, held, server.address().port());
+    keep(port_file, &known, server.address().port());
 
     let mut place = Place::find(lan_addresses(), server.address().port());
     app.state::<HostHandle>().set_serving(place.serving.clone());
@@ -53,12 +53,20 @@ pub fn start(
     Ok(server)
 }
 
-/// The ports to try, in order: the one kept from an earlier run, the preferred
-/// one, then 0, which is whatever the operating system offers. A phone keeps its
-/// token for one `address:port`, so the port a phone knows comes first.
-fn ports(kept: Option<u16>) -> Vec<u16> {
-    let mut order: Vec<u16> = kept.into_iter().chain([DEFAULT_PORT, 0]).collect();
-    order.dedup();
+/// How many ports are kept. More than a few means none of them is steady.
+const KEPT_PORTS: usize = 4;
+
+/// The ports to try, in order: the ones of earlier runs, the oldest first, the
+/// preferred one, then 0, which is whatever the operating system offers.
+///
+/// A phone keeps its token for one `address:port`. The oldest is the one most
+/// phones know, so a port that was busy for one run is taken again at the next.
+fn ports(known: &[u16]) -> Vec<u16> {
+    let mut order = known.to_vec();
+    if !order.contains(&DEFAULT_PORT) {
+        order.push(DEFAULT_PORT);
+    }
+    order.push(0);
     order
 }
 
@@ -78,21 +86,34 @@ fn bind_first<T, E: std::fmt::Display>(
     bind(last)
 }
 
-/// The port an earlier run left in `file`. Anything but a port a program can
-/// have without privileges is none, and so is a file that cannot be read.
-fn kept_port(file: &Path) -> Option<u16> {
-    let port = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
-    (port >= 1024).then_some(port)
+/// The ports earlier runs left in `file`, one a line. A line that is not a port
+/// a program can have without privileges is left out, and a file that cannot be
+/// read holds none.
+fn known_ports(file: &Path) -> Vec<u16> {
+    let mut known = Vec::new();
+    for line in std::fs::read_to_string(file).unwrap_or_default().lines() {
+        match line.trim().parse::<u16>() {
+            Ok(port) if port >= 1024 && !known.contains(&port) => known.push(port),
+            _ => {}
+        }
+    }
+    known.truncate(KEPT_PORTS);
+    known
 }
 
-/// Write `bound` down where it is news. The preferred port is never written: it
-/// is tried anyway, and writing it over a kept port that was busy for one run
-/// would cost the phones already paired on that one.
-fn keep(file: &Path, held: Option<u16>, bound: u16) {
-    if bound == DEFAULT_PORT || held == Some(bound) {
+/// Write `bound` down after the ports already known, where it is news.
+fn keep(file: &Path, known: &[u16], bound: u16) {
+    if known.contains(&bound) {
         return;
     }
-    if let Err(error) = std::fs::write(file, bound.to_string()) {
+    // Full, the newest gives way: the older ones have the phones.
+    let older = &known[..known.len().min(KEPT_PORTS - 1)];
+    let lines: String = older
+        .iter()
+        .chain([&bound])
+        .map(|port| format!("{port}\n"))
+        .collect();
+    if let Err(error) = std::fs::write(file, lines) {
         tracing::warn!(%error, port = bound, "the port could not be kept for the next run");
     }
 }
@@ -243,63 +264,85 @@ mod tests {
     }
 
     #[test]
-    fn the_kept_port_is_tried_first_then_the_preferred_one_then_any() {
-        for (kept, order) in [
-            (None, vec![8090, 0]),
-            (Some(50123), vec![50123, 8090, 0]),
-            (Some(8090), vec![8090, 0]),
+    fn the_known_ports_are_tried_oldest_first_then_the_preferred_one_then_any() {
+        for (known, order) in [
+            (vec![], vec![8090, 0]),
+            (vec![8090], vec![8090, 0]),
+            (vec![50123], vec![50123, 8090, 0]),
+            (vec![8090, 50123], vec![8090, 50123, 0]),
+            (vec![50123, 8090], vec![50123, 8090, 0]),
         ] {
-            assert_eq!(ports(kept), order, "kept {kept:?}");
+            assert_eq!(ports(&known), order, "known {known:?}");
         }
     }
 
     #[test]
-    fn a_kept_port_is_read_back_and_nonsense_counts_as_none() {
-        let file = Scratch::new("kept-port");
-        assert_eq!(kept_port(&file.0), None, "no file yet");
-        for (held, port) in [
-            ("50123", Some(50123)),
-            ("50123\n", Some(50123)),
-            ("1024", Some(1024)),
-            ("65535", Some(65535)),
-            ("", None),
-            ("0", None),
-            ("1023", None),
-            ("65536", None),
-            ("-1", None),
-            ("the port", None),
+    fn the_known_ports_are_read_back_and_nonsense_is_left_out() {
+        let file = Scratch::new("known-ports");
+        assert_eq!(known_ports(&file.0), [0; 0], "no file yet");
+        for (held, known) in [
+            ("8090\n50123\n", vec![8090, 50123]),
+            ("1024\r\n65535", vec![1024, 65535]),
+            ("50123\n50123\n", vec![50123]),
+            ("\n0\n1023\n65536\n-1\nthe port\n50123", vec![50123]),
+            ("2001\n2002\n2003\n2004\n2005", vec![2001, 2002, 2003, 2004]),
         ] {
             std::fs::write(&file.0, held).expect("written");
-            assert_eq!(kept_port(&file.0), port, "{held:?}");
+            assert_eq!(known_ports(&file.0), known, "{held:?}");
         }
     }
 
     #[test]
-    fn a_port_is_written_only_when_it_is_news() {
-        let file = Scratch::new("written-port");
-        let read = || std::fs::read_to_string(&file.0).ok();
-
-        keep(&file.0, None, 8090);
-        assert_eq!(read(), None, "a Host that has always had 8090");
-        keep(&file.0, None, 50123);
-        assert_eq!(read().as_deref(), Some("50123"));
-        keep(&file.0, Some(50123), 8090);
-        assert_eq!(
-            read().as_deref(),
-            Some("50123"),
-            "a port busy for one run is not forgotten for the preferred one"
-        );
-        keep(&file.0, Some(50123), 50999);
-        assert_eq!(read().as_deref(), Some("50999"));
+    fn a_port_is_written_after_the_older_ones_and_only_when_it_is_news() {
+        let file = Scratch::new("written-ports");
+        for (bound, known) in [
+            (8090, vec![8090]),
+            (50123, vec![8090, 50123]),
+            (8090, vec![8090, 50123]),
+            (50124, vec![8090, 50123, 50124]),
+            (50125, vec![8090, 50123, 50124, 50125]),
+            (50126, vec![8090, 50123, 50124, 50126]),
+        ] {
+            keep(&file.0, &known_ports(&file.0), bound);
+            assert_eq!(known_ports(&file.0), known, "after {bound}");
+        }
 
         std::fs::remove_file(&file.0).expect("removed");
-        keep(&file.0, Some(50999), 50999);
-        assert_eq!(read(), None, "what is already held is not written again");
+        keep(&file.0, &[8090], 8090);
+        assert!(
+            !file.0.exists(),
+            "what is already known is not written again"
+        );
+    }
+
+    #[test]
+    fn a_port_busy_for_one_run_is_taken_again_at_the_next() {
+        let file = Scratch::new("busy-once");
+        let run = |busy: &[u16]| {
+            let known = known_ports(&file.0);
+            let bound = bind_first(&ports(&known), |port| match port {
+                0 => Ok(50123),
+                port if busy.contains(&port) => Err("busy"),
+                port => Ok(port),
+            })
+            .expect("a port");
+            keep(&file.0, &known, bound);
+            bound
+        };
+
+        assert_eq!(run(&[]), 8090);
+        assert_eq!(run(&[8090]), 50123);
+        assert_eq!(run(&[8090]), 50123, "the same second choice every time");
+        assert_eq!(
+            run(&[]),
+            8090,
+            "the phones paired first find the Host again"
+        );
     }
 
     #[test]
     fn a_port_that_cannot_be_written_does_not_stop_the_host() {
-        keep(&Scratch::new("no-directory").0.join("port"), None, 50123);
+        keep(&Scratch::new("no-directory").0.join("ports"), &[], 50123);
     }
 
     #[test]
@@ -308,13 +351,13 @@ mod tests {
         let _taken = TcpListener::bind((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
         let file = Scratch::new("restart-port");
         let start = || {
-            let held = kept_port(&file.0);
-            let listener = bind_first(&ports(held), |port| {
+            let known = known_ports(&file.0);
+            let listener = bind_first(&ports(&known), |port| {
                 TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             })
             .expect("a loopback port");
             let bound = listener.local_addr().expect("an address").port();
-            keep(&file.0, held, bound);
+            keep(&file.0, &known, bound);
             bound
         };
 
