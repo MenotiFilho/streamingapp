@@ -110,6 +110,8 @@ export type Snapshot = {
    * until the first time. What was drawn of the Library is then asked again.
    */
   libraryRevision?: number;
+  /** Moves when the Stremio account is signed in or out of. */
+  accountRevision?: number;
   /**
    * Continue watching: one entry per Title the Host has Watch progress in, the
    * Title's card — the Video it played last, or that Video's Up next once it is
@@ -243,6 +245,20 @@ export type LibraryEntry = {
 export type Library = {
   entries: LibraryEntry[];
   failure: ActionError | null;
+};
+
+/**
+ * The answer to `Action::StremioAccount` (ADR-0059 §4). Never in a Snapshot,
+ * and kept no longer than the screen that asked.
+ */
+export type StremioAccount = {
+  /** The name of the profile signed in; Stremio's account has no other. */
+  name: string | null;
+  /** Only where there is no name. */
+  email: string | null;
+  /** An `https` address. */
+  avatar: string | null;
+  additionalProfile: boolean;
 };
 
 /**
@@ -872,6 +888,7 @@ export type Response = {
     // core sees the Device and no credential.
     | { paired: { device: DeviceSummary } }
     | { library: Library }
+    | { stremio_account: StremioAccount }
     // The code to sign in to Stremio with (ADR-0059). A secret while it lives:
     // it is drawn and never kept.
     | { stremio_code: StremioCode }
@@ -1001,6 +1018,7 @@ export type Action =
   // The owner's Stremio account Library, read for the room (#165, ADR-0029).
   // A question: it publishes no Snapshot and puts no library item in one.
   | { type: "library" }
+  | { type: "stremio_account" }
   | {
       type: "play_stream";
       video: { type: string; id: string };

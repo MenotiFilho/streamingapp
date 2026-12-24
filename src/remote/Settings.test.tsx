@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
@@ -264,6 +264,33 @@ describe("Credentials leaf (P14)", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: STREMIO_SIGN_OUT }));
     await waitFor(() => expect(host.asked("sign_out_stremio")).toHaveLength(1));
+  });
+});
+
+describe("The account on the Credentials leaf (#555)", () => {
+  test("is asked once, shown, and asked again when the account changes", async () => {
+    let name = "Ada Lovelace";
+    const { host } = mount({
+      snapshot: { ...WITH_ACCOUNT, accountRevision: 1 },
+      respond: (action) => ({
+        snapshots: [],
+        answer:
+          action.type === "stremio_account"
+            ? { stremio_account: { name, email: null, avatar: null, additionalProfile: false } }
+            : null,
+      }),
+    });
+    await openSettings();
+    const leaf = await openCategory(CREDENTIALS);
+    expect(await within(leaf).findByText("Ada Lovelace")).toBeInTheDocument();
+    expect(host.asked("stremio_account")).toHaveLength(1);
+
+    name = "Grace Hopper";
+    act(() => host.publish({ ...WITH_ACCOUNT, revision: 4, accountRevision: 2 }));
+
+    expect(await within(leaf).findByText("Grace Hopper")).toBeInTheDocument();
+    expect(within(leaf).queryByText("Ada Lovelace")).toBeNull();
+    expect(host.asked("stremio_account")).toHaveLength(2);
   });
 });
 

@@ -600,6 +600,8 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
         published,
         serde_json::json!({
             "revision": 1,
+            // A count of sign-ins and outs, seeded from the clock (#555).
+            "accountRevision": snapshot.account_revision,
             "playback": {
                 "state": "idle",
                 "picture": "in_window",

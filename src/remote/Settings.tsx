@@ -91,6 +91,9 @@ import {
   signInRequest,
   signOutLevel,
 } from "./settingsScreen";
+import { useStremioAccount } from "../core/react/useStremioAccount";
+import { accountView } from "../core/stremioAccount";
+import { AccountIdentity } from "../kit/AccountIdentity";
 import { StremioSignIn } from "./StremioSignIn";
 
 export type SettingsProps = {
@@ -231,6 +234,11 @@ function CredentialsLeaf({
   const [password, setPassword] = useState("");
   const [stremioError, setStremioError] = useState<ActionError | null>(null);
   const [stremioBusy, setStremioBusy] = useState(false);
+  const account = useStremioAccount({
+    ask: session.ask,
+    held: state.snapshot?.protection.stremioHeld ?? false,
+    revision: state.snapshot?.accountRevision ?? 0,
+  });
 
   const saveTmdb = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -319,6 +327,7 @@ function CredentialsLeaf({
       <GroupLabel>Stremio account</GroupLabel>
       {snapshot.protection.stremioHeld ? (
         <div className="mq-remote-addon-card">
+          <AccountIdentity view={accountView(account)} />
           <p className="mq-remote-large-subtitle">
             Signed in on this Host. Signing out removes the stored token and leaves watch
             progress untouched.

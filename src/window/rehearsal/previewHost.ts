@@ -69,6 +69,7 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import { previewAccount } from "./previewAccount";
 import { previewCode } from "./previewCode";
 import { previewDataFile } from "./previewDataFile";
 import {
@@ -608,6 +609,15 @@ const EXPIRED_DETAIL = "Stremio refused the request: Session does not exist";
 let sessionExpired =
   rehearsalQuery("library") === "expired" || rehearsalQuery("session") === "expired";
 
+/** `?account=`: who is signed in, and how the read of it goes. */
+async function answerAccount(): Promise<Response> {
+  const { answer, afterMs } = previewAccount(rehearsalQuery("account"), sessionExpired);
+  await new Promise((done) => setTimeout(done, afterMs));
+  return "error" in answer
+    ? refuse(answer.error)
+    : { snapshots: [], answer: { stremio_account: answer.account } };
+}
+
 /** The approval of the code on the screen, on its way. */
 let approval: ReturnType<typeof setTimeout> | undefined;
 
@@ -621,6 +631,7 @@ function signedIn(): Response {
   sessionExpired = false;
   return change((state) => ({
     protection: { ...state.protection, stremioHeld: true },
+    accountRevision: (state.accountRevision ?? 0) + 1,
   }));
 }
 
@@ -1252,6 +1263,8 @@ async function dispatch(action: Action): Promise<Response> {
     case "save_to_library":
     case "remove_from_library":
       return answerLibraryWrite(action);
+    case "stremio_account":
+      return answerAccount();
     case "browse_catalog":
       return answerCatalog(action);
     case "open_title":

@@ -1078,6 +1078,33 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     );
   });
 
+  test("the account is asked when Credentials opens and when it changes, and Sign out stays", async () => {
+    const signedIn: Snapshot = {
+      ...BASE_SNAPSHOT,
+      protection: { ...BASE_SNAPSHOT.protection, stremioHeld: true },
+      accountRevision: 1,
+    };
+    const { value, ask, pushed } = harness(signedIn);
+    ask.mockResolvedValue(refusal({ kind: "sync", detail: "Stremio could not be reached" }));
+    const asked = () => actions(ask).filter((action) => action.type === "stremio_account");
+
+    const view = render(withShell(value, <MarqueeSettings />));
+    expect(asked()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Credentials" }));
+    await act(async () => {});
+    view.rerender(withShell({ ...value, snapshot: { ...signedIn, revision: 9 } }, <MarqueeSettings />));
+    expect(asked()).toHaveLength(1);
+
+    view.rerender(
+      withShell({ ...value, snapshot: { ...signedIn, accountRevision: 2 } }, <MarqueeSettings />),
+    );
+    await act(async () => {});
+    expect(asked()).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(pushed).toHaveLength(1);
+  });
+
   test("Remote devices says how to open the firewall only where there is one", () => {
     const command = "sudo ufw allow 8090/tcp";
     const { value } = harness();

@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 
+use crate::account::StremioAccount;
 use crate::addon::AddonId;
 use crate::addon_sync::Preview;
 use crate::catalog::CatalogRow;
@@ -188,6 +189,8 @@ pub enum Answer {
     /// ADR-0029): its rows in `_mtime` order, and the failure that says an empty
     /// answer is not an empty Library.
     Library(Library),
+    /// Who the account is, for Settings (#555).
+    StremioAccount(StremioAccount),
     /// The code to sign in to Stremio with, its link and how long the Host will
     /// wait (ADR-0059). Only the client that asked gets it.
     StremioCode(StremioCode),

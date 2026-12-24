@@ -60,12 +60,29 @@ pub trait StremioApi: Send + Sync + 'static {
     fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError>;
 }
 
-/// What the Host needs of `getUser`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the Host needs of `getUser`. Only the first two decide anything; the
+/// rest is what Settings shows, as it came and each of them optional.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AccountUser {
     /// The user's `_id`: never the e-mail or an address.
     pub id: String,
     pub can_manage_addons: bool,
+    pub email: Option<String>,
+    pub avatar: Option<String>,
+    /// `premiumPrefs.userProfiles[<_id>].name`.
+    pub profile_name: Option<String>,
+    /// The key is for a profile under another account (`parent_id`).
+    pub additional_profile: bool,
+}
+
+impl fmt::Debug for AccountUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountUser")
+            .field("id", &self.id)
+            .field("can_manage_addons", &self.can_manage_addons)
+            .field("additional_profile", &self.additional_profile)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A code Stremio issued, and the page where it is approved.
@@ -133,7 +150,24 @@ pub struct FixtureStremio {
     no_addons: Mutex<bool>,
     user: Mutex<Option<String>>,
     read_only: Mutex<bool>,
+    described: Mutex<Described>,
+    user_refusal: Mutex<Option<String>>,
     refusing_writes: Mutex<bool>,
+}
+
+/// What [`FixtureStremio`]'s `getUser` says of the person.
+#[derive(Default)]
+struct Described {
+    email: Option<String>,
+    avatar: Option<String>,
+    profile_name: Option<String>,
+    additional_profile: bool,
+}
+
+impl fmt::Debug for Described {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Described([REDACTED])")
+    }
 }
 
 /// How [`FixtureStremio`] answers sign-in by code.
@@ -260,6 +294,32 @@ impl FixtureStremio {
     /// Answer `getUser` with this id; `user-1` by default.
     pub fn as_user(&self, id: &str) -> &Self {
         *self.user.lock().expect("the fixture is not poisoned") = Some(id.to_owned());
+        self
+    }
+
+    /// Answer `getUser` with these words about the person; none by default.
+    pub fn describing_user(
+        &self,
+        email: Option<&str>,
+        avatar: Option<&str>,
+        profile_name: Option<&str>,
+        additional_profile: bool,
+    ) -> &Self {
+        *self.described.lock().expect("the fixture is not poisoned") = Described {
+            email: email.map(str::to_owned),
+            avatar: avatar.map(str::to_owned),
+            profile_name: profile_name.map(str::to_owned),
+            additional_profile,
+        };
+        self
+    }
+
+    /// Refuse `getUser` in these words.
+    pub fn refusing_user(&self, detail: &str) -> &Self {
+        *self
+            .user_refusal
+            .lock()
+            .expect("the fixture is not poisoned") = Some(detail.to_owned());
         self
     }
 
@@ -420,6 +480,15 @@ impl StremioApi for FixtureStremio {
     fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError> {
         self.record("user");
         self.check(auth_key)?;
+        let refusal = self
+            .user_refusal
+            .lock()
+            .expect("the fixture is not poisoned")
+            .clone();
+        if let Some(detail) = refusal {
+            return Err(SyncError::Refused { detail });
+        }
+        let described = self.described.lock().expect("the fixture is not poisoned");
         let id = self
             .user
             .lock()
@@ -428,6 +497,10 @@ impl StremioApi for FixtureStremio {
         Ok(AccountUser {
             id: id.unwrap_or_else(|| "user-1".to_owned()),
             can_manage_addons: !*self.read_only.lock().expect("the fixture is not poisoned"),
+            email: described.email.clone(),
+            avatar: described.avatar.clone(),
+            profile_name: described.profile_name.clone(),
+            additional_profile: described.additional_profile,
         })
     }
 

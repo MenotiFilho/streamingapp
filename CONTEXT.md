@@ -194,6 +194,12 @@ The Addons are kept in step too, by a permission of their own that is off until
 given, because their addresses leave the Host with it (ADR-0060).
 _Avoid_: backup, cloud storage
 
+**Account profile**:
+One person's place under a Stremio account, with a sign-in and Watch progress of
+its own. Settings shows the one the Host is signed in to (ADR-0059); the Host
+never switches it, so another profile is another sign-in.
+_Avoid_: user
+
 ### Playback
 
 **Player**:

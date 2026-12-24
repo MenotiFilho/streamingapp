@@ -1,6 +1,7 @@
 {
   "revision": 42,
   "libraryRevision": 2,
+  "accountRevision": 1700000000000,
   "playback": {
     "state": "playing",
     "picture": "in_window",

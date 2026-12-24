@@ -405,19 +405,6 @@ html[data-input="navigation"] .mq-btn-danger-text:focus,
   box-sizing: border-box;
 }
 
-.mq-account-copy {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--mq-u) * 4);
-  min-width: 0;
-}
-
-.mq-account-state {
-  font-size: var(--mq-text-control);
-  font-weight: var(--mq-weight-bold);
-  line-height: calc(var(--mq-u) * 27);
-}
-
 .mq-account-detail {
   color: var(--mq-text-muted);
   font-size: var(--mq-text-caption-sm);
@@ -555,4 +542,8 @@ html[data-input="navigation"] .mq-addon-sync-list li:focus,
 .mq-addon-sync-list li:focus-visible {
   background: var(--mq-row-focus);
   box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
+}
+
+.mq-account-card > .mq-c7-account {
+  flex: 1 1 0;
 }

@@ -56,6 +56,7 @@ export const REMOTE_ACTIONS = [
   "find_streams",
   "preview",
   "library",
+  "stremio_account",
   "play_stream",
   "switch_stream",
   "resume",
@@ -116,4 +117,5 @@ export const REMOTE_QUESTIONS: readonly Action["type"][] = [
   "find_streams",
   "preview",
   "library",
+  "stremio_account",
 ] satisfies (typeof REMOTE_ACTIONS)[number][];
