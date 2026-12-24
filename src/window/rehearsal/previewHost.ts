@@ -51,6 +51,7 @@ import {
   type PreviewStream,
 } from "./preview";
 import { inventedAnswer } from "./invented";
+import { previewAddonSync, previewSyncStart } from "./previewAddonSync";
 import {
   manifestFrom,
   PREVIEW_ADDRESS,
@@ -579,7 +580,7 @@ async function buildSnapshot(): Promise<Snapshot> {
   }
 
   const source = previewSourceManifest();
-  return {
+  const snapshot: Snapshot = {
     revision: 1,
     playback: idlePlayback(),
     preferences: {
@@ -637,6 +638,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     hostVersion: "0.1.0",
     firewallCommand: PREVIEW_FIREWALL_COMMAND,
   };
+  return { ...snapshot, ...previewSyncStart(rehearsalQuery("sync"), snapshot) };
 }
 
 /**
@@ -990,6 +992,14 @@ async function dispatch(action: Action): Promise<Response> {
   const playback = answerPlayback(action);
   if (playback !== null) {
     return playback;
+  }
+  const sync = previewAddonSync(action, {
+    query: rehearsalQuery("sync"),
+    snapshot: () => current!,
+    change,
+  });
+  if (sync !== null) {
+    return sync;
   }
   switch (action.type) {
     case "add_addon":

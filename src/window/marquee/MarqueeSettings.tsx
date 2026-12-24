@@ -46,6 +46,7 @@ import { TextField } from "../../kit/TextField";
 import { useShell, type NewShellLevel } from "../context";
 import { focusAndReveal } from "../reveal";
 import { useSignInLanding } from "../useSignInLanding";
+import { MarqueeAddonSyncOffer } from "./MarqueeAddonSync";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
 import { DataPane } from "./MarqueeDataFile";
 import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
@@ -417,6 +418,7 @@ function CredentialsPane({ showHeading = true }: { showHeading?: boolean }) {
       >
         <h3 className="mq-settings-section-title">Stremio account</h3>
         <MarqueeStremioAccount />
+        <MarqueeAddonSyncOffer />
       </div>
     </div>
   );

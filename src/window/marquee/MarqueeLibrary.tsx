@@ -86,7 +86,7 @@ function enterLibrary() {
   document.querySelector<HTMLElement>('[data-destination="library"][data-focusable]')?.click();
 }
 
-function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
+export function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
   const { ask } = useShell();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

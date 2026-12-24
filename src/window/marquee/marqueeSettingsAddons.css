@@ -497,3 +497,62 @@ html[data-input="navigation"] .mq-btn-danger-text:focus,
   font-weight: var(--mq-weight-medium);
   line-height: calc(var(--mq-u) * 22);
 }
+
+/* --------------------------------------------------------------------------
+ * Addon sync (#551, ADR-0060)
+ * -------------------------------------------------------------------------- */
+
+.mq-addon-sync {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 14);
+  width: 100%;
+  max-width: calc(var(--mq-u) * 880);
+  margin-top: calc(var(--mq-u) * 36);
+}
+
+.mq-addon-sync-lines,
+.mq-addon-sync-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 8);
+}
+
+.mq-addon-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mq-u) * 16);
+}
+
+.mq-addon-sync-actions:empty {
+  display: none;
+}
+
+.mq-addon-sync-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mq-u) * 4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mq-addon-sync-list li {
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--mq-u) * 10) calc(var(--mq-u) * 18);
+  border-radius: var(--mq-radius-18);
+  outline: none;
+  font-size: var(--mq-text-caption);
+  line-height: calc(var(--mq-u) * 22);
+}
+
+.mq-addon-sync-list li span {
+  color: var(--mq-text-faint);
+}
+
+html[data-input="navigation"] .mq-addon-sync-list li:focus,
+.mq-addon-sync-list li:focus-visible {
+  background: var(--mq-row-focus);
+  box-shadow: inset 0 0 0 var(--mq-focus-outline-row) var(--mq-white);
+}

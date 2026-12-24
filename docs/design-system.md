@@ -558,6 +558,18 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   there is none or it does not load; the phone's row does the same. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
   details, move up, move down and remove. In its moving state it is lavender with
   a drag handle and the hint *Up and down to move · OK to place*.
+- **Addon sync** (#551, ADR-0060), on the Addons screen between the install form
+  and the list, in both clients: a switch row, off, and under it what turning it
+  on sends. The press asks for a second one, on *Send addresses and turn on*,
+  with focus on **Cancel**. A first sync with Addons on both sides shows three
+  lists by name (in, out, removed) under *Join both* (focused), *Use the
+  account's (removes N)* in red, *Not now* and *Turn off*; Back is *Not now*.
+  Once on: what it is doing, *Sync now*, and *Worth knowing*, one sentence per
+  Addon with something to say, in plain text and never a warning dress. Names
+  only, never an address. Signed out it is the Sign-in choice alone. Long lists
+  are focusable row by row, so a D-pad reads them to the end. A disabled row
+  says it stays in the account. A Host with no Addons is also offered it under
+  the Stremio account in Settings.
 - **Ranked row**: the position in a lavender disc, the language, and up, down and
   remove.
 - **Panels**: the side panel (936×1032, radius 28) for Streams; the floating panel

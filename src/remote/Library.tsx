@@ -232,7 +232,7 @@ function LibraryRoom({
   );
 }
 
-function StremioSignInForm({
+export function StremioSignInForm({
   session,
   onSignedIn,
 }: {

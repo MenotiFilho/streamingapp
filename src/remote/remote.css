@@ -1650,3 +1650,37 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* Addon sync (#551, ADR-0060). */
+
+.mq-remote-sync,
+.mq-remote-sync-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+}
+
+.mq-remote-sync-lines p {
+  margin: 0;
+}
+
+.mq-remote-sync-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mq-remote-sync-list li {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mq-remote-sync-list li span {
+  font-size: 13px;
+  color: var(--mq-text-faint);
+}
