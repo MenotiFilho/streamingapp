@@ -46,6 +46,14 @@ struct Picture {
     /// mpv made its first commit, the one that says it is ready to be told a
     /// size. Telling it one earlier is a protocol error.
     ready: bool,
+    /// mpv put a buffer on its surface, which its next commit shows.
+    attached: bool,
+    /// mpv showed its first frame. No layer is made before it: a compositor says
+    /// which screen a layer is on as soon as there is one, and mpv 0.42, told
+    /// that before it has set itself up, never works out its scale. It divides
+    /// by zero, asks for a 0x0 picture, and the connection is closed on it. A
+    /// real window is on no screen until it has shown something.
+    drawn: bool,
     embedded: bool,
     size: Option<(i32, i32)>,
 }
@@ -108,14 +116,22 @@ impl Arrangement {
         self.arrange()
     }
 
-    pub fn picture_committed(&mut self) -> Vec<Step> {
-        match self.picture.as_mut() {
-            Some(picture) if !picture.ready => {
-                picture.ready = true;
-                self.arrange()
-            }
-            _ => Vec::new(),
+    pub fn picture_attached(&mut self) {
+        if let Some(picture) = self.picture.as_mut() {
+            picture.attached = true;
         }
+    }
+
+    pub fn picture_committed(&mut self) -> Vec<Step> {
+        let Some(picture) = self.picture.as_mut() else {
+            return Vec::new();
+        };
+        if picture.ready && (picture.drawn || !picture.attached) {
+            return Vec::new();
+        }
+        picture.ready = true;
+        picture.drawn = picture.attached;
+        self.arrange()
     }
 
     /// mpv asked to be maximized, fullscreen or neither. A compositor answers
@@ -153,7 +169,7 @@ impl Arrangement {
             }
         });
 
-        let (true, Some(rect)) = (self.host, self.rect) else {
+        let (true, true, Some(rect)) = (picture.drawn, self.host, self.rect) else {
             return configure.into_iter().collect();
         };
         let mut steps = Vec::new();
@@ -196,7 +212,14 @@ mod tests {
         arrangement.laid_out(RECT);
         arrangement.picture_appeared();
         arrangement.picture_committed();
+        draw(&mut arrangement);
         arrangement
+    }
+
+    /// mpv puts a frame up.
+    fn draw(arrangement: &mut Arrangement) -> Vec<Step> {
+        arrangement.picture_attached();
+        arrangement.picture_committed()
     }
 
     #[test]
@@ -204,11 +227,44 @@ mod tests {
         let mut arrangement = Arrangement::default();
 
         assert_eq!(arrangement.picture_appeared(), []);
+        arrangement.picture_committed();
+        assert_eq!(draw(&mut arrangement), []);
         assert_eq!(arrangement.host_appeared(), []);
         assert_eq!(
             arrangement.laid_out(RECT),
+            [Step::Embed, PLACE, CONFIGURE, Step::CommitHost]
+        );
+    }
+
+    #[test]
+    fn a_window_laid_out_before_mpv_draws_waits_for_the_frame_to_make_the_layer() {
+        let mut arrangement = Arrangement::default();
+        arrangement.host_appeared();
+        arrangement.laid_out(RECT);
+
+        assert_eq!(arrangement.picture_appeared(), []);
+        assert_eq!(
+            arrangement.picture_committed(),
+            [CONFIGURE],
+            "the size at once, and no layer: mpv divides by a scale it does not have yet \
+             when it hears of a screen before it has drawn"
+        );
+        assert_eq!(
+            draw(&mut arrangement),
             [Step::Embed, PLACE, Step::CommitHost]
         );
+        assert_eq!(draw(&mut arrangement), [], "and only the first");
+    }
+
+    #[test]
+    fn a_window_laid_out_while_mpv_prepares_its_first_frame_waits_for_it_too() {
+        let mut arrangement = Arrangement::default();
+        arrangement.host_appeared();
+        arrangement.picture_appeared();
+        arrangement.picture_committed();
+
+        assert_eq!(arrangement.laid_out(RECT), [CONFIGURE]);
+        assert!(draw(&mut arrangement).contains(&Step::Embed));
     }
 
     #[test]
@@ -225,6 +281,7 @@ mod tests {
             "the Host's main thread may be waiting for mpv, and it is what shows the window"
         );
 
+        draw(&mut arrangement);
         arrangement.host_appeared();
         assert_eq!(
             arrangement.laid_out(RECT),
@@ -327,8 +384,9 @@ mod tests {
         let mut arrangement = settled();
 
         assert_eq!(arrangement.picture_gone(), [Step::Release]);
-        assert!(arrangement.picture_appeared().contains(&Step::Embed));
+        arrangement.picture_appeared();
         assert!(arrangement.picture_committed().contains(&CONFIGURE));
+        assert!(draw(&mut arrangement).contains(&Step::Embed));
     }
 
     #[test]
