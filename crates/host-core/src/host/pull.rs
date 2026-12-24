@@ -60,11 +60,14 @@ impl Host {
     /// remembered as asked.
     pub(crate) fn take_pull(&mut self) -> Option<SyncJob> {
         let queue = self.background.clone();
-        let mut queue = queue.lock().expect("the background queue is not poisoned");
-        if !queue.owes_a_pull() {
+        let locked = || queue.lock().expect("the background queue is not poisoned");
+        if !locked().owes_a_pull() {
             return None;
         }
+        // Read with the queue free: the secret store can be slow, and the
+        // window's own thread takes this lock in `came_back`.
         let held = self.account().is_some();
+        let mut queue = locked();
         let now = self.clock.now_millis();
         let epoch = self.account_epoch;
 
