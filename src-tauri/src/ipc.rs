@@ -13,8 +13,8 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, ActionError, Answer, DeviceId, DeviceSummary, DeviceToken, Host, HostDoor, Response,
-    RevisionSink, Serving, Snapshot,
+    Action, ActionError, Answer, DataFileError, DeviceId, DeviceSummary, DeviceToken, Exported,
+    Host, HostDoor, Response, RevisionSink, Serving, Snapshot,
 };
 use host_wire::{Broadcast, Surface};
 use serde_json::Value;
@@ -39,6 +39,20 @@ pub struct HostHandle(HostDoor);
 impl HostHandle {
     pub fn new(host: Host) -> Self {
         Self(HostDoor::new(host))
+    }
+
+    /// Write the Data file (ADR-0055).
+    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
+        self.0.export_data(with_credentials)
+    }
+
+    /// Take a Data file, answering the Snapshot every client is owed.
+    pub fn import_data(
+        &self,
+        file: &[u8],
+        keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
+    ) -> Result<Snapshot, DataFileError> {
+        self.0.import_data(file, keep_previous)
     }
 
     /// Take an Action, saying where a revised Answer goes when the Action was a

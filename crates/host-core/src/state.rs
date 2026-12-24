@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::addon::{Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
@@ -11,7 +13,7 @@ use crate::preferences::{
 };
 use crate::progress::{TitleStub, WatchProgress};
 use crate::request::VideoRef;
-use crate::secret::SecretBackend;
+use crate::secret::{CredentialKind, SecretBackend};
 use crate::torrent::TorrentStatus;
 use crate::tracks::SubtitleHandPick;
 
@@ -605,6 +607,41 @@ impl State {
     /// Apply a committed Watch progress migration plan (#418).
     pub(crate) fn apply_watch_migration(&mut self, plan: &crate::watch_migrate::MigrationPlan) {
         crate::watch_migrate::apply_migration(&mut self.watch, plan);
+    }
+
+    /// Take an imported Data file's state (ADR-0055): the preferences and
+    /// Addons replaced, the winning Watch progress merged in. A Stream left
+    /// ended or failed is let go, so that nothing writes its position over
+    /// what was imported.
+    pub(crate) fn import(
+        &mut self,
+        preferences: Preferences,
+        addons: Vec<Addon>,
+        winners: &[WatchProgress],
+    ) {
+        self.preferences = preferences;
+        self.addons = addons;
+        let replaced: HashSet<(&str, &str)> = winners
+            .iter()
+            .map(|entry| (entry.video.r#type.as_str(), entry.video.id.as_str()))
+            .collect();
+        self.watch.retain(|held| {
+            !replaced.contains(&(held.video.r#type.as_str(), held.video.id.as_str()))
+        });
+        self.watch.extend_from_slice(winners);
+        self.watch
+            .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+        self.clear_dead_featured();
+        self.hand_pick.stopped();
+        self.playback.stop();
+    }
+
+    /// Note that a credential of this kind is now held.
+    pub(crate) fn hold(&mut self, kind: CredentialKind) {
+        match kind {
+            CredentialKind::TmdbKey => self.protection.tmdb_held = true,
+            CredentialKind::StremioAuthKey => self.protection.stremio_held = true,
+        }
     }
 
     /// Put one entry where it belongs: one per Video, and the one just written
