@@ -479,6 +479,20 @@ cast, and *More like this*. What a Title does not carry takes no room. The backd
   the bottom sheet. After Remove or Mark, focus goes to the next card, else the
   previous one, else the row above.
 
+- **Library control** (#553, ADR-0061): on the Title page it is a secondary
+  Button after the actions (a full-width button on the Remote), *Save to Library*
+  with an outline bookmark or *Remove from Library* with a filled one, and it
+  tells a screen reader *In your Library* or *Not in your Library*. Not knowing,
+  it offers Save. While the Host writes it shows a ring, *Saving…* or
+  *Removing…*, is busy and takes no press, and keeps the focus. It keeps the room
+  of its longest words, so nothing beside it moves. A refusal returns it to what
+  it was, with the reason in a line beside it (under it on the Remote). After an
+  expired session, or with no account, a press offers the sign-in over the page,
+  which leaves by itself once signed in. A card's menu has the same choice: the
+  menu stays up through the wait and a refusal, and closes once it is done.
+  Library cards have the menu too (*Remove from Library*, *Details*); once the
+  last card leaves the grid, focus goes to the chosen filter.
+
 ### Controls
 
 - **Button**: primary (lavender), secondary (glass), ghost and danger (red), in L

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   answeredAccount,
@@ -6,10 +6,8 @@ import {
   libraryExpired,
   libraryFailure,
   libraryPreview,
-  stremioSignIn,
 } from "../../core/accountLibrary";
-import { answeredLibrary } from "../../core/answers";
-import { explain, type ActionError } from "../../core/errors";
+import { explain } from "../../core/errors";
 import {
   LIBRARY_FILTERS,
   LIBRARY_SIGNED_OUT_BODY,
@@ -20,20 +18,21 @@ import {
   libraryEntryWatched,
   type LibraryFilter,
 } from "../../core/marqueeLibrary";
-import type { Library } from "../../core/wire";
+import { useLibrary } from "../../core/react/useLibrary";
 import { AddonNotice } from "../../kit/AddonNotice";
-import { Button } from "../../kit/Button";
 import { Chip } from "../../kit/Chip";
 import { EmptyState } from "../../kit/EmptyState";
 import { Poster } from "../../kit/Poster";
 import { ScreenTitle } from "../../kit/ScreenTitle";
 import { Spinner } from "../../kit/Spinner";
-import { TextField } from "../../kit/TextField";
-import { useShell } from "../context";
+import { ScreenCovered, useShell } from "../context";
+import { focusAndReveal } from "../reveal";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
 import { useSignInLanding } from "../useSignInLanding";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
+import { useLibraryCardMenu } from "./MarqueeCardMenu";
 import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
+import { MarqueeStremioSignIn } from "./MarqueeStremioSignIn";
 import "./browse.css";
 
 /**
@@ -86,120 +85,60 @@ function enterLibrary() {
   document.querySelector<HTMLElement>('[data-destination="library"][data-focusable]')?.click();
 }
 
-function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
-  const { ask } = useShell();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<ActionError | null>(null);
-  const [working, setWorking] = useState(false);
-
-  const signIn = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (working) {
+/**
+ * Where focus goes when the last card leaves the grid: the chosen filter, never
+ * the rail, which opens over the page when it is focused.
+ */
+function useEmptiedLanding(cards: number) {
+  const covered = useContext(ScreenCovered);
+  const had = useRef(false);
+  const owed = useRef(false);
+  useLayoutEffect(() => {
+    if (had.current && cards === 0) {
+      owed.current = true;
+    }
+    had.current = cards > 0;
+    if (!owed.current || covered) {
       return;
     }
-    setError(null);
-    setWorking(true);
-    const outcome = await ask(stremioSignIn(email, password));
-    setWorking(false);
-    if (outcome.error) {
-      setError(outcome.error);
-      return;
+    owed.current = false;
+    const room = document.querySelector('[data-testid="screen-library"]');
+    if (!room?.contains(document.activeElement)) {
+      focusAndReveal(
+        room?.querySelector<HTMLElement>('[data-region="library-filters"] [aria-pressed="true"]'),
+      );
     }
-    setEmail("");
-    setPassword("");
-    onSignedIn?.();
-  };
-
-  return (
-    <form
-      className="mq-library-signin-form"
-      data-region="library-stremio-form"
-      data-kind="branch"
-      data-label="Stremio account"
-      onSubmit={signIn}
-      noValidate
-    >
-      <TextField
-        id="mq-stremio-email"
-        label="Stremio email"
-        // Not `type="email"`: it hides the caret from the on-screen keyboard.
-        inputMode="email"
-        autoCapitalize="none"
-        placeholder="you@example.com"
-        value={email}
-        onChange={setEmail}
-      />
-      <TextField
-        id="mq-stremio-password"
-        label="Stremio password"
-        masked
-        placeholder="the password Stremio knows"
-        value={password}
-        onChange={setPassword}
-      />
-      <Button
-        type="submit"
-        kind="primary"
-        size="md"
-        className="mq-library-signin-submit"
-        disabled={working}
-      >
-        Sign in
-      </Button>
-      {error ? (
-        <p role="alert" className="mq-browse-alert" data-testid="stremio-sign-in-error">
-          {explain(error)}
-        </p>
-      ) : null}
-    </form>
-  );
+  });
 }
 
 function LibraryRoom() {
-  const { snapshot, ask } = useShell();
+  const { snapshot, session } = useShell();
   const { openTitle } = useTitleOpener();
+  const cardMenu = useLibraryCardMenu();
   const look = useLookHints();
-  const [library, setLibrary] = useState<Library | null>(null);
-  const [error, setError] = useState<ActionError | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { store, state } = useLibrary(session, snapshot);
   const [filter, setFilter] = useState<LibraryFilter>("all");
+  const library = state.answer;
+  const error = state.refused;
+  const loading = state.reading;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const outcome = await ask({ type: "library" });
-    setLoading(false);
-    if (outcome.error) {
-      setError(outcome.error);
-      setLibrary(null);
-      return;
-    }
-    setLibrary(answeredLibrary(outcome.response));
-  }, [ask]);
-
+  // Each visit asks again: the account is written by other clients too.
   useEffect(() => {
-    void load();
-  }, [load]);
+    void store.read();
+  }, [store]);
 
   // An approval of a Sign-in code shows only in the account answering again.
   // Read aside, so a refusal leaves the code on the screen.
-  const readAgain = useCallback(async () => {
-    const answer = answeredAccount(await ask({ type: "library" }));
-    if (!answer) {
-      return false;
-    }
-    setLibrary(answer);
-    setError(null);
-    return true;
-  }, [ask]);
+  const readAgain = async () => answeredAccount(await store.read(true)) !== null;
+  const load = () => void store.read();
 
   const watchProgress = snapshot?.watchProgress ?? [];
   const addons = snapshot?.addons ?? [];
-  const filteredEntries = useMemo(
-    () => filterLibraryEntries(library?.entries ?? [], filter),
-    [library?.entries, filter],
-  );
+  const rows = store.entries();
+  const filteredEntries = useMemo(() => filterLibraryEntries(rows, filter), [state, filter]);
+  const drawn = useRef(false);
+  drawn.current ||= rows.length > 0;
+  useEmptiedLanding(filteredEntries.length);
 
   const failure = libraryFailure(library, error);
   const expired = libraryExpired(failure);
@@ -216,7 +155,7 @@ function LibraryRoom() {
               The Stremio session has expired. Sign in again to read your Library.
             </p>
             <MarqueeSignInChoice checkSignedIn={readAgain} onGone={onGone}>
-              <MarqueeStremioSignIn onSignedIn={() => void load()} />
+              <MarqueeStremioSignIn onSignedIn={load} />
             </MarqueeSignInChoice>
           </>
         ) : (
@@ -224,7 +163,7 @@ function LibraryRoom() {
             <AddonNotice
               addon="Stremio"
               reason={explain(failure)}
-              onRetry={() => void load()}
+              onRetry={load}
             />
           </div>
         )}
@@ -232,7 +171,7 @@ function LibraryRoom() {
     );
   }
 
-  if (loading && !library) {
+  if (!library && loading) {
     return (
       <div className="mq-browse-loading" data-testid="library-loading">
         <Spinner label="Reading the account Library…" />
@@ -248,7 +187,8 @@ function LibraryRoom() {
     );
   }
 
-  if (library.entries.length === 0) {
+  // Emptied while here, the filters stay: focus has somewhere to be.
+  if (rows.length === 0 && !drawn.current) {
     const empty = libraryEmptyCopy("all");
     return (
       <div className="mq-browse-empty-stage" data-testid="library-empty">
@@ -295,6 +235,7 @@ function LibraryRoom() {
       ) : (
         <div className="mq-browse-grid-port">
           <ul
+            data-card-list
             className="mq-poster-grid"
             data-testid="library-grid"
             data-region="library-grid"
@@ -309,6 +250,7 @@ function LibraryRoom() {
               return (
                 <li key={entry.id} className="mq-poster-grid-item">
                   <Poster
+                    {...cardMenu(entry, addon ? () => openTitle(addon.id, preview) : null)}
                     {...lookHintHandlers(look, {
                       addon: addon?.id ?? null,
                       type: preview.type,

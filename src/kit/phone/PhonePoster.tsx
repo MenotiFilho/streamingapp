@@ -1,3 +1,4 @@
+import { useLongPress } from "../../core/react/useLongPress";
 import { PhoneArt, PhoneProgress } from "./controls";
 
 export type PhonePosterProps = {
@@ -11,6 +12,10 @@ export type PhonePosterProps = {
   disabled?: boolean;
   testId?: string;
   onPress: () => void;
+  /** A long press, or the browser's context-menu gesture: the card's menu. */
+  onMenu?: (card: HTMLElement) => void;
+  /** Names the card in its list, for where focus goes once a neighbour leaves. */
+  cardKey?: string;
 };
 
 /** A 116×174 poster; a pressed card darkens under the finger (sheet `C8`). */
@@ -22,7 +27,10 @@ export function PhonePoster({
   disabled = false,
   testId,
   onPress,
+  onMenu,
+  cardKey,
 }: PhonePosterProps) {
+  const longPress = useLongPress(onMenu);
   return (
     <button
       type="button"
@@ -33,6 +41,8 @@ export function PhonePoster({
       aria-label={name}
       disabled={disabled}
       onClick={onPress}
+      data-card-key={cardKey}
+      {...longPress}
     >
       <span className="mq-ph-card-frame mq-art-frame">
         <PhoneArt

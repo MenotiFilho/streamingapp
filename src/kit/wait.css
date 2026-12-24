@@ -1,0 +1,63 @@
+/* The wait inside a control, in the control's own colour (#553). */
+.mq-wait {
+  box-sizing: border-box;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 0.14em solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mq-wait-turn 1s linear infinite;
+}
+
+@keyframes mq-wait-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mq-wait {
+    animation: none;
+  }
+}
+
+/* Every label in one cell: the longest keeps the room. */
+.mq-swap {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.mq-swap > span {
+  grid-area: 1 / 1;
+}
+
+.mq-swap > span:not([data-shown]) {
+  visibility: hidden;
+}
+
+/* Told to a screen reader only. */
+.mq-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The room of the mark it stands in for, so that nothing moves. */
+.mq-button[data-size="lg"] > .mq-wait {
+  width: calc(var(--mq-u) * 22);
+  height: calc(var(--mq-u) * 22);
+}
+
+.mq-ph-button > .mq-wait {
+  width: 18px;
+  height: 18px;
+}
+
+/* A menu's words take its spare room; the ring does not. */
+.mq-c7-menu-option > .mq-wait {
+  flex: none;
+}

@@ -140,6 +140,7 @@ describe("the Continue watching card's menu", () => {
     expect(within(menu()!).getAllByRole("menuitem").map((held) => held.textContent)).toEqual([
       "Remove from Continue watching",
       "Mark as watched",
+      "Save to Library",
       "Details",
     ]);
     expect(item("Remove from Continue watching")).toHaveFocus();

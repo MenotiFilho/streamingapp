@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { libraryPreview } from "../core/accountLibrary";
+import { continueSubject, librarySubject, type CardSubject } from "../core/cardMenu";
 import { explain, type ActionError } from "../core/errors";
 import type { Level, NewLevel } from "../core/navigation";
 import type { PreferenceSubLevelId } from "../core/marqueeSettings";
@@ -7,7 +9,14 @@ import type { Session, SessionState } from "../core/session";
 import { continueOpening, type RowGridSource } from "../core/rowGrid";
 import type { SettingsCategoryId } from "../core/settingsRegister";
 import { isMetaPreview } from "../core/title";
-import type { Action, ContinueEntry, MetaPreview, Title, Video } from "../core/wire";
+import type {
+  Action,
+  ContinueEntry,
+  LibraryEntry,
+  MetaPreview,
+  Title,
+  Video,
+} from "../core/wire";
 import { Confirm } from "../kit/Confirm";
 import { AddonDetails } from "./Addons";
 import { CardMenu } from "./CardMenu";
@@ -17,6 +26,7 @@ import { RowGridScreen } from "./RowGridScreen";
 import { PlayerSheets } from "./PlayerSheets";
 import { PreferenceSubLevel, SettingsLeaf } from "./Settings";
 import { StreamsScreen } from "./StreamsScreen";
+import { StremioSignInLevel } from "./StremioSignInLevel";
 import { TitleScreen } from "./TitleScreen";
 import { playerLevel, type RemotePlayer } from "./playerScreen";
 import type { RemoteSheet } from "./playerSheets";
@@ -49,8 +59,16 @@ export type RemotePayload =
   | { kind: "settings"; category: SettingsCategoryId }
   | { kind: "settings-pref"; subLevel: PreferenceSubLevelId }
   | { kind: "confirm"; confirm: RemoteConfirm }
-  /** A Continue watching card's menu, over the screen that holds the card. */
-  | { kind: "card-menu"; entry: ContinueEntry; card: HTMLElement }
+  /** A card's menu, over the screen that holds the card. */
+  | {
+      kind: "card-menu";
+      subject: CardSubject;
+      card: HTMLElement;
+      /** The Title level *Details* opens; null where no Addon opens it. */
+      details: NewLevel<RemotePayload> | null;
+    }
+  /** The sign-in, offered over the page that needs the account. */
+  | { kind: "stremio-sign-in" }
   | RemoteDiscoverMenu
   | RemotePlayer
   | RemoteSheet;
@@ -119,7 +137,33 @@ export function rowGridLevel(source: RowGridSource, name: string): NewLevel<Remo
 
 /** A Continue watching card's menu. */
 export function cardMenuLevel(entry: ContinueEntry, card: HTMLElement): NewLevel<RemotePayload> {
-  return { name: "Card menu", kind: "overlay", payload: { kind: "card-menu", entry, card } };
+  return menuLevel(continueSubject(entry), card, continueLevel(entry));
+}
+
+/** A Library card's menu. */
+export function libraryCardMenuLevel(
+  entry: LibraryEntry,
+  card: HTMLElement,
+  addon: string | null,
+): NewLevel<RemotePayload> {
+  const details = addon === null ? null : titleLevelOf(addon, libraryPreview(entry));
+  return menuLevel(librarySubject(entry), card, details);
+}
+
+function menuLevel(
+  subject: CardSubject,
+  card: HTMLElement,
+  details: NewLevel<RemotePayload> | null,
+): NewLevel<RemotePayload> {
+  return {
+    name: "Card menu",
+    kind: "overlay",
+    payload: { kind: "card-menu", subject, card, details },
+  };
+}
+
+export function stremioSignInLevel(): NewLevel<RemotePayload> {
+  return { name: "Sign in to Stremio", kind: "overlay", payload: { kind: "stremio-sign-in" } };
 }
 
 /** A Continue watching entry's Title, as its row and its grid both open it. */
@@ -212,16 +256,22 @@ export function RemoteLevel({
           pop={pop}
         />
       );
-    case "card-menu":
+    case "card-menu": {
+      const { details } = payload;
       return (
         <CardMenu
-          entry={payload.entry}
+          subject={payload.subject}
           card={payload.card}
           session={session}
+          state={state}
           pop={pop}
-          openDetails={() => push(continueLevel(payload.entry))}
+          openDetails={details === null ? null : () => push(details)}
+          signIn={() => push(stremioSignInLevel())}
         />
       );
+    }
+    case "stremio-sign-in":
+      return <StremioSignInLevel session={session} state={state} pop={pop} />;
     case "discover-menu":
       return (
         <DiscoverSheet

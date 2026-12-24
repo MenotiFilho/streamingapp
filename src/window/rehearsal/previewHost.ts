@@ -10,6 +10,9 @@
  * playing here. Continue watching is sample progress built from the same live
  * films.
  *
+ * It keeps a sample account Library that can be saved to and removed from (#553),
+ * signed in unless `?library=signedout`.
+ *
  * The utility screens (#147) also take the Actions the Host already has:
  * `add_addon` fetches a real manifest, and the register, preferences,
  * credentials and paired devices are kept in this window and published as
@@ -24,6 +27,7 @@ import {
   type AddonManifest,
   type CatalogRow,
   type FeaturedCatalog,
+  type LibraryEntry,
   type PlaybackSnapshot,
   type Response,
   type Snapshot,
@@ -335,25 +339,23 @@ async function answerStreams(
 }
 
 /**
- * The preview's account Library: live Cinemeta films as a sample collection.
+ * The preview's account Library: the first films of the sample catalogue.
  * The Vite window has no Stremio account, so the rows say they are a rehearsal;
  * the Tauri window asks the Host (#165, ADR-0029).
  */
 async function answerLibrary(): Promise<Response> {
   if (sessionExpired) {
-    const detail = "Stremio refused the request: Session does not exist";
-    return {
-      snapshots: [],
-      answer: { library: { entries: [], failure: { kind: "library", detail } } },
-    };
-  }
-  try {
-    const page = await fetchPage("movie", "top", 0);
     return {
       snapshots: [],
       answer: {
-        library: { entries: sampleLibrary(page.metas), failure: null },
+        library: { entries: [], failure: { kind: "library", detail: EXPIRED_DETAIL } },
       },
+    };
+  }
+  try {
+    return {
+      snapshots: [],
+      answer: { library: { entries: [...(await heldLibrary())], failure: null } },
     };
   } catch (caught: unknown) {
     return {
@@ -366,6 +368,60 @@ async function answerLibrary(): Promise<Response> {
       },
     };
   }
+}
+
+/** What the rehearsal's account holds; saving and removing change it. */
+let libraryRows: LibraryEntry[] | null = null;
+
+async function heldLibrary(): Promise<LibraryEntry[]> {
+  if (!libraryRows) {
+    const page = await fetchPage("movie", "top", 0);
+    // Two of the invented films, so that the third is there to be saved.
+    libraryRows = sampleLibrary(page.metas, rehearsalQuery("titles") === "invented" ? 2 : 8);
+  }
+  return libraryRows;
+}
+
+/** Long enough to see the wait. */
+const WRITE_MS = 1500;
+
+/** `?library=fail`, `expired` or `unsaveable` refuses the write. */
+async function answerLibraryWrite(
+  action: Extract<Action, { type: "save_to_library" | "remove_from_library" }>,
+): Promise<Response> {
+  const rows = await heldLibrary();
+  await new Promise((resolve) => setTimeout(resolve, WRITE_MS));
+  if (!current?.protection.stremioHeld) {
+    return refuse({ kind: "sync_unavailable" });
+  }
+  if (sessionExpired) {
+    return refuse({ kind: "library", detail: EXPIRED_DETAIL });
+  }
+  const mode = rehearsalQuery("library");
+  if (mode === "fail") {
+    return refuse({ kind: "library", detail: "Stremio could not be reached" });
+  }
+  const { type, id } = action.title;
+  if (mode === "unsaveable" && action.type === "save_to_library") {
+    return refuse({ kind: "unsaveable_title", title: { type, id } });
+  }
+  libraryRows = rows.filter((row) => row.id !== id || row.type !== type);
+  if (action.type === "save_to_library") {
+    const { name, poster } = action.title;
+    libraryRows.unshift({
+      id,
+      type,
+      name,
+      poster,
+      posterShape: null,
+      mtime: Date.now(),
+      videoId: null,
+      position: null,
+      duration: null,
+      continueWatching: false,
+    });
+  }
+  return change((state) => ({ libraryRevision: (state.libraryRevision ?? 0) + 1 }));
 }
 
 function videosOf(raw: { videos?: unknown }): Video[] {
@@ -545,8 +601,11 @@ function rehearsalQuery(name: string): string | null {
     : new URLSearchParams(window.location.search).get(name);
 }
 
-/** `?session=expired`: signed in, and the account no longer answers. */
-let sessionExpired = rehearsalQuery("session") === "expired";
+const EXPIRED_DETAIL = "Stremio refused the request: Session does not exist";
+
+/** `?library=expired` (or `?session=expired`): signed in, and the account no longer answers. */
+let sessionExpired =
+  rehearsalQuery("library") === "expired" || rehearsalQuery("session") === "expired";
 
 /** The approval of the code on the screen, on its way. */
 let approval: ReturnType<typeof setTimeout> | undefined;
@@ -624,7 +683,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       lastSynced: null,
       notices: [],
     },
-    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: sessionExpired },
+    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: rehearsalQuery("library") !== "signedout" },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
     // move on to.
@@ -1180,6 +1239,9 @@ async function dispatch(action: Action): Promise<Response> {
     }
     case "library":
       return answerLibrary();
+    case "save_to_library":
+    case "remove_from_library":
+      return answerLibraryWrite(action);
     case "browse_catalog":
       return answerCatalog(action);
     case "open_title":

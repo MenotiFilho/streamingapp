@@ -158,7 +158,12 @@ export type ActionError = {
  * are not part of the Host's vocabulary and carry the client's own words
  * (ADR-0020's failure rule, kept honest).
  */
-export const CLIENT_ERROR_KINDS = ["unreachable", "answer", "interrupted"] as const;
+export const CLIENT_ERROR_KINDS = [
+  "unreachable",
+  "answer",
+  "interrupted",
+  "library_write",
+] as const;
 
 /** Every kind an `ActionError` can be: the Host's refusals and the client's own failures. */
 const ACTION_ERROR_KINDS: readonly string[] = [...HOST_ERROR_KINDS, ...CLIENT_ERROR_KINDS];
@@ -320,6 +325,11 @@ export function explain(error: ActionError): string {
       return `The Host could not sign in to Stremio${error.detail ? `: ${error.detail}` : ""}.`;
     case "library":
       return `The Host could not read the Stremio Library${error.detail ? `: ${error.detail}` : ""}.`;
+    case "library_write":
+      if (error.detail?.includes("Session does not exist")) {
+        return `The Stremio session has expired. Sign in again to ${error.value === "remove" ? "remove from" : "save to"} your Library.`;
+      }
+      return `The Host could not ${error.value === "remove" ? "remove from" : "save to"} the Stremio Library${error.detail ? `: ${error.detail}` : ""}.`;
     case "unsaveable_title":
       return "This Title has no id the Stremio account can save it under.";
     case "invalid_pairing_code":

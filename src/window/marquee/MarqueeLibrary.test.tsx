@@ -137,7 +137,7 @@ function renderLibrary({
   );
 
   const value: ShellContextValue = {
-    session: quietSession(),
+    session: quietSession(askMock),
     snapshot,
     error: null,
     destination: "library",
