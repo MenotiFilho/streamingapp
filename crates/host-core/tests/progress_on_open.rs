@@ -633,3 +633,177 @@ fn a_pull_while_a_resume_is_being_found_does_not_move_where_it_starts() {
         "what was pressed"
     );
 }
+
+// Started on another device (#554, ADR-0061 §4).
+
+fn with(mut item: Value, fields: Value) -> Value {
+    for (name, value) in fields.as_object().expect("fields") {
+        item[name] = value.clone();
+    }
+    item
+}
+
+/// The cards of Continue watching, by Title and Video.
+fn row(f: &Fixture) -> Vec<(String, String)> {
+    let row = f.door.snapshot().continue_watching;
+    row.iter()
+        .map(|card| (card.title.id().to_owned(), card.video.id.clone()))
+        .collect()
+}
+
+fn card(title: &str, video: &str) -> (String, String) {
+    (title.to_owned(), video.to_owned())
+}
+
+#[test]
+fn what_was_started_on_another_device_joins_continue_watching() {
+    let f = fixture();
+    f.account.inner.replace_library(vec![with(
+        newer(),
+        json!({ "poster": "https://p.example.org/a.jpg" }),
+    )]);
+
+    f.sign_in();
+
+    assert_eq!(row(&f), [card(TITLE, VIDEO)]);
+    let held = f.door.snapshot().continue_watching.remove(0);
+    assert_eq!(held.position, Some(900.0));
+    assert_eq!(held.duration, Some(2820.0));
+    assert_eq!(held.title.name(), "A Title");
+    assert_eq!(held.title.poster(), Some("https://p.example.org/a.jpg"));
+
+    f.later(2 * MINUTE);
+    f.door.came_back();
+    assert!(!f.sync(), "taken once, nothing moves again");
+}
+
+#[test]
+fn signing_in_and_out_tells_clients_to_read_the_library_again() {
+    let f = fixture();
+    let before = f.door.snapshot().library_revision;
+    f.sign_in();
+    let first = f.door.snapshot().library_revision;
+    // Over a session still held, as when it has expired.
+    f.sign_in();
+
+    let second = f.door.snapshot().library_revision;
+    assert!(before < first && first < second);
+}
+
+#[test]
+fn it_joins_when_its_title_is_opened() {
+    let f = fixture();
+    f.signed_in_then(vec![newer()]);
+
+    f.open("series", TITLE);
+    assert!(f.sync());
+
+    assert_eq!(row(&f), [card(TITLE, VIDEO)]);
+}
+
+#[test]
+fn it_is_kept_under_the_id_the_host_links_it_to() {
+    let f = fixture_with(vec![TitleLink::whole("series", TITLE, TmdbId(1396))]);
+    f.account.inner.replace_library(vec![newer()]);
+
+    f.sign_in();
+
+    assert_eq!(row(&f), [card("tmdb:1396", "tmdb:1396:1:2")]);
+}
+
+#[test]
+fn a_title_held_twice_is_one_card_at_the_newest_place() {
+    let f = fixture_with(vec![TitleLink::whole("series", TITLE, TmdbId(1396))]);
+    let later = item("tmdb:1396", "series", "tmdb:1396:1:3", 60_000);
+    f.account.inner.replace_library(vec![
+        newer(),
+        with(later, json!({ "_mtime": "2020-01-02T00:00:00.000Z" })),
+    ]);
+
+    f.sign_in();
+
+    assert_eq!(row(&f), [card("tmdb:1396", "tmdb:1396:1:3")]);
+}
+
+#[test]
+fn only_what_stremio_has_in_its_own_row_is_taken() {
+    let f = fixture();
+    let film = |id: &str, offset: i64| item(id, "movie", id, offset);
+    f.account.inner.replace_library(vec![
+        with(film("tt0000001", 0), json!({})),
+        with(film("tt0000002", 60_000), json!({ "removed": true })),
+        with(film("tt0000003", 60_000), json!({ "type": "other" })),
+        with(film("tt0000004", 60_000), json!({ "_mtime": "not a time" })),
+        with(
+            film("tt0000005", 60_000),
+            json!({ "removed": true, "temp": true }),
+        ),
+    ]);
+
+    f.sign_in();
+
+    assert_eq!(row(&f), [card("tt0000005", "tt0000005")]);
+}
+
+#[test]
+fn only_the_newest_hundred_are_taken() {
+    let f = fixture();
+    let films = (0..130).map(|n| {
+        let id = format!("tt1{n:06}");
+        let at = format!("2020-01-01T{:02}:{:02}:00.000Z", n / 60, n % 60);
+        with(item(&id, "movie", &id, 60_000), json!({ "_mtime": at }))
+    });
+    f.account.inner.replace_library(films.collect());
+
+    f.sign_in();
+
+    let row = row(&f);
+    assert_eq!(row.len(), 100);
+    assert_eq!(row[0].0, "tt1000129");
+    assert_eq!(row[99].0, "tt1000030");
+}
+
+#[test]
+fn a_film_the_account_has_watched_through_stays_off_the_row() {
+    let f = fixture();
+    let mut film = item(FILM, "movie", FILM, 60_000);
+    film["state"]["timesWatched"] = json!(1);
+    f.account.inner.replace_library(vec![film]);
+
+    f.sign_in();
+
+    assert!(row(&f).is_empty());
+    assert!(f.door.snapshot().watch_progress[0].watched);
+}
+
+#[test]
+fn a_title_removed_from_the_row_here_is_not_brought_back() {
+    let f = fixture();
+    f.account.inner.replace_library(vec![newer()]);
+    f.sign_in();
+    f.act(json!({
+        "type": "remove_from_continue_watching",
+        "title": { "type": "series", "id": TITLE }
+    }));
+    // The account never hears of it.
+    f.sync();
+    f.account.inner.replace_library(vec![newer()]);
+
+    f.later(2 * MINUTE);
+    f.door.came_back();
+    f.sync();
+
+    assert!(row(&f).is_empty());
+}
+
+#[test]
+fn a_video_that_began_playing_here_meanwhile_keeps_its_own_position() {
+    let f = fixture();
+    f.signed_in_then(vec![newer()]);
+    f.play("series", TITLE, VIDEO);
+
+    f.open("series", TITLE);
+    f.sync();
+
+    assert_ne!(f.position(VIDEO), Some(900.0));
+}

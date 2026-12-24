@@ -208,8 +208,8 @@ carried one.
   newest timestamp wins, and per-episode watched bitfields are merged.
   Everything is pulled at start, on signing in and when the window comes back to
   the front; one Title's items when it is opened, behind the answer
-  (`host/pull.rs`). With no sign-in, the Host makes zero
-  calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
+  (`host/pull.rs`). What was begun on another device becomes Watch
+  progress here. With no sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
 - **Addons with the account** (`addon_sync.rs`, the merge; `host/addon_sync.rs`,
   the flow): off until allowed. It runs off the change lock, one at a time, and
   applies the Host's side as one change before writing the account. The account's

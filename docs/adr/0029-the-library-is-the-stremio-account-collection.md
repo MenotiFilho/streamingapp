@@ -106,6 +106,9 @@ Episode/Video identity and the Streams still belong to the Addon path).
 
 ## 5. The Host's Continue watching is not merged with the account's
 
+> **Replaced 2026-12-24** by [ADR-0061](0061-the-library-is-written-to-the-account.md) §4: what was
+> begun on another device becomes the Host's own Watch progress. The rest of this ADR stands.
+
 CONTEXT.md defines Continue watching as the Host's own, offline record: one card
 per Video, drawn from Watch progress. The account's row is per Title, needs the
 network, and carries a different resume point. The two rows are allowed to

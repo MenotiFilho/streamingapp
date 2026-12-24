@@ -166,6 +166,7 @@ impl Host {
         if new_sign_in {
             // As a sign-in does: what was queued belongs to the account before.
             self.account_epoch += 1;
+            self.library_writes += 1;
             self.pulled = Default::default();
             self.background
                 .lock()

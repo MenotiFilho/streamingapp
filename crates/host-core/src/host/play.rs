@@ -515,7 +515,7 @@ impl Host {
         Response::silent()
     }
 
-    fn is_loaded(&self, video: &VideoRef) -> bool {
+    pub(super) fn is_loaded(&self, video: &VideoRef) -> bool {
         self.state
             .playback()
             .chosen()
