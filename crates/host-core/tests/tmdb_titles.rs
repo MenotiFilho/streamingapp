@@ -928,3 +928,27 @@ fn legacy_tmdb_keyed_cached_copy_learns_link_and_answers_under_tmdb_identity() {
         .iter()
         .any(|url| url.contains("/external_ids")));
 }
+
+#[test]
+fn a_long_running_series_keeps_every_video_tmdb_lists() {
+    let mut details: serde_json::Value =
+        serde_json::from_str(TMDB_TV_DETAILS_APPENDED).expect("the fixture is JSON");
+    details["season/0"]["episodes"] = serde_json::json!([]);
+    // One season alone passes the old bound, as a daily series' can.
+    for (season, last) in [("season/1", 1242), ("season/2", 8)] {
+        details[season]["episodes"] = (1..=last)
+            .map(|episode| serde_json::json!({ "episode_number": episode }))
+            .collect();
+    }
+    let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, details.to_string()));
+    let mut host = host_over(
+        Arc::new(InMemoryStore::new()),
+        fetcher,
+        Arc::new(FixtureClock::new()),
+        Some(TMDB_KEY),
+    );
+
+    let title = opened(&mut host, open_discovered(1396, "series"));
+
+    assert_eq!(title.videos.len(), 1250);
+}
