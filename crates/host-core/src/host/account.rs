@@ -6,7 +6,7 @@
 //! account is judged again there, so a result for one that was signed out of
 //! meanwhile is dropped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -14,17 +14,18 @@ use serde_json::Value;
 use super::pull::run_title_pull;
 use super::{addon_sync, Host};
 use crate::background::{Push, SyncJob};
-use crate::progress::{TitleStub, WatchProgress};
-use crate::request::{ResourceRequest, TitleRef, META};
+use crate::progress::{finished, TitleCard, TitleStub, WatchProgress};
+use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::snapshot::Snapshot;
 use crate::stremio::StremioApi;
 use crate::sync::{
-    account_order, is_account_safe, merge_for_account, respell_order, spelling_of, Merged,
-    RemoteItem,
+    account_order, is_account_safe, merge_for_account, respell_order, spelling_of, to_local_video,
+    Merged, RemoteItem,
 };
 use crate::title_link::TitleLinks;
 use crate::tmdb;
 use crate::view::HostView;
+use crate::watch_migrate;
 
 /// How a piece of sync reaches the Host: through the door's lock, or directly
 /// where the caller already owns it.
@@ -358,13 +359,15 @@ impl Host {
         moved
     }
 
-    /// Merge each pulled item into the local Title it belongs to.
+    /// Merge each pulled item into the local Title it belongs to. One the Host
+    /// has no Watch progress in is taken where the account's own row shows it.
     pub(super) fn merge_pulled(
         &mut self,
         start: &Start,
         parsed: &[RemoteItem],
         orders: &HashMap<String, Vec<String>>,
     ) -> bool {
+        let row = account_row(parsed);
         let mut moved = false;
         for item in parsed {
             let pulled = {
@@ -375,6 +378,9 @@ impl Host {
                 pulled_title(&links, self.state.watch(), item)
             };
             let Some((local_id, account_id)) = pulled else {
+                if row.contains(item.id()) {
+                    moved |= self.take_started_elsewhere(item);
+                }
                 continue;
             };
             let order = orders.get(item.id());
@@ -388,6 +394,27 @@ impl Host {
             moved |= self.adopt_synced(merged.local, start);
         }
         moved
+    }
+
+    /// Keep a Title begun on another device as this Host's own Watch progress
+    /// (ADR-0061 §4).
+    fn take_started_elsewhere(&mut self, item: &RemoteItem) -> bool {
+        let entry = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            started_elsewhere(&links, item)
+        };
+        // A Video just opened here has a position of its own coming.
+        let Some(entry) = entry.filter(|entry| !self.is_loaded(&entry.video)) else {
+            return false;
+        };
+        let _ = self.store.write_watch_progress(&entry);
+        self.state.merge_watch(entry);
+        // It may be under an outside id: linked to TMDB's like any other.
+        self.watch_migration_pending |= watch_migrate::has_candidates(self.state.watch());
+        true
     }
 
     /// What merging a Title's entries, as they are now, with the account's item
@@ -542,18 +569,71 @@ fn pulled_title(
         return None;
     }
     let local_id = local_title_for_remote(links, watch, item)?;
-    let mut ids = vec![local_id.clone()];
+    let account_id = account_id_for(links, item, &local_id)?;
+    Some((local_id, account_id))
+}
+
+/// What the item spells the Videos of the local Title `local_id` under.
+fn account_id_for(links: &TitleLinks, item: &RemoteItem, local_id: &str) -> Option<String> {
+    let mut ids = vec![local_id.to_owned()];
     if let Some(r#type) = item.r#type() {
         let tmdb_id = local_id.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse);
         ids.extend(match tmdb_id {
             Some(id) => links.imdb_for_tmdb(r#type, id),
             None => links
-                .tmdb_for(r#type, &local_id)
+                .tmdb_for(r#type, local_id)
                 .map(|id| tmdb::video_spelling(id, None)),
         });
     }
-    let account_id = account_spelling(item, &ids)?;
-    Some((local_id, account_id))
+    account_spelling(item, &ids)
+}
+
+/// How many Titles begun elsewhere the account's row holds: as many as
+/// Stremio's own does.
+const ACCOUNT_ROW: usize = 100;
+
+/// The ids in the account's own Continue watching, the newest of them.
+fn account_row(items: &[RemoteItem]) -> HashSet<String> {
+    let mut row: Vec<(i64, &str)> = items
+        .iter()
+        .filter(|item| item.in_continue_watching())
+        .filter_map(|item| Some((item.mtime()?, item.id())))
+        .collect();
+    row.sort_unstable_by(|one, other| other.cmp(one));
+    row.truncate(ACCOUNT_ROW);
+    row.into_iter().map(|(_, id)| id.to_owned()).collect()
+}
+
+/// The Watch progress an account's item stands for in a Title the Host has
+/// none in, written when the account's was. A film the account has watched
+/// through is watched, as the merge has it.
+fn started_elsewhere(links: &TitleLinks, item: &RemoteItem) -> Option<WatchProgress> {
+    let r#type = item.r#type()?;
+    let movie = tmdb::Kind::parse(r#type)? == tmdb::Kind::Movie;
+    let local_id = links
+        .tmdb_for(r#type, item.id())
+        .map_or_else(|| item.id().to_owned(), |id| tmdb::video_spelling(id, None));
+    let account_id = account_id_for(links, item, &local_id)?;
+    let video = to_local_video(&local_id, &account_id, item.video_id()?, movie)?;
+    let title = TitleStub::parse(&TitleCard {
+        addon: None,
+        id: local_id,
+        r#type: r#type.to_owned(),
+        name: item.name().unwrap_or_default().to_owned(),
+        poster: item.poster().map(str::to_owned),
+        background: None,
+        logo: None,
+    })
+    .ok()?;
+    let video = VideoRef::parse(r#type, &video).ok()?;
+    let position = item.offset_seconds();
+    let mut entry = WatchProgress::starting(video, title, position, item.mtime()?);
+    entry.duration = item.duration_seconds();
+    entry.watched = (movie && item.times_watched() > 0)
+        || position
+            .zip(entry.duration)
+            .is_some_and(|(at, of)| finished(at, of, &[]));
+    Some(entry)
 }
 
 /// What an item spells a Title's Videos under. An item of TMDB's has to show

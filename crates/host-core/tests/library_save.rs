@@ -271,10 +271,14 @@ fn millis(iso: &Value) -> i64 {
 fn a_new_title_is_created_saved_under_the_imdb_id() {
     let f = setup(Vec::new()).start();
 
+    let before = f.door.snapshot().library_revision;
     let response = f.save(FILM).expect("saved");
 
     assert!(response.answer.is_none());
-    assert_eq!(response.snapshots.last().unwrap().library_revision, 1);
+    assert_eq!(
+        response.snapshots.last().unwrap().library_revision,
+        before + 1
+    );
     let held = f.stored(FILM);
     assert_eq!(held["removed"], false);
     assert_eq!(held["temp"], false);
@@ -361,9 +365,13 @@ fn removing_takes_the_title_off_every_item_and_keeps_position_and_watched() {
     .linked()
     .start();
 
+    let before = f.door.snapshot().library_revision;
     let response = f.remove(FILM).expect("removed");
 
-    assert_eq!(response.snapshots.last().unwrap().library_revision, 1);
+    assert_eq!(
+        response.snapshots.last().unwrap().library_revision,
+        before + 1
+    );
     for (id, offset) in [(FILM, 4_000), (TMDB_FILM, 8_000)] {
         let held = f.stored(id);
         assert_eq!(held["removed"], true);
@@ -431,13 +439,14 @@ fn an_account_that_cannot_be_reached_or_refuses_the_session_fails_the_write() {
     expired.account.inner.expiring_session();
 
     for (f, words) in [(offline, "reached"), (expired, "Session does not exist")] {
+        let before = f.door.snapshot().library_revision;
         for refused in [f.save(FILM), f.remove(FILM)] {
             let refused = refused.expect_err("nothing is queued");
             assert_eq!(refused.kind(), "library");
             assert!(refused.to_string().contains(words), "{refused}");
         }
         assert_eq!(f.puts(), 0);
-        assert_eq!(f.door.snapshot().library_revision, 0);
+        assert_eq!(f.door.snapshot().library_revision, before);
     }
 }
 

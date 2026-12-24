@@ -272,6 +272,14 @@ impl RemoteItem {
             .unwrap_or(false)
     }
 
+    /// Whether Stremio shows it in its own Continue watching.
+    pub(crate) fn in_continue_watching(&self) -> bool {
+        let temporary = self.raw.get("temp").and_then(Value::as_bool) == Some(true);
+        self.r#type() != Some("other")
+            && (!self.removed() || temporary)
+            && self.offset_seconds().is_some()
+    }
+
     /// The name the account saved with the item, where it has one.
     pub fn name(&self) -> Option<&str> {
         self.text("name")

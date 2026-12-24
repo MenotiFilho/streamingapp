@@ -33,7 +33,8 @@ pub struct Snapshot {
     /// Moves forward by one with every Action that changes state, so a client can
     /// tell a newer Snapshot from an older one and ignore the older.
     pub revision: u64,
-    /// Moves when this Host saves a Title to the Library or removes one: what a
+    /// Moves when this Host saves a Title to the Library or removes one, and
+    /// when the account does: what a
     /// client drew of the Library is then read again. No item travels here
     /// (ADR-0029 §2).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -310,7 +311,7 @@ impl Snapshot {
             .map(|progress| {
                 let mut entry = progress.resume_entry();
                 // The player's opening draws from these.
-                crate::progress::fill_logo(&mut entry.title, cached);
+                crate::progress::fill_art(&mut entry.title, cached);
                 entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
                 entry
             })

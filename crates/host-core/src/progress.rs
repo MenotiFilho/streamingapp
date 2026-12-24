@@ -461,25 +461,30 @@ pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> 
         entries.push(up_next_entry(card, next, progress));
     }
     for entry in &mut entries {
-        fill_logo(&mut entry.title, cached);
+        fill_art(&mut entry.title, cached);
     }
     entries
 }
 
-/// A Title taken into Watch progress with no logo draws the one its cached copy
-/// holds, and either is asked at the size drawn. Only what is published: the stored entry is not rewritten (#540).
-pub(crate) fn fill_logo(title: &mut TitleStub, cached: &[CachedTitle]) {
-    if let Some(logo) = title.logo.take() {
-        title.logo = Some(crate::tmdb::drawn_logo(logo));
-        return;
-    }
+/// A Title taken into Watch progress with no logo or backdrop draws those its
+/// cached copy holds, and a logo is asked at the size drawn. Only what is
+/// published: the stored entry is not rewritten (#540).
+pub(crate) fn fill_art(title: &mut TitleStub, cached: &[CachedTitle]) {
     let probe = TitleProbe::from_stub(title);
-    title.logo = cached
-        .iter()
-        .filter(|held| held.names(&probe) && held.title.logo.is_some())
-        .max_by_key(|held| held.read_at)
-        .and_then(|held| held.title.logo.clone())
-        .map(crate::tmdb::drawn_logo);
+    let newest = |art: fn(&crate::meta::Title) -> &Option<String>| {
+        cached
+            .iter()
+            .filter(|held| held.names(&probe) && art(&held.title).is_some())
+            .max_by_key(|held| held.read_at)
+            .and_then(|held| art(&held.title).clone())
+    };
+    if title.logo.is_none() {
+        title.logo = newest(|held| &held.logo);
+    }
+    if title.background.is_none() {
+        title.background = newest(|held| &held.background);
+    }
+    title.logo = title.logo.take().map(crate::tmdb::drawn_logo);
 }
 
 /// The write that takes a Title off the row: its newest entry, rewound and
@@ -1253,9 +1258,10 @@ mod tests {
     }
 
     #[test]
-    fn a_card_with_no_logo_takes_the_one_of_its_cached_title() {
+    fn a_card_with_no_logo_or_backdrop_takes_those_of_its_cached_title() {
         let mut cached = cached_under_tmdb("tt0903747");
         cached.title.logo = Some("https://images.example.org/held.png".to_owned());
+        cached.title.background = Some("https://images.example.org/held.jpg".to_owned());
         let card = WatchProgress {
             title: TitleStub::parse(&TitleCard {
                 addon: None,
@@ -1276,6 +1282,11 @@ mod tests {
             cards[0].title.logo(),
             Some("https://images.example.org/held.png")
         );
+        assert_eq!(
+            cards[0].title.background(),
+            Some("https://images.example.org/held.jpg")
+        );
         assert_eq!(card.title.logo(), None, "the stored entry is not rewritten");
+        assert_eq!(card.title.background(), None);
     }
 }

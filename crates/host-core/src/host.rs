@@ -217,7 +217,7 @@ pub struct Host {
     /// Held by whatever reads an account item and writes it back, so that two
     /// never cross. Never taken while the Host is locked.
     account_writes: Arc<Mutex<()>>,
-    /// How many saves and removals the account has taken.
+    /// How many saves and removals the account has taken, and changes of account.
     library_writes: u64,
     /// The Titles the Host has read, kept in memory and written through the
     /// store (ADR-0038). Shared with every view: a question reads it before it
@@ -1237,6 +1237,7 @@ impl Host {
         }
         if account_changed {
             self.account_epoch += 1;
+            self.library_writes += 1;
             self.pulled = pull::Pulled::default();
             self.background
                 .lock()

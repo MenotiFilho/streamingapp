@@ -59,6 +59,16 @@ not the index: the Library's cache has no account check on what it keeps, and
 the once-a-minute limit bounds the cost. A Resume starts where it was pressed
 even if a pull moves that Video while its Stream is being found.
 
+A Title begun on another device, with no Watch progress here, is taken in too: what
+Stremio shows in its own Continue watching, at most its newest hundred, dated as the
+account dates it. This replaces
+[ADR-0029](0029-the-library-is-the-stremio-account-collection.md) §5: with a TV and a
+computer, a film begun on one has to be found on the other. There is still one row and
+one record, the Host's. An item is taken once, and from then on it is Watch progress
+like any other, merged by time: removing it from the row removes it from the account's,
+and it stays after signing out. A film the account has watched through is taken as
+watched, so it does not join the row while it is watched again.
+
 ## Rejected, with reasons
 
 - **A local Library** that syncs. It is a second owner for one list, and a merge

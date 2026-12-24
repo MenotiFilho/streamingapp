@@ -252,8 +252,9 @@ whose card would be a finished Video with nothing after it leaves the row,
 though its Watch progress stays. A card opens its Title, and its menu removes
 the Title from the row until it is played again, or marks the card's Video
 watched (ADR-0051). It is drawn from the
-Host's own record, so every client shows the same row. Real and offline: it
-needs no account and no network, and an entry whose Addon is gone or disabled
+Host's own record, so every client shows the same row. With a Stremio account
+that record also takes in what was begun on another device (ADR-0061). Real and
+offline: it needs no account and no network, and an entry whose Addon is gone or disabled
 is drawn like any other: nothing on the row is marked or hidden.
 _Avoid_: library, history, watchlist, resume
 
