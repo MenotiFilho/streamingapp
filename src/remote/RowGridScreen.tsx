@@ -1,3 +1,4 @@
+import { logoReserve } from "../core/logoReserve";
 import { useLayoutEffect, useMemo, useSyncExternalStore, type Ref } from "react";
 
 import { cardKey } from "../core/cardMenu";
@@ -99,6 +100,7 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
                     name={cardName(entry)}
                     art={continueArt(entry)}
                     logo={entry.title.logo}
+                    logoReserve={logoReserve(entry.title.id, entry.video.id)}
                     upNext={entry.upNext}
                     progress={progressOf(entry)}
                     testId={`row-grid-resume-${entry.video.id}`}
@@ -106,7 +108,7 @@ export function RowGridScreen({ source, session, state, push, pop }: RowGridScre
                     cardKey={cardKey(entry.title)}
                     onMenu={(card) => push(cardMenuLevel(entry, card))}
                   />
-                  <PhoneCardCaption title={cardName(entry)} note={wideCardNote(entry)} />
+                  <PhoneCardCaption note={wideCardNote(entry)} />
                 </div>
               );
             })}

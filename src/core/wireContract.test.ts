@@ -25,6 +25,7 @@ import type {
   Picture,
   Playback,
   PlaybackState,
+  RatingSource,
   Response,
   SecretBackend,
   Snapshot,
@@ -94,6 +95,18 @@ const TITLE: Complete<Title> = {
   imdbRating: "9.0",
   genres: ["Drama"],
   videos: [VIDEO],
+  ratings: [{ source: "letterboxd", value: 4.2, scale: 5 }],
+  certification: "12",
+  tagline: "A line.",
+  cast: [
+    { name: "An Actor", character: "A Part", photo: "https://example.com/face.jpg", tmdbId: 1 },
+  ],
+  directors: [
+    { name: "A Director", character: null, photo: "https://example.com/face.jpg", tmdbId: 2 },
+  ],
+  writers: [
+    { name: "A Writer", character: null, photo: "https://example.com/face.jpg", tmdbId: 3 },
+  ],
 };
 
 const META: Complete<MetaPreview> = {
@@ -103,6 +116,7 @@ const META: Complete<MetaPreview> = {
   poster: "https://example.com/poster.jpg",
   posterShape: "poster",
   background: "https://example.com/background.jpg",
+  logo: "https://example.com/logo.png",
   releaseInfo: "1999",
   imdbRating: "8.7",
   genres: ["Action"],
@@ -206,6 +220,8 @@ const FULL: Complete<Snapshot> = {
     autoplay: true,
     armEnabled: true,
     showAddonText: true,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [
     {
@@ -229,6 +245,7 @@ const FULL: Complete<Snapshot> = {
     },
   ],
   featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
+  metadataSource: { chosen: ADDON, inEffect: ADDON, choices: [ADDON] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: true },
   continueWatching: [
     {
@@ -298,9 +315,12 @@ const MINIMAL: Snapshot = {
     autoplay: false,
     armEnabled: false,
     showAddonText: false,
+    showCast: false,
+    showMoreLikeThis: false,
   },
   addons: [],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -388,6 +408,7 @@ const REFUSALS: ActionError[] = [
   { kind: "fetch", detail: text },
   { kind: "unknown_addon", id: text },
   { kind: "addon_disabled", id: text },
+  { kind: "not_a_metadata_source", id: text },
   { kind: "unknown_catalog", addon: ADDON, catalog: { type: "movie", id: "top" } },
   { kind: "unknown_title", addon: ADDON, title: { type: "series", id: "tt0903747" } },
   { kind: "not_discovered_title", detail: text },
@@ -510,6 +531,7 @@ describe("what the Host writes is what the client's types say", () => {
       secretBackend: [...variantsJson.secretBackend].sort(),
       upNextPlayback: [...variantsJson.upNextPlayback].sort(),
       control: [...variantsJson.control].sort(),
+      ratingSource: [...variantsJson.ratingSource].sort(),
     }).toStrictEqual({
       playbackState: names<PlaybackState>({
         idle: true,
@@ -517,6 +539,17 @@ describe("what the Host writes is what the client's types say", () => {
         playing: true,
         paused: true,
         ended: true,
+      }),
+      ratingSource: names<RatingSource>({
+        imdb: true,
+        tomatoes: true,
+        tomatoesAudience: true,
+        metacritic: true,
+        letterboxd: true,
+        rogerebert: true,
+        trakt: true,
+        tmdb: true,
+        mal: true,
       }),
       picture: names<Picture>({ in_window: true, own_window: true, nowhere: true }),
       trackKind: names<TrackKind>({ audio: true, subtitle: true }),

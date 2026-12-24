@@ -24,12 +24,13 @@ const TMDB_FIND_MOVIE: &str =
 const TMDB_FIND_UNMAPPED: &str =
     "https://api.themoviedb.org/3/find/tt9999999?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_MOVIE_603: &str =
-    "https://api.themoviedb.org/3/movie/603?api_key=0123456789abcdef0123456789abcdef";
+    "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_TV_1396: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_FIND_SERIES: &str =
@@ -868,6 +869,12 @@ fn legacy_tmdb_keyed_cached_copy_learns_link_and_answers_under_tmdb_identity() {
                 air_date: None,
                 description: None,
             }],
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         },
         read_at: 0,
         source: TitleSource::Both,
@@ -927,4 +934,28 @@ fn legacy_tmdb_keyed_cached_copy_learns_link_and_answers_under_tmdb_identity() {
         .asked()
         .iter()
         .any(|url| url.contains("/external_ids")));
+}
+
+#[test]
+fn a_long_running_series_keeps_every_video_tmdb_lists() {
+    let mut details: serde_json::Value =
+        serde_json::from_str(TMDB_TV_DETAILS_APPENDED).expect("the fixture is JSON");
+    details["season/0"]["episodes"] = serde_json::json!([]);
+    // One season alone passes the old bound, as a daily series' can.
+    for (season, last) in [("season/1", 1242), ("season/2", 8)] {
+        details[season]["episodes"] = (1..=last)
+            .map(|episode| serde_json::json!({ "episode_number": episode }))
+            .collect();
+    }
+    let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_1396, details.to_string()));
+    let mut host = host_over(
+        Arc::new(InMemoryStore::new()),
+        fetcher,
+        Arc::new(FixtureClock::new()),
+        Some(TMDB_KEY),
+    );
+
+    let title = opened(&mut host, open_discovered(1396, "series"));
+
+    assert_eq!(title.videos.len(), 1250);
 }

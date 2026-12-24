@@ -49,6 +49,9 @@ pub struct Snapshot {
     /// Addon the Host no longer has is cleared in the same change that removes it
     /// (#74, and CONTEXT.md's "Featured catalog").
     pub featured_catalog: Option<FeaturedCatalog>,
+    /// Which Metadata source is chosen, which is in effect and which Addons may
+    /// be chosen, so that no client repeats the rule (ADR-0054).
+    pub metadata_source: MetadataSourceSnapshot,
     /// Where the Host's credentials live, and which it knows it holds — the one
     /// thing about credentials that is not itself one, and is what the interface
     /// shows when it says how exposed they are.
@@ -162,6 +165,20 @@ impl AddonSnapshot {
     }
 }
 
+/// The Metadata source (ADR-0054). `None` is TMDB in both `chosen` and
+/// `in_effect`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MetadataSourceSnapshot {
+    /// The preference, kept while its Addon is absent or disabled.
+    pub chosen: Option<AddonId>,
+    /// What Titles are read from now.
+    pub in_effect: Option<AddonId>,
+    /// The configured Addons that may be chosen, in configured order, disabled
+    /// ones included.
+    pub choices: Vec<AddonId>,
+}
+
 /// The preference fields a client may see.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -199,6 +216,10 @@ pub struct PreferencesSnapshot {
     /// default (ADR-0049).
     pub arm_enabled: bool,
     pub show_addon_text: bool,
+    /// Whether the Title page draws its cast row, and *More like this*. Both on
+    /// by default.
+    pub show_cast: bool,
+    pub show_more_like_this: bool,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -256,6 +277,8 @@ impl Snapshot {
             .iter()
             .map(|progress| {
                 let mut entry = progress.resume_entry();
+                // The player's opening draws from these.
+                crate::progress::fill_logo(&mut entry.title, cached);
                 entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
                 entry
             })
@@ -275,6 +298,8 @@ impl Snapshot {
                 autoplay: state.preferences().autoplay(),
                 arm_enabled: state.preferences().arm_enabled(),
                 show_addon_text: state.preferences().show_addon_text(),
+                show_cast: state.preferences().show_cast(),
+                show_more_like_this: state.preferences().show_more_like_this(),
             },
             addons: state
                 .addons()
@@ -289,6 +314,16 @@ impl Snapshot {
                 .featured_catalog()
                 .filter(|featured| state.is_addon_enabled(&featured.addon))
                 .cloned(),
+            metadata_source: MetadataSourceSnapshot {
+                chosen: state.preferences().metadata_source().cloned(),
+                in_effect: state.metadata_source().map(|addon| addon.id().clone()),
+                choices: state
+                    .addons()
+                    .iter()
+                    .filter(|addon| addon.manifest().can_be_metadata_source())
+                    .map(|addon| addon.id().clone())
+                    .collect(),
+            },
             protection: ProtectionSnapshot {
                 backend: state.protection().backend,
                 tmdb_held: state.protection().tmdb_held,

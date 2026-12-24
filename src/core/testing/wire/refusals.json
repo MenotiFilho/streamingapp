@@ -109,6 +109,10 @@
     "id": "text"
   },
   {
+    "kind": "not_a_metadata_source",
+    "id": "text"
+  },
+  {
     "kind": "unknown_catalog",
     "addon": "org.example.addon",
     "catalog": {

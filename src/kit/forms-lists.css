@@ -721,8 +721,11 @@ html[data-input="navigation"] .mq-c7-menu-option:focus .mq-c7-menu-check,
 
 /* Holds the answers at y200 for a body of up to four lines. */
 .mq-c7-confirm-body {
+  box-sizing: border-box;
   min-height: calc(var(--mq-u) * 108);
   margin-top: calc(var(--mq-u) * 11);
+  /* A long body keeps off the answers; a short one is held off by its height. */
+  padding-bottom: calc(var(--mq-u) * 24);
   color: var(--mq-text-muted);
   font-size: calc(var(--mq-u) * 18);
   font-weight: var(--mq-weight-medium);
@@ -731,6 +734,10 @@ html[data-input="navigation"] .mq-c7-menu-option:focus .mq-c7-menu-check,
 
 .mq-c7-confirm-body p {
   margin: 0;
+}
+
+.mq-c7-confirm-body p + p {
+  margin-top: calc(var(--mq-u) * 12);
 }
 
 /* Cancel leads in the document (the safe head); the sheet draws it second. */

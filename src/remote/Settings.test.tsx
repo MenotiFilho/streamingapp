@@ -293,6 +293,19 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test.each([
+    ["cast", "set_show_cast"],
+    ["more-like-this", "set_show_more_like_this"],
+  ] as const)("the %s switch turns its row off through the Host", async (id, type) => {
+    const { host } = mount({ snapshot: WITH_SETTINGS });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    const row = screen.getByTestId(`pref-row-${id}`);
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() => expect(host.asked(type)).toEqual([{ type, show: false }]));
+  });
+
   test("the Addon's own text switch sends set_show_addon_text", async () => {
     const { host } = mount({ snapshot: WITH_SETTINGS });
     await openSettings();
@@ -588,6 +601,27 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
           addon: "cinemeta",
           catalog: { type: "movie", id: "top" },
         },
+      ]),
+    );
+  });
+
+  test("Metadata source sends the Addon chosen", async () => {
+    const { host } = mount({
+      snapshot: {
+        ...WITH_SETTINGS,
+        metadataSource: { chosen: null, inEffect: null, choices: ["cinemeta"] },
+      },
+    });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    fireEvent.click(within(screen.getByTestId("pref-row-metadata-source")).getByRole("button"));
+    const sub = await screen.findByTestId("settings-sublevel-metadata-source");
+
+    fireEvent.click(within(sub).getByRole("button", { name: /Cinemeta/ }));
+    await waitFor(() =>
+      expect(host.asked("set_metadata_source")).toEqual([
+        { type: "set_metadata_source", addon: "cinemeta" },
       ]),
     );
   });

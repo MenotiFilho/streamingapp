@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 
+import { useLogoArt } from "../logoArt";
 import { fade } from "../motion";
 import { PhoneArt, PhoneButton, PhoneTicks } from "./controls";
 import { heroSwipe, type HeroStep } from "./heroSwipe";
@@ -12,6 +13,8 @@ export type PhoneHeroProps = {
   name: string;
   backdrop?: string | null;
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   /** The facts line, already worded: the rating, year, runtime, genres. */
   facts: readonly string[];
   /** The index in view, from 0, among `count`. */
@@ -35,6 +38,7 @@ export function PhoneHero({
   name,
   backdrop,
   logo,
+  logoReserve,
   facts,
   index,
   count,
@@ -43,6 +47,7 @@ export function PhoneHero({
   onDetails,
   onSwipe,
 }: PhoneHeroProps) {
+  const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const down = (event: ReactPointerEvent<HTMLElement>) => {
@@ -97,12 +102,17 @@ export function PhoneHero({
           transition={fade()}
         >
           <h2 className="mq-ph-hero-heading">
-            <PhoneArt
-              src={logo}
-              className="mq-ph-hero-logo"
-              alt={name}
-              fallback={<span className="mq-ph-hero-name">{name}</span>}
-            />
+            {wordmark ? (
+              <img
+                className="mq-ph-hero-logo"
+                {...wordmark}
+                alt={name}
+                draggable={false}
+                onError={() => failLogo(wordmark.src)}
+              />
+            ) : (
+              <span className="mq-ph-hero-name">{name}</span>
+            )}
           </h2>
           <p className="mq-ph-hero-facts">{facts.filter(Boolean).join("  ·  ")}</p>
         </motion.div>

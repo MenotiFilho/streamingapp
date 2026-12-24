@@ -8,6 +8,7 @@ import {
   streamsLevelFor,
   titleOpenAction,
 } from "./titleScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The Title level's decisions (#210, ADR-0035 §1, ADR-0032).
@@ -34,6 +35,7 @@ const DISCOVERED_CARD: RemoteTitle = {
 const TITLE: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "movie",
   name: "One",

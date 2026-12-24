@@ -1,4 +1,6 @@
-use crate::addon::{Addon, AddonId};
+use std::collections::HashSet;
+
+use crate::addon::{metadata_source_in_effect, Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
 use crate::pairing::PairingCode;
@@ -11,7 +13,7 @@ use crate::preferences::{
 };
 use crate::progress::{TitleStub, WatchProgress};
 use crate::request::VideoRef;
-use crate::secret::SecretBackend;
+use crate::secret::{CredentialKind, SecretBackend};
 use crate::torrent::TorrentStatus;
 use crate::tracks::SubtitleHandPick;
 
@@ -220,6 +222,16 @@ impl State {
         self.addons.iter().find(|addon| addon.id() == id)
     }
 
+    /// Record that the Metadata source in effect changed at `at`.
+    pub(crate) fn metadata_source_changed(&mut self, at: i64) {
+        self.preferences.set_metadata_source_changed_at(Some(at));
+    }
+
+    /// The Addon that is the Metadata source in effect; `None` is TMDB.
+    pub(crate) fn metadata_source(&self) -> Option<&Addon> {
+        metadata_source_in_effect(self.preferences.metadata_source(), &self.addons)
+    }
+
     /// Whether a configured Addon with this id exists and is enabled.
     pub(crate) fn is_addon_enabled(&self, id: &AddonId) -> bool {
         self.addon(id).is_some_and(Addon::is_enabled)
@@ -277,6 +289,14 @@ impl State {
                 self.preferences.set_show_addon_text(show);
                 Persist::Preferences
             }
+            Change::SetShowCast(show) => {
+                self.preferences.set_show_cast(show);
+                Persist::Preferences
+            }
+            Change::SetShowMoreLikeThis(show) => {
+                self.preferences.set_show_more_like_this(show);
+                Persist::Preferences
+            }
             // The countdown is the Host's own record beside the state, so there
             // is nothing here to move and nothing to keep (ADR-0040).
             Change::CancelAutoplay => Persist::Nothing,
@@ -290,6 +310,10 @@ impl State {
             }
             Change::ClearFeaturedCatalog => {
                 self.preferences.set_featured_catalog(None);
+                Persist::Preferences
+            }
+            Change::SetMetadataSource(addon) => {
+                self.preferences.set_metadata_source(addon);
                 Persist::Preferences
             }
             Change::AddAddon(addon) => {
@@ -607,6 +631,41 @@ impl State {
         crate::watch_migrate::apply_migration(&mut self.watch, plan);
     }
 
+    /// Take an imported Data file's state (ADR-0055): the preferences and
+    /// Addons replaced, the winning Watch progress merged in. A Stream left
+    /// ended or failed is let go, so that nothing writes its position over
+    /// what was imported.
+    pub(crate) fn import(
+        &mut self,
+        preferences: Preferences,
+        addons: Vec<Addon>,
+        winners: &[WatchProgress],
+    ) {
+        self.preferences = preferences;
+        self.addons = addons;
+        let replaced: HashSet<(&str, &str)> = winners
+            .iter()
+            .map(|entry| (entry.video.r#type.as_str(), entry.video.id.as_str()))
+            .collect();
+        self.watch.retain(|held| {
+            !replaced.contains(&(held.video.r#type.as_str(), held.video.id.as_str()))
+        });
+        self.watch.extend_from_slice(winners);
+        self.watch
+            .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+        self.clear_dead_featured();
+        self.hand_pick.stopped();
+        self.playback.stop();
+    }
+
+    /// Note that a credential of this kind is now held.
+    pub(crate) fn hold(&mut self, kind: CredentialKind) {
+        match kind {
+            CredentialKind::TmdbKey => self.protection.tmdb_held = true,
+            CredentialKind::StremioAuthKey => self.protection.stremio_held = true,
+        }
+    }
+
     /// Put one entry where it belongs: one per Video, and the one just written
     /// leads the row, so "most recent" is the order it is held in.
     fn put_watch(&mut self, entry: WatchProgress) -> WatchProgress {
@@ -646,6 +705,8 @@ pub(crate) enum Change {
     /// Whether anime ids may be looked up through ARM (ADR-0049).
     SetArmEnabled(bool),
     SetShowAddonText(bool),
+    SetShowCast(bool),
+    SetShowMoreLikeThis(bool),
     /// Stop the running Autoplay countdown. A change so that every client is
     /// told the countdown is over, with nothing of its own in [`State`].
     CancelAutoplay,
@@ -653,6 +714,7 @@ pub(crate) enum Change {
     /// Addon that offers it (#74).
     SetFeaturedCatalog(FeaturedCatalog),
     ClearFeaturedCatalog,
+    SetMetadataSource(Option<AddonId>),
     AddAddon(Box<Addon>),
     /// The configured Addon written back at `position` in the order, which is
     /// the list itself: `position` was judged against it before this (#74).

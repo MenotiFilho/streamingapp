@@ -9,14 +9,18 @@ import {
   isMetaPreview,
   openTitleAction,
   titleArtOf,
+  headingRepeatsLogo,
+  titleLogoCandidates,
   titleStubOf,
   watchedFilmKeysOf,
 } from "./title";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 function title(overrides: Partial<Title> = {}): Title {
   return {
     addon: "community.stremboxd",
     id: "tt0133093",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "community.stremboxd", id: "tt0133093" },
     type: "movie",
     name: "The Matrix",
@@ -275,5 +279,33 @@ describe("opening a Discovered Title", () => {
       kind: "movie",
     });
     expect(discoveredTitleAction("tt0133093", "movie")).toBeNull();
+  });
+});
+
+describe("the logo of a Title presented large", () => {
+  const own = "https://images.test/own.png";
+  const card = "https://images.test/card.png";
+
+  test("is the Title's own, then the one of the card it was opened from", () => {
+    expect(titleLogoCandidates(title({ logo: own }), preview({ logo: card }))).toEqual([
+      own,
+      card,
+      "https://images.metahub.space/logo/medium/tt0133093/img",
+    ]);
+    expect(titleLogoCandidates(null, preview({ logo: card }))).toEqual([
+      undefined,
+      card,
+      expect.stringContaining("/tt"),
+    ]);
+  });
+
+  test("goes into Watch progress with the card's where the Title has none", () => {
+    expect(titleStubOf(title({ logo: null }), preview({ logo: card })).logo).toBe(card);
+  });
+
+  test("stands for a heading only where the heading is the Title's name", () => {
+    expect(headingRepeatsLogo(own, { heading: "A Film", titleName: "A Film" })).toBe(true);
+    expect(headingRepeatsLogo(own, { heading: "An Episode", titleName: "A Series" })).toBe(false);
+    expect(headingRepeatsLogo(null, { heading: "A Film", titleName: "A Film" })).toBe(false);
   });
 });

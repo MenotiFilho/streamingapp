@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use host_core::{
     Addon, AddonId, ArmMiss, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest,
-    ManifestUrl, Preferences, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
-    TorrentCache, UpNextPlayback,
+    ManifestUrl, Preferences, Replacement, Store, StoreError, StreamBuffer, SubtitleColor,
+    SubtitleScale, TitleLink, TorrentCache, UpNextPlayback,
 };
 use host_sqlite::SqliteStore;
 use rusqlite::Connection;
@@ -494,6 +494,34 @@ fn a_stored_stream_buffer_that_is_out_of_range_is_reported_and_not_a_panic() {
 }
 
 #[test]
+fn the_metadata_source_round_trips_and_tmdb_leaves_no_row() {
+    let (_guard, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    let chosen = AddonId::parse("org.example.first").expect("an Addon id");
+    let mut preferences = Preferences::new();
+
+    preferences.set_metadata_source(Some(chosen.clone()));
+    store.write_preferences(&preferences).expect("written");
+    let read = store.read_preferences().expect("read");
+    assert_eq!(read.metadata_source(), Some(&chosen));
+
+    preferences.set_metadata_source(None);
+    store.write_preferences(&preferences).expect("written");
+    assert_eq!(stored_rows(&path, "metadata_source"), 0);
+}
+
+#[test]
+fn the_moment_the_metadata_source_changed_round_trips() {
+    let store = store();
+    let mut written = Preferences::new();
+    written.set_metadata_source_changed_at(Some(1_700_000_000_000));
+
+    store.write_preferences(&written).expect("written");
+
+    assert_eq!(store.read_preferences(), Ok(written));
+}
+
+#[test]
 fn a_featured_catalog_round_trips() {
     let store = store();
     let written = featured_preferences(featured("org.example.first", "movie", "top"));
@@ -930,4 +958,97 @@ fn arm_misses_round_trip_replace_and_remove() {
         .remove_arm_miss("series", "kitsu:99999")
         .expect("removes");
     assert!(reopened.read_arm_misses().expect("reads").is_empty());
+}
+
+#[test]
+fn an_imports_replacement_is_taken_whole() {
+    let store = store();
+    let link = |source: &str, tmdb_id| TitleLink {
+        r#type: "movie".to_owned(),
+        source_id: source.to_owned(),
+        tmdb_id,
+        tmdb_season: None,
+    };
+    store.write_title_link(&link("tt0000001", 1)).unwrap();
+    let old = addon(
+        "org.example.old",
+        "https://old.example.org/manifest.json",
+        "1",
+        "top",
+    );
+    store.write_addons(std::slice::from_ref(&old)).unwrap();
+    let new = addon(
+        "org.example.new",
+        "https://new.example.org/manifest.json",
+        "1",
+        "top",
+    );
+
+    store
+        .replace_owner_data(&Replacement {
+            preferences: featured_preferences(featured("org.example.new", "movie", "top")),
+            addons: vec![new.clone()],
+            watch: Vec::new(),
+            title_links: vec![link("tt0000001", 9), link("tt0000002", 2)],
+        })
+        .unwrap();
+
+    assert_eq!(store.read_addons().unwrap(), vec![new]);
+    assert!(store
+        .read_preferences()
+        .unwrap()
+        .featured_catalog()
+        .is_some());
+    assert_eq!(
+        store.read_title_links().unwrap(),
+        vec![link("tt0000001", 1), link("tt0000002", 2)],
+        "a link is added and never overwritten"
+    );
+}
+
+#[test]
+fn an_imports_replacement_that_fails_midway_changes_nothing() {
+    let store = store();
+    let old = addon(
+        "org.example.old",
+        "https://old.example.org/manifest.json",
+        "1",
+        "top",
+    );
+    store.write_addons(std::slice::from_ref(&old)).unwrap();
+    let twice = addon(
+        "org.example.new",
+        "https://new.example.org/manifest.json",
+        "1",
+        "top",
+    );
+
+    // The preferences are written first, then the second Addon row refuses.
+    let refused = store.replace_owner_data(&Replacement {
+        preferences: featured_preferences(featured("org.example.new", "movie", "top")),
+        addons: vec![twice.clone(), twice],
+        watch: Vec::new(),
+        title_links: Vec::new(),
+    });
+
+    assert!(refused.is_err());
+    assert_eq!(store.read_addons().unwrap(), vec![old]);
+    assert_eq!(store.read_preferences().unwrap(), Preferences::new());
+}
+
+#[test]
+fn the_title_row_preferences_round_trip_and_default_to_on() {
+    let (_directory, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    let fresh = store.read_preferences().expect("reads");
+    assert!(fresh.show_cast() && fresh.show_more_like_this());
+
+    let mut written = Preferences::new();
+    written.set_show_cast(false);
+    store.write_preferences(&written).expect("writes");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).expect("reopens");
+    let read = reopened.read_preferences().expect("reads");
+    assert!(!read.show_cast() && read.show_more_like_this());
 }

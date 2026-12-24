@@ -24,6 +24,7 @@ import {
   STRIP_EXPAND,
   STRIP_LABEL,
 } from "./playerScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The Remote's player over a fake HostLink (#213, ADR-0032).
@@ -713,6 +714,7 @@ describe("the Remote's Autoplay countdown", () => {
 const SERIES: Title = {
   addon: "torrentio",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "torrentio", id: "tt1" },
   type: "series",
   name: "One",

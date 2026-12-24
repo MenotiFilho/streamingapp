@@ -22,14 +22,15 @@ const TMDB_FIND_MOVIE: &str =
 const TMDB_FIND_SERIES: &str =
     "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_MOVIE_603: &str =
-    "https://api.themoviedb.org/3/movie/603?api_key=0123456789abcdef0123456789abcdef";
+    "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef";
 /// The one request a Discovered series' details and its Videos are read with:
-/// TMDB's twenty-item `append_to_response` cap, spent on seasons 0 to 19.
+/// TMDB's twenty-item `append_to_response` cap: the logos and seasons 0 to 18.
 const TMDB_TV_1396: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 
@@ -37,8 +38,8 @@ const TMDB_TV_1396: &str = concat!(
 /// its seasons (0, 1 and 2 here), so the details request appends exactly those
 /// (#270, ADR-0038 §4).
 const TMDB_TV_1396_ADDON: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=season/0,season/1,season/2",
-    "&api_key=0123456789abcdef0123456789abcdef",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,season/0,season/1,season/2",
+    "&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef",
 );
 
 const CINEMETA_MANIFEST: &str = include_str!("fixtures/cinemeta-manifest.json");
@@ -462,7 +463,8 @@ fn an_open_title_action_is_flat_enough_to_write_by_hand() {
 const CINEMETA_TMDB_603: &str = "https://v3-cinemeta.strem.io/meta/movie/tmdb%3A603.json";
 const TMDB_FIND_MOVIE_NAKED: &str =
     "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id";
-const TMDB_MOVIE_603_NAKED: &str = "https://api.themoviedb.org/3/movie/603";
+const TMDB_MOVIE_603_NAKED: &str =
+    "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null";
 const TMDB_TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJzY29wZSI6InJlYWQifQ.a-signature";
 
 /// A Host over the fetcher a test recorded its answers on, with Cinemeta
@@ -516,6 +518,14 @@ fn season_batch_url(id: u32, seasons: &[u32]) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!("https://api.themoviedb.org/3/tv/{id}?append_to_response={appended}&api_key={TMDB_KEY}")
+}
+
+/// The URL of the details request itself: the logos take one of the twenty
+/// appended items, so it carries at most nineteen seasons.
+fn details_url(id: u32, seasons: &[u32]) -> String {
+    season_batch_url(id, seasons)
+        .replace("?append_to_response=", "?append_to_response=images,")
+        .replace("&api_key=", "&include_image_language=en,null&api_key=")
 }
 
 /// A details answer whose record lists every season in `all`, carrying the
@@ -836,22 +846,25 @@ fn a_series_maps_to_tmdb_and_its_record_supplies_its_videos() {
 }
 
 #[test]
-fn a_series_numbered_one_to_twenty_is_one_tmdb_request() {
+fn a_series_numbered_one_to_twenty_is_two_tmdb_requests() {
     // Under ADR-0048 the Addon's meta is not fetched first, so the first batch
-    // is TMDB's default 0..19; any season past 19 rides a second batch.
+    // is TMDB's default 0..=18; any season past 18 rides a second batch.
     let seasons: Vec<u32> = (1..=20).collect();
-    let default_batch: Vec<u32> = (0..20).collect();
-    let first_url = season_batch_url(1396, &default_batch);
-    let second_url = season_batch_url(1396, &[20]);
+    let default_batch: Vec<u32> = (0..19).collect();
+    let first_url = details_url(1396, &default_batch);
+    let second_url = season_batch_url(1396, &[19, 20]);
     let fetcher = Arc::new(
         FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
             .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
             .serving(
                 &first_url,
-                appended_details_body(1396, &seasons, &(1..20).collect::<Vec<_>>()),
+                appended_details_body(1396, &seasons, &(1..19).collect::<Vec<_>>()),
             )
-            .serving(&second_url, appended_details_body(1396, &seasons, &[20])),
+            .serving(
+                &second_url,
+                appended_details_body(1396, &seasons, &[19, 20]),
+            ),
     );
     let mut host = host_over(fetcher.clone(), Some(TMDB_KEY));
 
@@ -865,7 +878,7 @@ fn a_series_numbered_one_to_twenty_is_one_tmdb_request() {
     assert_eq!(
         reads,
         vec![&first_url, &second_url],
-        "default batch 0..19 then remaining season 20: {:?}",
+        "default batch 0..=18 then remaining seasons 19 and 20: {:?}",
         fetcher.asked()
     );
     assert_eq!(title.videos.len(), 20, "and every season came back");
@@ -874,10 +887,10 @@ fn a_series_numbered_one_to_twenty_is_one_tmdb_request() {
 #[test]
 fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
     let seasons: Vec<u32> = (1..=40).collect();
-    let first: Vec<u32> = (0..20).collect();
-    let second: Vec<u32> = (20..40).collect();
-    let third: Vec<u32> = vec![40];
-    let first_url = season_batch_url(1396, &first);
+    let first: Vec<u32> = (0..19).collect();
+    let second: Vec<u32> = (19..39).collect();
+    let third: Vec<u32> = vec![39, 40];
+    let first_url = details_url(1396, &first);
     let second_url = season_batch_url(1396, &second);
     let third_url = season_batch_url(1396, &third);
     let fetcher = Arc::new(
@@ -886,7 +899,7 @@ fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
             .serving(TMDB_FIND_SERIES, TMDB_FIND_SERIES_BODY)
             .serving(
                 &first_url,
-                appended_details_body(1396, &seasons, &(1..20).collect::<Vec<_>>()),
+                appended_details_body(1396, &seasons, &(1..19).collect::<Vec<_>>()),
             )
             .serving(&second_url, appended_details_body(1396, &seasons, &second))
             .serving(&third_url, appended_details_body(1396, &seasons, &third)),
@@ -909,7 +922,7 @@ fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
     assert_eq!(
         reads[1..],
         rest[..],
-        "default 0..19 then remaining batches: {:?}",
+        "default 0..=18 then remaining batches: {:?}",
         fetcher.asked()
     );
     assert_eq!(title.videos.len(), 40);
@@ -918,8 +931,8 @@ fn a_series_numbered_one_to_forty_is_three_tmdb_requests_without_addon_meta() {
 #[test]
 fn a_series_numbered_by_year_fetches_its_year_seasons_after_the_initial_details_call() {
     let seasons: Vec<u32> = (2005..=2024).collect();
-    let default_batch: Vec<u32> = (0..20).collect();
-    let first_url = season_batch_url(1396, &default_batch);
+    let default_batch: Vec<u32> = (0..19).collect();
+    let first_url = details_url(1396, &default_batch);
     let second_url = season_batch_url(1396, &seasons);
     let fetcher = Arc::new(
         FixtureFetcher::new()
@@ -1190,16 +1203,16 @@ fn a_batch_that_misses_one_appended_season_still_answers_with_the_others() {
 
 #[test]
 fn a_series_with_more_than_twenty_seasons_is_read_in_batches_of_twenty() {
-    // A batch is the details request's twenty appends; every further batch is
-    // one more request, so the count is ceil(seasons / 20) however many there
+    // The details request carries nineteen seasons beside the logos; every
+    // further batch of twenty is one more request, however many there
     // are (ADR-0038 §4, ADR-0023).
     for total in [21u32, 40, 45] {
         let all: Vec<u32> = (0..total).collect();
-        let (first, rest) = all.split_at(20);
+        let (first, rest) = all.split_at(19);
         let mut fetcher = FixtureFetcher::new()
             .serving(CINEMETA, CINEMETA_MANIFEST)
             .serving(
-                &season_batch_url(5000, first),
+                &details_url(5000, first),
                 appended_details_body(5000, &all, first),
             );
         for batch in rest.chunks(20) {
@@ -1236,8 +1249,8 @@ fn a_series_with_more_than_twenty_seasons_is_read_in_batches_of_twenty() {
             .count();
         assert_eq!(
             asked,
-            total.div_ceil(20) as usize,
-            "{total} seasons cost ceil({total}/20) batched requests, not one per season: {:?}",
+            1 + (total - 19).div_ceil(20) as usize,
+            "{total} seasons cost one details request and batches of twenty: {:?}",
             fetcher.asked()
         );
     }

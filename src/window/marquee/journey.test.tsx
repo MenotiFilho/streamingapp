@@ -15,6 +15,7 @@ import type {
 } from "../../core/wire";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 /**
  * The gate's one journey (`docs/agents/testing.md`): Home → Title → Streams →
@@ -111,9 +112,12 @@ const SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA, TORRENTIO],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "series", id: "top" } },
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -138,6 +142,7 @@ const PREVIEW: MetaPreview = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt0903747",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt0903747" },
   type: "series",
   name: "Breaking Bad",
@@ -260,7 +265,11 @@ function answerFor(action: Action): unknown {
   }
 }
 
-function fakeHost(initial: Snapshot = SNAPSHOT, stop?: Promise<Snapshot[]>) {
+function fakeHost(
+  initial: Snapshot = SNAPSHOT,
+  stop?: Promise<Snapshot[]>,
+  answers: (action: Action) => unknown = answerFor,
+) {
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = [];
   const listeners = new Map<string, (event: { payload: Snapshot }) => void>();
   let current = initial;
@@ -275,7 +284,7 @@ function fakeHost(initial: Snapshot = SNAPSHOT, stop?: Promise<Snapshot[]>) {
       if (stop && action.type === "stop_playback") {
         return { snapshots: await stop, answer: null } as T;
       }
-      return { snapshots: [], answer: answerFor(action) } as T;
+      return { snapshots: [], answer: answers(action) } as T;
     },
     listen: async <T,>(event: string, handler: (event: { payload: T }) => void) => {
       const listener = handler as (event: { payload: Snapshot }) => void;
@@ -318,6 +327,54 @@ const back = () => fireEvent.keyDown(document, { key: "Escape" });
 const JOURNEY_TIMEOUT_MS = 20_000;
 
 describe("the Marquee journey", () => {
+  test("Title → More like this → Title → Back lands on the card", async () => {
+    const source: Snapshot = {
+      ...SNAPSHOT,
+      addons: [
+        {
+          ...CINEMETA,
+          catalogs: [
+            ...CINEMETA.catalogs,
+            {
+              type: "series",
+              id: "alike",
+              name: "Alike",
+              extra: [{ name: "similar", isRequired: true, options: [] }],
+            },
+          ],
+        },
+        TORRENTIO,
+      ],
+      metadataSource: { chosen: "cinemeta", inEffect: "cinemeta", choices: ["cinemeta"] },
+    };
+    const keyed: Title = { ...SERIES, id: "tmdb:1396", key: { kind: "tmdb", id: 1396 } };
+    const alike = { ...PREVIEW, id: "tmdb:60059", name: "Better Call Saul" };
+    const host = fakeHost(source, undefined, (action) => {
+      if (action.type === "browse_catalog" && action.catalog.id === "alike") {
+        const catalog = { addon: "cinemeta", type: "series", id: "alike", name: "Alike" };
+        return { catalogs: [{ ...catalog, sent: 1, metas: [alike], failure: null }] };
+      }
+      if (action.type === "open_title") {
+        return action.title.id === alike.id
+          ? { title: { ...keyed, id: alike.id, key: { kind: "tmdb", id: 60059 }, name: alike.name } }
+          : { title: keyed };
+      }
+      return answerFor(action);
+    });
+    render(<MarqueeEntry client={host.client} />);
+    activate(await screen.findByTestId("card-cinemeta-tt0903747"));
+    await screen.findByTestId("title-tmdb:1396");
+
+    const row = await screen.findByRole("list", { name: "More like this" });
+    const card = within(row).getByRole("button", { name: alike.name });
+    activate(card);
+    await screen.findByTestId("title-tmdb:60059");
+
+    back();
+    await waitFor(() => expect(screen.queryByTestId("title-tmdb:60059")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(card));
+  }, JOURNEY_TIMEOUT_MS);
+
   test("Home → Title → Streams → play → OSD → Stop → Title, with focus restored", async () => {
     const host = fakeHost();
     render(<MarqueeEntry client={host.client} />);

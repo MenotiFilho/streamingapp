@@ -87,6 +87,9 @@ export type Snapshot = {
     armEnabled: boolean;
     /** Draw Streams with the Addon's own text, not standard rows (#438). */
     showAddonText: boolean;
+    /** Draw the Title page's cast row, and *More like this*. On by default. */
+    showCast: boolean;
+    showMoreLikeThis: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -97,6 +100,8 @@ export type Snapshot = {
    * offered it is removed, so it never names an Addon that is gone.
    */
   featuredCatalog: FeaturedCatalog | null;
+  /** The Metadata source (ADR-0054): what is chosen, in effect and on offer. */
+  metadataSource: MetadataSource;
   protection: Protection;
   /**
    * Continue watching: one entry per Title the Host has Watch progress in, the
@@ -204,6 +209,18 @@ export type Library = {
 export type FeaturedCatalog = {
   addon: string;
   catalog: { type: string; id: string };
+};
+
+/**
+ * Where Titles are read from and Discover is drawn from: `null` is TMDB.
+ * Mirrors `MetadataSourceSnapshot` in `host-core`. `chosen` is kept while its
+ * Addon is absent or disabled, when `inEffect` is `null`; `choices` are the
+ * configured Addons that may be chosen, disabled ones included.
+ */
+export type MetadataSource = {
+  chosen: string | null;
+  inEffect: string | null;
+  choices: string[];
 };
 
 /**
@@ -522,6 +539,8 @@ export type MetaPreview = {
    * poster, the text, or the Title's own poster still has something to draw.
    */
   background?: string | null;
+  /** The wordmark, drawn for the name where the Title is presented large (#540). */
+  logo?: string | null;
   releaseInfo: string | null;
   imdbRating: string | null;
   genres: string[];
@@ -598,6 +617,34 @@ export type TitleKey =
   | { kind: "tmdb"; id: number }
   | { kind: "addon"; addon: string; id: string };
 
+/** Who gave a score. Mirrors `RatingSource` in `host-core`. */
+export type RatingSource =
+  | "imdb"
+  | "tomatoes"
+  | "tomatoesAudience"
+  | "metacritic"
+  | "letterboxd"
+  | "rogerebert"
+  | "trakt"
+  | "tmdb"
+  | "mal";
+
+/** One source's score of a Title, on that source's own scale. */
+export type Rating = {
+  source: RatingSource;
+  value: number;
+  scale: number;
+};
+
+/** One person of a Title's cast or crew. Mirrors `Person` in `host-core`. */
+export type Person = {
+  name: string;
+  /** Who they play; `null` for a director or a writer. */
+  character: string | null;
+  photo: string | null;
+  tmdbId: number | null;
+};
+
 /**
  * A film or series as its Addon describes it, and the Videos it can be watched
  * as. Mirrors `Title` in `host-core`; `addon` is the Addon that answered — which
@@ -621,6 +668,14 @@ export type Title = {
   imdbRating: string | null;
   genres: string[];
   videos: Video[];
+  /** Scores from the sources the Host knows, in the Addon's order. */
+  ratings: Rating[];
+  /** The age certification, the local one where the Addon gave it. */
+  certification: string | null;
+  tagline: string | null;
+  cast: Person[];
+  directors: Person[];
+  writers: Person[];
 };
 
 /**
@@ -805,6 +860,8 @@ export type Action =
   // (ADR-0049). Links already kept still work when switched off.
   | { type: "set_arm_enabled"; enabled: boolean }
   | { type: "set_show_addon_text"; show: boolean }
+  | { type: "set_show_cast"; show: boolean }
+  | { type: "set_show_more_like_this"; show: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).
@@ -817,6 +874,9 @@ export type Action =
       catalog: { type: string; id: string };
     }
   | { type: "clear_featured_catalog" }
+  // The Metadata source (ADR-0054): an Addon of `metadataSource.choices`, or
+  // `null` for TMDB.
+  | { type: "set_metadata_source"; addon: string | null }
   | { type: "add_addon"; url: string }
   // The configured Addons' order is the Host's, and a client's rows follow it:
   // the move is a position in that list, 0-based, judged by the Host (#74).

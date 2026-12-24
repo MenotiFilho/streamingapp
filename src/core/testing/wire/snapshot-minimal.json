@@ -39,10 +39,17 @@
     "upNextPlayback": "direct",
     "autoplay": false,
     "armEnabled": false,
-    "showAddonText": false
+    "showAddonText": false,
+    "showCast": false,
+    "showMoreLikeThis": false
   },
   "addons": [],
   "featuredCatalog": null,
+  "metadataSource": {
+    "chosen": null,
+    "inEffect": null,
+    "choices": []
+  },
   "protection": {
     "backend": "file",
     "tmdbHeld": false,

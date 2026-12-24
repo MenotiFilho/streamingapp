@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { decideRevision } from "./revision";
 import type { Title } from "./wire";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 /**
  * What a Title screen does with a revised Answer (ADR-0038 §2).
@@ -15,6 +16,7 @@ function title(overrides: Partial<Title> = {}): Title {
   return {
     addon: "cinemeta",
     id: "tt1",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "cinemeta", id: "tt1" },
     type: "movie",
     name: "One",

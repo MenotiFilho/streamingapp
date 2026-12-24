@@ -460,7 +460,26 @@ pub fn continue_watching(progress: &[WatchProgress], cached: &[CachedTitle]) -> 
         };
         entries.push(up_next_entry(card, next, progress));
     }
+    for entry in &mut entries {
+        fill_logo(&mut entry.title, cached);
+    }
     entries
+}
+
+/// A Title taken into Watch progress with no logo draws the one its cached copy
+/// holds, and either is asked at the size drawn. Only what is published: the stored entry is not rewritten (#540).
+pub(crate) fn fill_logo(title: &mut TitleStub, cached: &[CachedTitle]) {
+    if let Some(logo) = title.logo.take() {
+        title.logo = Some(crate::tmdb::drawn_logo(logo));
+        return;
+    }
+    let probe = TitleProbe::from_stub(title);
+    title.logo = cached
+        .iter()
+        .filter(|held| held.names(&probe) && held.title.logo.is_some())
+        .max_by_key(|held| held.read_at)
+        .and_then(|held| held.title.logo.clone())
+        .map(crate::tmdb::drawn_logo);
 }
 
 /// The write that takes a Title off the row: its newest entry, rewound and
@@ -1231,5 +1250,32 @@ mod tests {
         assert_eq!(cards[0].video.id, "tt0903747:1:9");
         assert!(cards[0].watched);
         assert!(!cards[0].up_next);
+    }
+
+    #[test]
+    fn a_card_with_no_logo_takes_the_one_of_its_cached_title() {
+        let mut cached = cached_under_tmdb("tt0903747");
+        cached.title.logo = Some("https://images.example.org/held.png".to_owned());
+        let card = WatchProgress {
+            title: TitleStub::parse(&TitleCard {
+                addon: None,
+                id: "tmdb:1396".to_owned(),
+                r#type: "series".to_owned(),
+                name: "A Series".to_owned(),
+                poster: None,
+                background: None,
+                logo: None,
+            })
+            .expect("a Discovered Title is one the Host will key"),
+            ..episode("tmdb:1396:1:1", 120.0, 1_000, false)
+        };
+
+        let cards = continue_watching(std::slice::from_ref(&card), &[cached]);
+
+        assert_eq!(
+            cards[0].title.logo(),
+            Some("https://images.example.org/held.png")
+        );
+        assert_eq!(card.title.logo(), None, "the stored entry is not rewritten");
     }
 }

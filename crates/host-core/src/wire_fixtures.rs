@@ -157,6 +157,7 @@ fn every_refusal() {
         E::Fetch { .. } => E::Fetch { detail: text() },
         E::UnknownAddon { .. } => E::UnknownAddon { id: text() },
         E::AddonDisabled { .. } => E::AddonDisabled { id: text() },
+        E::NotAMetadataSource { .. } => E::NotAMetadataSource { id: text() },
         E::UnknownCatalog { .. } => E::UnknownCatalog { addon: addon_id(), catalog: catalog_ref() },
         E::UnknownTitle { .. } => E::UnknownTitle { addon: addon_id(), title: title_ref() },
         E::NotDiscoveredTitle { .. } => E::NotDiscoveredTitle { detail: text() },
@@ -219,6 +220,20 @@ fn every_nested_variant() {
             S::Playing => S::Playing,
             S::Paused => S::Paused,
             S::Ended => S::Ended,
+        ]),
+    );
+    add(
+        "ratingSource",
+        serde_json::to_value(every_variant![
+            RatingSource::Imdb => RatingSource::Imdb,
+            RatingSource::Tomatoes => RatingSource::Tomatoes,
+            RatingSource::TomatoesAudience => RatingSource::TomatoesAudience,
+            RatingSource::Metacritic => RatingSource::Metacritic,
+            RatingSource::Letterboxd => RatingSource::Letterboxd,
+            RatingSource::Rogerebert => RatingSource::Rogerebert,
+            RatingSource::Trakt => RatingSource::Trakt,
+            RatingSource::Tmdb => RatingSource::Tmdb,
+            RatingSource::Mal => RatingSource::Mal,
         ]),
     );
     add(
@@ -412,6 +427,8 @@ fn full_snapshot() -> Snapshot {
             autoplay: true,
             arm_enabled: true,
             show_addon_text: true,
+            show_cast: true,
+            show_more_like_this: true,
         },
         addons: vec![AddonSnapshot {
             id: addon_id(),
@@ -445,6 +462,11 @@ fn full_snapshot() -> Snapshot {
             addon: addon_id(),
             catalog: catalog_ref(),
         }),
+        metadata_source: MetadataSourceSnapshot {
+            chosen: Some(addon_id()),
+            in_effect: Some(addon_id()),
+            choices: vec![addon_id()],
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::Keyring,
             tmdb_held: true,
@@ -516,9 +538,16 @@ fn minimal_snapshot() -> Snapshot {
             autoplay: false,
             arm_enabled: false,
             show_addon_text: false,
+            show_cast: false,
+            show_more_like_this: false,
         },
         addons: Vec::new(),
         featured_catalog: None,
+        metadata_source: MetadataSourceSnapshot {
+            chosen: None,
+            in_effect: None,
+            choices: Vec::new(),
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::File,
             tmdb_held: false,
@@ -631,6 +660,30 @@ fn title() -> Title {
         imdb_rating: Some("9.0".into()),
         genres: vec!["Drama".into()],
         videos: vec![video()],
+        ratings: vec![Rating {
+            source: RatingSource::Letterboxd,
+            value: Score::new(4.2).expect("a score"),
+            scale: Score::new(5.0).expect("a scale"),
+        }],
+        certification: Some("12".into()),
+        tagline: Some("A line.".into()),
+        cast: vec![Person {
+            name: "An Actor".into(),
+            character: Some("A Part".into()),
+            photo: Some("https://example.com/face.jpg".into()),
+            tmdb_id: Some(1),
+        }],
+        directors: vec![crew("A Director", 2)],
+        writers: vec![crew("A Writer", 3)],
+    }
+}
+
+fn crew(name: &str, tmdb_id: u32) -> Person {
+    Person {
+        name: name.into(),
+        character: None,
+        photo: Some("https://example.com/face.jpg".into()),
+        tmdb_id: Some(tmdb_id),
     }
 }
 
@@ -642,6 +695,7 @@ fn meta_preview() -> MetaPreview {
         poster: Some("https://example.com/poster.jpg".into()),
         poster_shape: Some("poster".into()),
         background: Some("https://example.com/background.jpg".into()),
+        logo: Some("https://example.com/logo.png".into()),
         release_info: Some("1999".into()),
         imdb_rating: Some("8.7".into()),
         genres: vec!["Action".into()],
@@ -657,6 +711,7 @@ fn sparse_meta_preview() -> MetaPreview {
         poster: None,
         poster_shape: None,
         background: None,
+        logo: None,
         release_info: None,
         imdb_rating: None,
         genres: Vec::new(),

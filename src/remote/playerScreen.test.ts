@@ -31,6 +31,7 @@ import {
   timeLeft,
 } from "./playerScreen";
 import { playerSheetLevel } from "./playerSheets";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The Remote player's own decisions (#213, ADR-0035 §2).
@@ -99,6 +100,7 @@ describe("the Remote's player level", () => {
     const title: Title = {
       addon: "cinemeta",
       id: "tt1",
+      ...NO_TITLE_FACTS,
       key: { kind: "addon", addon: "cinemeta", id: "tt1" },
       type: "series",
       name: "One",
@@ -174,6 +176,7 @@ describe("the docked strip's place", () => {
       title: {
         addon: "cinemeta",
         id: "tt1",
+        ...NO_TITLE_FACTS,
         key: { kind: "addon", addon: "cinemeta", id: "tt1" },
         type: "movie",
         name: "One",
@@ -357,6 +360,7 @@ describe("the Title naming what is playing", () => {
   const held: Title = {
     addon: "cinemeta",
     id: "tt1",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "cinemeta", id: "tt1" },
     type: "series",
     name: "Held One",

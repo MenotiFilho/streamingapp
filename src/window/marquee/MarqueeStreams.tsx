@@ -14,6 +14,7 @@ import {
   streamsSubjectParts,
 } from "../../core/marqueeStreams";
 import { titleBackdropCandidates } from "../../core/marqueeTitle";
+import { headingRepeatsLogo, titleLogoCandidates } from "../../core/title";
 import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { useFoundStreams } from "../../core/react/useFoundStreams";
 import { addonTextShown } from "../../core/controls";
@@ -29,6 +30,7 @@ import { Chip } from "../../kit/Chip";
 import { EmptyState } from "../../kit/EmptyState";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { IconButton } from "../../kit/IconButton";
+import { useLogoArt } from "../../kit/logoArt";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
 import { StreamTextStrip } from "../../kit/StreamTextStrip";
@@ -395,7 +397,19 @@ function MarqueeStreamsShell({
 }) {
   const subject = streamsSubjectParts(title, preview, video);
   const [backdropSrc, failBackdrop] = useArtChain(titleBackdropCandidates(title, preview));
-  const [logoSrc, failLogo] = useArtChain([title.logo]);
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, preview));
+  // A film's heading is its name: it takes the logo's place only where there is none.
+  const film = subject.heading === subject.titleName;
+  const heading = (
+    <h1
+      className={
+        headingRepeatsLogo(logoSrc?.src ?? null, subject) ? "mq-visually-hidden" : "mq-streams-heading"
+      }
+      data-testid="streams-heading"
+    >
+      {subject.heading}
+    </h1>
+  );
 
   return (
     <section
@@ -428,25 +442,25 @@ function MarqueeStreamsShell({
       </div>
 
       <div className="mq-streams-subject">
-        {logoSrc ? (
-          <div className="mq-streams-logo-box">
+        {/* One box for the logo or the name, so nothing moves when it arrives or fails. */}
+        <div className="mq-streams-logo-box">
+          {logoSrc ? (
             <img
               className="mq-streams-logo"
-              src={logoSrc}
+              {...logoSrc}
               alt={subject.titleName}
               draggable={false}
-              onError={() => failLogo(logoSrc)}
+              onError={() => failLogo(logoSrc.src)}
             />
-          </div>
-        ) : subject.heading !== subject.titleName ? (
-          <p className="mq-title-name">{subject.titleName}</p>
-        ) : null}
+          ) : film ? null : (
+            <p className="mq-title-name">{subject.titleName}</p>
+          )}
+          {film ? heading : null}
+        </div>
         {subject.overline ? (
           <p className="mq-streams-overline">{subject.overline}</p>
         ) : null}
-        <h1 className="mq-streams-heading" data-testid="streams-heading">
-          {subject.heading}
-        </h1>
+        {film ? null : heading}
       </div>
 
       <div className="mq-streams-panel-slot">

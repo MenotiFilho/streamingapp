@@ -300,3 +300,9 @@ body.picture-behind .mq-root,
   flex: none;
   vertical-align: middle;
 }
+
+/* A near-black logo, which the dark canvas would swallow, is drawn white (§9). */
+.mq-root img[data-tone="dark"],
+img[data-tone="dark"] {
+  filter: brightness(0) invert(1);
+}

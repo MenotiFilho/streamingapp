@@ -1,13 +1,16 @@
 import { useLongPress } from "../../core/react/useLongPress";
+import { useLogoArt } from "../logoArt";
 import { PhoneArt, PhoneBadge, PhoneProgress } from "./controls";
 
 export type PhoneWideCardProps = {
-  /** The Title's name: the accessible name, and the art's fallback. */
+  /** The Title's name: the accessible name, and the logo's fallback. */
   name: string;
   /** The backdrop, or the episode's still. */
   art?: string | null;
-  /** The Title's wordmark, drawn over the backdrop; a still carries none. */
+  /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   /** The accent mark of a Video that is Up next. */
   upNext?: boolean;
   /** Watch progress from 0 to 1; absent draws no track. */
@@ -27,6 +30,7 @@ export function PhoneWideCard({
   name,
   art,
   logo,
+  logoReserve,
   upNext = false,
   progress,
   pressed = false,
@@ -36,6 +40,7 @@ export function PhoneWideCard({
   cardKey,
 }: PhoneWideCardProps) {
   const longPress = useLongPress(onMenu);
+  const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
   return (
     <button
       type="button"
@@ -52,10 +57,20 @@ export function PhoneWideCard({
         <PhoneArt
           src={art}
           className="mq-ph-cover"
-          fallback={<span className="mq-ph-plate">{name}</span>}
+          fallback={<span className="mq-ph-plate" />}
         />
         <span className="mq-ph-wide-scrim" aria-hidden="true" />
-        <PhoneArt src={logo} className="mq-ph-wide-logo" />
+        {wordmark ? (
+          <img
+            className="mq-ph-wide-logo"
+            {...wordmark}
+            alt=""
+            draggable={false}
+            onError={() => failLogo(wordmark.src)}
+          />
+        ) : (
+          <span className="mq-ph-wide-name">{name}</span>
+        )}
         {upNext ? (
           <span className="mq-ph-wide-badge">
             <PhoneBadge tone="accent">UP NEXT</PhoneBadge>

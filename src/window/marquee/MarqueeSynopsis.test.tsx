@@ -6,6 +6,7 @@ import { type Action, type ContinueEntry, type Snapshot, type Title } from "../.
 import { NOTHING } from "../../remote/fakeSocket.testing";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 /**
  * The Title page's synopsis (#450), over the whole shell: a cut one is a stop
@@ -31,6 +32,7 @@ const SHORT = "A short one.";
 const FILM: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "movie",
   name: "One",

@@ -16,24 +16,28 @@ import type { Session, SessionState } from "../core/session";
 import {
   nameOf,
   seasonName,
+  titleLogoCandidates,
   type Season,
 } from "../core/title";
+import { titleRowsOn } from "../core/controls";
+import { titleStory } from "../core/titleExtras";
 import {
   titleFacts,
   titleMainPress,
   titlePlayOutcome,
   unmappedOf,
 } from "../core/titlePage";
-import type { Title } from "../core/wire";
+import type { MetaPreview, Title } from "../core/wire";
 import { useArtChain } from "../kit/cards";
 import { centreInTrack } from "../kit/centreInTrack";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
 import { GroupLabel } from "../kit/GroupLabel";
+import { useLogoArt } from "../kit/logoArt";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneButton, PhoneIconButton } from "../kit/phone/controls";
-import type { RemotePayload, RemoteTitle } from "./levels";
+import { titleLevelOf, type RemotePayload, type RemoteTitle } from "./levels";
 import { playerLevel } from "./playerScreen";
 import {
   FIND_STREAMS,
@@ -47,6 +51,8 @@ import {
   streamsLevelFor,
   titleOpenAction,
 } from "./titleScreen";
+import { TitleCast, TitleMoreLikeThis, TitleScores } from "./TitleFacts";
+import { useTitleReturn } from "./titleReturn";
 
 export type TitleScreenProps = {
   levelId: string;
@@ -85,6 +91,8 @@ export function TitleScreen({
     };
   }, []);
 
+  const [loadingLogo, failLoadingLogo] = useLogoArt(titleLogoCandidates(null, card));
+
   const open = useCallback(async () => {
     const action = titleOpenAction(card);
     if (action === null) {
@@ -121,6 +129,7 @@ export function TitleScreen({
   if (answer !== null) {
     return (
       <AnsweredTitleView
+        levelId={levelId}
         card={card}
         title={answer}
         session={session}
@@ -137,7 +146,35 @@ export function TitleScreen({
       aria-label={card.name}
       data-testid="remote-title-screen"
     >
-      {pop ? <PhoneHeader title={card.name} onBack={pop} /> : null}
+      {/* The logo names the page where the card carried one; the header would say it twice. */}
+      {card.logo ? (
+        <>
+          {pop ? (
+            <PhoneIconButton
+              icon="arrow-left"
+              label="Back"
+              kind="secondary"
+              size="l"
+              className="mq-remote-title-back"
+              onClick={pop}
+            />
+          ) : null}
+          <div className="mq-remote-title-logo-box">
+            {loadingLogo ? (
+              <img
+                className="mq-remote-title-logo"
+                {...loadingLogo}
+                alt={card.name}
+                onError={() => failLoadingLogo(loadingLogo.src)}
+              />
+            ) : (
+              <p className="mq-remote-title-name">{card.name}</p>
+            )}
+          </div>
+        </>
+      ) : pop ? (
+        <PhoneHeader title={card.name} onBack={pop} />
+      ) : null}
 
       {titleOpenAction(card) === null ? (
         <EmptyState
@@ -169,6 +206,7 @@ export function TitleScreen({
 }
 
 function AnsweredTitleView({
+  levelId,
   card,
   title: answered,
   session,
@@ -176,6 +214,7 @@ function AnsweredTitleView({
   push,
   pop,
 }: {
+  levelId: string;
   card: RemoteTitle;
   title: Title;
   session: Session;
@@ -200,7 +239,7 @@ function AnsweredTitleView({
     [title],
   );
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain([title.logo]);
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, fallback));
 
   const initialModel = titleActionsModel({
     title,
@@ -208,8 +247,9 @@ function AnsweredTitleView({
     upNextPlayback,
   });
   const seasons = initialModel.side.kind === "series" ? initialModel.side.seasons : [];
+  const back = useTitleReturn(session, levelId);
   const [chosenSeason, setChosenSeason] = useState<number | null>(
-    initialModel.anchor.season,
+    back.season ?? initialModel.anchor.season,
   );
   const shownSeason: Season | undefined =
     seasons.find((season) => season.season === chosenSeason) ?? seasons[0];
@@ -278,11 +318,26 @@ function AnsweredTitleView({
   const today = useMemo(() => new Date(), []);
   const factsLine = useMemo(() => facts.map((item) => item.text).join(" · "), [facts]);
 
+  const { tagline, crew } = titleStory(title, initialModel.side.kind);
+  const cast = titleRowsOn(snapshot).cast ? title.cast : [];
+
+  const showCast = () => {
+    back.page.current
+      ?.querySelector('[data-testid="title-cast"]')
+      ?.scrollIntoView({ block: "start" });
+  };
+
+  const openSimilar = (addon: string, meta: MetaPreview) => {
+    back.leave(shownSeason?.season ?? null);
+    push(titleLevelOf(addon, meta));
+  };
+
   const stickySubtitle =
     [title.releaseInfo, title.genres[0]].filter(Boolean).join(" · ") || undefined;
 
   return (
     <section
+      ref={back.page}
       className="mq-remote-title-level"
       aria-label={name}
       data-testid="remote-title-screen"
@@ -322,29 +377,30 @@ function AnsweredTitleView({
       </div>
 
       <div className="mq-remote-title-hero-copy">
-        {logoSrc ? (
-          <>
-            <img
-              src={logoSrc}
-              alt={name}
-              className="mq-remote-title-logo"
-              onError={() => {
-                if (logoSrc) {
-                  failLogo(logoSrc);
-                }
-              }}
-            />
-            <h1 className="mq-remote-visually-hidden">{name}</h1>
-          </>
-        ) : (
-          <h1 className="mq-remote-title-name">{name}</h1>
-        )}
+        {/* One box for the logo or the name, so nothing moves when it arrives or fails. */}
+        <div className="mq-remote-title-logo-box">
+          {logoSrc ? (
+            <>
+              <img
+                {...logoSrc}
+                alt={name}
+                className="mq-remote-title-logo"
+                onError={() => failLogo(logoSrc.src)}
+              />
+              <h1 className="mq-remote-visually-hidden">{name}</h1>
+            </>
+          ) : (
+            <h1 className="mq-remote-title-name">{name}</h1>
+          )}
+        </div>
 
         {factsLine ? (
           <p className="mq-remote-title-facts" data-testid="title-facts">
             {factsLine}
           </p>
         ) : null}
+
+        <TitleScores ratings={title.ratings} />
       </div>
 
       <div className="mq-remote-title-body">
@@ -381,11 +437,19 @@ function AnsweredTitleView({
           </p>
         ) : null}
 
+        {tagline ? <p className="mq-remote-title-tagline">{tagline}</p> : null}
+
         {title.description ? (
           <p className="mq-remote-title-synopsis" data-testid="title-synopsis">
             {title.description}
           </p>
         ) : null}
+
+        {crew.map((line) => (
+          <p key={line.label} className="mq-remote-title-crew">
+            {line.label} <span>{line.names}</span>
+          </p>
+        ))}
 
         {suppliedBy ? (
           <p className="mq-remote-title-meta-note" data-testid="title-source">
@@ -415,9 +479,24 @@ function AnsweredTitleView({
               ))}
             </div>
 
-            <GroupLabel>
-              {`${seasonName(shownSeason.season)} · ${shownSeason.videos.length} ${shownSeason.videos.length === 1 ? "episode" : "episodes"}`}
-            </GroupLabel>
+            <div className="mq-remote-title-episodes-head">
+              <GroupLabel>
+                {`${seasonName(shownSeason.season)} · ${shownSeason.videos.length} ${shownSeason.videos.length === 1 ? "episode" : "episodes"}`}
+              </GroupLabel>
+              {/* The cast is under a list as long as the season: this reaches it
+                  from a line that was already there, so no episode moves. */}
+              {cast.length > 0 ? (
+                <button
+                  type="button"
+                  className="mq-ph mq-ph-row-see-all mq-focus-control"
+                  data-focusable
+                  aria-label="Go to the cast"
+                  onClick={showCast}
+                >
+                  Cast ↓
+                </button>
+              ) : null}
+            </div>
 
             <div className="mq-remote-episodes-list">
               {shownSeason.videos.map((video) => {
@@ -452,6 +531,14 @@ function AnsweredTitleView({
             </p>
           </div>
         ) : null}
+
+        <TitleCast cast={cast} />
+        <TitleMoreLikeThis
+          title={title}
+          session={session}
+          state={state}
+          onOpen={openSimilar}
+        />
       </div>
     </section>
   );

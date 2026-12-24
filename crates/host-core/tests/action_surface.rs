@@ -635,9 +635,12 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
                 "autoplay": true,
                 "armEnabled": true,
                 "showAddonText": false,
+                "showCast": true,
+                "showMoreLikeThis": true,
             },
             "addons": [],
             "featuredCatalog": serde_json::Value::Null,
+            "metadataSource": { "chosen": null, "inEffect": null, "choices": [] },
             "protection": { "backend": "keyring", "tmdbHeld": false, "stremioHeld": false },
             "continueWatching": [],
             "watchProgress": [],
@@ -754,6 +757,11 @@ impl Store for CountingStore {
     fn write_addons(&self, addons: &[host_core::Addon]) -> Result<(), StoreError> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.write_addons(addons)
+    }
+
+    fn replace_owner_data(&self, replacement: &host_core::Replacement) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.replace_owner_data(replacement)
     }
 
     fn read_watch_progress(&self) -> Result<Vec<host_core::WatchProgress>, StoreError> {

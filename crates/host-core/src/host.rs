@@ -20,7 +20,7 @@ use crate::playback::{
     ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, StreamUrl,
     Telling, Track, TrackId, TrackKind,
 };
-use crate::preferences::{FeaturedCatalog, Language, StreamBuffer, TorrentCache};
+use crate::preferences::{FeaturedCatalog, Language, Preferences, StreamBuffer, TorrentCache};
 use crate::preview::{
     preview_ceiling, NoPreviewer, PreviewCeiling, Previewer, PREVIEW_BITRATE_GRACE_MS,
 };
@@ -51,6 +51,7 @@ use crate::watch_migrate;
 
 pub(crate) mod account;
 mod countdown;
+mod data;
 mod play;
 use countdown::CountdownEffect;
 use play::Claims;
@@ -285,6 +286,25 @@ struct EngineReports {
     exited: bool,
 }
 
+/// Tell the Player the preferences it draws and chooses by, at startup and
+/// after an import. A Player that refuses one is not a Host that cannot hold
+/// it, so a refusal is dropped.
+fn tell_player(player: &dyn Player, preferences: &Preferences) {
+    // Before anything is opened: the Player's first guess at a Stream's Tracks
+    // (ADR-0041), and how a Stream is drawn (ADR-0024).
+    let _ = player.tell(Telling::SubtitleLanguages(
+        preferences.subtitle_languages().clone(),
+    ));
+    let _ = player.tell(Telling::AudioLanguages(
+        preferences.audio_languages().clone(),
+    ));
+    let _ = player.tell(Telling::SubtitleColor(preferences.subtitle_color().clone()));
+    let _ = player.tell(Telling::SubtitleScale(preferences.subtitle_scale()));
+    // A Stream that starts before its limits are known begins with the
+    // Player's own (ADR-0026).
+    let _ = player.tell(Telling::StreamBuffer(preferences.stream_buffer()));
+}
+
 fn key_of(work: &Work) -> Option<TitleKey> {
     match work {
         Work::Addon { addon, asked } => Some(TitleKey::Addon {
@@ -353,32 +373,16 @@ impl Host {
             // that was restarted is a Host whose screen nobody was reading.
             PairingCode::generate(),
         );
+        if let Some(at) = state.preferences().metadata_source_changed_at() {
+            titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(at);
+        }
         let paired = PairedDevices::default();
         paired.follow(state.devices());
         let picture = player.picture();
-        // The two language lists the owner stored are told to the Player once,
-        // before anything is opened: they are the Player's first guess at a
-        // Stream's Tracks, and have to be told before the `open` that would use
-        // them (ADR-0041). A Player that refuses a preference is
-        // not a Host that cannot hold one, so the refusal is dropped.
-        let _ = player.tell(Telling::SubtitleLanguages(
-            state.preferences().subtitle_languages().clone(),
-        ));
-        let _ = player.tell(Telling::AudioLanguages(
-            state.preferences().audio_languages().clone(),
-        ));
-        // The appearance follows, for the same reason and in the same order:
-        // the preferences are Host state, and a Stream opened after a restart
-        // must be drawn the way the owner left it (ADR-0024).
-        let _ = player.tell(Telling::SubtitleColor(
-            state.preferences().subtitle_color().clone(),
-        ));
-        let _ = player.tell(Telling::SubtitleScale(state.preferences().subtitle_scale()));
-        // The buffer is told before anything is opened for the same reason: a
-        // Stream that starts before its buffer limits are known would begin with
-        // the Player's own defaults and only reach the owner's on the next one
-        // (ADR-0026).
-        let _ = player.tell(Telling::StreamBuffer(state.preferences().stream_buffer()));
+        tell_player(player.as_ref(), state.preferences());
         let watch_migration_pending = watch_migrate::has_candidates(state.watch());
         let mut host = Self {
             store,
@@ -600,6 +604,7 @@ impl Host {
                 title_links: self.title_links.clone(),
                 arm_misses: self.arm_misses.clone(),
                 arm_enabled: self.state.preferences().arm_enabled(),
+                metadata_source: self.state.preferences().metadata_source().cloned(),
                 background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
@@ -1102,8 +1107,21 @@ impl Host {
         );
 
         let mut next = self.state.clone();
-        let persist = next.apply(change, self.clock.now_millis());
-        let kept = match persist {
+        let now = self.clock.now_millis();
+        let persist = next.apply(change, now);
+        // Another Addon, another manifest of it, or TMDB: what was read from
+        // the source before is stale from here on (ADR-0054).
+        let switched = next.metadata_source() != self.state.metadata_source();
+        if switched {
+            next.metadata_source_changed(now);
+        }
+        // Written first, so a change that is kept is never kept without it.
+        let noted = if switched {
+            self.store.write_preferences(next.preferences())
+        } else {
+            Ok(())
+        };
+        let kept = noted.and_then(|()| match persist {
             Persist::Preferences => self.store.write_preferences(next.preferences()),
             Persist::Addons => self.store.write_addons(next.addons()),
             // One change — removing the Addon that owned the Featured catalog —
@@ -1126,12 +1144,18 @@ impl Host {
             // is not stored at all: nothing the non-secret store holds was left
             // behind by those.
             Persist::Nothing => Ok(()),
-        };
+        });
         kept.map_err(|error| ActionError::Store {
             detail: error.to_string(),
         })?;
 
         self.state = next;
+        if switched {
+            self.titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(now);
+        }
         // Only after the store kept it, and before the Response leaves.
         self.paired.follow(self.state.devices());
         self.revision += 1;
@@ -1791,6 +1815,10 @@ impl Host {
             ValidatedAction::SetShowAddonText(show) => {
                 Resolved::Change(Change::SetShowAddonText(show))
             }
+            ValidatedAction::SetShowCast(show) => Resolved::Change(Change::SetShowCast(show)),
+            ValidatedAction::SetShowMoreLikeThis(show) => {
+                Resolved::Change(Change::SetShowMoreLikeThis(show))
+            }
             ValidatedAction::SetArmEnabled(enabled) => {
                 Resolved::Change(Change::SetArmEnabled(enabled))
             }
@@ -1862,6 +1890,18 @@ impl Host {
                 }))
             }
             ValidatedAction::ClearFeaturedCatalog => Resolved::Change(Change::ClearFeaturedCatalog),
+            ValidatedAction::SetMetadataSource(chosen) => {
+                if let Some(id) = &chosen {
+                    // A disabled Addon may be chosen: it is in effect once
+                    // enabled.
+                    if !self.addon(id)?.manifest().can_be_metadata_source() {
+                        return Err(ActionError::NotAMetadataSource {
+                            id: id.as_str().to_owned(),
+                        });
+                    }
+                }
+                Resolved::Change(Change::SetMetadataSource(chosen))
+            }
             ValidatedAction::RemoveAddon(id) => {
                 if !self.state.has_addon(&id) {
                     return Err(ActionError::UnknownAddon {
@@ -2752,10 +2792,11 @@ mod tests {
 
     const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
     const TMDB_TV_1396: &str = concat!(
-        "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+        "https://api.themoviedb.org/3/tv/1396?append_to_response=images,",
         "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
         "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-        "season/16,season/17,season/18,season/19",
+        "season/16,season/17,season/18",
+        "&include_image_language=en,null",
         "&api_key=0123456789abcdef0123456789abcdef",
     );
     const TMDB_TV_DETAILS_APPENDED: &str =
@@ -3010,6 +3051,12 @@ mod tests {
                     air_date: None,
                     description: None,
                 }],
+                ratings: Vec::new(),
+                certification: None,
+                tagline: None,
+                cast: Vec::new(),
+                directors: Vec::new(),
+                writers: Vec::new(),
             },
             read_at: 0,
             source: crate::TitleSource::Tmdb,

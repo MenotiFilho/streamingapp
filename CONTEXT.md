@@ -48,9 +48,18 @@ _Avoid_: mutation, command, update
 **Title**:
 A film or series as a metadata identity, owned by TMDB (`tmdb:<id>`, with no
 Addon) wherever a TMDB record links to it, whatever Catalog supplied the item.
-Where TMDB has no record (or cannot answer and no TMDB copy is kept), it falls
+What is shown of it comes from the **Metadata source**: TMDB by default, not
+always. Where TMDB has no record (or cannot answer and no TMDB copy is kept), it falls
 back to the source Addon's `meta`, a kept copy, or the Catalog card's preview.
 _Avoid_: meta, item, content, media
+
+**Metadata source**:
+Where the Host reads a Title's page, Videos and art from, and what Discover is
+drawn from: TMDB, the default, or one configured Addon that answers `meta`. A
+preference of the Host's, shared by every client. It never changes a Title's
+identity. TMDB is its fallback, and is the source *in effect* while the chosen
+Addon is absent or disabled (ADR-0054, a trial).
+_Avoid_: metadata provider (**Provider** is for Streams), source (unqualified)
 
 **Unmapped Title**:
 A Title for which no TMDB record has been linked, keyed by the source Addon and
@@ -97,9 +106,11 @@ its Addon is disabled the preference is kept and no hero is published.
 _Avoid_: pinned catalog, top shelf, hero row
 
 **Discover**:
-The one feed of Discovered Titles a client browses that is not an Addon's: the
-page TMDB offers, asked for by TMDB's own filters (type, genre, sort, page)
-rather than a Catalog's declared `extra`. It requires a TMDB Credential; with
+The destination where a client browses what the **Metadata source** offers. With
+TMDB, the default, it is the one feed of Discovered Titles: the page TMDB offers,
+asked for by TMDB's own filters (type, genre, sort, page) rather than a
+Catalog's declared `extra`. With an Addon, it is that Addon's Catalogs, asked as
+any Catalog is. It requires a TMDB Credential; with
 none held, both clients open on the key gate before any destination.
 _Avoid_: TMDB catalog, discover catalog
 
@@ -197,6 +208,14 @@ row standard — in place of those words, where a resolution or a source could
 be read (#438). The reading is the clients'; whether they draw it at all is a
 preference of the Host's, *Show the Addon's own text*, off by default.
 _Avoid_: parsed row, clean name, quality card
+
+**Data file**:
+The one file the owner takes what they set up in the Host to, and brings it back
+from, on this machine or another: the preferences, the Addons with their
+addresses, Watch progress, Title links and, only when asked for, the TMDB key
+and the Stremio sign-in (ADR-0055). The window calls the two halves *Export* and
+*Import*. It is not a Snapshot and no Remote can ask for it or send one.
+_Avoid_: backup, profile, settings file, export (as a noun)
 
 **Now playing**:
 The Stream the Host is on, as every client is told of it: the Video, the Addon

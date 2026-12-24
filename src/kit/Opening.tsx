@@ -7,6 +7,7 @@
 
 import { useState, type CSSProperties } from "react";
 
+import { useLogoArt } from "./logoArt";
 import { openingFill, type OpeningPhase } from "./openingPhase";
 
 export type OpeningProps = {
@@ -14,17 +15,17 @@ export type OpeningProps = {
   title: string;
   /** The Title's wordmark; without one, or if it fails to load, the name is drawn. */
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   phase: OpeningPhase;
   /** A line under it, such as the Torrent status. */
   detail?: string | null;
 };
 
-export function Opening({ title, logo, phase, detail }: OpeningProps) {
-  /** The logo that failed to load; another one gets its own try. */
-  const [broken, setBroken] = useState<string | null>(null);
+export function Opening({ title, logo, logoReserve, phase, detail }: OpeningProps) {
+  const [art, fail] = useLogoArt([logo, logoReserve]);
   /** The logo's own shape, so its box hugs it and the fill ends where it does. */
   const [shape, setShape] = useState<{ logo: string; ratio: number } | null>(null);
-  const art = logo && logo !== broken ? logo : null;
   const fill = openingFill(phase);
 
   return (
@@ -39,26 +40,26 @@ export function Opening({ title, logo, phase, detail }: OpeningProps) {
       {art ? (
         <span
           className="mq-pp-opening-logo"
-          data-measured={shape?.logo === art ? "true" : undefined}
+          data-measured={shape && shape.logo === art.src ? "true" : undefined}
           style={
-            shape?.logo === art
+            shape && shape.logo === art.src
               ? ({ "--mq-pp-logo-ratio": shape.ratio } as CSSProperties)
               : undefined
           }
         >
           <img
             className="mq-pp-opening-dim"
-            src={art}
+            {...art}
             alt=""
             onLoad={(event) => {
               const { naturalWidth, naturalHeight } = event.currentTarget;
               // Art with no size of its own (some SVGs) still has to show.
               const sized = naturalWidth > 0 && naturalHeight > 0;
-              setShape({ logo: art, ratio: sized ? naturalWidth / naturalHeight : 3 });
+              setShape({ logo: art.src, ratio: sized ? naturalWidth / naturalHeight : 3 });
             }}
-            onError={() => setBroken(art)}
+            onError={() => fail(art.src)}
           />
-          <img className="mq-pp-opening-fill" src={art} alt="" />
+          <img className="mq-pp-opening-fill" {...art} alt="" />
         </span>
       ) : (
         <>

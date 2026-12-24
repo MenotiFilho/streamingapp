@@ -57,7 +57,7 @@ use serde_json::{Map, Value};
 use crate::addon::{MAX_ITEMS, MAX_STRING_LEN};
 use crate::catalog::MetaPreview;
 use crate::fetcher::FetchError;
-use crate::meta::Video;
+use crate::meta::{Video, MAX_VIDEOS};
 
 /// Where TMDB answers questions at, in the version the marked one.
 pub const TMDB_ROOT: &str = "https://api.themoviedb.org/3";
@@ -82,6 +82,27 @@ pub const IMAGE_ROOT: &str = "https://image.tmdb.org/t/p/w780";
 
 /// Where TMDB takes a wordmark from, at the size a Title screen draws one.
 pub const LOGO_ROOT: &str = "https://image.tmdb.org/t/p/w500";
+
+/// Where TMDB serves an SVG logo from: it resizes none of them, so only the
+/// original size is documented.
+const VECTOR_LOGO_ROOT: &str = "https://image.tmdb.org/t/p/original";
+
+/// An Addon's logo at the size one is drawn. Addons hand out TMDB's `original`
+/// files, often megabytes each, so the logo came long after the page; any other
+/// address, and an SVG, is as sent.
+pub(crate) fn drawn_logo(logo: String) -> String {
+    match logo.strip_prefix(VECTOR_LOGO_ROOT) {
+        Some(path) if path.starts_with('/') && !path.to_ascii_lowercase().ends_with(".svg") => {
+            format!("{LOGO_ROOT}{path}")
+        }
+        _ => logo,
+    }
+}
+
+/// What a details request appends for a record's logos, in English and in no
+/// language at all. It counts against [`MAX_APPENDED_SEASONS`]'s cap.
+const IMAGES: &str = "images";
+const IMAGE_LANGUAGES: &str = "&include_image_language=en,null";
 
 /// Where TMDB takes an episode's still from: the 16:9 art an episode row shows,
 /// at the largest still size TMDB documents.
@@ -528,6 +549,9 @@ pub enum TmdbRequest {
         kind: Kind,
         id: TmdbId,
         seasons: Vec<u32>,
+        /// Whether the logos are appended too, taking one of the items: not
+        /// needed on a further batch of seasons.
+        images: bool,
     },
     /// The ids TMDB keeps for a record: which `tt…` string it answers to, one
     /// hop of the per-Addon bridge (ADR-0020).
@@ -558,6 +582,22 @@ fn push_details(url: &mut String, kind: Kind, id: TmdbId) {
     url.push_str(&id.0.to_string());
 }
 
+/// `append_to_response` for the logos and the seasons asked for.
+fn push_appended(url: &mut String, images: bool, seasons: &[u32]) {
+    let items: Vec<String> = images
+        .then(|| IMAGES.to_owned())
+        .into_iter()
+        .chain(seasons.iter().map(|season| format!("season/{season}")))
+        .collect();
+    if !items.is_empty() {
+        url.push_str("?append_to_response=");
+        url.push_str(&items.join(","));
+    }
+    if images {
+        url.push_str(IMAGE_LANGUAGES);
+    }
+}
+
 impl TmdbRequest {
     /// The URL to ask at, with what the credential wants built onto it.
     pub fn url(&self, credential: &Credential) -> String {
@@ -570,19 +610,18 @@ impl TmdbRequest {
                 url.push_str(&encode(imdb));
                 url.push_str("?external_source=imdb_id");
             }
-            Self::Details { kind, id } => push_details(&mut url, *kind, *id),
-            Self::DetailsWithSeasons { kind, id, seasons } => {
+            Self::Details { kind, id } => {
                 push_details(&mut url, *kind, *id);
-                if !seasons.is_empty() {
-                    url.push_str("?append_to_response=");
-                    for (index, season) in seasons.iter().enumerate() {
-                        if index > 0 {
-                            url.push(',');
-                        }
-                        url.push_str("season/");
-                        url.push_str(&season.to_string());
-                    }
-                }
+                push_appended(&mut url, true, &[]);
+            }
+            Self::DetailsWithSeasons {
+                kind,
+                id,
+                seasons,
+                images,
+            } => {
+                push_details(&mut url, *kind, *id);
+                push_appended(&mut url, *images, seasons);
             }
             Self::ExternalIds { kind, id } => {
                 url.push('/');
@@ -666,7 +705,10 @@ impl SeriesStatus {
     /// Read TMDB's status string, where it is one the Host knows.
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
-            "Returning Series" | "In Production" | "Planned" | "Pilot" => Some(Self::Running),
+            // *Continuing* is how a metadata Addon says it (ADR-0054).
+            "Returning Series" | "In Production" | "Planned" | "Pilot" | "Continuing" => {
+                Some(Self::Running)
+            }
             "Ended" => Some(Self::Ended),
             "Canceled" => Some(Self::Cancelled),
             _ => None,
@@ -876,7 +918,7 @@ pub fn read_details(body: &str, kind: Kind) -> Result<TmdbDetails, TmdbError> {
         overview: string(record.object, "overview"),
         poster: record.poster(),
         background: image(record.object, "backdrop_path"),
-        logo: record.image("logo_path", LOGO_ROOT),
+        logo: logo(record.object),
         release_info: record.release_info(),
         runtime: record.runtime(),
         rating: rating(record.object),
@@ -957,10 +999,10 @@ fn read_episodes(
             detail: "a season's episodes should be an array".to_owned(),
         })?,
     };
-    if episodes.len() > MAX_ITEMS {
+    if episodes.len() > MAX_VIDEOS {
         return Err(TmdbError::TooLarge {
             field: "episodes".to_owned(),
-            limit: MAX_ITEMS,
+            limit: MAX_VIDEOS,
         });
     }
 
@@ -1127,6 +1169,8 @@ fn preview(value: &Value, kind: Kind) -> Option<MetaPreview> {
         r#type: kind.as_protocol().to_owned(),
         name: string(record, kind.as_name_field())?,
         poster: image(record, "poster_path"),
+        // A feed carries no logo.
+        logo: None,
         // A card drawn from a feed says what the protocol assumes of a poster
         // and nothing else: TMDB sends no `poster_shape`, and inventing one
         // would be the Host speaking for it.
@@ -1150,12 +1194,43 @@ fn image(record: &Map<String, Value>, field: &str) -> Option<String> {
 }
 
 /// The same, at the size asked for: a poster and a backdrop are both drawn at
-/// `IMAGE_ROOT`'s `w780`, a wordmark at `LOGO_ROOT`'s `w500` and an episode's
+/// `IMAGE_ROOT`'s `w780` and an episode's
 /// still at `STILL_ROOT`'s `w300` — every one of them a size `/configuration`
 /// documents.
 fn image_at(record: &Map<String, Value>, field: &str, root: &str) -> Option<String> {
     let path = string(record, field)?;
     path.starts_with('/').then(|| format!("{root}{path}"))
+}
+
+/// The wordmark among the appended `images.logos`: a raster one before an SVG,
+/// then English before no language, then the best voted.
+fn logo(record: &Map<String, Value>) -> Option<String> {
+    record
+        .get(IMAGES)?
+        .get("logos")?
+        .as_array()?
+        .iter()
+        .filter_map(|entry| {
+            let entry = entry.as_object()?;
+            let path = string(entry, "file_path")?;
+            let vector = path.to_ascii_lowercase().ends_with(".svg");
+            let english = entry.get("iso_639_1").and_then(Value::as_str) == Some("en");
+            let votes = entry
+                .get("vote_average")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            path.starts_with('/')
+                .then_some((!vector, english, votes, path))
+        })
+        .max_by(|one, other| {
+            (one.0, one.1)
+                .cmp(&(other.0, other.1))
+                .then(one.2.total_cmp(&other.2))
+        })
+        .map(|(raster, _, _, path)| {
+            let root = if raster { LOGO_ROOT } else { VECTOR_LOGO_ROOT };
+            format!("{root}{path}")
+        })
 }
 
 /// TMDB's own score on the record, where anybody has voted on it: nobody's zero
@@ -1189,11 +1264,6 @@ impl Record<'_> {
         image(self.object, "poster_path")
     }
 
-    /// One image field, at the size asked for — the wordmark and a still are
-    /// not drawn at a card's size.
-    fn image(&self, field: &str, root: &str) -> Option<String> {
-        image_at(self.object, field, root)
-    }
     /// The episode the record says comes next, where it names one and both its
     /// numbers are there. TMDB leaves `next_episode_to_air` null for a running
     /// series too, so `None` is "nothing is announced", not "nothing is left"
@@ -1486,7 +1556,8 @@ mod tests {
         };
         assert_eq!(
             details.url(&token("a-key")),
-            "https://api.themoviedb.org/3/tv/1396?api_key=a-key",
+            "https://api.themoviedb.org/3/tv/1396?append_to_response=images&include_image_language=en,null&api_key=a-key",
+            "a record's logos come appended to it, in English and with no language"
         );
 
         let external = TmdbRequest::ExternalIds {
@@ -1503,11 +1574,23 @@ mod tests {
             kind: Kind::Tv,
             id: TmdbId(1396),
             seasons: vec![0, 1, 2],
+            images: false,
         };
         assert_eq!(
             appended.url(&token("a-key")),
             "https://api.themoviedb.org/3/tv/1396?append_to_response=season/0,season/1,season/2&api_key=a-key",
             "a season is appended to the details call under its literal `season/N` name, specials included"
+        );
+
+        let with_images = TmdbRequest::DetailsWithSeasons {
+            kind: Kind::Tv,
+            id: TmdbId(1396),
+            seasons: vec![1],
+            images: true,
+        };
+        assert_eq!(
+            with_images.url(&token("a-key")),
+            "https://api.themoviedb.org/3/tv/1396?append_to_response=images,season/1&include_image_language=en,null&api_key=a-key",
         );
     }
 
@@ -1575,6 +1658,7 @@ mod tests {
                 kind: Kind::Tv,
                 id: TmdbId(1396),
                 seasons: vec![0, 1],
+                images: true,
             },
         ] {
             let built = request.url(&token(the_token));
@@ -2220,6 +2304,88 @@ mod tests {
         details.onto(&mut title);
 
         assert_eq!(title, before, "a record that said nothing refines nothing");
+    }
+
+    /// A details body with these entries under `images.logos`.
+    fn logo_of(entries: serde_json::Value) -> Option<String> {
+        let body = serde_json::json!({ "images": { "logos": entries } }).to_string();
+        read_details(&body, Kind::Movie)
+            .expect("a details answer")
+            .logo
+    }
+
+    #[test]
+    fn the_logo_is_the_best_voted_english_one_of_the_appended_images() {
+        assert_eq!(
+            logo_of(serde_json::json!([
+                { "file_path": "/plain.png", "iso_639_1": null, "vote_average": 9.0 },
+                { "file_path": "/worse.png", "iso_639_1": "en", "vote_average": 1.0 },
+                { "file_path": "/better.png", "iso_639_1": "en", "vote_average": 5.0 },
+            ])),
+            Some(format!("{LOGO_ROOT}/better.png"))
+        );
+        assert_eq!(
+            logo_of(serde_json::json!([{ "file_path": "/plain.png", "iso_639_1": null }])),
+            Some(format!("{LOGO_ROOT}/plain.png"))
+        );
+    }
+
+    #[test]
+    fn a_raster_logo_is_preferred_and_an_svg_is_asked_at_its_original_size() {
+        assert_eq!(
+            logo_of(serde_json::json!([
+                { "file_path": "/vector.svg", "iso_639_1": "en", "vote_average": 9.0 },
+                { "file_path": "/raster.png", "iso_639_1": null, "vote_average": 1.0 },
+            ])),
+            Some(format!("{LOGO_ROOT}/raster.png"))
+        );
+        // TMDB does not resize an SVG.
+        assert_eq!(
+            logo_of(serde_json::json!([{ "file_path": "/vector.svg", "iso_639_1": "en" }])),
+            Some("https://image.tmdb.org/t/p/original/vector.svg".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_addons_logo_is_asked_at_the_size_it_is_drawn() {
+        for (sent, drawn) in [
+            (
+                "https://image.tmdb.org/t/p/original/mark.png",
+                "https://image.tmdb.org/t/p/w500/mark.png",
+            ),
+            (
+                "https://image.tmdb.org/t/p/original/mark.SVG",
+                "https://image.tmdb.org/t/p/original/mark.SVG",
+            ),
+            (
+                "https://image.tmdb.org/t/p/w300/mark.png",
+                "https://image.tmdb.org/t/p/w300/mark.png",
+            ),
+            (
+                "https://art.example.org/original/mark.png",
+                "https://art.example.org/original/mark.png",
+            ),
+        ] {
+            assert_eq!(drawn_logo(sent.to_owned()), drawn);
+        }
+    }
+
+    #[test]
+    fn a_record_with_no_usable_logo_carries_none() {
+        for entries in [
+            serde_json::json!([]),
+            serde_json::json!("not a list"),
+            serde_json::json!([{ "file_path": "relative.png" }, {}]),
+        ] {
+            assert_eq!(logo_of(entries), None);
+        }
+        // A record's own `logo_path` is a field TMDB does not send for a Title.
+        assert_eq!(
+            read_details(r#"{ "logo_path": "/company.png" }"#, Kind::Movie)
+                .expect("a details answer")
+                .logo,
+            None
+        );
     }
 
     #[test]

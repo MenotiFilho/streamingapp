@@ -321,10 +321,23 @@ measurements below are its own.
   passes clicks through to the content. In navigation, Left from content lands on the item of the
   destination being shown (`aria-current="page"`), not the nearest one; Right
   returns to where the content was left.
-- **Settings**: a column of four categories beside the pane of the chosen one.
+- **Settings**: a column of five categories beside the pane of the chosen one.
   Coming into the column, from the rail or from the pane, lands on the category
   being shown. In navigation, Back goes up one level at a time: a sub-level, then
   the pane's controls, then the category, then out of Settings (#448).
+- **Your data** (#538, ADR-0055), a Settings category before About/Credits, has
+  two sections. *Export*: what the file holds, that its Addon addresses can carry
+  access to paid services and it should be kept private, a switch row (off) for
+  the TMDB key and Stremio sign-in, and a primary Button M. *Import*: a line and a
+  secondary Button M. Both open the system's own file dialog; closing it says
+  nothing. Import then asks on a confirm card (*Import this file?*): what the file
+  holds, what is replaced, what is merged and what stays, focus on **Cancel**.
+  What came of either is a line under its section: lavender when done (an import
+  names where the copy of the previous state is), red for a refusal, which says
+  whether anything changed and what to do. A refused import stays on the card.
+- **TMDB key gate**: the brand mark, the key field and Save, then a ghost Button M,
+  *Import a Data file*, which opens the same dialog and card. Back cancels the
+  card. A file with no key leaves the gate up and says the rest was imported.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
@@ -382,8 +395,37 @@ to three genres separated by dots.
 
 ### Title page
 
-*(#450)*
+*(#450, #533)*
 
+From the top: Back, the logo or name, the meta line, a film's tagline, the
+synopsis, a film's crew, the actions, a series' seasons and episodes, the
+cast, and *More like this*. What a Title does not carry takes no room. The backdrop is one window high.
+
+- **Meta line**: the IMDb badge (from the Title's scores where it has no rating of
+  its own), then certification, year, runtime, genres and the other scores, each a
+  text label and value on its own scale: *Rotten Tomatoes 83%*, *Audience 85%*,
+  *Metacritic 73*, *Letterboxd 4.2*, *Roger Ebert 3/4*, *Trakt 87%*, *TMDB 8.2*,
+  *MyAnimeList 8.7*. It is one line, as wide as the left scrim (1328); a score
+  that does not fit is left out whole, the last first. No third-party logos.
+- **Tagline** (film): one line over the synopsis.
+- **Crew** (film): *Directed by* and *Written by* under the synopsis, one line
+  *Written and directed by* when it is the same people, three names at most.
+- **Series**: no tagline and no crew, so nothing moves the seasons and episodes.
+- **Cast**: one sideways row, under the actions on a film (its top in the first
+  view) and under the episodes on a series, where the top of the photos shows in
+  the first view and says that the page goes on. A card is a 168 portrait (276:350)
+  with the name and the character; a missing or broken photo shows initials. A
+  card takes focus and grows as a poster does, and opens nothing yet. The page
+  scrolls down to the row as little as it takes (§6).
+- **More like this** (#534): a headed row of posters under the cast, with their
+  watched mark. It is the source Addon's (ADR-0054), so there is none with TMDB.
+  It arrives after the page, moving nothing above it and not the focus, with no
+  placeholder; empty or failed, there is no row. A card opens its Title over this
+  one, and Back returns to the card.
+- **Turning rows off** (#539): two switch rows under Settings → Preferences,
+  **Cast** (*Actors on a Title page*) and **More like this** (*Similar Titles on a
+  Title page*), both on. The Host holds them, so the Remote follows. A row that is
+  off takes no room and is no stop for the D-pad, on a page already open too.
 - **Synopsis**: whole where the page has room, up to twelve lines, and four on a
   series, whose episodes stay in view. A cut one is a stop between Back and the
   actions, with the row focus. A, Enter or a click opens its whole text in a
@@ -397,10 +439,11 @@ to three genres separated by dots.
 
 - **Poster** 208×312, radius 16. Optional marks: a watched check (top right, on
   an ink disc) and a progress bar along the bottom.
-- **Wide card** 400×225 (Continue watching): the backdrop with the Title's logo
-  bottom-left over a bottom scrim, or an episode still without a logo. A progress
-  bar runs along the bottom, and an optional **UP NEXT** badge sits top-left. A
-  caption under it gives the name and the time left.
+- **Wide card** 400×225 (Continue watching): the backdrop, or an episode still,
+  with the Title's logo bottom-left over a bottom scrim, and its name there only
+  where there is no logo (#540). A progress bar runs along the bottom, and an
+  optional **UP NEXT** badge sits top-left. The caption under it gives the episode
+  and the time left, and does not say the name again.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
@@ -430,6 +473,10 @@ to three genres separated by dots.
 - **Dropdown** (46px pill): a faint label, the value and a caret. Open, it is
   lavender at 18% with a lavender outline, and its menu (radius 20, rows of 52px)
   drops under it.
+- **Discover's filters**: Type, then by the Metadata source. With TMDB: **Genre**
+  and **Sort**. With an Addon (ADR-0054): **Catalog**, the Addon's own names in
+  its order, and **Filter**, that Catalog's genre options, led by **All** unless
+  one is required; a Catalog with none has no Filter.
 - **Badge**: neutral (glass), accent, IMDb and danger.
 - **Switch** 60×34: lavender with an ink knob when on.
 - **Search field** and **text field** (72px, radius 18 or full). A field's label
@@ -597,13 +644,16 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
 | Surface | Chain |
 |---|---|
 | Hero, Title page | backdrop, under a left and a bottom scrim → landscape poster → the name in Screen title type over canvas |
-| Logo | the Title's logo, fitted in its box and anchored bottom-left → the name in type |
-| Poster card | poster → the name centred on surface-2 |
-| Wide card | backdrop with logo → episode still → surface-2 with the name |
+| Logo | the name in type until the logo has loaded, then the Title's logo in the same box, fitted and anchored bottom-left; never both, and never an empty box (#540). Posters, rows, bars, the Remote's player and dialogs name a Title in text |
+| Poster card | poster → the name centred on surface-2. Its Title's logo is fetched after the poster, for the hero and the page it opens |
+| Wide card | backdrop → episode still → surface-2; the logo over it → the name |
 | Episode card and row | still → surface-2 with S#E# and the name |
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
 
-A **near-black logo** is drawn white so it reads on the dark canvas. A logo is
+A **near-black logo** is drawn white so it reads on the dark canvas (its strongest
+channel is under 60, so a deep red one keeps its colour), and one with nothing
+drawn in it counts as no logo. Where a Title's own logo is missing, does not load
+or is blank, metahub's for its IMDb id is tried before the name is left to stand. A logo is
 never stretched, and art is cropped to cover its box from the centre, except the
 hero's backdrop, anchored 10% from its top: heads sit near the top and the foot is
 under a scrim, so a frame wider than the art crops mostly from below. A scrim is
@@ -682,6 +732,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender at 80px, +10s, next episode), the volume box, seven menus (Subtitles,
   Picture, Streams, Episodes, Speed, Chapters, Details) that open one bottom sheet,
   and the Autoplay switch.
+- **The Title page** (#535) says what the window's does (§8). The scores have a
+  line of their own under the facts, wrapping to two lines at most; a score that
+  does not fit is left out whole. A film has the tagline, the synopsis and the
+  crew, then the **cast** (96 portraits) and **More like this** as sideways rows.
+  A series keeps its episodes where they were and has both rows under them; the
+  episode list is vertical and long, so its head carries *Cast ↓*, which scrolls
+  to the row. A cast card is not a button. Back from a *More like this* card
+  returns to the season and the scroll that were left.
 - **See all** is in the row head, at the trailing edge: a ghost text control in
   lavender, *See all*, whose target is 44px tall and runs into the gutter so the
   head stays 28px. It is on every Home Catalog row, Continue watching and every
@@ -701,6 +759,10 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   entry whose Addon is gone is drawn and pressed like any other. It opens at the top, reads the
   next page as its end nears, and says *Reading more…*; a failure, a retry and an
   empty row use the Addon notice and the quiet note the window's grid prints.
+- **Discover over an Addon** (ADR-0054): Type keeps its menu; **Catalog** and
+  **Filter** are pills that open a bottom sheet, one row a choice, the chosen one
+  checked and a long name wrapping. Catalog shares Type's line; Filter has its
+  own.
 - **Lists** use the phone's rows: stream rows 358×112, episode rows with the
   still, the description under it, and Settings and Addon rows of 60–76px. Addons
   has an **Edit** mode with remove (red minus) and drag handles.

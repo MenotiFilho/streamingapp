@@ -41,10 +41,17 @@
         "upNextPlayback": "direct",
         "autoplay": false,
         "armEnabled": false,
-        "showAddonText": false
+        "showAddonText": false,
+        "showCast": false,
+        "showMoreLikeThis": false
       },
       "addons": [],
       "featuredCatalog": null,
+      "metadataSource": {
+        "chosen": null,
+        "inEffect": null,
+        "choices": []
+      },
       "protection": {
         "backend": "file",
         "tmdbHeld": false,
@@ -86,6 +93,39 @@
           "thumbnail": "https://example.com/still.jpg",
           "airDate": "2008-01-20",
           "description": "It begins."
+        }
+      ],
+      "ratings": [
+        {
+          "source": "letterboxd",
+          "value": 4.2,
+          "scale": 5
+        }
+      ],
+      "certification": "12",
+      "tagline": "A line.",
+      "cast": [
+        {
+          "name": "An Actor",
+          "character": "A Part",
+          "photo": "https://example.com/face.jpg",
+          "tmdbId": 1
+        }
+      ],
+      "directors": [
+        {
+          "name": "A Director",
+          "character": null,
+          "photo": "https://example.com/face.jpg",
+          "tmdbId": 2
+        }
+      ],
+      "writers": [
+        {
+          "name": "A Writer",
+          "character": null,
+          "photo": "https://example.com/face.jpg",
+          "tmdbId": 3
         }
       ]
     }

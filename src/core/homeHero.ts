@@ -7,6 +7,7 @@
  * them into the Marquee kit primitives.
  */
 
+import { logoReserve } from "./logoReserve";
 import { keyOf, type Row } from "./browse";
 import { formatShortDuration, timeLeftLabel } from "./duration";
 import { heroArt, type HeroSlide } from "./home";
@@ -39,6 +40,11 @@ export type HeroSlideItem = HeroFocusTarget;
 /** A slide's Title, whichever way it came to be one. */
 export function heroSlideTitle(slide: HeroSlideItem): { type: string; id: string } {
   return slide.kind === "continue" ? slide.entry.title : slide.meta;
+}
+
+/** The logo a slide carries itself. */
+export function heroSlideLogo(slide: HeroSlideItem): string | null {
+  return (slide.kind === "continue" ? slide.entry.title.logo : slide.meta.logo) ?? null;
 }
 
 /**
@@ -108,6 +114,8 @@ export type HeroDisplay = {
   titleKey: string;
   name: string;
   logo: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve: string | null;
   backdrop: string | null;
   poster: string | null;
   meta:
@@ -378,6 +386,7 @@ export function heroDisplayFor(params: {
       titleKey: `continue:${entry.title.type}:${entry.title.id}`,
       name: entry.title.name,
       logo: entry.title.logo ?? null,
+      logoReserve: logoReserve(entry.title.id, entry.video.id),
       backdrop: entry.title.background ?? matched?.background ?? null,
       poster: matched ? landscapePoster(matched) : null,
       meta:
@@ -401,7 +410,8 @@ export function heroDisplayFor(params: {
         ? `catalog:${addon}:${meta.type}:${meta.id}`
         : `featured:${meta.type}:${meta.id}`,
     name: meta.name,
-    logo: findMatchingContinueLogo(meta.type, meta.id, continueWatching),
+    logo: meta.logo ?? findMatchingContinueLogo(meta.type, meta.id, continueWatching),
+    logoReserve: logoReserve(meta.id),
     backdrop: meta.background ?? null,
     poster: landscapePoster(meta),
     meta: {

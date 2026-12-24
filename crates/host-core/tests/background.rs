@@ -20,10 +20,11 @@ const CINEMETA_MOVIE: &str = "https://v3-cinemeta.strem.io/meta/movie/tt0133093.
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The one request a series' details and its Videos are read with (#270).
 const TMDB_TV_200001: &str = concat!(
-    "https://api.themoviedb.org/3/tv/200001?append_to_response=",
+    "https://api.themoviedb.org/3/tv/200001?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 

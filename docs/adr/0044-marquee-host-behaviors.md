@@ -208,6 +208,11 @@ both).
 
 ## 7. Opening logo fill and `TitleStub.logo`
 
+> **Amended 2026-12-24 (#540).** A Watch progress entry kept with no logo is
+> published with the one its cached Title holds, both in Continue watching and in
+> the entries the Opening draws from. No request is made and the store is not
+> rewritten.
+
 Marquee's Opening surface fills the Title's wordmark logo while a Stream opens
 (falling back to the Title's name over a bar when no logo is present), and
 Continue watching Wide cards draw the logo over the 16:9 backdrop.

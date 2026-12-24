@@ -222,3 +222,11 @@ describe("the Player OSD rehearsal", () => {
     expect(rehearsalChapterAt([], 900)).toBeNull();
   });
 });
+
+describe("a preview's logo", () => {
+  it("is carried where the Addon sends one, to the card and to Watch progress", () => {
+    const withLogo = { ...film, logo: "https://images.test/logo.png", runtime: "100 min" };
+    expect(cinemetaPreview(withLogo, "movie")?.logo).toBe(withLogo.logo);
+    expect(sampleResumeEntries([withLogo])[0]?.title.logo).toBe(withLogo.logo);
+  });
+});

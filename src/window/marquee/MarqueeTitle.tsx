@@ -10,7 +10,9 @@ import {
   titleBackdropCandidates,
   titleInitialFocusTarget,
 } from "../../core/marqueeTitle";
+import { titleRowsOn } from "../../core/controls";
 import { pictureBehind } from "../../core/playback";
+import { titleStory } from "../../core/titleExtras";
 import { useRevisedTitle } from "../../core/react/useRevisedTitle";
 import {
   discoveredTitleAction,
@@ -19,6 +21,7 @@ import {
   openTitleAction,
   releaseOf,
   seasonName,
+  titleLogoCandidates,
   type OpenablePreview,
 } from "../../core/title";
 import { titleMainPress, titlePlayOutcome, unmappedOf } from "../../core/titlePage";
@@ -30,13 +33,16 @@ import { Chip } from "../../kit/Chip";
 import { EpisodeCard } from "../../kit/EpisodeCard";
 import { EpisodeCaption } from "../../kit/EpisodeCaption";
 import { IconButton } from "../../kit/IconButton";
-import { MetaLine } from "../../kit/MetaLine";
+import { useLogoArt } from "../../kit/logoArt";
 import { useShell, type NewShellLevel } from "../context";
 import { Carousel } from "../carousel/Carousel";
 import { PLAYER_LEVEL } from "../navigation";
 import { focusAndReveal } from "../reveal";
+import { MarqueeCast } from "./MarqueeCast";
+import { MarqueeMoreLikeThis } from "./MarqueeMoreLikeThis";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
 import { MarqueeSynopsis } from "./MarqueeSynopsis";
+import { MarqueeTitleMeta } from "./MarqueeTitleFacts";
 import "./title-streams.css";
 
 /**
@@ -47,6 +53,9 @@ import "./title-streams.css";
  *   **Choose stream** for both movies and series.
  * - Season selector Chips and horizontal EpisodeCard + EpisodeCaption rail
  *   displaying each episode's `Video.description`.
+ * - Scores and certification on the meta line, a film's tagline and crew, and
+ *   the cast row under the actions or the episodes (#533).
+ * - *More like this* under the cast; a card opens its Title over this one (#534).
  */
 export function MarqueeTitleScreen({
   title: answered,
@@ -57,6 +66,7 @@ export function MarqueeTitleScreen({
 }) {
   const { snapshot, pop, push, session, take, pending, levelExists } = useShell();
   const title = useRevisedTitle(answered, session);
+  const { openTitle } = useMarqueeTitleOpener();
 
   const continueWatching = snapshot?.continueWatching ?? [];
   const watchProgress = snapshot?.watchProgress ?? [];
@@ -66,7 +76,7 @@ export function MarqueeTitleScreen({
 
   const backdropChain = titleBackdropCandidates(title, preview);
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain([title.logo]);
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, preview));
 
   const initialModel = titleActionsModel({
     title,
@@ -186,6 +196,7 @@ export function MarqueeTitleScreen({
   });
 
   const today = new Date();
+  const story = titleStory(title, side.kind);
 
   return (
     <article
@@ -196,6 +207,8 @@ export function MarqueeTitleScreen({
       data-kind="branch"
       data-label={name}
       data-side={side.kind}
+      // A series scrolls down to its cast, and centring would move its episodes.
+      data-reveal="nearest"
       aria-label={name}
     >
       <div className="mq-title-backdrop" aria-hidden="true">
@@ -229,10 +242,10 @@ export function MarqueeTitleScreen({
             <img
               className="mq-title-logo"
               data-testid="title-logo"
-              src={logoSrc}
+              {...logoSrc}
               alt={name}
               draggable={false}
-              onError={() => failLogo(logoSrc)}
+              onError={() => failLogo(logoSrc.src)}
             />
           ) : (
             <span className="mq-title-name" data-testid="title-name">
@@ -241,17 +254,26 @@ export function MarqueeTitleScreen({
           )}
         </h1>
 
-        <MetaLine
-          className="mq-title-meta"
+        <MarqueeTitleMeta
+          certification={title.certification}
+          ratings={title.ratings}
           rating={title.imdbRating}
           year={releaseOf(title, preview)}
           runtime={title.runtime}
           genres={title.genres}
         />
 
+        {story.tagline ? <p className="mq-title-tagline">{story.tagline}</p> : null}
+
         {title.description ? (
           <MarqueeSynopsis name={name} text={title.description} />
         ) : null}
+
+        {story.crew.map((line) => (
+          <p key={line.label} className="mq-title-crew">
+            {line.label} <span className="mq-title-crew-names">{line.names}</span>
+          </p>
+        ))}
 
         {suppliedBy || unmappedOf(title) ? (
           <div className="mq-title-attribution">
@@ -312,7 +334,6 @@ export function MarqueeTitleScreen({
               data-region="title-seasons"
               data-kind="row"
               data-label="Seasons"
-              data-reveal-axis="x"
             >
               {seasons.map(({ season }) => (
                 <Chip
@@ -333,7 +354,6 @@ export function MarqueeTitleScreen({
               data-region="title-episodes"
               data-kind="row"
               data-label="Episodes"
-              data-reveal-axis="x"
             >
               {shown?.videos.map((video) => {
                 const code = labelOf(video);
@@ -372,6 +392,9 @@ export function MarqueeTitleScreen({
             </p>
           </div>
         ) : null}
+
+        <MarqueeCast cast={titleRowsOn(snapshot).cast ? title.cast : []} />
+        <MarqueeMoreLikeThis title={title} onOpen={openTitle} />
       </div>
     </article>
   );
@@ -381,6 +404,7 @@ export function MarqueeTitleScreen({
 export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
   const { pop } = useShell();
   const [art, failArt] = useArtChain([preview.background ?? null, preview.poster]);
+  const [logo, failLogo] = useLogoArt(titleLogoCandidates(null, preview));
 
   return (
     <section
@@ -417,7 +441,17 @@ export function MarqueeTitleLoading({ preview }: { preview: OpenablePreview }) {
           />
         </header>
         <h1 className="mq-title-heading">
-          <span className="mq-title-name">{preview.name}</span>
+          {logo ? (
+            <img
+              className="mq-title-logo"
+              {...logo}
+              alt={preview.name}
+              draggable={false}
+              onError={() => failLogo(logo.src)}
+            />
+          ) : (
+            <span className="mq-title-name">{preview.name}</span>
+          )}
         </h1>
         <p className="mq-title-loading-note" data-testid="title-loading-note">
           Looking for this Title…

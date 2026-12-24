@@ -54,6 +54,7 @@ mod idle;
 mod library;
 mod log;
 mod meta;
+mod owner_data;
 mod paired_devices;
 mod pairing;
 mod playback;
@@ -106,7 +107,11 @@ pub use fetcher::{FetchError, Fetcher, FixtureFetcher};
 pub use host::{Drained, Host};
 pub use library::{Library, LibraryEntry};
 pub use meta::{
-    next_video, ordered_videos, previous_video, MetaError, Title, TitleKey, Video, MAX_META_BYTES,
+    next_video, ordered_videos, previous_video, MetaError, Person, Rating, RatingSource, Score,
+    Title, TitleKey, Video, MAX_META_BYTES,
+};
+pub use owner_data::{
+    DataFile, DataFileError, DataSummary, Exported, DATA_FILE_FORMAT, MAX_DATA_FILE_BYTES,
 };
 pub use paired_devices::PairedDevices;
 pub use pairing::{InvalidPairingCode, PairingCode, PAIRING_CODE_LEN};
@@ -144,8 +149,11 @@ pub use secret::{
     CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
     TmdbKey,
 };
-pub use snapshot::{AddonSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving, Snapshot};
-pub use store::{InMemoryStore, Store, StoreError};
+pub use snapshot::{
+    AddonSnapshot, MetadataSourceSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving,
+    Snapshot,
+};
+pub use store::{InMemoryStore, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};

@@ -145,7 +145,7 @@ describe("Home at hand scale", () => {
     const { host, pushes } = mount();
 
     const hero = await screen.findByTestId("remote-home-hero");
-    expect(within(hero).getByText("One")).toBeInTheDocument();
+    expect(within(hero).getByRole("heading", { name: "One" })).toBeInTheDocument();
     expect(within(hero).getByText("IMDb 8.1 · 2024 · Drama · Thriller")).toBeInTheDocument();
 
     const card = await screen.findByTestId("card-cinemeta-tt1");
@@ -216,12 +216,12 @@ describe("Home at hand scale", () => {
 
     const hero = await screen.findByTestId("remote-home-hero");
     const region = within(hero).getByRole("region", { name: "Featured" });
-    expect(within(region).getByText("One")).toBeInTheDocument();
+    expect(within(region).getByRole("heading", { name: "One" })).toBeInTheDocument();
 
     fireEvent.pointerDown(region, { pointerId: 1, clientX: 250, clientY: 200 });
     fireEvent.pointerUp(region, { pointerId: 1, clientX: 120, clientY: 205 });
 
-    await waitFor(() => expect(within(region).getByText("Two")).toBeInTheDocument());
+    await waitFor(() => expect(within(region).getByRole("heading", { name: "Two" })).toBeInTheDocument());
   });
 
   test("Continue watching draws an entry whose Addon is gone like any other, and presses it", async () => {
@@ -256,7 +256,13 @@ describe("Home at hand scale", () => {
 
     fireEvent.click(screen.getByTestId("resume-tt1:1:1"));
     expect(pushes).toEqual([
-      titleLevel({ addon: "cinemeta", id: "tt1", type: "series", name: "One" }),
+      titleLevel({
+        addon: "cinemeta",
+        id: "tt1",
+        type: "series",
+        name: "One",
+        logo: playable.title.logo,
+      }),
     ]);
   });
 
@@ -302,13 +308,13 @@ describe("Home at hand scale", () => {
 
     const hero = await screen.findByTestId("remote-home-hero");
     const region = within(hero).getByRole("region", { name: "Featured" });
-    expect(within(region).getByText("One")).toBeInTheDocument();
+    expect(within(region).getByRole("heading", { name: "One" })).toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(FEATURE_ROTATION_MS));
-    expect(within(region).getByText("Two")).toBeInTheDocument();
+    expect(within(region).getByRole("heading", { name: "Two" })).toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(FEATURE_ROTATION_MS));
-    expect(within(region).getByText("One")).toBeInTheDocument();
+    expect(within(region).getByRole("heading", { name: "One" })).toBeInTheDocument();
   });
 
   test("leaving Home and returning keeps cached rows without re-asking, and Catalog changes sync incrementally", async () => {

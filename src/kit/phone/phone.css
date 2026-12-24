@@ -611,6 +611,22 @@
   object-position: left bottom;
 }
 
+.mq-ph-wide-name {
+  position: absolute;
+  right: 14px;
+  bottom: 21px;
+  left: 14px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--mq-white);
+  font-size: var(--mq-remote-text-body);
+  font-weight: var(--mq-weight-extrabold);
+  line-height: 1.2;
+  text-align: left;
+}
+
 .mq-ph-wide-badge {
   position: absolute;
   top: 10px;
@@ -629,6 +645,10 @@
 .mq-ph-caption {
   width: 264px;
   min-height: 42px;
+}
+
+.mq-ph-caption[data-note-only] {
+  min-height: 20px;
 }
 
 .mq-ph-caption-title,
@@ -1361,6 +1381,16 @@
   line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mq-ph-list-description {
+  display: block;
+  overflow: hidden;
+  color: var(--mq-text-faint);
+  font-size: 12px;
+  font-weight: var(--mq-weight-medium);
+  line-height: 16px;
+  text-overflow: ellipsis;
 }
 
 .mq-ph-list-trailing {

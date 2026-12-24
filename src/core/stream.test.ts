@@ -3,11 +3,13 @@ import { describe, expect, test } from "vitest";
 import type { Stream, Title, Video } from "./wire";
 import { playStreamAction, streamsSubject, theFilm } from "./stream";
 import { titleStubOf } from "./title";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 function film(overrides: Partial<Title> = {}): Title {
   return {
     addon: "community.stremboxd",
     id: "tt0133093",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "community.stremboxd", id: "tt0133093" },
     type: "movie",
     name: "The Matrix",

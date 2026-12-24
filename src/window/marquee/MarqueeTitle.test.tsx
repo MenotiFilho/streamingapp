@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContext
 import { focusAndReveal } from "../reveal";
 import { quietSession } from "../session.testing";
 import { MarqueeTitleScreen, useMarqueeTitleOpener } from "./MarqueeTitle";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -73,9 +74,12 @@ const SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -87,6 +91,7 @@ const SNAPSHOT: Snapshot = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt11280740",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt11280740" },
   type: "series",
   name: "Severance",
@@ -498,5 +503,145 @@ describe("an unstarted series", () => {
 
     render(withShell(harness().value, <MarqueeTitleScreen title={FILM} />));
     expect(screen.getByTestId("title-choose-stream").textContent).toBe("Choose stream");
+  });
+});
+
+describe("the cast row", () => {
+  const cast = [{ name: "Ana Vell", character: "Wren", photo: null, tmdbId: null }];
+
+  it("is a stop for the D-pad that offers no button, and starts no focus there", () => {
+    render(withShell(harness().value, <MarqueeTitleScreen title={{ ...FILM, cast }} />));
+
+    const row = screen.getByRole("list", { name: "Cast" });
+    const [card] = within(row).getAllByRole("listitem");
+    expect(card!.hasAttribute("data-focusable")).toBe(true);
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
+  });
+});
+
+describe("the cast switch", () => {
+  const cast = [{ name: "Ana Vell", character: "Wren", photo: null, tmdbId: null }];
+  const screenOf = (showCast: boolean) =>
+    withShell(
+      harness({
+        snapshot: { ...SNAPSHOT, preferences: { ...SNAPSHOT.preferences, showCast } },
+      }).value,
+      <MarqueeTitleScreen title={{ ...FILM, cast }} />,
+    );
+
+  it("takes the row off a page already open, and puts it back", () => {
+    const view = render(screenOf(true));
+    expect(screen.queryByRole("list", { name: "Cast" })).not.toBeNull();
+
+    view.rerender(screenOf(false));
+    expect(screen.queryByRole("list", { name: "Cast" })).toBeNull();
+
+    view.rerender(screenOf(true));
+    expect(screen.queryByRole("list", { name: "Cast" })).not.toBeNull();
+  });
+});
+
+describe("More like this", () => {
+  const source: Snapshot = {
+    ...SNAPSHOT,
+    addons: [
+      {
+        ...CINEMETA,
+        catalogs: [
+          {
+            type: "movie",
+            id: "alike",
+            name: "Alike",
+            extra: [{ name: "similar", isRequired: true, options: [] }],
+          },
+        ],
+      },
+    ],
+    metadataSource: { chosen: "cinemeta", inEffect: "cinemeta", choices: ["cinemeta"] },
+  };
+  const film: Title = { ...FILM, addon: null, id: "tmdb:693134" };
+  const card = (id: string, name: string) => ({
+    id,
+    type: "movie",
+    name,
+    poster: null,
+    posterShape: "poster",
+    releaseInfo: null,
+    imdbRating: null,
+    genres: [],
+    description: null,
+  });
+  const answer = (...metas: ReturnType<typeof card>[]): ActionOutcome => ({
+    response: {
+      snapshots: [],
+      answer: {
+        catalogs: [
+          {
+            addon: "cinemeta",
+            type: "movie",
+            id: "alike",
+            name: "Alike",
+            sent: metas.length,
+            metas,
+            failure: null,
+          },
+        ],
+      },
+    },
+    error: null,
+  });
+
+  it("opens a card of the answer through the source Addon, the Title itself left out", async () => {
+    const ask = vi.fn(async (_action: Action) =>
+      answer(card("tmdb:693134", "Dune: Part Two"), card("tmdb:438631", "Dune")),
+    );
+    const { value, take } = harness({ snapshot: source, ask });
+    render(withShell(value, <MarqueeTitleScreen title={film} />));
+
+    const row = await screen.findByRole("list", { name: "More like this" });
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
+
+    fireEvent.click(within(row).getByRole("button", { name: "Dune" }));
+    expect(take.mock.calls[0]![0]).toMatchObject({
+      type: "open_title",
+      addon: "cinemeta",
+      title: { type: "movie", id: "tmdb:438631" },
+    });
+  });
+
+  it("asks once for a Title, a revision of it included, and nothing with TMDB in effect", async () => {
+    const ask = vi.fn(async (_action: Action) => answer(card("tmdb:438631", "Dune")));
+    const { value } = harness({ snapshot: source, ask });
+    const view = render(withShell(value, <MarqueeTitleScreen title={film} />));
+    await screen.findByRole("list", { name: "More like this" });
+    view.rerender(
+      withShell(value, <MarqueeTitleScreen title={{ ...film, description: "Revised." }} />),
+    );
+    expect(ask).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    const quiet = harness({ ask: vi.fn(async (_action: Action) => answer()) });
+    render(withShell(quiet.value, <MarqueeTitleScreen title={film} />));
+    expect(quiet.ask).not.toHaveBeenCalled();
+  });
+
+  it("drops an answer that comes for a page already left", async () => {
+    const waiting: ((outcome: ActionOutcome) => void)[] = [];
+    const ask = vi.fn(
+      (_action: Action) => new Promise<ActionOutcome>((resolve) => waiting.push(resolve)),
+    );
+    const { value } = harness({ snapshot: source, ask });
+    const view = render(withShell(value, <MarqueeTitleScreen title={film} />));
+    view.rerender(
+      withShell(
+        value,
+        <MarqueeTitleScreen title={{ ...film, id: "tmdb:1", key: { kind: "tmdb", id: 1 } }} />,
+      ),
+    );
+
+    await act(async () => waiting[0]!(answer(card("tmdb:438631", "Dune"))));
+    expect(screen.queryByRole("list", { name: "More like this" })).toBeNull();
   });
 });

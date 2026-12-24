@@ -8,6 +8,7 @@ import { Session } from "../../core/session";
 import type { Action, MetaPreview, Snapshot } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import { rightOf } from "../gridMove.testing";
+import { readLevel } from "../layout";
 import { PreviewDataProvider } from "../rehearsal/previewData";
 import { MarqueeDiscover } from "./MarqueeDiscover";
 import { MarqueeEntry } from "./MarqueeEntry";
@@ -78,9 +79,12 @@ const BASE_SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -542,5 +546,191 @@ describe("Marquee Discover boundary contracts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("discover-card-tmdb:603")).toBeInTheDocument();
     expect(actions().filter((action) => action.type === "discover" && action.page === 1)).toHaveLength(2);
+  });
+});
+
+const SOURCE = "org.example.reel";
+const PAGED = { name: "skip", isRequired: false, options: [] };
+const genre = (options: string[], isRequired = false) => ({ name: "genre", isRequired, options });
+
+const ADDON_SNAPSHOT: Snapshot = {
+  ...BASE_SNAPSHOT,
+  revision: 2,
+  addons: [
+    {
+      id: SOURCE,
+      name: "Reel Index",
+      version: "1.0.0",
+      resources: [],
+      types: ["movie", "series"],
+      catalogs: [
+        { type: "movie", id: "top", name: "Popular", extra: [genre(["Drama", "Noir"]), PAGED] },
+        { type: "movie", id: "year", name: "New", extra: [genre(["2026", "2025"], true), PAGED] },
+        { type: "series", id: "top", name: "Popular", extra: [PAGED] },
+      ],
+      idPrefixes: ["tmdb:"],
+      behaviorHints: { configurable: false, configurationRequired: false },
+      enabled: true,
+    },
+  ],
+  metadataSource: { chosen: SOURCE, inEffect: SOURCE, choices: [SOURCE] },
+};
+
+/** A Catalog answering one card a page, two pages long. */
+async function catalogAsk(action: Action): Promise<ActionOutcome> {
+  if (action.type === "discover") {
+    return discoverOutcome(action.kind, [meta("tmdb:603", "The Matrix")]);
+  }
+  if (action.type !== "browse_catalog") {
+    return { response: null, error: null };
+  }
+  const skip = Number(action.extra.find((extra) => extra.name === "skip")?.value ?? 0);
+  const { type, id } = action.catalog;
+  const metas = skip < 2 ? [meta(`tmdb:${900 + skip}`, `Card ${skip}`, type)] : [];
+  return {
+    response: {
+      snapshots: [],
+      answer: {
+        catalogs: [
+          { addon: SOURCE, type, id, name: id, sent: metas.length, metas, failure: null },
+        ],
+      },
+    },
+    error: null,
+  };
+}
+
+describe("Marquee Discover with an Addon as the Metadata source", () => {
+  it("asks the Addon's first Catalog and opens a card through the Addon with its preview", async () => {
+    const { actions, take } = renderDiscover({ snapshot: ADDON_SNAPSHOT, ask: catalogAsk });
+    const card = await screen.findByTestId("discover-card-tmdb:900");
+    expect(actions()[0]).toEqual({
+      type: "browse_catalog",
+      addon: SOURCE,
+      catalog: { type: "movie", id: "top" },
+      extra: [],
+    });
+
+    fireEvent.click(card);
+    await waitFor(() =>
+      expect(take).toHaveBeenCalledWith({
+        type: "open_title",
+        addon: SOURCE,
+        title: { type: "movie", id: "tmdb:900" },
+        preview: expect.objectContaining({ id: "tmdb:900" }),
+      }),
+    );
+    expect(actions().some((action) => action.type === "discover")).toBe(false);
+  });
+
+  it("reaches every menu and the grid with the D-pad", async () => {
+    const { actions, sendIntent } = renderDiscover({ snapshot: ADDON_SNAPSHOT, ask: catalogAsk });
+    const card = await screen.findByTestId("discover-card-tmdb:900");
+    const type = screen.getByRole("button", { name: "Type: Movies" });
+    const catalog = screen.getByRole("button", { name: "Catalog: Popular" });
+    const filter = screen.getByRole("button", { name: "Filter: All" });
+    // jsdom measures nothing, so the row is asked for its controls and order.
+    const { elements } = readLevel(document.body, {});
+    expect(elements["discover-filters"]).toEqual([type, catalog, filter]);
+    expect(elements["discover-grid"]?.[0]).toBe(card);
+
+    fireEvent.click(catalog);
+    expect(sendIntent("down")).toBe(true);
+    const next = screen.getByRole("option", { name: "New" });
+    expect(document.activeElement).toBe(next);
+    fireEvent.click(next);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter: 2026" }));
+    expect(sendIntent("down")).toBe(true);
+    fireEvent.click(document.activeElement!);
+    await waitFor(() =>
+      expect(actions()).toContainEqual({
+        type: "browse_catalog",
+        addon: SOURCE,
+        catalog: { type: "movie", id: "year" },
+        extra: [{ name: "genre", value: "2025" }],
+      }),
+    );
+  });
+
+  it("pages on by what the Addon has sent", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      bottom: 100_000,
+    } as DOMRect);
+    const { actions } = renderDiscover({ snapshot: ADDON_SNAPSHOT, ask: catalogAsk });
+    const card = await screen.findByTestId("discover-card-tmdb:900");
+
+    act(() => card.focus());
+
+    expect(await screen.findByTestId("discover-card-tmdb:901")).toBeInTheDocument();
+    expect(actions()).toContainEqual(
+      expect.objectContaining({ extra: [{ name: "skip", value: "1" }] }),
+    );
+  });
+
+  it("keeps the Catalog and filter across destination changes, and by name across Type", async () => {
+    const first = renderDiscover({ snapshot: ADDON_SNAPSHOT, ask: catalogAsk });
+    await screen.findByTestId("discover-card-tmdb:900");
+    fireEvent.click(screen.getByRole("button", { name: "Filter: All" }));
+    fireEvent.click(screen.getByRole("option", { name: "Noir" }));
+    first.unmount();
+
+    renderDiscover({ snapshot: ADDON_SNAPSHOT, ask: catalogAsk, session: first.session });
+    expect(screen.getByRole("button", { name: "Filter: Noir" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Type: Movies" }));
+    fireEvent.click(screen.getByRole("option", { name: "Series" }));
+    expect(screen.getByRole("button", { name: "Catalog: Popular" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Filter:/ })).not.toBeInTheDocument();
+  });
+
+  it("follows the source changing while open, closing a menu of the old one", async () => {
+    const { actions, rerender } = renderDiscover({ ask: catalogAsk });
+    await screen.findByTestId("discover-card-tmdb:603");
+    fireEvent.click(screen.getByRole("button", { name: "Sort: Most popular" }));
+
+    rerender(ADDON_SNAPSHOT);
+    expect(await screen.findByTestId("discover-card-tmdb:900")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^Sort:/ })).not.toBeInTheDocument();
+
+    rerender(BASE_SNAPSHOT);
+    expect(screen.getByRole("button", { name: "Sort: Most popular" })).toBeInTheDocument();
+    expect(screen.getByTestId("discover-card-tmdb:603")).toBeInTheDocument();
+    expect(
+      actions().filter((action) => action.type === "discover" && action.page === 1),
+    ).toHaveLength(1);
+  });
+
+  it("names the Addon on a failure and asks that page again, never TMDB", async () => {
+    let calls = 0;
+    const { actions } = renderDiscover({
+      snapshot: ADDON_SNAPSHOT,
+      ask: async (action) => {
+        calls += 1;
+        return calls === 1
+          ? { response: null, error: { kind: "fetch", detail: "status 503" } }
+          : catalogAsk(action);
+      },
+    });
+
+    const failure = await screen.findByTestId("discover-failure");
+    expect(failure).toHaveTextContent("Reel Index");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("discover-card-tmdb:900")).toBeInTheDocument();
+    expect(actions().every((action) => action.type === "browse_catalog")).toBe(true);
+  });
+
+  it("says so and asks nothing where the Addon has no Catalog", () => {
+    const bare = {
+      ...ADDON_SNAPSHOT,
+      addons: [{ ...ADDON_SNAPSHOT.addons[0]!, catalogs: [] }],
+    };
+    const { actions } = renderDiscover({ snapshot: bare, ask: catalogAsk });
+
+    expect(screen.getByTestId("discover-empty")).toHaveTextContent("Reel Index");
+    expect(screen.queryByRole("button", { name: /^Catalog:/ })).not.toBeInTheDocument();
+    expect(actions()).toEqual([]);
   });
 });

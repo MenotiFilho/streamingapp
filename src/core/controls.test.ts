@@ -57,6 +57,7 @@ import {
   trackLabel,
   trackMarks,
   volumeFraction,
+  titleRowsOn,
 } from "./controls";
 import type { Aspect, Crop, CropRectangle, Snapshot, Track, VideoSize } from "./wire";
 import appearance from "../subtitle-appearance.json";
@@ -569,5 +570,21 @@ describe("the Preferences both clients draw", () => {
       torrentCacheMegabytes: TORRENT_CACHE_DEFAULT_MEGABYTES,
       upNextPlayback: "direct",
     });
+  });
+});
+
+describe("which rows of the Title page are on", () => {
+  const held = (showCast: boolean, showMoreLikeThis: boolean) =>
+    ({ preferences: { showCast, showMoreLikeThis } }) as never;
+
+  test("each row follows its own switch", () => {
+    expect(titleRowsOn(held(false, true))).toEqual({ cast: false, moreLikeThis: true });
+    expect(titleRowsOn(held(true, false))).toEqual({ cast: true, moreLikeThis: false });
+  });
+
+  test("both are on with no Snapshot, or one from a Host that does not say", () => {
+    const on = { cast: true, moreLikeThis: true };
+    expect(titleRowsOn(null)).toEqual(on);
+    expect(titleRowsOn({ preferences: {} } as never)).toEqual(on);
   });
 });

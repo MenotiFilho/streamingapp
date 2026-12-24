@@ -50,6 +50,7 @@ import {
   type CinemetaMeta,
   type PreviewStream,
 } from "./preview";
+import { inventedAnswer } from "./invented";
 import {
   manifestFrom,
   PREVIEW_ADDRESS,
@@ -59,9 +60,19 @@ import {
   PREVIEW_PAIRING_CODE,
   addonDisabled,
   publishedFeaturedCatalog,
+  publishedMetadataSource,
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import { previewDataFile } from "./previewDataFile";
+import {
+  PREVIEW_SOURCE,
+  previewSourceAnswer,
+  previewSourceAsks,
+  previewSourceChosen,
+  previewSourceManifest,
+  previewSourceTitle,
+} from "./previewSource";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const ADDON = PREVIEW_ADDON;
@@ -127,6 +138,9 @@ function pageKey(type: string, id: string, skip: number, genre: string | null): 
 }
 
 async function readJson<T>(url: string): Promise<T> {
+  if (rehearsalQuery("titles") === "invented") {
+    return inventedAnswer(url) as T;
+  }
   const response = await fetch(url, { headers: { Accept: "application/json" } });
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText || "the Addon did not answer"}`);
@@ -175,6 +189,19 @@ function answerCatalog(
       kind: "addon_disabled",
       id: action.addon,
     } satisfies ActionError);
+  }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    // As the Host refuses a Catalog it has no value to ask with, so Home draws no row.
+    if (!previewSourceAsks(action.catalog, action.extra)) {
+      return Promise.reject({
+        kind: "extra",
+        detail: "the Catalog needs a value",
+      } satisfies ActionError);
+    }
+    return Promise.resolve({
+      snapshots: [],
+      answer: { catalogs: [previewSourceAnswer(action)] },
+    });
   }
   const skip = Number(action.extra.find((extra) => extra.name === "skip")?.value ?? 0);
   const genre = action.extra.find((extra) => extra.name === "genre")?.value.trim() || null;
@@ -388,12 +415,18 @@ function fallbackTitleFromPreview(
   return {
     addon: action.addon,
     id: action.title.id,
+    ratings: [],
+    certification: null,
+    tagline: null,
+    cast: [],
+    directors: [],
+    writers: [],
     key: { kind: "addon", addon: action.addon, id: action.title.id },
     type: action.title.type,
     name: preview.name || action.title.id,
     poster: preview.poster ?? null,
     background: preview.background ?? null,
-    logo: null,
+    logo: preview.logo ?? null,
     description: preview.description ?? null,
     releaseInfo: preview.releaseInfo ?? null,
     runtime: null,
@@ -417,6 +450,13 @@ async function answerOpenTitle(
     }
     return refuse({ kind: "addon_disabled", id: action.addon });
   }
+  if (action.addon === PREVIEW_SOURCE.id) {
+    const invented = fallbackTitleFromPreview(action);
+    return {
+      snapshots: [],
+      answer: invented ? { title: { ...invented, ...previewSourceTitle(action.title.id) } } : null,
+    };
+  }
   let body: { meta?: Record<string, unknown> };
   try {
     body = await readJson<{ meta?: Record<string, unknown> }>(
@@ -437,6 +477,12 @@ async function answerOpenTitle(
   const title: Title = {
     addon: ADDON,
     id,
+    ratings: [],
+    certification: null,
+    tagline: null,
+    cast: [],
+    directors: [],
+    writers: [],
     key: { kind: "addon", addon: ADDON, id },
     type,
     name: raw.name,
@@ -484,11 +530,15 @@ function idlePlayback(): PlaybackSnapshot {
   };
 }
 
+/** A switch on the rehearsal page's address. */
+function rehearsalQuery(name: string): string | null {
+  return typeof window === "undefined"
+    ? null
+    : new URLSearchParams(window.location.search).get(name);
+}
+
 function rehearsalHoldsTmdbKey(): boolean {
-  if (typeof window === "undefined") {
-    return true;
-  }
-  return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
+  return rehearsalQuery("gate") !== "tmdb";
 }
 
 async function buildSnapshot(): Promise<Snapshot> {
@@ -501,6 +551,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     // thing that needs this page before the rows arrive.
   }
 
+  const source = previewSourceManifest();
   return {
     revision: 1,
     playback: idlePlayback(),
@@ -515,6 +566,8 @@ async function buildSnapshot(): Promise<Snapshot> {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [
       {
@@ -532,8 +585,10 @@ async function buildSnapshot(): Promise<Snapshot> {
         enabled: true,
       },
       TORRENTIO_MANIFEST,
+      source,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
+    metadataSource: publishedMetadataSource(previewSourceChosen(ADDON), [source]),
     protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
@@ -587,7 +642,10 @@ function change(patch: (state: Snapshot) => Partial<Snapshot>): Response {
       detail: "the preview has not read its first Snapshot",
     } satisfies ActionError;
   }
-  return publish({ ...current, ...patch(current), revision: current.revision + 1 });
+  const next = { ...current, ...patch(current), revision: current.revision + 1 };
+  // Recomputed on every Change: disabling or removing an Addon moves it.
+  const metadataSource = publishedMetadataSource(next.metadataSource.chosen, next.addons);
+  return publish({ ...next, metadataSource });
 }
 
 function refuse(error: ActionError): never {
@@ -879,6 +937,18 @@ function setFeatured(
   }));
 }
 
+function setMetadataSource(
+  action: Extract<Action, { type: "set_metadata_source" }>,
+): Response {
+  const { addon } = action;
+  if (addon !== null && !current?.metadataSource.choices.includes(addon)) {
+    return refuse({ kind: "not_a_metadata_source", id: addon });
+  }
+  return change((state) => ({
+    metadataSource: { ...state.metadataSource, chosen: addon },
+  }));
+}
+
 /** The existing utility Actions, answered locally and published as a Snapshot. */
 async function dispatch(action: Action): Promise<Response> {
   await ensureSnapshot();
@@ -893,6 +963,8 @@ async function dispatch(action: Action): Promise<Response> {
       return reorderAddon(action);
     case "remove_addon":
       return removeAddon(action);
+    case "set_metadata_source":
+      return setMetadataSource(action);
     case "set_addon_enabled": {
       if (!current?.addons.some((addon) => addon.id === action.addon)) {
         return refuse({ kind: "unknown_addon", id: action.addon });
@@ -1036,6 +1108,14 @@ async function dispatch(action: Action): Promise<Response> {
       return change((state) => ({
         preferences: { ...state.preferences, showAddonText: action.show },
       }));
+    case "set_show_cast":
+      return change((state) => ({
+        preferences: { ...state.preferences, showCast: action.show },
+      }));
+    case "set_show_more_like_this":
+      return change((state) => ({
+        preferences: { ...state.preferences, showMoreLikeThis: action.show },
+      }));
     case "set_arm_enabled":
       return change((state) => ({
         preferences: { ...state.preferences, armEnabled: action.enabled },
@@ -1079,6 +1159,22 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
       return none as T;
     }
     return (await dispatch(envelope.action)) as T;
+  }
+  const data = previewDataFile(
+    command,
+    new URLSearchParams(window.location.search).get("data"),
+  );
+  if (data) {
+    if ("refusal" in data) {
+      throw data.refusal;
+    }
+    if ("imported" in data && data.imported.tmdbKey) {
+      await ensureSnapshot();
+      await change((state) => ({
+        protection: { ...state.protection, tmdbHeld: true, stremioHeld: true },
+      }));
+    }
+    return data.answer as T;
   }
   const none: Response = { snapshots: [], answer: null };
   return none as T;

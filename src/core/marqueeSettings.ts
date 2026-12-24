@@ -10,6 +10,10 @@ import {
   ADDON_TEXT_SWITCH_LABEL,
   ARM_SWITCH_LABEL,
   AUTOPLAY_SWITCH_LABEL,
+  CAST_SWITCH_HELP,
+  CAST_SWITCH_LABEL,
+  MORE_LIKE_THIS_SWITCH_HELP,
+  MORE_LIKE_THIS_SWITCH_LABEL,
   STREAM_BUFFER_MEGABYTES,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
@@ -27,6 +31,7 @@ import {
   formatTorrentCache,
   heldPreferences,
   scaleSelected,
+  titleRowsOn,
 } from "./controls";
 import { FOLLOW_THE_FILE, languageName } from "./languages";
 import { SETTINGS_LEVEL_PREFIX } from "./settingsRegister";
@@ -37,7 +42,8 @@ export type PreferenceSubLevelId =
   | "audio-languages"
   | "subtitle-appearance"
   | "stream-buffer"
-  | "up-next";
+  | "up-next"
+  | "metadata-source";
 
 export type PreferenceSubLevelMeta = {
   id: PreferenceSubLevelId;
@@ -86,6 +92,13 @@ export const PREFERENCE_SUB_LEVELS: Record<PreferenceSubLevelId, PreferenceSubLe
     crumb: "Preferences",
     title: "Up next & featured catalog",
     intro: "The Host's own choices, the same on every client.",
+  },
+  "metadata-source": {
+    id: "metadata-source",
+    levelId: `${SETTINGS_LEVEL_PREFIX}metadata-source`,
+    crumb: "Preferences",
+    title: "Metadata source",
+    intro: "Where Discover and Title pages come from. TMDB answers when the Addon cannot.",
   },
 };
 
@@ -183,7 +196,12 @@ export function revokeConsequence(device: DeviceDates, now: number): string {
   return `${formatDeviceDetail(device, now)}. The device's token stops working immediately. Every other paired device keeps working.`;
 }
 
-export type PreferenceSwitchId = "autoplay" | "arm-enabled" | "addon-text";
+export type PreferenceSwitchId =
+  | "autoplay"
+  | "arm-enabled"
+  | "addon-text"
+  | "cast"
+  | "more-like-this";
 
 /** The Action a Preferences switch sends when it is flipped. */
 export function preferenceSwitchAction(id: PreferenceSwitchId, next: boolean): Action {
@@ -194,6 +212,10 @@ export function preferenceSwitchAction(id: PreferenceSwitchId, next: boolean): A
       return { type: "set_arm_enabled", enabled: next };
     case "addon-text":
       return { type: "set_show_addon_text", show: next };
+    case "cast":
+      return { type: "set_show_cast", show: next };
+    case "more-like-this":
+      return { type: "set_show_more_like_this", show: next };
   }
 }
 
@@ -201,7 +223,7 @@ export type PreferenceListEntry =
   | {
       kind: "sublevel";
       id: string;
-      icon: "captions" | "audio-lines" | "sliders-horizontal" | "play" | "house" | "gauge" | "disk";
+      icon: "captions" | "audio-lines" | "sliders-horizontal" | "play" | "house" | "film" | "gauge" | "disk";
       label: string;
       value: string;
       subLevel: PreferenceSubLevelId;
@@ -209,8 +231,10 @@ export type PreferenceListEntry =
   | {
       kind: "switch";
       id: PreferenceSwitchId;
-      icon: "skip-forward" | "globe" | "info";
+      icon: "skip-forward" | "globe" | "info" | "users" | "film";
       label: string;
+      /** One line of help under the label. */
+      description?: string;
       checked: boolean;
     };
 
@@ -219,6 +243,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
   const subtitleLanguages = snapshot?.preferences.subtitleLanguages ?? [];
   const audioLanguages = snapshot?.preferences.audioLanguages ?? [];
   const held = heldPreferences(snapshot);
+  const titleRows = titleRowsOn(snapshot);
 
   return [
     {
@@ -270,6 +295,14 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
     },
     {
       kind: "sublevel",
+      id: "metadata-source",
+      icon: "film",
+      label: "Metadata source",
+      value: metadataSourceSummary(snapshot),
+      subLevel: "metadata-source",
+    },
+    {
+      kind: "sublevel",
       id: "stream-buffer",
       icon: "gauge",
       label: "Stream buffer",
@@ -297,6 +330,22 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       icon: "info",
       label: ADDON_TEXT_SWITCH_LABEL,
       checked: addonTextShown(snapshot),
+    },
+    {
+      kind: "switch",
+      id: "cast",
+      icon: "users",
+      label: CAST_SWITCH_LABEL,
+      description: CAST_SWITCH_HELP,
+      checked: titleRows.cast,
+    },
+    {
+      kind: "switch",
+      id: "more-like-this",
+      icon: "film",
+      label: MORE_LIKE_THIS_SWITCH_LABEL,
+      description: MORE_LIKE_THIS_SWITCH_HELP,
+      checked: titleRows.moreLikeThis,
     },
   ];
 }
@@ -337,6 +386,75 @@ export function featuredCatalogChoices(
       catalog: choice,
     };
   });
+}
+
+const TMDB_SOURCE = "TMDB";
+
+/** The Metadata source Settings reads: what the Host holds, and the Addons' names. */
+type SourceSnapshot = Pick<Snapshot, "addons" | "metadataSource"> | null;
+
+export type MetadataSourceChoice = {
+  /** `null` is TMDB. */
+  addon: string | null;
+  label: string;
+  selected: boolean;
+};
+
+/** TMDB, then each Addon the Host says may be chosen (ADR-0054). */
+export function metadataSourceChoices(snapshot: SourceSnapshot): MetadataSourceChoice[] {
+  const chosen = snapshot?.metadataSource.chosen ?? null;
+  const addons = (snapshot?.metadataSource.choices ?? []).map((id) => ({
+    addon: id,
+    label: snapshot?.addons.find((held) => held.id === id)?.name ?? id,
+    selected: id === chosen,
+  }));
+  return [{ addon: null, label: TMDB_SOURCE, selected: chosen === null }, ...addons];
+}
+
+export function metadataSourceAction(addon: string | null): Action {
+  return { type: "set_metadata_source", addon };
+}
+
+/** Why TMDB answers for a chosen Addon that is not in effect. */
+function fallbackNote(snapshot: NonNullable<SourceSnapshot>): string | null {
+  const { chosen, inEffect, choices } = snapshot.metadataSource;
+  if (chosen === null || chosen === inEffect) {
+    return null;
+  }
+  const addon = snapshot.addons.find((held) => held.id === chosen);
+  if (!addon) {
+    return "The chosen Addon was removed. TMDB is being used.";
+  }
+  // Eligibility first: enabling an Addon that no longer qualifies would not help.
+  return choices.includes(chosen)
+    ? `${addon.name} is disabled. TMDB is being used until it is enabled.`
+    : `${addon.name} no longer describes movies and series by TMDB id. TMDB is being used.`;
+}
+
+/** What the setting says under its choices, in reading order. */
+export function metadataSourceNotes(snapshot: SourceSnapshot): string[] {
+  if (!snapshot) {
+    return [];
+  }
+  const notes = [
+    fallbackNote(snapshot),
+    snapshot.metadataSource.choices.length === 0
+      ? "An Addon that describes movies and series by TMDB id would appear here."
+      : null,
+  ];
+  return notes.filter((note): note is string => note !== null);
+}
+
+/** The Preferences row value: what answers now. */
+export function metadataSourceSummary(snapshot: SourceSnapshot): string {
+  const { chosen = null, inEffect = null } = snapshot?.metadataSource ?? {};
+  if (chosen === null) {
+    return TMDB_SOURCE;
+  }
+  if (chosen !== inEffect) {
+    return `${TMDB_SOURCE} for now`;
+  }
+  return snapshot?.addons.find((held) => held.id === chosen)?.name ?? chosen;
 }
 
 /** Clamped font scale multiplier for the Settings subtitle appearance preview. */

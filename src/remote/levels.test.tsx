@@ -30,6 +30,7 @@ import {
 import { playerSheetLevel } from "./playerSheets";
 import { CARD_NAME, COLLAPSE_LABEL, playerLevel } from "./playerScreen";
 import { preferenceSubLevel, settingsLevel, signOutLevel } from "./settingsScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -150,6 +151,7 @@ describe("the Remote's Title level", () => {
 const HELD_TITLE: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "series",
   name: "One",

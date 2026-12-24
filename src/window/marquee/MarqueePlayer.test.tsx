@@ -32,6 +32,7 @@ import {
 import { OSD_IDLE_MS } from "../useOsdVisibility";
 import { dockedTransport } from "./MarqueeDock";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -84,6 +85,8 @@ const NOTHING_SAID: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [
     {
@@ -110,6 +113,7 @@ const NOTHING_SAID: Snapshot = {
     },
   ],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -256,6 +260,7 @@ function seriesResume(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
 const SERIES_TITLE: Title = {
   addon: "cinemeta",
   id: "tt11280740",
+  ...NO_TITLE_FACTS,
   key: { kind: "tmdb", id: 95396 },
   type: "series",
   name: "Severance",
@@ -1391,6 +1396,8 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
       });
     });
     const textStatus = within(screen.getByTestId("opening-preview")).getByRole("status");
+    // Neither its own nor the one in reserve.
+    fireEvent.error(textStatus.querySelector("img")!);
     expect(textStatus).toHaveAttribute("data-variant", "text");
     expect(within(textStatus).getByText("Severance")).toBeInTheDocument();
   });

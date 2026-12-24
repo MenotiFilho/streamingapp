@@ -10,17 +10,21 @@ use crate::request::CatalogRef;
 /// to it (ADR-0002, and the spec's "Credentials and secrets").
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
-    subtitle_languages: LanguageList,
-    audio_languages: LanguageList,
-    subtitle_color: SubtitleColor,
-    subtitle_scale: SubtitleScale,
-    stream_buffer: StreamBuffer,
-    torrent_cache: TorrentCache,
-    up_next_playback: UpNextPlayback,
-    autoplay: bool,
-    arm_enabled: bool,
-    show_addon_text: bool,
-    featured_catalog: Option<FeaturedCatalog>,
+    pub(crate) subtitle_languages: LanguageList,
+    pub(crate) audio_languages: LanguageList,
+    pub(crate) subtitle_color: SubtitleColor,
+    pub(crate) subtitle_scale: SubtitleScale,
+    pub(crate) stream_buffer: StreamBuffer,
+    pub(crate) torrent_cache: TorrentCache,
+    pub(crate) up_next_playback: UpNextPlayback,
+    pub(crate) autoplay: bool,
+    pub(crate) arm_enabled: bool,
+    pub(crate) show_addon_text: bool,
+    pub(crate) show_cast: bool,
+    pub(crate) show_more_like_this: bool,
+    pub(crate) featured_catalog: Option<FeaturedCatalog>,
+    pub(crate) metadata_source: Option<AddonId>,
+    pub(crate) metadata_source_changed_at: Option<i64>,
 }
 
 impl Default for Preferences {
@@ -36,7 +40,11 @@ impl Default for Preferences {
             autoplay: true,
             arm_enabled: true,
             show_addon_text: false,
+            show_cast: true,
+            show_more_like_this: true,
             featured_catalog: None,
+            metadata_source: None,
+            metadata_source_changed_at: None,
         }
     }
 }
@@ -157,6 +165,26 @@ impl Preferences {
         self.show_addon_text = show;
     }
 
+    /// Whether the Title page draws its cast row.
+    pub fn show_cast(&self) -> bool {
+        self.show_cast
+    }
+
+    /// Set the Cast row preference.
+    pub fn set_show_cast(&mut self, show: bool) {
+        self.show_cast = show;
+    }
+
+    /// Whether the Title page draws *More like this*, and asks for it.
+    pub fn show_more_like_this(&self) -> bool {
+        self.show_more_like_this
+    }
+
+    /// Set the More like this preference.
+    pub fn set_show_more_like_this(&mut self, show: bool) {
+        self.show_more_like_this = show;
+    }
+
     /// The one Catalog the owner has marked as the Host's featured feed, where
     /// one is marked: what a client's Home hero is drawn from.
     pub fn featured_catalog(&self) -> Option<&FeaturedCatalog> {
@@ -166,6 +194,28 @@ impl Preferences {
     /// Mark a Catalog as the featured one, or take the marking away.
     pub fn set_featured_catalog(&mut self, featured: Option<FeaturedCatalog>) {
         self.featured_catalog = featured;
+    }
+
+    /// The Addon chosen as the Metadata source; `None` is TMDB. Kept while
+    /// that Addon is absent or disabled (ADR-0054).
+    pub fn metadata_source(&self) -> Option<&AddonId> {
+        self.metadata_source.as_ref()
+    }
+
+    /// Choose the Metadata source.
+    pub fn set_metadata_source(&mut self, addon: Option<AddonId>) {
+        self.metadata_source = addon;
+    }
+
+    /// When the Metadata source in effect last changed, in milliseconds since
+    /// the Unix epoch: Titles read before it are stale (ADR-0054).
+    pub fn metadata_source_changed_at(&self) -> Option<i64> {
+        self.metadata_source_changed_at
+    }
+
+    /// Record a change of the Metadata source in effect.
+    pub fn set_metadata_source_changed_at(&mut self, at: Option<i64>) {
+        self.metadata_source_changed_at = at;
     }
 
     /// The preferences a store read back, in one step: every value it holds,
@@ -182,7 +232,10 @@ impl Preferences {
         autoplay: bool,
         arm_enabled: bool,
         show_addon_text: bool,
+        show_cast: bool,
+        show_more_like_this: bool,
         featured_catalog: Option<FeaturedCatalog>,
+        metadata_source: Option<AddonId>,
     ) -> Self {
         Self {
             subtitle_languages,
@@ -195,7 +248,11 @@ impl Preferences {
             autoplay,
             arm_enabled,
             show_addon_text,
+            show_cast,
+            show_more_like_this,
             featured_catalog,
+            metadata_source,
+            metadata_source_changed_at: None,
         }
     }
 
@@ -213,6 +270,9 @@ impl Preferences {
             true,
             true,
             false,
+            true,
+            true,
+            None,
             None,
         )
     }

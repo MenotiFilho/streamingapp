@@ -1,0 +1,226 @@
+//! Writing and taking a Data file (ADR-0055).
+//!
+//! Two stores are written by an import and only one has transactions. The
+//! credentials go first, because putting two values back is something that can
+//! be done, and then the store takes everything else at once.
+
+use super::{tell_player, Host};
+use crate::owner_data::{
+    new_links, newer_watch, write, DataFile, DataFileError, Exported, Holding,
+};
+use crate::secret::CredentialKind;
+use crate::snapshot::Snapshot;
+use crate::store::Replacement;
+use crate::watch_migrate;
+
+/// What was held under each credential before an import wrote over it.
+type Before = Vec<(CredentialKind, Option<String>)>;
+
+fn secret_error(kind: CredentialKind) -> DataFileError {
+    DataFileError::Secret {
+        credential: kind.label(),
+    }
+}
+
+impl Host {
+    /// The Data file of what the Host holds. The secret store is read only
+    /// when the owner asked for the credentials.
+    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
+        let mut credentials = Vec::new();
+        if with_credentials {
+            for kind in [CredentialKind::TmdbKey, CredentialKind::StremioAuthKey] {
+                let held = self.secrets.read(kind).map_err(|_| secret_error(kind))?;
+                credentials.extend(held.map(|value| (kind, value)));
+            }
+        }
+        let exported = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            write(Holding {
+                app_version: self.version.as_deref().unwrap_or_default(),
+                exported_at: self.clock.now_millis(),
+                preferences: self.state.preferences(),
+                addons: self.state.addons(),
+                watch: self.state.watch(),
+                title_links: links.as_slice(),
+                credentials: &credentials,
+            })?
+        };
+        tracing::info!(
+            addons = self.state.addons().len(),
+            videos = self.state.watch().len(),
+            credentials = credentials.len(),
+            "a Data file was written"
+        );
+        Ok(exported)
+    }
+
+    /// Take a Data file: all of it, or nothing. `keep_previous` is handed the
+    /// Data file of the state about to change, without credentials, and
+    /// nothing changes unless it keeps it.
+    pub fn import_data(
+        &mut self,
+        file: &[u8],
+        keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
+    ) -> Result<Snapshot, DataFileError> {
+        let data = DataFile::parse(file)?;
+        if self.state.playback().is_live()
+            || self.play_pending()
+            || self.advancing.is_some()
+            || self.autoplay.is_some()
+            || self.recovering
+        {
+            return Err(DataFileError::Playing);
+        }
+        let previous = self.export_data(false)?;
+        keep_previous(&previous).map_err(|error| DataFileError::Copy {
+            detail: error.kind().to_string(),
+        })?;
+
+        let winners = newer_watch(self.state.watch(), &data.watch);
+        let links = new_links(
+            self.title_links
+                .lock()
+                .expect("the title links are not poisoned")
+                .as_slice(),
+            &data.title_links,
+        );
+        let mut next = self.state.clone();
+        next.import(data.preferences, data.addons, &winners);
+        for (kind, _) in &data.credentials {
+            next.hold(*kind);
+        }
+        // The file's preferences replace this Host's, and not its record of when
+        // the Titles it keeps became stale (ADR-0054).
+        let switched = (next.metadata_source() != self.state.metadata_source())
+            .then(|| self.clock.now_millis());
+        if let Some(at) = switched.or_else(|| self.state.preferences().metadata_source_changed_at())
+        {
+            next.metadata_source_changed(at);
+        }
+        let replacement = Replacement {
+            preferences: next.preferences().clone(),
+            addons: next.addons().to_vec(),
+            watch: winners,
+            title_links: links,
+        };
+
+        let before = self.keep_credentials(&data.credentials)?;
+        if let Err(error) = self.store.replace_owner_data(&replacement) {
+            self.restore_credentials(&before)?;
+            return Err(DataFileError::Store {
+                detail: error.to_string(),
+            });
+        }
+
+        // A Stream left ended or failed goes, as a stop would take it.
+        if self.state.playback().has_stream() {
+            let _ = self.player.stop();
+            self.disarm_preview();
+            self.let_go_held_torrent();
+            self.released = false;
+            self.stream += 1;
+            self.cover_picture(0.0);
+        }
+        let new_sign_in = data.credentials.iter().any(|(kind, value)| {
+            *kind == CredentialKind::StremioAuthKey
+                && !before
+                    .iter()
+                    .any(|(held, old)| held == kind && old.as_ref() == Some(value))
+        });
+        tracing::info!(
+            addons = replacement.addons.len(),
+            videos = replacement.watch.len(),
+            title_links = replacement.title_links.len(),
+            credentials = data.credentials.len(),
+            "a Data file was imported"
+        );
+        self.state = next;
+        if let Some(at) = switched {
+            self.titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(at);
+        }
+        self.title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .adopt(replacement.title_links);
+        self.revision += 1;
+        self.unattended = 0;
+        self.note_idle();
+        tell_player(self.player.as_ref(), self.state.preferences());
+        let preferences = self.state.preferences();
+        self.tell_torrent_limits(preferences.stream_buffer(), preferences.torrent_cache());
+        if new_sign_in {
+            // As a sign-in does: what was queued belongs to the account before.
+            self.account_epoch += 1;
+            self.background
+                .lock()
+                .expect("the background queue is not poisoned")
+                .clear_sync();
+            self.library_cache
+                .lock()
+                .expect("the Library cache is not poisoned")
+                .clear();
+            self.titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .protect_library(Vec::new());
+            self.queue_pull();
+        }
+        // As at startup: the Titles behind Continue watching are read ahead.
+        self.watch_migration_pending = watch_migrate::has_candidates(self.state.watch());
+        let now = self.clock.now_millis();
+        self.queue_watch_read_ahead(false, now);
+        Ok(self.snapshot())
+    }
+
+    /// Write the file's credentials, answering what they replaced. On a
+    /// failure the ones already written are put back.
+    fn keep_credentials(
+        &self,
+        credentials: &[(CredentialKind, String)],
+    ) -> Result<Before, DataFileError> {
+        // All read before any is written: a store that cannot answer has
+        // nothing to undo.
+        let before = credentials
+            .iter()
+            .map(|(kind, _)| {
+                let held = self.secrets.read(*kind).map_err(|_| secret_error(*kind))?;
+                Ok((*kind, held))
+            })
+            .collect::<Result<Before, DataFileError>>()?;
+        for (written, (kind, value)) in credentials.iter().enumerate() {
+            if self.secrets.write(*kind, value).is_err() {
+                self.restore_credentials(&before[..written])?;
+                return Err(secret_error(*kind));
+            }
+        }
+        Ok(before)
+    }
+
+    /// Put back what was held, trying every one.
+    fn restore_credentials(
+        &self,
+        before: &[(CredentialKind, Option<String>)],
+    ) -> Result<(), DataFileError> {
+        let mut failed = None;
+        for (kind, held) in before {
+            let restored = match held {
+                Some(value) => self.secrets.write(*kind, value),
+                None => self.secrets.remove(*kind),
+            };
+            if restored.is_err() {
+                tracing::error!("a credential could not be put back after a failed import");
+                failed = Some(kind.label());
+            }
+        }
+        match failed {
+            None => Ok(()),
+            Some(credential) => Err(DataFileError::CredentialNotRestored { credential }),
+        }
+    }
+}

@@ -9,6 +9,7 @@ import {
   titleInitialFocusTarget,
 } from "./marqueeTitle";
 import type { ContinueEntry, ResumeEntry, Title, Video } from "./wire";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 const EP1: Video = {
   id: "tt1:1:1",
@@ -33,6 +34,7 @@ const EP2: Video = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "series",
   name: "Severance",

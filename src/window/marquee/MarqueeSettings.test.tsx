@@ -8,7 +8,7 @@ import { HomeStore } from "../../core/homeStore";
 import { markNavigation, markPointer } from "../../core/inputModality";
 import type { Intent } from "../../core/input";
 import { THREE_CHOSEN_NOTE } from "../../core/languageList";
-import { SETTINGS_CATEGORIES } from "../../core/settingsRegister";
+import { WINDOW_SETTINGS_CATEGORIES } from "../../core/dataFile";
 import type { Action, AddonManifest, DeviceSummary, Response, Snapshot } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import { readLevel } from "../layout";
@@ -101,9 +101,12 @@ const BASE_SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -245,12 +248,12 @@ function SettingsFrameHarness({
 }
 
 describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-0032)", () => {
-  test("lists the four categories and switches between them", () => {
+  test("lists the five categories and switches between them", () => {
     const { value } = harness();
     render(withShell(value, <MarqueeSettings />));
 
     const nav = screen.getByTestId("settings-categories");
-    for (const cat of SETTINGS_CATEGORIES) {
+    for (const cat of WINDOW_SETTINGS_CATEGORIES) {
       expect(within(nav).getByRole("button", { name: cat.title })).toBeInTheDocument();
     }
     expect(screen.getByTestId("settings-pane-preferences")).toBeInTheDocument();
@@ -289,6 +292,21 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
     await waitFor(() =>
       expect(actions(ask)).toContainEqual({ type: "set_arm_enabled", enabled: false }),
     );
+  });
+
+  test.each([
+    ["Cast", "set_show_cast"],
+    ["More like this", "set_show_more_like_this"],
+  ])("the %s switch is on, a stop for the D-pad, and turns off through the Host", async (name, type) => {
+    const { value, ask } = harness();
+    render(withShell(value, <MarqueeSettings />));
+
+    const toggle = screen.getByRole("switch", { name });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).toHaveAttribute("data-focusable");
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(actions(ask)).toContainEqual({ type, show: false }));
   });
 
   test("the Addon's own text switch is off and turns on through the Host", async () => {
@@ -633,6 +651,26 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
     subView.unmount();
   });
 
+  test("Metadata source sends the Addon chosen, and null for TMDB", async () => {
+    const { value, pushed, ask } = harness({
+      ...BASE_SNAPSHOT,
+      metadataSource: { chosen: null, inEffect: null, choices: ["cinemeta"] },
+    });
+    render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: /Metadata source/ }));
+    const subView = render(withShell(value, pushed.at(-1)!.payload.render()));
+
+    fireEvent.click(screen.getByTestId("metadata-source-cinemeta"));
+    fireEvent.click(screen.getByTestId("metadata-source-tmdb"));
+    await waitFor(() =>
+      expect(actions(ask)).toEqual([
+        { type: "set_metadata_source", addon: "cinemeta" },
+        { type: "set_metadata_source", addon: null },
+      ]),
+    );
+    subView.unmount();
+  });
+
   test("every Preferences sub-level keeps distinct data-region ids for spatial focus", () => {
     const { value, pushed } = harness();
     render(withShell(value, <MarqueeSettings />));
@@ -643,6 +681,7 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
       /Subtitle appearance/,
       /Stream buffer/,
       /Featured catalog/,
+      /Metadata source/,
     ]) {
       fireEvent.click(screen.getByRole("button", { name }));
       const subView = render(withShell(value, pushed.at(-1)!.payload.render()));

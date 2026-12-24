@@ -1,5 +1,11 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-12-24 ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md),
+> #525), as a trial.** TMDB is the default metadata source and no longer the only
+> one: the owner may choose an Addon as the **Metadata source**, which then
+> supplies a Title's record and Videos and Discover's Catalogs, with TMDB as the
+> fallback.
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** An
 > Addon's Title no longer fetches the Addon's `meta` before TMDB or keeps
 > `addon: Some(...)` / `id: "tt..."` after TMDB answers: every linked Title

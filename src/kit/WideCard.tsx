@@ -9,6 +9,7 @@ import {
 } from "./cards";
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
+import { useLogoArt } from "./logoArt";
 
 export type WideCardProps = Omit<
   ComponentPropsWithRef<"button">,
@@ -16,12 +17,14 @@ export type WideCardProps = Omit<
 > & {
   /** The Title's name: the accessible name, and the fallback for logo and art. */
   name: string;
-  /** The Title's 16:9 backdrop, drawn with the logo over it. */
+  /** The Title's 16:9 backdrop. */
   backdrop?: string | null;
-  /** An episode still, drawn without a logo; the art when no backdrop loads. */
+  /** An episode still: the art when no backdrop loads. */
   still?: string | null;
-  /** The Title's wordmark; without one the name is set over the backdrop. */
+  /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   progress?: number | null;
   upNext?: boolean;
   /** Draw the focus treatment whatever the input modality says. */
@@ -34,6 +37,7 @@ export function WideCard({
   backdrop,
   still,
   logo,
+  logoReserve,
   progress,
   upNext = false,
   focused,
@@ -50,7 +54,7 @@ export function WideCard({
     onBlur,
   });
   const [art, failArt] = useArtChain([backdrop, still]);
-  const [wordmark, failLogo] = useArtChain([logo]);
+  const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
 
   return (
     <button
@@ -74,20 +78,18 @@ export function WideCard({
               onError={() => failArt(art)}
             />
             <span className="mq-wide-card-scrim" aria-hidden="true" />
-            {art === backdrop ? (
-              wordmark ? (
-                <img
-                  className="mq-wide-card-logo"
-                  src={wordmark}
-                  alt=""
-                  loading="lazy"
-                  draggable={false}
-                  onError={() => failLogo(wordmark)}
-                />
-              ) : (
-                <span className="mq-wide-card-name">{name}</span>
-              )
-            ) : null}
+            {wordmark ? (
+              <img
+                className="mq-wide-card-logo"
+                {...wordmark}
+                alt=""
+                loading="lazy"
+                draggable={false}
+                onError={() => failLogo(wordmark.src)}
+              />
+            ) : (
+              <span className="mq-wide-card-name">{name}</span>
+            )}
           </>
         ) : (
           <span className="mq-card-plate">{name}</span>

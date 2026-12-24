@@ -1,4 +1,5 @@
 import { timeLeftLabel } from "./duration";
+import { imdbBadge } from "./titleExtras";
 import type { ActionError } from "./errors";
 import type { Action, ContinueEntry, MetaPreview, Title, UpNextPlayback, Video } from "./wire";
 import {
@@ -22,13 +23,13 @@ import {
 
 /** One piece of the page's bookkeeping, in the record's printed order. */
 export type TitleFact = {
-  role: "rating" | "year" | "runtime" | "genre";
+  role: "rating" | "certification" | "year" | "runtime" | "genre";
   text: string;
 };
 
 /**
- * The facts the programme page prints: IMDb, the year, the runtime, then the
- * Addon's genres. A fact the Host was not told is not printed, and the card a
+ * The facts the programme page prints: IMDb, the certification, the year, the
+ * runtime, then the Addon's genres. A fact the Host was not told is not printed, and the card a
  * person opened carries the year for a sparse meta answer (ADR-0011).
  */
 export function titleFacts(
@@ -36,9 +37,14 @@ export function titleFacts(
   preview?: Partial<Pick<MetaPreview, "releaseInfo">> | null,
 ): TitleFact[] {
   const facts: TitleFact[] = [];
-  const rating = title.imdbRating?.trim();
+  const rating = imdbBadge(title.imdbRating, title.ratings);
   if (rating) {
     facts.push({ role: "rating", text: `IMDb ${rating}` });
+  }
+
+  const certification = title.certification?.trim();
+  if (certification) {
+    facts.push({ role: "certification", text: certification });
   }
 
   const year = releaseOf(title, preview)?.trim();

@@ -7,6 +7,7 @@
  * Framework-free (`src/core` per ADR-0035 §1, ADR-0032).
  */
 
+import { SKIP, declaredCatalogs } from "./browse";
 import {
   MOVIE,
   genresOf,
@@ -16,7 +17,7 @@ import {
   type FeedState,
 } from "./discover";
 import { SERIES } from "./title";
-import type { Action } from "./wire";
+import type { Action, AddonCatalog, Extra, Snapshot } from "./wire";
 
 export type DiscoverTypeOption = {
   id: DiscoverKind;
@@ -170,8 +171,37 @@ export function marqueeDiscoverFeedKey(params: {
 export type MarqueeDiscoverRead = {
   key: string;
   first: Action;
-  next: (row: { page: number; offset: number }) => Action;
+  next: (row: { page: number; offset: number }) => Action | null;
 };
+
+/**
+ * One Catalog's asks: the first page, then `skip` by what the Addon has sent.
+ * One that does not page has no next page, and a failed first page is still
+ * asked again.
+ */
+function catalogRead(params: {
+  key: string;
+  addon: string;
+  catalog: { type: string; id: string };
+  extra: Extra[];
+  pages: boolean;
+}) {
+  const ask = (offset: number): Action => ({
+    type: "browse_catalog",
+    addon: params.addon,
+    catalog: params.catalog,
+    extra: [
+      ...params.extra,
+      ...(offset > 0 ? [{ name: SKIP, value: String(offset) }] : []),
+    ],
+  });
+  return {
+    key: params.key,
+    first: ask(0),
+    next: (row: { page: number; offset: number }) =>
+      params.pages || row.offset === 0 ? ask(row.offset) : null,
+  };
+}
 
 /** Build the first and next-page Actions for the chosen Discover filters. */
 export function marqueeDiscoverRead(params: {
@@ -189,28 +219,15 @@ export function marqueeDiscoverRead(params: {
   });
 
   if (params.source === "preview") {
-    const catalogId = params.sort.previewCatalogId ?? "top";
-    const baseExtra = params.genre.previewName
-      ? [{ name: "genre", value: params.genre.previewName }]
-      : [];
-    return {
+    return catalogRead({
       key,
-      first: {
-        type: "browse_catalog",
-        addon: params.previewAddonId,
-        catalog: { type: params.kind, id: catalogId },
-        extra: baseExtra,
-      },
-      next: (row) => ({
-        type: "browse_catalog",
-        addon: params.previewAddonId,
-        catalog: { type: params.kind, id: catalogId },
-        extra: [
-          ...baseExtra,
-          ...(row.offset > 0 ? [{ name: "skip", value: String(row.offset) }] : []),
-        ],
-      }),
-    };
+      addon: params.previewAddonId,
+      catalog: { type: params.kind, id: params.sort.previewCatalogId ?? "top" },
+      extra: params.genre.previewName
+        ? [{ name: "genre", value: params.genre.previewName }]
+        : [],
+      pages: true,
+    });
   }
 
   const askPage = (page: number): Action => ({
@@ -273,4 +290,196 @@ export function discoverReadOnCopy(): { title: string; body: string; actionLabel
     body: "This page held no titles the Host could read.",
     actionLabel: "Read on",
   };
+}
+
+/* --------------------------------------------------------------------------
+ * An Addon as the Metadata source (ADR-0054 §4)
+ *
+ * Discover is then that Addon's own Catalogs. The choice made there is kept
+ * apart from TMDB's Genre and Sort, and names the Addon it was made on, so a
+ * change of source starts again without anything having to reset it.
+ * -------------------------------------------------------------------------- */
+
+/** The source Addon, as Discover reads it. */
+export type DiscoverAddon = { id: string; name: string; catalogs: AddonCatalog[] };
+
+/** The Addon Discover is drawn from, or `null` where TMDB is in effect. */
+export function discoverAddonOf(snapshot: Snapshot | null): DiscoverAddon | null {
+  const id = snapshot?.metadataSource.inEffect;
+  const addon = snapshot?.addons.find((held) => held.id === id);
+  if (!addon) {
+    return null;
+  }
+  return {
+    id: addon.id,
+    name: addon.name,
+    catalogs: declaredCatalogs(snapshot)
+      .filter((declared) => declared.addon === addon.id)
+      .map((declared) => declared.catalog),
+  };
+}
+
+/** What a person chose: a Catalog, and the filter's option where it has one. */
+export type AddonDiscoverChoice = {
+  addon: string;
+  catalogId: string;
+  filter: string | null;
+};
+
+/** The filter's id for no genre at all; an Addon's option is never blank. */
+const ALL_OPTION = "";
+
+export type AddonDiscoverOption = { id: string; label: string };
+
+/** Discover over one Addon: what the two menus offer and what is chosen. */
+export type AddonDiscoverView = {
+  addon: DiscoverAddon;
+  kind: DiscoverKind;
+  catalogs: AddonDiscoverOption[];
+  catalog: AddonCatalog | null;
+  /** Empty where the Catalog has no `genre` to choose, and no menu is drawn. */
+  filters: AddonDiscoverOption[];
+  /** The chosen filter's id, or `null` where there is no menu. */
+  filter: string | null;
+};
+
+const genreOf = (catalog: AddonCatalog) => catalog.extra.find((prop) => prop.name === "genre");
+
+/** A person can only answer a required extra by picking a `genre` it offers. */
+function browsable(catalog: AddonCatalog): boolean {
+  return catalog.extra.every(
+    (prop) => !prop.isRequired || (prop.name === "genre" && prop.options.length > 0),
+  );
+}
+
+function catalogsOf(addon: DiscoverAddon, kind: DiscoverKind): AddonCatalog[] {
+  return addon.catalogs.filter((catalog) => catalog.type === kind && browsable(catalog));
+}
+
+function filtersOf(catalog: AddonCatalog | null): AddonDiscoverOption[] {
+  const genre = catalog ? genreOf(catalog) : undefined;
+  if (!genre || genre.options.length === 0) {
+    return [];
+  }
+  const options = genre.options.map((option) => ({ id: option, label: option }));
+  return genre.isRequired ? options : [{ id: ALL_OPTION, label: "All" }, ...options];
+}
+
+/** The option to show: the one asked for where it is offered, else the first. */
+function filterIn(catalog: AddonCatalog | null, wanted: string | null): string | null {
+  const options = filtersOf(catalog);
+  return (options.find((option) => option.id === wanted) ?? options[0])?.id ?? null;
+}
+
+export function addonDiscoverView(
+  addon: DiscoverAddon,
+  kind: DiscoverKind,
+  choice: AddonDiscoverChoice | null,
+): AddonDiscoverView {
+  const offered = catalogsOf(addon, kind);
+  const mine = choice?.addon === addon.id ? choice : null;
+  const catalog =
+    offered.find((held) => held.id === mine?.catalogId) ?? offered[0] ?? null;
+  return {
+    addon,
+    kind,
+    catalogs: offered.map((held) => ({ id: held.id, label: held.name })),
+    catalog,
+    filters: filtersOf(catalog),
+    filter: filterIn(catalog, mine?.filter ?? null),
+  };
+}
+
+/** The choice after picking a Catalog or a filter from the view's menus. */
+export function addonDiscoverPick(
+  view: AddonDiscoverView,
+  picked: { catalogId?: string; filter?: string },
+): AddonDiscoverChoice {
+  const catalogId = picked.catalogId ?? view.catalog?.id ?? "";
+  const catalog = catalogsOf(view.addon, view.kind).find((held) => held.id === catalogId);
+  return {
+    addon: view.addon.id,
+    catalogId,
+    filter: filterIn(catalog ?? null, picked.filter ?? view.filter),
+  };
+}
+
+/**
+ * The choice after switching Type: the Catalog of the same name where the other
+ * type has one, else its first. A type with no Catalog keeps the choice, so
+ * switching back finds it.
+ */
+export function addonDiscoverOnType(
+  view: AddonDiscoverView,
+  nextKind: DiscoverKind,
+): AddonDiscoverChoice {
+  const offered = catalogsOf(view.addon, nextKind);
+  const named = offered.filter((held) => held.name === view.catalog?.name);
+  const catalog = named.find((held) => held.id === view.catalog?.id) ?? named[0] ?? offered[0];
+  if (!catalog) {
+    return addonDiscoverPick(view, {});
+  }
+  return {
+    addon: view.addon.id,
+    catalogId: catalog.id,
+    filter: filterIn(catalog, view.filter),
+  };
+}
+
+/** The asks for the view's Catalog, or `null` where there is none to ask. */
+export function addonDiscoverRead(
+  view: AddonDiscoverView,
+): (MarqueeDiscoverRead & { pageable: boolean }) | null {
+  const { addon, catalog, filter } = view;
+  if (!catalog) {
+    return null;
+  }
+  const pageable = catalog.extra.some((prop) => prop.name === SKIP);
+  return {
+    ...catalogRead({
+      key: `marquee-discover/addon/${JSON.stringify([addon.id, view.kind, catalog.id, filter])}`,
+      addon: addon.id,
+      catalog: { type: catalog.type, id: catalog.id },
+      extra: filter ? [{ name: "genre", value: filter }] : [],
+      pages: pageable,
+    }),
+    pageable,
+  };
+}
+
+/** `discoverGridBody`, where a Catalog that cannot page has nothing to read on to. */
+export function addonDiscoverBody(
+  feed: DiscoverFeed,
+  state: FeedState,
+  pageable: boolean,
+): DiscoverGridBody {
+  const body = discoverGridBody(feed, state);
+  return body === "read-on" && !pageable ? "empty" : body;
+}
+
+export function addonDiscoverEmptyCopy(view: AddonDiscoverView): { title: string; body: string } {
+  if (view.filter) {
+    return {
+      title: `Nothing in ${view.filter}`,
+      body: `Choose another filter or catalog to see more from ${view.addon.name}.`,
+    };
+  }
+  return {
+    title: "Nothing is screening here",
+    body: `${view.addon.name} returned no titles for this selection.`,
+  };
+}
+
+/** Where the view has no Catalog to show, of this type or of either. */
+export function addonDiscoverNoCatalogCopy(view: AddonDiscoverView): {
+  title: string;
+  body: string;
+} {
+  const { name } = view.addon;
+  const any = DISCOVER_TYPES.some(({ id }) => catalogsOf(view.addon, id).length > 0);
+  if (!any) {
+    return { title: "Nothing to browse", body: `${name} has no catalog to browse here.` };
+  }
+  const kind = view.kind === MOVIE ? "movie" : "series";
+  return { title: `No ${kind} catalog`, body: `${name} has no ${kind} catalog to browse here.` };
 }

@@ -21,26 +21,28 @@ const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_FIND_SERIES: &str =
     "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_MOVIE_603: &str =
-    "https://api.themoviedb.org/3/movie/603?api_key=0123456789abcdef0123456789abcdef";
+    "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef";
 /// The one request a Discovered series' details and its Videos are read with.
 const TMDB_TV_1396: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 /// The same request when the seasons are already known (the Addon's list, or
 /// the cached copy a refresh is re-reading): only those are appended (#270).
 const TMDB_TV_1396_KNOWN: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=season/0,season/1,season/2",
-    "&api_key=0123456789abcdef0123456789abcdef",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,season/0,season/1,season/2",
+    "&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_TV_200001: &str = concat!(
-    "https://api.themoviedb.org/3/tv/200001?append_to_response=",
+    "https://api.themoviedb.org/3/tv/200001?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 
@@ -684,6 +686,12 @@ fn cached_movie(index: usize) -> CachedTitle {
             imdb_rating: None,
             genres: Vec::new(),
             videos: Vec::new(),
+            ratings: Vec::new(),
+            certification: None,
+            tagline: None,
+            cast: Vec::new(),
+            directors: Vec::new(),
+            writers: Vec::new(),
         },
         read_at: index as i64,
         source: TitleSource::Addon,

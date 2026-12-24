@@ -9,6 +9,7 @@ import type {
   Title,
   Video,
 } from "./wire";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 const EMPTY_PLAYBACK: PlaybackSnapshot = {
   state: "idle",
@@ -50,9 +51,12 @@ function snapshot(entries: ResumeEntry[]): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [],
     featuredCatalog: null,
+    metadataSource: { chosen: null, inEffect: null, choices: [] },
     protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
     continueWatching: [],
     watchProgress: entries,
@@ -115,6 +119,7 @@ function title(overrides: Partial<Title> = {}): Title {
   return {
     addon: "cinemeta",
     id: "tt7777777",
+    ...NO_TITLE_FACTS,
     key: { kind: "tmdb", id: 7777777 },
     type: "series",
     name: "A Series That Plays",

@@ -1,3 +1,4 @@
+import { logoReserve } from "../../core/logoReserve";
 import { animate, motion, useMotionValue, type MotionStyle } from "motion/react";
 import {
   useCallback,
@@ -25,6 +26,7 @@ import { addonLabel, featuredRow } from "../../core/home";
 import {
   continueRowHeroTarget,
   heroDisplayFor,
+  heroSlideLogo,
   heroMode,
   heroPadStep,
   heroRotatesInMode,
@@ -77,6 +79,7 @@ import { Icon } from "../../kit/icons";
 import { panel } from "../../kit/motion";
 import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
+import { warmLogo } from "../../kit/logoArt";
 import { WideCard } from "../../kit/WideCard";
 import { useShell } from "../context";
 import { firstFocusable } from "../layout";
@@ -496,6 +499,11 @@ export function MarqueeHome() {
     found: synopses,
   });
 
+  // The hero turns on a clock: each slide's logo is there before its turn.
+  useEffect(() => {
+    slides.forEach((each) => warmLogo(heroSlideLogo(each)));
+  }, [slides]);
+
   // Only the Title the rotating hero is on is asked for, never a row's card.
   useEffect(() => {
     if (slide && display?.mode === "rotating") {
@@ -656,6 +664,7 @@ export function MarqueeHome() {
             titleKey={display.titleKey}
             name={display.name}
             logo={display.logo}
+            logoReserve={display.logoReserve}
             backdrop={display.backdrop}
             poster={display.poster}
             meta={display.meta}
@@ -780,12 +789,13 @@ export function MarqueeHome() {
                       backdrop={entry.title.background ?? null}
                       still={entry.video.thumbnail ?? null}
                       logo={entry.title.logo ?? null}
+                      logoReserve={logoReserve(entry.title.id, entry.video.id)}
                       progress={progressOf(entry)}
                       upNext={entry.upNext}
                       data-testid={`resume-${entry.video.id}`}
                       onClick={() => openEntry(entry)}
                     />
-                    <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
+                    <CardCaption note={wideCardNote(entry)} />
                   </li>
                 );
               })}
@@ -939,6 +949,7 @@ function HomeCatalogRow({
                 )}
                 name={meta.name}
                 poster={meta.poster}
+                logo={meta.logo}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 data-testid={`card-${row.addon}-${meta.id}`}
                 onClick={() => openTitle(row.addon, meta)}

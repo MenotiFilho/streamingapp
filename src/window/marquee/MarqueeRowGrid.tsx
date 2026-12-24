@@ -1,3 +1,4 @@
+import { logoReserve } from "../../core/logoReserve";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { cardKey } from "../../core/cardMenu";
@@ -179,11 +180,12 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   backdrop={entry.title.background ?? null}
                   still={entry.video.thumbnail ?? null}
                   logo={entry.title.logo ?? null}
+                  logoReserve={logoReserve(entry.title.id, entry.video.id)}
                   progress={progressOf(entry)}
                   upNext={entry.upNext}
                   onClick={() => openEntry(entry)}
                 />
-                <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
+                <CardCaption note={wideCardNote(entry)} />
               </li>
             ))}
           </ul>
@@ -207,6 +209,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   data-testid={`row-grid-card-${meta.id}`}
                   name={meta.name}
                   poster={meta.poster}
+                  logo={meta.logo}
                   watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                   onClick={() => openMeta(meta)}
                 />

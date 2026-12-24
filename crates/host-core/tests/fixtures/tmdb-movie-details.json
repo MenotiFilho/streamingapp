@@ -29,5 +29,7 @@
   "title": "The Matrix",
   "vote_average": 8.2,
   "vote_count": 21000,
-  "logo_path": "/matrix-logo.png"
+  "images": {
+    "logos": [{ "file_path": "/matrix-logo.png", "iso_639_1": "en", "vote_average": 5.0 }]
+  }
 }
