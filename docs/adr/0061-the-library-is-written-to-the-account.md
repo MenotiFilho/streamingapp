@@ -52,6 +52,13 @@ shows an old position, so it is also pulled when a Title is opened and when the 
 comes back to the front, in the background and at most once a minute for each. A
 Title is drawn at once and corrected if something newer arrives.
 
+The minute is counted from when a pull begins, a failed one too. A whole pull
+stands for every Title's in its minute, and signing in or out forgets what was
+pulled. Start and signing in always pull. Coming back reads the whole Library,
+not the index: the Library's cache has no account check on what it keeps, and
+the once-a-minute limit bounds the cost. A Resume starts where it was pressed
+even if a pull moves that Video while its Stream is being found.
+
 ## Rejected, with reasons
 
 - **A local Library** that syncs. It is a second owner for one list, and a merge

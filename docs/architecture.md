@@ -205,8 +205,10 @@ carried one.
   whole (`host/library_write.rs`), outside the change lock and one write at a
   time, and move the Snapshot's `libraryRevision`; no item travels in a
   Snapshot. Account sync merges Watch progress both ways,
-  newest timestamp wins, and per-episode watched bitfields are merged. With no
-  sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
+  newest timestamp wins, and per-episode watched bitfields are merged.
+  Everything is pulled at start, on signing in and when the window comes back to
+  the front; one Title's items when it is opened, behind the answer
+  (`host/pull.rs`). With no sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
 
 ### 3.4 Caches and the background queue
 

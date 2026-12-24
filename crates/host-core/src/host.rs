@@ -55,6 +55,7 @@ mod countdown;
 mod data;
 pub(crate) mod library_write;
 mod play;
+mod pull;
 use countdown::CountdownEffect;
 use play::Claims;
 pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
@@ -194,6 +195,8 @@ pub struct Host {
     /// `None` is a Host that cannot sync, and a Host that holds no `authKey` is
     /// one that does not: in both, nothing here is ever called.
     stremio: Option<Arc<dyn StremioApi>>,
+    /// When the account was last asked, for the once-a-minute limit.
+    pulled: pull::Pulled,
     /// Counts signings in and out: sync queued or in flight under an earlier
     /// count belongs to an account no longer held (#455).
     account_epoch: u64,
@@ -432,6 +435,7 @@ impl Host {
             revision: 0,
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
+            pulled: pull::Pulled::default(),
             account_epoch: 0,
             code_wait: None,
             code_ticket: 0,
@@ -922,6 +926,10 @@ impl Host {
         }
     }
 
+    pub(crate) fn background_queue(&self) -> Arc<Mutex<BackgroundQueue>> {
+        self.background.clone()
+    }
+
     /// Take every background job waiting, so the caller can run it with the
     /// Host's change lock released.
     pub(crate) fn take_jobs(&self) -> Vec<Job> {
@@ -1188,6 +1196,7 @@ impl Host {
         self.settle_countdown(countdown);
         if account_changed {
             self.account_epoch += 1;
+            self.pulled = pull::Pulled::default();
             self.background
                 .lock()
                 .expect("the background queue is not poisoned")

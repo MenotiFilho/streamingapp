@@ -574,7 +574,23 @@ impl HostView {
             }
         };
 
+        self.owe_title_pull(&answer);
         Ok(self.answered(answer))
+    }
+
+    /// An opened Title is owed a pull of the account's items for it, run behind
+    /// the answer (#554). Whether it is due is the Host's to say.
+    fn owe_title_pull(&self, answer: &Answer) {
+        let (Answer::Title(title), Some(_)) = (answer, &self.stremio) else {
+            return;
+        };
+        self.background
+            .lock()
+            .expect("the background queue is not poisoned")
+            .enqueue_title_pull(TitleRef {
+                r#type: title.r#type.clone(),
+                id: title.id.clone(),
+            });
     }
 
     /// One Answer, with whether this question's cache write moved the row.

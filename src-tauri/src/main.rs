@@ -91,6 +91,15 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        // Back to the front, shown again included: what the account holds may
+        // have moved. How often that is worth asking is the Host's (#554).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                if let Some(host) = window.try_state::<ipc::HostHandle>() {
+                    host.came_back();
+                }
+            }
+        })
         // The system's file dialog, for the Data file. Only Rust opens it: the
         // window has no permission of the plugin's.
         .plugin(tauri_plugin_dialog::init())

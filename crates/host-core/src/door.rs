@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
-use crate::background::RevisionSink;
+use crate::background::{BackgroundQueue, RevisionSink};
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
 use crate::host::{account, library_write, Drained, Host, Planned};
 use crate::log::millis;
@@ -63,6 +63,8 @@ pub struct HostDoor {
     pushing: Arc<Mutex<()>>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
+    /// The Host's queue, reached without `host`.
+    background: Arc<Mutex<BackgroundQueue>>,
     /// What the Host's clock is opening, or reading, on its own.
     openings: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -72,6 +74,7 @@ impl HostDoor {
     pub fn new(host: Host) -> Self {
         Self {
             paired: host.paired_devices(),
+            background: host.background_queue(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
             openings: Mutex::default(),
@@ -337,6 +340,15 @@ impl HostDoor {
                 snapshot: moved.then(|| self.snapshot()),
             },
         }
+    }
+
+    /// The app is in front again (#554). Not under the change lock: the shell
+    /// says so on the window's own thread.
+    pub fn came_back(&self) {
+        self.background
+            .lock()
+            .expect("the background queue is not poisoned")
+            .came_back();
     }
 
     /// Merge newer remote Watch progress from the Stremio account (#30): queue
