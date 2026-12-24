@@ -318,6 +318,12 @@ impl StremioApi for Held {
         self.park();
         self.inner.read_code(code)
     }
+    fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
+        self.inner.addon_collection(key)
+    }
+    fn set_addon_collection(&self, key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        self.inner.set_addon_collection(key, entries)
+    }
 }
 
 /// A Host over [`Held`], with what says a call is in and what lets it go.
