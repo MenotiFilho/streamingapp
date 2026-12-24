@@ -398,8 +398,8 @@ to three genres separated by dots.
 *(#450, #533)*
 
 From the top: Back, the logo or name, the meta line, a film's tagline, the
-synopsis, a film's crew, the actions, a series' seasons and episodes, and the
-cast. What a Title does not carry takes no room. The backdrop is one window high.
+synopsis, a film's crew, the actions, a series' seasons and episodes, the
+cast, and *More like this*. What a Title does not carry takes no room. The backdrop is one window high.
 
 - **Meta line**: the IMDb badge (from the Title's scores where it has no rating of
   its own), then certification, year, runtime, genres and the other scores, each a
@@ -417,6 +417,11 @@ cast. What a Title does not carry takes no room. The backdrop is one window high
   with the name and the character; a missing or broken photo shows initials. A
   card takes focus and grows as a poster does, and opens nothing yet. The page
   scrolls down to the row as little as it takes (§6).
+- **More like this** (#534): a headed row of posters under the cast, with their
+  watched mark. It is the source Addon's (ADR-0054), so there is none with TMDB.
+  It arrives after the page, moving nothing above it and not the focus, with no
+  placeholder; empty or failed, there is no row. A card opens its Title over this
+  one, and Back returns to the card.
 - **Turning rows off** (#539): two switch rows under Settings → Preferences,
   **Cast** (*Actors on a Title page*) and **More like this** (*Similar Titles on a
   Title page*), both on. The Host holds them, so the Remote follows. A row that is
