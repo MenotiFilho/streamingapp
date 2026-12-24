@@ -12,6 +12,7 @@ import {
   type HeroMode,
 } from "./heroLayout";
 import { HeroTicks, type HeroTicksProps } from "./HeroTicks";
+import { useLogoArt } from "./logoArt";
 import type { MetaInput } from "./meta";
 import { MetaLine } from "./MetaLine";
 import { fade } from "./motion";
@@ -99,7 +100,7 @@ function HeroCopy({
   synopsis,
 }: Pick<HeroProps, "mode" | "name" | "logo" | "meta" | "synopsis">) {
   const present = useIsPresent();
-  const [wordmark, fail] = useArtChain([logo]);
+  const [wordmark, fail] = useLogoArt([logo]);
 
   return (
     <motion.div

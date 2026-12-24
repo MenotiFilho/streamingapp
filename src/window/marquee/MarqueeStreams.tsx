@@ -30,6 +30,7 @@ import { Chip } from "../../kit/Chip";
 import { EmptyState } from "../../kit/EmptyState";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { IconButton } from "../../kit/IconButton";
+import { useLogoArt } from "../../kit/logoArt";
 import { Panel } from "../../kit/Panel";
 import { StreamRow } from "../../kit/StreamRow";
 import { StreamTextStrip } from "../../kit/StreamTextStrip";
@@ -396,7 +397,7 @@ function MarqueeStreamsShell({
 }) {
   const subject = streamsSubjectParts(title, preview, video);
   const [backdropSrc, failBackdrop] = useArtChain(titleBackdropCandidates(title, preview));
-  const [logoSrc, failLogo] = useArtChain(titleLogoCandidates(title, preview));
+  const [logoSrc, failLogo] = useLogoArt(titleLogoCandidates(title, preview));
   // A film's heading is its name: it takes the logo's place only where there is none.
   const film = subject.heading === subject.titleName;
   const heading = (

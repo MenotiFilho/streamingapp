@@ -9,6 +9,7 @@ import {
 } from "./cards";
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
+import { useLogoArt } from "./logoArt";
 
 export type WideCardProps = Omit<
   ComponentPropsWithRef<"button">,
@@ -50,7 +51,7 @@ export function WideCard({
     onBlur,
   });
   const [art, failArt] = useArtChain([backdrop, still]);
-  const [wordmark, failLogo] = useArtChain([logo]);
+  const [wordmark, failLogo] = useLogoArt([logo]);
 
   return (
     <button

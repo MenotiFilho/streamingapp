@@ -1,4 +1,5 @@
 import { useLongPress } from "../../core/react/useLongPress";
+import { useLogoArt } from "../logoArt";
 import { PhoneArt, PhoneBadge, PhoneProgress } from "./controls";
 
 export type PhoneWideCardProps = {
@@ -36,6 +37,7 @@ export function PhoneWideCard({
   cardKey,
 }: PhoneWideCardProps) {
   const longPress = useLongPress(onMenu);
+  const [wordmark] = useLogoArt([logo]);
   return (
     <button
       type="button"
@@ -56,7 +58,7 @@ export function PhoneWideCard({
         />
         <span className="mq-ph-wide-scrim" aria-hidden="true" />
         <PhoneArt
-          src={logo}
+          src={wordmark}
           className="mq-ph-wide-logo"
           fallback={<span className="mq-ph-wide-name">{name}</span>}
         />

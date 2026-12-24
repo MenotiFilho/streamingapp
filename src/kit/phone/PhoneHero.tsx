@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 
+import { useLogoArt } from "../logoArt";
 import { fade } from "../motion";
 import { PhoneArt, PhoneButton, PhoneTicks } from "./controls";
 import { heroSwipe, type HeroStep } from "./heroSwipe";
@@ -43,6 +44,7 @@ export function PhoneHero({
   onDetails,
   onSwipe,
 }: PhoneHeroProps) {
+  const [wordmark] = useLogoArt([logo]);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const down = (event: ReactPointerEvent<HTMLElement>) => {
@@ -98,7 +100,7 @@ export function PhoneHero({
         >
           <h2 className="mq-ph-hero-heading">
             <PhoneArt
-              src={logo}
+              src={wordmark}
               className="mq-ph-hero-logo"
               alt={name}
               fallback={<span className="mq-ph-hero-name">{name}</span>}
