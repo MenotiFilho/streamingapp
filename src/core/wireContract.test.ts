@@ -376,6 +376,7 @@ const ANSWERS: (Answer | { streams_so_far: StreamsSoFar })[] = [
       failure: { kind: "library", detail: "the session expired" },
     },
   },
+  { stremio_code: { code: "AB12", link: "https://link.example.com/AB12", waitSeconds: 300 } },
   { paired: { device: DEVICE } },
 ];
 

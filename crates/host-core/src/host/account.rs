@@ -245,6 +245,7 @@ impl Host {
     pub(crate) fn begin_shutdown(&mut self) -> bool {
         // Nothing still being found may open in a Host that is leaving.
         self.cancel_plays();
+        self.end_code_wait();
         self.stream += 1;
         let now = self.clock.now_millis();
         if let Some(entry) = self.state.refresh_watch(now, true) {

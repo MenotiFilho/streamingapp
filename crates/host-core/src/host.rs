@@ -50,6 +50,7 @@ use crate::view::{HostView, HostViewShared};
 use crate::watch_migrate;
 
 pub(crate) mod account;
+mod code_sign_in;
 mod countdown;
 mod data;
 mod play;
@@ -195,6 +196,10 @@ pub struct Host {
     /// Counts signings in and out: sync queued or in flight under an earlier
     /// count belongs to an account no longer held (#455).
     account_epoch: u64,
+    /// The sign-in by code under way (ADR-0059), and the count that tells an
+    /// answer for an ended one apart.
+    code_wait: Option<code_sign_in::CodeWait>,
+    code_ticket: u64,
     /// The raw account Library documents, shared with every view as a memo.
     /// Never state, never a Snapshot; cleared when the account changes.
     library_cache: Arc<Mutex<LibraryCache>>,
@@ -422,6 +427,8 @@ impl Host {
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
             account_epoch: 0,
+            code_wait: None,
+            code_ticket: 0,
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
             titles,
             title_links,
@@ -1071,6 +1078,10 @@ impl Host {
                 let resolved = job.resolve();
                 self.finish(resolved)
             }
+            Planned::Code(job) => {
+                let created = job.create();
+                self.finish_code(created)
+            }
         }
     }
 
@@ -1265,7 +1276,11 @@ impl Host {
     /// timers — so whoever owns the shell's event loop calls this while
     /// something is playing (ADR-0013, ADR-0033).
     pub fn sample(&mut self) -> Option<Snapshot> {
+        let signed_in = self
+            .due_code_read()
+            .and_then(|poll| self.finish_code_read(poll.read()));
         let (snapshot, job) = self.sample_step();
+        let snapshot = snapshot.or(signed_in);
         match job {
             None => snapshot,
             Some(job) => {
@@ -1750,6 +1765,19 @@ impl Host {
             .is_ok()
     }
 
+    /// Keep the `authKey` a sign-in answered with, by password or by code: it
+    /// goes straight to where credentials live.
+    fn keep_stremio_key(&mut self, key: &str) -> Result<Change, ActionError> {
+        self.secrets
+            .write(CredentialKind::StremioAuthKey, key)
+            .map_err(|error| ActionError::Secret {
+                detail: error.to_string(),
+            })?;
+        Ok(Change::SignInStremio {
+            backend: self.secrets.backend(),
+        })
+    }
+
     /// Turn a validated change into the change it will make.
     ///
     /// This is where a change's I/O happens: an Addon's manifest is fetched and
@@ -1941,14 +1969,7 @@ impl Host {
                     .map_err(|error| ActionError::Sync {
                         detail: error.to_string(),
                     })?;
-                self.secrets
-                    .write(CredentialKind::StremioAuthKey, &key)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::SignInStremio {
-                    backend: self.secrets.backend(),
-                })
+                Resolved::Change(self.keep_stremio_key(&key)?)
             }
             ValidatedAction::SignOutStremio => {
                 self.secrets
@@ -1957,6 +1978,16 @@ impl Host {
                         detail: error.to_string(),
                     })?;
                 Resolved::Change(Change::SignOutStremio)
+            }
+            ValidatedAction::CancelStremioCode => {
+                self.end_code_wait();
+                Resolved::Silent
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::StartStremioCode => {
+                return Err(ActionError::Malformed {
+                    detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
             }
             ValidatedAction::PairDevice { code, name } => {
                 // The code is the whole of what lets a device in, so it is the

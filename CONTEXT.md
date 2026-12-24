@@ -164,6 +164,12 @@ TMDB key and the Stremio `authKey` today. It lives in the secret store, is read 
 the moment of use, and never enters Host state or a Snapshot.
 _Avoid_: token (unqualified), password, secret (unqualified)
 
+**Sign-in code**:
+A short code Stremio issues for the owner to approve on its own page, after which
+the Host is given the `authKey`. A secret while it lives: only the client that
+asked is told it.
+_Avoid_: pairing code (that one pairs a Device to the Host), PIN
+
 **Secret store**:
 Where credentials are kept: the OS keyring where one exists, an owner-only (0600)
 file in the data directory where it does not. Which one is holding them is a fact

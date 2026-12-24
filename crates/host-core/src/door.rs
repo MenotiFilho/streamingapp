@@ -63,7 +63,7 @@ pub struct HostDoor {
     pushing: Arc<Mutex<()>>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
-    /// What the Host's clock is opening on its own.
+    /// What the Host's clock is opening, or reading, on its own.
     openings: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -168,6 +168,10 @@ impl HostDoor {
                     let resolved = job.resolve();
                     self.host.lock().expect(POISONED).finish(resolved)
                 }
+                Planned::Code(job) => {
+                    let created = job.create();
+                    self.host.lock().expect(POISONED).finish_code(created)
+                }
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
@@ -267,22 +271,40 @@ impl HostDoor {
     /// opened — Autoplay's next episode, a restarted engine's Stream — is found
     /// on a thread of its own, so the clock never waits for an Addon, and a
     /// later tick publishes it (ADR-0052).
+    ///
+    /// A read of a sign-in code that is due runs the same way (ADR-0059).
     pub fn sample(&self) -> Option<Snapshot> {
-        let (snapshot, job) = self.host.lock().expect(POISONED).sample_step();
+        let ((snapshot, job), poll) = {
+            let mut host = self.host.lock().expect(POISONED);
+            (host.sample_step(), host.due_code_read())
+        };
         if let Some(job) = job {
-            let host = self.host.clone();
-            let opening = thread::spawn(move || {
+            self.on_its_own_thread(move |host| {
                 let resolved = job.resolve();
                 let mut host = host.lock().expect(POISONED);
                 if host.finish_on_the_clock(resolved).is_some() {
                     host.owe_snapshot();
                 }
             });
-            let mut openings = self.openings.lock().expect(POISONED);
-            openings.retain(|held| !held.is_finished());
-            openings.push(opening);
+        }
+        if let Some(poll) = poll {
+            self.on_its_own_thread(move |host| {
+                let polled = poll.read();
+                let mut host = host.lock().expect(POISONED);
+                if host.finish_code_read(polled).is_some() {
+                    host.owe_snapshot();
+                }
+            });
         }
         snapshot
+    }
+
+    fn on_its_own_thread(&self, work: impl FnOnce(&Mutex<Host>) + Send + 'static) {
+        let host = self.host.clone();
+        let spawned = thread::spawn(move || work(&host));
+        let mut openings = self.openings.lock().expect(POISONED);
+        openings.retain(|held| !held.is_finished());
+        openings.push(spawned);
     }
 
     /// Wait for what the clock is opening, for a test.

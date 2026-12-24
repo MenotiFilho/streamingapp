@@ -796,6 +796,13 @@ export type StreamsSoFar = {
   waiting: string[];
 };
 
+/** A code to approve on Stremio's page, and how long the Host waits for it. */
+export type StremioCode = {
+  code: string;
+  link: string;
+  waitSeconds: number;
+};
+
 /**
  * What taking an Action produced. Mirrors `Response` in `host-core`: the
  * Snapshots every client is owed, and the answer only the client that asked gets.
@@ -820,6 +827,9 @@ export type Response = {
     // core sees the Device and no credential.
     | { paired: { device: DeviceSummary } }
     | { library: Library }
+    // The code to sign in to Stremio with (ADR-0059). A secret while it lives:
+    // it is drawn and never kept.
+    | { stremio_code: StremioCode }
     // The same Title answered again, after a background refresh (ADR-0038 §2).
     // It never rides a Response: it reaches the client after the Reply that
     // opened the Title, on its own event or frame, and is marked here so both
@@ -891,6 +901,10 @@ export type Action =
   // credential travels back in a Snapshot.
   | { type: "sign_in_stremio"; email: string; password: string }
   | { type: "sign_out_stremio" }
+  // Sign in by code (ADR-0059): the answer carries the code, and `stremioHeld`
+  // in a later Snapshot says it was approved. Nothing says it was not.
+  | { type: "start_stremio_code" }
+  | { type: "cancel_stremio_code" }
   | {
       type: "browse_catalog";
       addon: string;

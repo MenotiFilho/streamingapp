@@ -4,17 +4,24 @@
 //! This implements [`host_core::StremioApi`] using `ureq`, with the same
 //! native TLS and platform certificates as [`crate::HttpFetcher`].
 
-use host_core::{LibraryMeta, StremioApi, SyncError};
+use host_core::{CodeRead, LibraryMeta, SignInCode, StremioApi, SyncError};
 use serde_json::Value;
 
 use crate::{default_agent, MAX_BODY_BYTES};
 
 const DEFAULT_ENDPOINT: &str = "https://api.strem.io/api";
 
+/// Where a sign-in code is created and read (ADR-0059 §1).
+const DEFAULT_LINK_ENDPOINT: &str = "https://link.stremio.com/api/v2";
+
+/// What the read of a code answers until it is approved, and once it is dead.
+const NOT_APPROVED: i64 = 101;
+
 /// The real Stremio account client, over HTTP.
 pub struct HttpStremio {
     agent: ureq::Agent,
     endpoint: String,
+    link_endpoint: String,
 }
 
 impl HttpStremio {
@@ -22,6 +29,7 @@ impl HttpStremio {
         Self {
             agent: default_agent(),
             endpoint: DEFAULT_ENDPOINT.to_owned(),
+            link_endpoint: DEFAULT_LINK_ENDPOINT.to_owned(),
         }
     }
 
@@ -29,6 +37,39 @@ impl HttpStremio {
     pub fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = endpoint.into();
         self
+    }
+
+    /// Point sign-in by code elsewhere, for tests.
+    pub fn with_link_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.link_endpoint = endpoint.into();
+        self
+    }
+
+    /// A GET on the link service. A code travels in the query, so no error here
+    /// quotes the transport's own words, which may carry the URL.
+    fn get_link(&self, path_and_query: &str) -> Result<Value, SyncError> {
+        let url = format!(
+            "{}/{path_and_query}",
+            self.link_endpoint.trim_end_matches('/')
+        );
+        let response = self.agent.get(&url).call().map_err(|error| match error {
+            ureq::Error::StatusCode(code) => SyncError::Refused {
+                detail: format!("Stremio answered with status {code}"),
+            },
+            _ => SyncError::Unreachable {
+                detail: "the sign-in service did not answer".to_owned(),
+            },
+        })?;
+        let unreadable = || SyncError::Malformed {
+            detail: "the sign-in service's answer could not be read".to_owned(),
+        };
+        let text = response
+            .into_body()
+            .into_with_config()
+            .limit(MAX_BODY_BYTES)
+            .read_to_string()
+            .map_err(|_| unreadable())?;
+        serde_json::from_str(&text).map_err(|_| unreadable())
     }
 
     fn post(&self, action: &str, body: &Value) -> Result<Value, SyncError> {
@@ -83,6 +124,46 @@ impl Default for HttpStremio {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Read `create`'s answer. Its QR image is not used: a client draws its own.
+fn sign_in_code_from(value: &Value) -> Result<SignInCode, SyncError> {
+    let field = |name: &str| {
+        value
+            .get("result")
+            .and_then(|result| result.get(name))
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| SyncError::Malformed {
+                detail: format!("the sign-in service's answer carries no {name}"),
+            })
+    };
+    Ok(SignInCode {
+        code: field("code")?,
+        link: field("link")?,
+    })
+}
+
+/// Read `read`'s answer.
+fn code_read_from(value: &Value) -> Result<CodeRead, SyncError> {
+    if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+        return match error.get("code").and_then(Value::as_i64) {
+            Some(NOT_APPROVED) => Ok(CodeRead::NotYet),
+            _ => Err(SyncError::Refused {
+                detail: "the sign-in service refused the read".to_owned(),
+            }),
+        };
+    }
+    value
+        .get("result")
+        .and_then(|result| result.get("authKey"))
+        .and_then(Value::as_str)
+        .filter(|key| !key.is_empty())
+        .map(|key| CodeRead::Approved(key.to_owned()))
+        .ok_or_else(|| SyncError::Malformed {
+            detail: "the sign-in service's answer carries no authKey".to_owned(),
+        })
 }
 
 /// Read `datastoreMeta`'s `[[id, mtime], …]` answer.
@@ -190,6 +271,20 @@ impl StremioApi for HttpStremio {
         let _ = self.post("datastorePut", &body)?;
         Ok(())
     }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        sign_in_code_from(&self.get_link("create?type=Create")?)
+    }
+
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
+        // A code is letters and digits; anything else would rewrite the query.
+        if !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(SyncError::Malformed {
+                detail: "that is not a sign-in code".to_owned(),
+            });
+        }
+        code_read_from(&self.get_link(&format!("read?type=Read&code={code}"))?)
+    }
 }
 
 #[cfg(test)]
@@ -232,5 +327,105 @@ mod tests {
             library_meta_from(&serde_json::json!({})),
             Err(SyncError::Malformed { .. })
         ));
+    }
+
+    #[test]
+    fn a_created_code_is_read_and_the_image_is_left() {
+        let value = serde_json::json!({"result": {
+            "code": "AB12",
+            "link": "https://link.example.org/AB12",
+            "qrcode": "https://link.example.org/AB12.png"
+        }});
+
+        let code = sign_in_code_from(&value).expect("a code");
+        assert_eq!(code.code, "AB12");
+        assert_eq!(code.link, "https://link.example.org/AB12");
+        assert!(matches!(
+            sign_in_code_from(&serde_json::json!({"result": {"code": "AB12"}})),
+            Err(SyncError::Malformed { .. })
+        ));
+    }
+
+    #[test]
+    fn an_approved_read_carries_the_key_and_the_dead_code_answer_is_not_yet() {
+        assert_eq!(
+            code_read_from(&serde_json::json!({"result": {"authKey": "KEY", "user": {}}})),
+            Ok(CodeRead::Approved("KEY".to_owned()))
+        );
+        assert_eq!(
+            code_read_from(&serde_json::json!({
+                "error": {"message": "Invalid or expired token", "code": 101}
+            })),
+            Ok(CodeRead::NotYet)
+        );
+        assert!(matches!(
+            code_read_from(&serde_json::json!({"error": {"message": "other", "code": 1}})),
+            Err(SyncError::Refused { .. })
+        ));
+        assert!(matches!(
+            code_read_from(&serde_json::json!({"result": {}})),
+            Err(SyncError::Malformed { .. })
+        ));
+    }
+
+    /// A server on this machine that answers one request and says what it was.
+    fn answering(body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let endpoint = format!("http://{}", listener.local_addr().expect("an address"));
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a request");
+            let mut request = [0; 1024];
+            let read = stream.read(&mut request).expect("readable");
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .expect("writable");
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+        (endpoint, served)
+    }
+
+    #[test]
+    fn a_code_is_created_and_read_over_get() {
+        let (endpoint, served) =
+            answering(r#"{"result":{"code":"AB12","link":"https://link.example.org/AB12"}}"#);
+        let code = HttpStremio::new()
+            .with_link_endpoint(endpoint)
+            .create_code()
+            .expect("a code");
+        assert_eq!(code.code, "AB12");
+        let request = served.join().expect("served");
+        assert!(request.starts_with("GET /create?type=Create "), "{request}");
+
+        let (endpoint, served) = answering(r#"{"result":{"authKey":"KEY"}}"#);
+        let read = HttpStremio::new()
+            .with_link_endpoint(endpoint)
+            .read_code("AB12");
+        assert_eq!(read, Ok(CodeRead::Approved("KEY".to_owned())));
+        let request = served.join().expect("served");
+        assert!(
+            request.starts_with("GET /read?type=Read&code=AB12 "),
+            "{request}"
+        );
+    }
+
+    #[test]
+    fn a_read_that_cannot_be_made_does_not_quote_the_code() {
+        // Nothing listens on the port a dropped listener leaves behind.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a port")
+            .port();
+        let error = HttpStremio::new()
+            .with_link_endpoint(format!("http://127.0.0.1:{port}"))
+            .read_code("SECRETCODE")
+            .expect_err("nothing listens");
+
+        assert!(matches!(error, SyncError::Unreachable { .. }));
+        assert!(!format!("{error:?} {error}").contains("SECRETCODE"));
     }
 }

@@ -4,9 +4,10 @@
 use std::sync::{Arc, Mutex};
 
 use host_core::{
-    Action, AddonId, AddonProvider, CachedTitle, FetchError, FixtureClock, FixtureFetcher,
-    FixturePlayer, Host, InMemorySecretStore, InMemoryStore, LibraryMeta, Provider, SecretBackend,
-    StremioApi, SyncError, Title, TitleKey, TitleLink, TitleSource, Video, ACTION_VERSION,
+    Action, AddonId, AddonProvider, CachedTitle, CodeRead, FetchError, FixtureClock,
+    FixtureFetcher, FixturePlayer, Host, InMemorySecretStore, InMemoryStore, LibraryMeta, Provider,
+    SecretBackend, SignInCode, StremioApi, SyncError, Title, TitleKey, TitleLink, TitleSource,
+    Video, ACTION_VERSION,
 };
 
 const CINEMETA: &str = "https://v3-cinemeta.strem.io/manifest.json";
@@ -158,6 +159,14 @@ impl StremioApi for RecordingStremio {
             }
         }
         Ok(())
+    }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        unimplemented!("no test here signs in by code")
+    }
+
+    fn read_code(&self, _code: &str) -> Result<CodeRead, SyncError> {
+        unimplemented!("no test here signs in by code")
     }
 }
 

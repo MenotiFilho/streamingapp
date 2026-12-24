@@ -11,6 +11,7 @@
 //! A Host built without one of these never calls Stremio, which is what "sync is
 //! off by default and nothing depends on it" means in types.
 
+use std::fmt;
 use std::sync::Mutex;
 
 use serde_json::Value;
@@ -41,6 +42,45 @@ pub trait StremioApi: Send + Sync + 'static {
 
     /// Write library items, each replacing the item with its `_id`.
     fn put_library(&self, auth_key: &str, items: &[Value]) -> Result<(), SyncError>;
+
+    /// Ask for a code the owner approves on Stremio's page (ADR-0059 §1).
+    fn create_code(&self) -> Result<SignInCode, SyncError>;
+
+    /// Whether the code was approved. Stremio gives one answer for "not yet"
+    /// and for a dead code, so both are [`CodeRead::NotYet`].
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError>;
+}
+
+/// A code Stremio issued, and the page where it is approved.
+///
+/// A secret while it lives: whoever holds it can ask for the key (ADR-0059 §2).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SignInCode {
+    pub code: String,
+    pub link: String,
+}
+
+impl fmt::Debug for SignInCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SignInCode([REDACTED])")
+    }
+}
+
+/// What reading a code answered.
+#[derive(Clone, PartialEq, Eq)]
+pub enum CodeRead {
+    /// The `authKey` the account's later requests carry.
+    Approved(String),
+    NotYet,
+}
+
+impl fmt::Debug for CodeRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Approved(_) => "Approved([REDACTED])",
+            Self::NotYet => "NotYet",
+        })
+    }
 }
 
 /// Why Stremio did not do what was asked of it, in the Host's own terms.
@@ -71,6 +111,17 @@ pub struct FixtureStremio {
     calls: Mutex<Vec<String>>,
     keys_seen: Mutex<Vec<String>>,
     library_ids: Mutex<Vec<Option<Vec<String>>>>,
+    codes: Mutex<CodeScript>,
+}
+
+/// How [`FixtureStremio`] answers sign-in by code.
+#[derive(Debug, Default)]
+struct CodeScript {
+    created: usize,
+    reads: Vec<String>,
+    /// The read, counted from 1, at which the code is approved; `None` never.
+    approve_on: Option<usize>,
+    unreachable_reads: usize,
 }
 
 impl FixtureStremio {
@@ -139,6 +190,27 @@ impl FixtureStremio {
             .lock()
             .expect("the fixture is not poisoned")
             .clone()
+    }
+
+    /// Approve on the `nth` read of a code, counted from 1; never, by default.
+    pub fn approving_on(self, nth: usize) -> Self {
+        self.codes().approve_on = Some(nth);
+        self
+    }
+
+    /// Make the first `reads` reads of a code fail, as a network that is down.
+    pub fn unreachable_for(self, reads: usize) -> Self {
+        self.codes().unreachable_reads = reads;
+        self
+    }
+
+    /// The code of each read, in order.
+    pub fn codes_read(&self) -> Vec<String> {
+        self.codes().reads.clone()
+    }
+
+    fn codes(&self) -> std::sync::MutexGuard<'_, CodeScript> {
+        self.codes.lock().expect("the fixture is not poisoned")
     }
 
     fn record(&self, call: &str) {
@@ -235,5 +307,34 @@ impl StremioApi for FixtureStremio {
             held.push(item.clone());
         }
         Ok(())
+    }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        self.record("create_code");
+        let mut codes = self.codes();
+        codes.created += 1;
+        let code = format!("CD{:02}", codes.created);
+        Ok(SignInCode {
+            link: format!("https://link.example.org/{code}"),
+            code,
+        })
+    }
+
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
+        self.record("read_code");
+        let mut codes = self.codes();
+        codes.reads.push(code.to_owned());
+        let nth = codes.reads.len();
+        if nth <= codes.unreachable_reads {
+            return Err(SyncError::Unreachable {
+                detail: "the fixture is unreachable".to_owned(),
+            });
+        }
+        match &self.account {
+            Some((_, _, key)) if codes.approve_on.is_some_and(|approve| nth >= approve) => {
+                Ok(CodeRead::Approved(key.clone()))
+            }
+            _ => Ok(CodeRead::NotYet),
+        }
     }
 }

@@ -197,8 +197,10 @@ carried one.
   and bridges ids so a Discovered Title can ask every Addon for its Streams.
   (ADR-0020)
 - **Stremio account** (`stremio.rs`, `sync.rs`, `library.rs`): optional. Signing
-  in exchanges email and password once for an `authKey`, which goes to the
-  secret store. The Library room is a read-only projection of the account's
+  in is by a code approved on Stremio's page, or by email and password exchanged
+  once; either way the `authKey` goes to the secret store. Both calls about a
+  code run outside the change lock, and the Host's clock drives the asking
+  (`host/code_sign_in.rs`, ADR-0059). The Library room is a read-only projection of the account's
   `libraryItem` collection. Account sync merges Watch progress both ways,
   newest timestamp wins, and per-episode watched bitfields are merged. With no
   sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029)

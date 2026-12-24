@@ -325,6 +325,13 @@
     }
   },
   {
+    "stremio_code": {
+      "code": "AB12",
+      "link": "https://link.example.com/AB12",
+      "waitSeconds": 300
+    }
+  },
+  {
     "paired": {
       "device": {
         "id": "device-1",
