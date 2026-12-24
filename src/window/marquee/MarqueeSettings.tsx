@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import tmdbLogo from "../../assets/tmdb-logo.svg";
 import { stremioSignIn } from "../../core/accountLibrary";
+import {
+  WINDOW_SETTINGS_CATEGORIES,
+  type WindowSettingsCategoryId,
+} from "../../core/dataFile";
 import { explain, type ActionError } from "../../core/errors";
 import { inputModality } from "../../core/inputModality";
 import {
@@ -16,13 +20,11 @@ import {
 import {
   CREDENTIALS_CATEGORY,
   LICENCE,
-  SETTINGS_CATEGORIES,
   TMDB_KEY_SAVED,
   TMDB_NOTICE,
   protectionLedger,
   settingsLevelId,
   settingsLevelName,
-  type SettingsCategoryId,
 } from "../../core/settingsRegister";
 import {
   TMDB_KEY_FIELD_LABEL,
@@ -44,12 +46,13 @@ import { TextField } from "../../kit/TextField";
 import { useShell, type NewShellLevel } from "../context";
 import { focusAndReveal } from "../reveal";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
+import { DataPane } from "./MarqueeDataFile";
 import { renderPreferenceSubLevel } from "./MarqueeSettingsSubLevels";
 import "./marqueeSettingsAddons.css";
 
 /**
  * Shared two-column Settings layout (`19`–`27`): left column holds the ScreenTitle
- * and the four CategoryItems; right column holds the active category or pushed
+ * and the five CategoryItems; right column holds the active category or pushed
  * Preferences sub-level.
  */
 function SettingsFrame({
@@ -58,8 +61,8 @@ function SettingsFrame({
   testId,
   children,
 }: {
-  activeCategory: SettingsCategoryId;
-  onSelectCategory: (id: SettingsCategoryId) => void;
+  activeCategory: WindowSettingsCategoryId;
+  onSelectCategory: (id: WindowSettingsCategoryId) => void;
   testId?: string;
   children: ReactNode;
 }) {
@@ -83,7 +86,7 @@ function SettingsFrame({
           data-entry="current"
           data-label="Settings categories"
         >
-          {SETTINGS_CATEGORIES.map((category) => (
+          {WINDOW_SETTINGS_CATEGORIES.map((category) => (
             <CategoryItem
               key={category.id}
               label={category.title}
@@ -112,14 +115,15 @@ const SHOWN_CATEGORY =
 
 /**
  * Marquee Settings (`19.jpg`–`27.jpg`, `docs/design-system.md` §8):
- * - Four categories (`Credentials`, `Preferences`, `Remote devices`, `About/Credits`).
+ * - Five categories (`Credentials`, `Preferences`, `Remote devices`, `Your data`,
+ *   `About/Credits`).
  * - Preferences opens with an inline Autoplay switch and pushes `settings-*`
  *   sub-levels onto the Shell's level stack so Back pops one sub-level and
  *   restores focus to the row that opened it.
  */
 export function MarqueeSettings() {
   const { push, pop, setBaseIntentHandler } = useShell();
-  const [category, setCategory] = useState<SettingsCategoryId>("preferences");
+  const [category, setCategory] = useState<WindowSettingsCategoryId>("preferences");
   const chosenFromSubLevel = useRef(false);
 
   // Choosing a section from a sub-level takes the opener away with its list, so
@@ -186,6 +190,8 @@ export function MarqueeSettings() {
         <CredentialsPane />
       ) : category === "remote-devices" ? (
         <RemoteDevicesPane />
+      ) : category === "your-data" ? (
+        <DataPane />
       ) : (
         <AboutPane />
       )}

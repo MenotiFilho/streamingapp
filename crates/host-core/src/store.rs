@@ -35,6 +35,10 @@ pub trait Store: Send + Sync + 'static {
     /// Replace the configured Addons.
     fn write_addons(&self, addons: &[Addon]) -> Result<(), StoreError>;
 
+    /// Take an imported Data file's part of the store in one transaction: all
+    /// of it, or none (ADR-0055).
+    fn replace_owner_data(&self, replacement: &Replacement) -> Result<(), StoreError>;
+
     /// Every Video the Host has Watch progress in, most recently written first.
     ///
     /// The whole of it in one read: the Host holds it in memory and consults it
@@ -107,6 +111,30 @@ pub trait Store: Send + Sync + 'static {
     fn remove_device(&self, id: &DeviceId) -> Result<(), StoreError>;
 }
 
+/// What an import writes.
+#[derive(Clone)]
+pub struct Replacement {
+    /// Replaces the preferences.
+    pub preferences: Preferences,
+    /// Replaces the Addons, in this order.
+    pub addons: Vec<Addon>,
+    /// Written over the entries of the same Videos; every other one stays.
+    pub watch: Vec<WatchProgress>,
+    /// Added; a link already kept for an id stays.
+    pub title_links: Vec<TitleLink>,
+}
+
+// Counts only: an Addon's address is in here.
+impl std::fmt::Debug for Replacement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Replacement")
+            .field("addons", &self.addons.len())
+            .field("watch", &self.watch.len())
+            .field("title_links", &self.title_links.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Something went wrong at the store, in the store's own terms.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
@@ -152,6 +180,7 @@ pub struct InMemoryStore {
     arm_misses: Mutex<Vec<ArmMiss>>,
     devices: Mutex<Vec<Device>>,
     failing_writes: AtomicBool,
+    failing_replacement: AtomicBool,
 }
 
 impl InMemoryStore {
@@ -170,6 +199,7 @@ impl InMemoryStore {
             arm_misses: Mutex::new(Vec::new()),
             devices: Mutex::new(Vec::new()),
             failing_writes: AtomicBool::new(false),
+            failing_replacement: AtomicBool::new(false),
         }
     }
 
@@ -230,6 +260,12 @@ impl InMemoryStore {
     /// Make every write fail — a store that is read-only, full, or gone.
     pub fn failing_writes(&self) -> &Self {
         self.failing_writes.store(true, Ordering::SeqCst);
+        self
+    }
+
+    /// Make only an import's write fail, leaving every other one working.
+    pub fn failing_replacement(&self) -> &Self {
+        self.failing_replacement.store(true, Ordering::SeqCst);
         self
     }
 
@@ -326,6 +362,32 @@ impl Store for InMemoryStore {
             .addons
             .lock()
             .expect("the in-memory store is not poisoned") = addons.to_vec();
+        Ok(())
+    }
+
+    fn replace_owner_data(&self, replacement: &Replacement) -> Result<(), StoreError> {
+        if self.failing_replacement.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing the replacement".to_owned(),
+            });
+        }
+        // Each of these refuses only when every write does, and then the first
+        // one refuses: nothing is half taken.
+        self.write_preferences(&replacement.preferences)?;
+        self.write_addons(&replacement.addons)?;
+        self.replace_watch_progress(&[], &replacement.watch)?;
+        let mut links = self
+            .title_links
+            .lock()
+            .expect("the in-memory store is not poisoned");
+        for link in &replacement.title_links {
+            let kept = links
+                .iter()
+                .any(|held| held.r#type == link.r#type && held.source_id == link.source_id);
+            if !kept {
+                links.push(link.clone());
+            }
+        }
         Ok(())
     }
 

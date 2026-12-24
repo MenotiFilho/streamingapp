@@ -12,9 +12,9 @@ use std::sync::Mutex;
 use host_core::{
     Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
     FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode,
-    Preferences, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
-    Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest, TorrentCache,
-    UpNextPlayback, VideoRef, WatchProgress,
+    Preferences, Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor,
+    SubtitleScale, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest,
+    TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, Transaction};
 
@@ -122,6 +122,101 @@ fn upsert_watch_progress(
         )
         .map(|_| ())
         .map_err(StoreError::write)
+}
+
+/// Write every preference row, inside a transaction of the caller's.
+fn put_preferences(
+    transaction: &Transaction<'_>,
+    preferences: &Preferences,
+) -> Result<(), StoreError> {
+    put_preference(
+        transaction,
+        SUBTITLE_LANGUAGES,
+        language_list_row(preferences.subtitle_languages())?.as_deref(),
+    )?;
+    put_preference(
+        transaction,
+        AUDIO_LANGUAGES,
+        language_list_row(preferences.audio_languages())?.as_deref(),
+    )?;
+    // The appearance is always a value — white and 1.0 are answers, not the
+    // absence of one — so both rows are written with every preference
+    // write, in the same transaction (#126, ADR-0024).
+    put_preference(
+        transaction,
+        SUBTITLE_COLOR,
+        Some(preferences.subtitle_color().as_str()),
+    )?;
+    let scale = preferences.subtitle_scale().value().to_string();
+    put_preference(transaction, SUBTITLE_SCALE, Some(&scale))?;
+    // The buffer's two numbers are one preference and one row, for the same
+    // reason the Featured catalog is one document: a pair written apart can
+    // disagree, and a half-read pair is a buffer nobody chose (ADR-0026).
+    let buffer = serde_json::to_string(&preferences.stream_buffer()).map_err(StoreError::write)?;
+    put_preference(transaction, STREAM_BUFFER, Some(&buffer))?;
+    // The Torrent cache is one whole number of megabytes, written with every
+    // preference write like the buffer beside it (ADR-0042 §3).
+    let cache = preferences.torrent_cache().megabytes().to_string();
+    put_preference(transaction, TORRENT_CACHE, Some(&cache))?;
+    // One word from a closed set, written with every preference write like
+    // the appearance and the buffer (#276).
+    put_preference(
+        transaction,
+        UP_NEXT_PLAYBACK,
+        Some(preferences.up_next_playback().as_str()),
+    )?;
+    let autoplay = if preferences.autoplay() {
+        "true"
+    } else {
+        "false"
+    };
+    put_preference(transaction, AUTOPLAY, Some(autoplay))?;
+    let arm_enabled = if preferences.arm_enabled() {
+        "true"
+    } else {
+        "false"
+    };
+    put_preference(transaction, ARM_ENABLED, Some(arm_enabled))?;
+    let show_addon_text = preferences.show_addon_text().to_string();
+    put_preference(transaction, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
+    // The whole pair as one document: an id is only half of what an Addon's
+    // Catalog is, and two rows could disagree.
+    let featured = match preferences.featured_catalog() {
+        Some(featured) => Some(serde_json::to_string(featured).map_err(StoreError::write)?),
+        None => None,
+    };
+    put_preference(transaction, FEATURED_CATALOG, featured.as_deref())?;
+    put_preference(
+        transaction,
+        METADATA_SOURCE,
+        preferences.metadata_source().map(AddonId::as_str),
+    )?;
+
+    Ok(())
+}
+
+/// Replace the Addon rows, inside a transaction of the caller's.
+fn put_addons(transaction: &Transaction<'_>, addons: &[Addon]) -> Result<(), StoreError> {
+    transaction
+        .execute("DELETE FROM addons", [])
+        .map_err(StoreError::write)?;
+    for (position, addon) in addons.iter().enumerate() {
+        let manifest = serde_json::to_string(addon.manifest()).map_err(StoreError::write)?;
+        transaction
+            .execute(
+                "INSERT INTO addons (id, position, url, manifest, enabled)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    addon.id().as_str(),
+                    i64::try_from(position).map_err(StoreError::write)?,
+                    addon.manifest_url().as_str(),
+                    manifest,
+                    i64::from(addon.is_enabled()),
+                ],
+            )
+            .map_err(StoreError::write)?;
+    }
+    Ok(())
 }
 
 /// A language list as its row holds it: a JSON array of tags, or no row at all
@@ -341,71 +436,7 @@ impl Store for SqliteStore {
     fn write_preferences(&self, preferences: &Preferences) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-
-        put_preference(
-            &transaction,
-            SUBTITLE_LANGUAGES,
-            language_list_row(preferences.subtitle_languages())?.as_deref(),
-        )?;
-        put_preference(
-            &transaction,
-            AUDIO_LANGUAGES,
-            language_list_row(preferences.audio_languages())?.as_deref(),
-        )?;
-        // The appearance is always a value — white and 1.0 are answers, not the
-        // absence of one — so both rows are written with every preference
-        // write, in the same transaction (#126, ADR-0024).
-        put_preference(
-            &transaction,
-            SUBTITLE_COLOR,
-            Some(preferences.subtitle_color().as_str()),
-        )?;
-        let scale = preferences.subtitle_scale().value().to_string();
-        put_preference(&transaction, SUBTITLE_SCALE, Some(&scale))?;
-        // The buffer's two numbers are one preference and one row, for the same
-        // reason the Featured catalog is one document: a pair written apart can
-        // disagree, and a half-read pair is a buffer nobody chose (ADR-0026).
-        let buffer =
-            serde_json::to_string(&preferences.stream_buffer()).map_err(StoreError::write)?;
-        put_preference(&transaction, STREAM_BUFFER, Some(&buffer))?;
-        // The Torrent cache is one whole number of megabytes, written with every
-        // preference write like the buffer beside it (ADR-0042 §3).
-        let cache = preferences.torrent_cache().megabytes().to_string();
-        put_preference(&transaction, TORRENT_CACHE, Some(&cache))?;
-        // One word from a closed set, written with every preference write like
-        // the appearance and the buffer (#276).
-        put_preference(
-            &transaction,
-            UP_NEXT_PLAYBACK,
-            Some(preferences.up_next_playback().as_str()),
-        )?;
-        let autoplay = if preferences.autoplay() {
-            "true"
-        } else {
-            "false"
-        };
-        put_preference(&transaction, AUTOPLAY, Some(autoplay))?;
-        let arm_enabled = if preferences.arm_enabled() {
-            "true"
-        } else {
-            "false"
-        };
-        put_preference(&transaction, ARM_ENABLED, Some(arm_enabled))?;
-        let show_addon_text = preferences.show_addon_text().to_string();
-        put_preference(&transaction, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
-        // The whole pair as one document: an id is only half of what an Addon's
-        // Catalog is, and two rows could disagree.
-        let featured = match preferences.featured_catalog() {
-            Some(featured) => Some(serde_json::to_string(featured).map_err(StoreError::write)?),
-            None => None,
-        };
-        put_preference(&transaction, FEATURED_CATALOG, featured.as_deref())?;
-        put_preference(
-            &transaction,
-            METADATA_SOURCE,
-            preferences.metadata_source().map(AddonId::as_str),
-        )?;
-
+        put_preferences(&transaction, preferences)?;
         transaction.commit().map_err(StoreError::write)
     }
 
@@ -449,27 +480,28 @@ impl Store for SqliteStore {
     fn write_addons(&self, addons: &[Addon]) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
+        put_addons(&transaction, addons)?;
+        transaction.commit().map_err(StoreError::write)
+    }
 
-        transaction
-            .execute("DELETE FROM addons", [])
-            .map_err(StoreError::write)?;
-        for (position, addon) in addons.iter().enumerate() {
-            let manifest = serde_json::to_string(addon.manifest()).map_err(StoreError::write)?;
+    fn replace_owner_data(&self, replacement: &Replacement) -> Result<(), StoreError> {
+        let mut connection = self.locked()?;
+        let transaction = connection.transaction().map_err(StoreError::write)?;
+        put_preferences(&transaction, &replacement.preferences)?;
+        put_addons(&transaction, &replacement.addons)?;
+        for progress in &replacement.watch {
+            upsert_watch_progress(&transaction, progress)?;
+        }
+        for link in &replacement.title_links {
             transaction
                 .execute(
-                    "INSERT INTO addons (id, position, url, manifest, enabled)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        addon.id().as_str(),
-                        i64::try_from(position).map_err(StoreError::write)?,
-                        addon.manifest_url().as_str(),
-                        manifest,
-                        i64::from(addon.is_enabled()),
-                    ],
+                    "INSERT INTO title_links (type, source_id, tmdb_id, tmdb_season)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(type, source_id) DO NOTHING",
+                    params![link.r#type, link.source_id, link.tmdb_id, link.tmdb_season],
                 )
                 .map_err(StoreError::write)?;
         }
-
         transaction.commit().map_err(StoreError::write)
     }
 

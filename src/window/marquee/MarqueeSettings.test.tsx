@@ -8,7 +8,7 @@ import { HomeStore } from "../../core/homeStore";
 import { markNavigation, markPointer } from "../../core/inputModality";
 import type { Intent } from "../../core/input";
 import { THREE_CHOSEN_NOTE } from "../../core/languageList";
-import { SETTINGS_CATEGORIES } from "../../core/settingsRegister";
+import { WINDOW_SETTINGS_CATEGORIES } from "../../core/dataFile";
 import type { Action, AddonManifest, DeviceSummary, Response, Snapshot } from "../../core/wire";
 import { ShellContext, type ActionOutcome, type NewShellLevel, type ShellContextValue } from "../context";
 import { readLevel } from "../layout";
@@ -246,12 +246,12 @@ function SettingsFrameHarness({
 }
 
 describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-0032)", () => {
-  test("lists the four categories and switches between them", () => {
+  test("lists the five categories and switches between them", () => {
     const { value } = harness();
     render(withShell(value, <MarqueeSettings />));
 
     const nav = screen.getByTestId("settings-categories");
-    for (const cat of SETTINGS_CATEGORIES) {
+    for (const cat of WINDOW_SETTINGS_CATEGORIES) {
       expect(within(nav).getByRole("button", { name: cat.title })).toBeInTheDocument();
     }
     expect(screen.getByTestId("settings-pane-preferences")).toBeInTheDocument();

@@ -209,6 +209,14 @@ be read (#438). The reading is the clients'; whether they draw it at all is a
 preference of the Host's, *Show the Addon's own text*, off by default.
 _Avoid_: parsed row, clean name, quality card
 
+**Data file**:
+The one file the owner takes what they set up in the Host to, and brings it back
+from, on this machine or another: the preferences, the Addons with their
+addresses, Watch progress, Title links and, only when asked for, the TMDB key
+and the Stremio sign-in (ADR-0055). The window calls the two halves *Export* and
+*Import*. It is not a Snapshot and no Remote can ask for it or send one.
+_Avoid_: backup, profile, settings file, export (as a noun)
+
 **Now playing**:
 The Stream the Host is on, as every client is told of it: the Video, the Addon
 whose answer it came from, and the Addon's own words about the candidate. Never

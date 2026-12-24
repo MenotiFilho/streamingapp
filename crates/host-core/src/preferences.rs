@@ -10,18 +10,18 @@ use crate::request::CatalogRef;
 /// to it (ADR-0002, and the spec's "Credentials and secrets").
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
-    subtitle_languages: LanguageList,
-    audio_languages: LanguageList,
-    subtitle_color: SubtitleColor,
-    subtitle_scale: SubtitleScale,
-    stream_buffer: StreamBuffer,
-    torrent_cache: TorrentCache,
-    up_next_playback: UpNextPlayback,
-    autoplay: bool,
-    arm_enabled: bool,
-    show_addon_text: bool,
-    featured_catalog: Option<FeaturedCatalog>,
-    metadata_source: Option<AddonId>,
+    pub(crate) subtitle_languages: LanguageList,
+    pub(crate) audio_languages: LanguageList,
+    pub(crate) subtitle_color: SubtitleColor,
+    pub(crate) subtitle_scale: SubtitleScale,
+    pub(crate) stream_buffer: StreamBuffer,
+    pub(crate) torrent_cache: TorrentCache,
+    pub(crate) up_next_playback: UpNextPlayback,
+    pub(crate) autoplay: bool,
+    pub(crate) arm_enabled: bool,
+    pub(crate) show_addon_text: bool,
+    pub(crate) featured_catalog: Option<FeaturedCatalog>,
+    pub(crate) metadata_source: Option<AddonId>,
 }
 
 impl Default for Preferences {

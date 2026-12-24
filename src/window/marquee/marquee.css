@@ -519,6 +519,10 @@ body.picture-behind .mq-nav-slot {
   min-width: calc(var(--mq-u) * 200);
 }
 
+.mq-key-gate-import {
+  align-self: flex-start;
+}
+
 .mq-key-gate-where {
   margin: calc(var(--mq-u) * 4) 0 0;
   font-size: var(--mq-text-caption);
