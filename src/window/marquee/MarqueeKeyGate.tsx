@@ -178,7 +178,12 @@ export function MarqueeKeyGate() {
             </Button>
           </form>
 
-          <Button kind="ghost" size="md" onClick={() => void chooseFile()}>
+          <Button
+            kind="secondary"
+            size="md"
+            className="mq-key-gate-import"
+            onClick={() => void chooseFile()}
+          >
             {DATA_GATE_IMPORT}
           </Button>
           {importSaid ? (
