@@ -530,3 +530,15 @@ fn a_database_at_the_fifteenth_schema_keeps_its_devices_with_no_last_connection(
         .expect("the device is still there");
     assert_eq!((digest.as_str(), last), ("digest", None));
 }
+
+#[test]
+fn an_older_host_opens_a_database_that_keeps_the_last_addon_sync() {
+    // Migration 17 only adds a table, so a Host that knows sixteen steps finds
+    // nothing to apply and reads past it.
+    let mut connection = connection();
+    migrate(&mut connection, MIGRATIONS).expect("the newest schema applies");
+
+    let version = migrate(&mut connection, &MIGRATIONS[..16]).expect("an older Host opens it");
+
+    assert_eq!(version, latest_version(MIGRATIONS));
+}

@@ -829,4 +829,13 @@ impl Store for CountingStore {
         self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.remove_device(id)
     }
+
+    fn read_synced_addons(&self) -> Result<Option<Vec<host_core::Synced>>, StoreError> {
+        self.inner.read_synced_addons()
+    }
+
+    fn write_synced_addons(&self, synced: Option<&[host_core::Synced]>) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.write_synced_addons(synced)
+    }
 }

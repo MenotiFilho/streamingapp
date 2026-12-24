@@ -261,6 +261,8 @@ struct Written<'a> {
     addons: Vec<FiledAddon>,
     watch_progress: &'a [WatchProgress],
     title_links: Vec<FiledLink>,
+    // The list at the last Addon sync is left out on purpose: it describes this
+    // Host's last sync, and on another one would read as removals (ADR-0060).
     #[serde(skip_serializing_if = "Option::is_none")]
     credentials: Option<FiledCredentials>,
 }

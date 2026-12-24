@@ -41,6 +41,12 @@ pub trait StremioApi: Send + Sync + 'static {
 
     /// Write library items, each replacing the item with its `_id`.
     fn put_library(&self, auth_key: &str, items: &[Value]) -> Result<(), SyncError>;
+
+    /// The account's Addon list, each entry as it came (ADR-0060).
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError>;
+
+    /// Replace the account's whole Addon list.
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError>;
 }
 
 /// Why Stremio did not do what was asked of it, in the Host's own terms.
@@ -71,6 +77,18 @@ pub struct FixtureStremio {
     calls: Mutex<Vec<String>>,
     keys_seen: Mutex<Vec<String>>,
     library_ids: Mutex<Vec<Option<Vec<String>>>>,
+    addons: Mutex<AddonList>,
+    no_addons: Mutex<bool>,
+}
+
+/// The fixture's Addon list: entries hold addresses, so `Debug` counts them.
+#[derive(Default)]
+struct AddonList(Vec<Value>);
+
+impl std::fmt::Debug for AddonList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AddonList({} entries)", self.0.len())
+    }
 }
 
 impl FixtureStremio {
@@ -138,6 +156,27 @@ impl FixtureStremio {
         self.library_ids
             .lock()
             .expect("the fixture is not poisoned")
+            .clone()
+    }
+
+    /// Addon entries the account already holds.
+    pub fn holding_addons(self, entries: Vec<Value>) -> Self {
+        self.addons.lock().expect("the fixture is not poisoned").0 = entries;
+        self
+    }
+
+    /// Answer the Addon list with nothing, whatever it holds.
+    pub fn answering_no_addons(&self) -> &Self {
+        *self.no_addons.lock().expect("the fixture is not poisoned") = true;
+        self
+    }
+
+    /// The Addon entries as they stand now.
+    pub fn stored_addons(&self) -> Vec<Value> {
+        self.addons
+            .lock()
+            .expect("the fixture is not poisoned")
+            .0
             .clone()
     }
 
@@ -234,6 +273,22 @@ impl StremioApi for FixtureStremio {
             held.retain(|have| have.get("_id").and_then(Value::as_str) != id);
             held.push(item.clone());
         }
+        Ok(())
+    }
+
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
+        self.record("addon_collection");
+        self.check(auth_key)?;
+        if *self.no_addons.lock().expect("the fixture is not poisoned") {
+            return Ok(Vec::new());
+        }
+        Ok(self.stored_addons())
+    }
+
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        self.record("set_addon_collection");
+        self.check(auth_key)?;
+        self.addons.lock().expect("the fixture is not poisoned").0 = entries.to_vec();
         Ok(())
     }
 }

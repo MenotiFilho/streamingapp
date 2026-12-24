@@ -13,10 +13,10 @@ use host_core::{
     Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
     FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode,
     Preferences, Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor,
-    SubtitleScale, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest,
-    TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
+    SubtitleScale, Synced, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub,
+    TokenDigest, TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
 };
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 pub use migrations::{latest_version, migrate, schema_version, Migration, MIGRATIONS};
 
@@ -1001,5 +1001,38 @@ impl Store for SqliteStore {
             .map_err(StoreError::write)?;
 
         Ok(())
+    }
+
+    fn read_synced_addons(&self) -> Result<Option<Vec<Synced>>, StoreError> {
+        let connection = self.locked()?;
+        let list = connection
+            .query_row("SELECT list FROM addon_sync", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()
+            .map_err(StoreError::read)?;
+        // What serde says of a bad row is dropped: it quotes the address.
+        list.map(|list| {
+            serde_json::from_str(&list).map_err(|_| StoreError::Read {
+                detail: "the stored Addon sync list is unusable".to_owned(),
+            })
+        })
+        .transpose()
+    }
+
+    fn write_synced_addons(&self, synced: Option<&[Synced]>) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        let written = match synced {
+            Some(synced) => {
+                let list = serde_json::to_string(synced).map_err(StoreError::write)?;
+                connection.execute(
+                    "INSERT INTO addon_sync (id, list) VALUES (0, ?1)
+                     ON CONFLICT(id) DO UPDATE SET list = excluded.list",
+                    params![list],
+                )
+            }
+            None => connection.execute("DELETE FROM addon_sync", []),
+        };
+        written.map(|_| ()).map_err(StoreError::write)
     }
 }

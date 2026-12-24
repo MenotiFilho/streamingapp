@@ -121,6 +121,27 @@ fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
         .collect()
 }
 
+/// Read `addonCollectionGet`'s `{addons, lastModified}` answer. An answer with no
+/// list is not an empty one.
+fn addons_from(value: &Value) -> Result<Vec<Value>, SyncError> {
+    value["result"]["addons"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| SyncError::Malformed {
+            detail: "addonCollectionGet response carries no list".to_owned(),
+        })
+}
+
+/// Stremio's message may quote what was sent, and the list holds addresses.
+fn without_addresses(error: SyncError) -> SyncError {
+    match error {
+        SyncError::Refused { detail } if detail.contains("://") => SyncError::Refused {
+            detail: "Stremio refused the Addon list".to_owned(),
+        },
+        other => other,
+    }
+}
+
 impl StremioApi for HttpStremio {
     fn login(&self, email: &str, password: &str) -> Result<String, SyncError> {
         let body = serde_json::json!({
@@ -190,6 +211,38 @@ impl StremioApi for HttpStremio {
         let _ = self.post("datastorePut", &body)?;
         Ok(())
     }
+
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
+        let body = serde_json::json!({
+            "type": "AddonCollectionGet",
+            "authKey": auth_key,
+            "update": true,
+        });
+
+        let value = self
+            .post("addonCollectionGet", &body)
+            .map_err(without_addresses)?;
+        addons_from(&value)
+    }
+
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        let body = serde_json::json!({
+            "type": "AddonCollectionSet",
+            "authKey": auth_key,
+            "addons": entries,
+        });
+
+        let value = self
+            .post("addonCollectionSet", &body)
+            .map_err(without_addresses)?;
+        // Only a plain yes: a list taken for written would be remembered as synced.
+        if value["result"]["success"].as_bool() != Some(true) {
+            return Err(SyncError::Malformed {
+                detail: "addonCollectionSet did not say it succeeded".to_owned(),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -232,5 +285,42 @@ mod tests {
             library_meta_from(&serde_json::json!({})),
             Err(SyncError::Malformed { .. })
         ));
+    }
+
+    #[test]
+    fn the_addon_list_is_read_as_it_came() {
+        let entry =
+            serde_json::json!({"transportUrl": "https://a.example.org/manifest.json", "odd": 1});
+        assert_eq!(
+            addons_from(&serde_json::json!({"result": {"addons": [entry], "lastModified": "x"}})),
+            Ok(vec![entry.clone()])
+        );
+    }
+
+    #[test]
+    fn an_answer_with_no_addon_list_is_malformed_not_empty() {
+        for answer in [
+            serde_json::json!({}),
+            serde_json::json!({"result": null}),
+            serde_json::json!({"result": {}}),
+            serde_json::json!({"result": {"addons": null}}),
+        ] {
+            assert!(
+                matches!(addons_from(&answer), Err(SyncError::Malformed { .. })),
+                "{answer}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_the_list_never_repeats_an_address() {
+        let echoed = SyncError::Refused {
+            detail: "bad addon https://secret.example.org/manifest.json".to_owned(),
+        };
+        assert!(!without_addresses(echoed).to_string().contains("secret"));
+        let session = SyncError::Refused {
+            detail: "Session does not exist".to_owned(),
+        };
+        assert_eq!(without_addresses(session.clone()), session);
     }
 }

@@ -159,6 +159,18 @@ impl StremioApi for RecordingStremio {
         }
         Ok(())
     }
+
+    fn addon_collection(&self, _auth_key: &str) -> Result<Vec<serde_json::Value>, SyncError> {
+        Ok(Vec::new())
+    }
+
+    fn set_addon_collection(
+        &self,
+        _auth_key: &str,
+        _entries: &[serde_json::Value],
+    ) -> Result<(), SyncError> {
+        Ok(())
+    }
 }
 
 #[test]
