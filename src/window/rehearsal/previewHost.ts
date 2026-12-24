@@ -59,6 +59,7 @@ import {
   PREVIEW_PAIRING_CODE,
   addonDisabled,
   publishedFeaturedCatalog,
+  publishedMetadataSource,
   removedAddon,
   reorderedAddons,
 } from "./previewState";
@@ -111,6 +112,19 @@ const TORRENTIO_MANIFEST: AddonManifest = {
   types: ["movie", "series"],
   catalogs: [],
   idPrefixes: ["tt"],
+  behaviorHints: { configurable: false, configurationRequired: false },
+  enabled: true,
+};
+
+/** An Addon that qualifies as the Metadata source; it answers nothing here. */
+const SAMPLE_METADATA_MANIFEST: AddonManifest = {
+  id: "preview.metadata",
+  name: "Sample metadata (preview)",
+  version: "1.0.0",
+  resources: [{ name: "meta", types: ["movie", "series"], idPrefixes: ["tmdb:"] }],
+  types: ["movie", "series"],
+  catalogs: [],
+  idPrefixes: ["tmdb:"],
   behaviorHints: { configurable: false, configurationRequired: false },
   enabled: true,
 };
@@ -491,6 +505,19 @@ function rehearsalHoldsTmdbKey(): boolean {
   return new URLSearchParams(window.location.search).get("gate") !== "tmdb";
 }
 
+/**
+ * `?source=ineligible` boots with an Addon chosen that does not qualify, the one
+ * state the screens cannot reach by themselves.
+ */
+function rehearsalChosenSource(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get("source") === "ineligible"
+    ? ADDON
+    : null;
+}
+
 async function buildSnapshot(): Promise<Snapshot> {
   let watchProgress: Snapshot["watchProgress"] = [];
   try {
@@ -532,9 +559,12 @@ async function buildSnapshot(): Promise<Snapshot> {
         enabled: true,
       },
       TORRENTIO_MANIFEST,
+      SAMPLE_METADATA_MANIFEST,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
-    metadataSource: { chosen: null, inEffect: null, choices: [] },
+    metadataSource: publishedMetadataSource(rehearsalChosenSource(), [
+      SAMPLE_METADATA_MANIFEST,
+    ]),
     protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
@@ -588,7 +618,10 @@ function change(patch: (state: Snapshot) => Partial<Snapshot>): Response {
       detail: "the preview has not read its first Snapshot",
     } satisfies ActionError;
   }
-  return publish({ ...current, ...patch(current), revision: current.revision + 1 });
+  const next = { ...current, ...patch(current), revision: current.revision + 1 };
+  // Recomputed on every Change: disabling or removing an Addon moves it.
+  const metadataSource = publishedMetadataSource(next.metadataSource.chosen, next.addons);
+  return publish({ ...next, metadataSource });
 }
 
 function refuse(error: ActionError): never {
@@ -880,6 +913,18 @@ function setFeatured(
   }));
 }
 
+function setMetadataSource(
+  action: Extract<Action, { type: "set_metadata_source" }>,
+): Response {
+  const { addon } = action;
+  if (addon !== null && !current?.metadataSource.choices.includes(addon)) {
+    return refuse({ kind: "not_a_metadata_source", id: addon });
+  }
+  return change((state) => ({
+    metadataSource: { ...state.metadataSource, chosen: addon },
+  }));
+}
+
 /** The existing utility Actions, answered locally and published as a Snapshot. */
 async function dispatch(action: Action): Promise<Response> {
   await ensureSnapshot();
@@ -894,6 +939,8 @@ async function dispatch(action: Action): Promise<Response> {
       return reorderAddon(action);
     case "remove_addon":
       return removeAddon(action);
+    case "set_metadata_source":
+      return setMetadataSource(action);
     case "set_addon_enabled": {
       if (!current?.addons.some((addon) => addon.id === action.addon)) {
         return refuse({ kind: "unknown_addon", id: action.addon });

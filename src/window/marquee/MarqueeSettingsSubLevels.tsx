@@ -35,6 +35,9 @@ import {
   previewCue,
   featuredCatalogAction,
   featuredCatalogChoices,
+  metadataSourceAction,
+  metadataSourceChoices,
+  metadataSourceNotes,
   preferenceSwitchAction,
   type PreferenceSubLevelId,
 } from "../../core/marqueeSettings";
@@ -574,6 +577,68 @@ function UpNextAndFeaturedSubLevel() {
   );
 }
 
+/** TMDB or an Addon (ADR-0054); the Host says which qualify. */
+function MetadataSourceSubLevel() {
+  const { snapshot, ask, pop } = useShell();
+  const meta = PREFERENCE_SUB_LEVELS["metadata-source"];
+  const [error, setError] = useState<ActionError | null>(null);
+
+  const pick = async (addon: string | null) => {
+    setError(null);
+    const outcome = await ask(metadataSourceAction(addon));
+    if (outcome.error) {
+      setError(outcome.error);
+    }
+  };
+
+  return (
+    <div
+      className="mq-settings-pane-inner"
+      data-testid="settings-sublevel-metadata-source"
+    >
+      <SubLevelHeader
+        crumb={meta.crumb}
+        title={meta.title}
+        intro={meta.intro}
+        onBack={pop}
+        backTestId={`${meta.levelId}-back`}
+      />
+
+      <div className="mq-choice-group">
+        <span className="mq-choice-label">Source</span>
+        <div
+          className="mq-choice-row"
+          data-region="settings-metadata-source"
+          data-kind="row"
+          data-label="Metadata source"
+        >
+          {metadataSourceChoices(snapshot).map((choice) => (
+            <Chip
+              key={choice.addon === null ? "tmdb" : `addon:${choice.addon}`}
+              selected={choice.selected}
+              data-testid={`metadata-source-${choice.addon ?? "tmdb"}`}
+              onClick={() => void pick(choice.addon)}
+            >
+              {choice.label}
+            </Chip>
+          ))}
+        </div>
+        {metadataSourceNotes(snapshot).map((note) => (
+          <p key={note} className="mq-settings-note" role="status">
+            {note}
+          </p>
+        ))}
+      </div>
+
+      {error ? (
+        <p role="alert" className="mq-inline-refusal" data-testid="metadata-source-error">
+          {explain(error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Render the right-hand pane for a given Preferences sub-level id. */
 export function renderPreferenceSubLevel(id: PreferenceSubLevelId): ReactNode {
   switch (id) {
@@ -587,5 +652,7 @@ export function renderPreferenceSubLevel(id: PreferenceSubLevelId): ReactNode {
       return <StreamBufferSubLevel />;
     case "up-next":
       return <UpNextAndFeaturedSubLevel />;
+    case "metadata-source":
+      return <MetadataSourceSubLevel />;
   }
 }

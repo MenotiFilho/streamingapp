@@ -17,6 +17,7 @@ import type {
   AddonResource,
   DeviceSummary,
   FeaturedCatalog,
+  MetadataSource,
 } from "../../core/wire";
 import type { ActionError } from "../../core/errors";
 
@@ -210,4 +211,32 @@ export function publishedFeaturedCatalog(
   }
   const owner = addons.find((addon) => addon.id === stored.addon);
   return owner?.enabled ? stored : null;
+}
+
+/** Stands in for the Host's eligibility rule, `Manifest::can_be_metadata_source`. */
+export function canBeMetadataSource(addon: AddonManifest): boolean {
+  const meta = addon.resources.find((held) => held.name === "meta");
+  if (!meta) {
+    return false;
+  }
+  const types = meta.types ?? addon.types;
+  const prefixes = meta.idPrefixes ?? addon.idPrefixes;
+  return (
+    types.includes("movie") &&
+    types.includes("series") &&
+    (prefixes.length === 0 || prefixes.some((prefix) => "tmdb:1".startsWith(prefix)))
+  );
+}
+
+/** The Snapshot's `metadataSource`: the choice is kept while TMDB stands in. */
+export function publishedMetadataSource(
+  chosen: string | null,
+  addons: readonly AddonManifest[],
+): MetadataSource {
+  const eligible = addons.filter(canBeMetadataSource);
+  return {
+    chosen,
+    inEffect: eligible.find((addon) => addon.id === chosen && addon.enabled)?.id ?? null,
+    choices: eligible.map((addon) => addon.id),
+  };
 }

@@ -12,6 +12,10 @@ import {
   formatPairedDetail,
   revokeConsequence,
   languagesSummary,
+  metadataSourceAction,
+  metadataSourceChoices,
+  metadataSourceNotes,
+  metadataSourceSummary,
   preferenceListEntries,
   preferenceSwitchAction,
   streamBufferSummary,
@@ -112,7 +116,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(featuredCatalogSummary({ ...BASE_SNAPSHOT, featuredCatalog: null })).toBe("None");
   });
 
-  test("builds the ten Preferences rows with its three switches inline and sub-levels on the rest", () => {
+  test("builds the eleven Preferences rows with its three switches inline and sub-levels on the rest", () => {
     const entries = preferenceListEntries(BASE_SNAPSHOT);
     expect(entries.map((entry) => entry.id)).toEqual([
       "subtitle-languages",
@@ -121,12 +125,13 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       "autoplay",
       "up-next-playback",
       "featured-catalog",
+      "metadata-source",
       "stream-buffer",
       "torrent-cache",
       "arm-enabled",
       "addon-text",
     ]);
-    expect(entries[9]).toEqual({
+    expect(entries[10]).toEqual({
       kind: "switch",
       id: "addon-text",
       icon: "info",
@@ -140,7 +145,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       label: "Autoplay the next episode",
       checked: true,
     });
-    expect(entries[8]).toEqual({
+    expect(entries[9]).toEqual({
       kind: "switch",
       id: "arm-enabled",
       icon: "globe",
@@ -152,7 +157,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       value: "White · Default",
       subLevel: "subtitle-appearance",
     });
-    expect(entries[7]).toMatchObject({
+    expect(entries[8]).toMatchObject({
       kind: "sublevel",
       value: "2 GB",
       subLevel: "stream-buffer",
@@ -194,6 +199,80 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
         addons: [{ ...CINEMETA, enabled: false }],
       }),
     ).toEqual([]);
+  });
+
+  describe("Metadata source (ADR-0054)", () => {
+    const FILMS: AddonManifest = { ...CINEMETA, id: "films", name: "Films" };
+    const held = (
+      chosen: string | null,
+      inEffect: string | null,
+      choices: string[],
+      addons: AddonManifest[] = [FILMS],
+    ): Snapshot => ({
+      ...BASE_SNAPSHOT,
+      addons,
+      metadataSource: { chosen, inEffect, choices },
+    });
+    const NONE_ELIGIBLE =
+      "An Addon that describes movies and series by TMDB id would appear here.";
+
+    test("offers TMDB, then the Addons the Host names, disabled ones included", () => {
+      const snapshot = held("films", null, ["films"], [CINEMETA, { ...FILMS, enabled: false }]);
+      expect(metadataSourceChoices(snapshot)).toEqual([
+        { addon: null, label: "TMDB", selected: false },
+        { addon: "films", label: "Films", selected: true },
+      ]);
+      expect(metadataSourceChoices(null)).toEqual([
+        { addon: null, label: "TMDB", selected: true },
+      ]);
+    });
+
+    test("a choice sends its Addon id, and TMDB sends null", () => {
+      expect(metadataSourceAction("films")).toEqual({
+        type: "set_metadata_source",
+        addon: "films",
+      });
+      expect(metadataSourceAction(null)).toEqual({ type: "set_metadata_source", addon: null });
+    });
+
+    test.each([
+      ["TMDB chosen", held(null, null, ["films"]), [], "TMDB"],
+      ["an Addon in effect", held("films", "films", ["films"]), [], "Films"],
+      [
+        "the chosen Addon disabled",
+        held("films", null, ["films"], [{ ...FILMS, enabled: false }]),
+        ["Films is disabled. TMDB is being used until it is enabled."],
+        "TMDB for now",
+      ],
+      [
+        "the chosen Addon removed",
+        held("gone", null, ["films"]),
+        ["The chosen Addon was removed. TMDB is being used."],
+        "TMDB for now",
+      ],
+      [
+        "the chosen Addon no longer eligible",
+        held("films", null, [], [FILMS]),
+        [
+          "Films no longer describes movies and series by TMDB id. TMDB is being used.",
+          NONE_ELIGIBLE,
+        ],
+        "TMDB for now",
+      ],
+      [
+        "disabled and no longer eligible, so enabling it would not help",
+        held("films", null, [], [{ ...FILMS, enabled: false }]),
+        [
+          "Films no longer describes movies and series by TMDB id. TMDB is being used.",
+          NONE_ELIGIBLE,
+        ],
+        "TMDB for now",
+      ],
+      ["no eligible Addon", held(null, null, []), [NONE_ELIGIBLE], "TMDB"],
+    ])("%s", (_state, snapshot, notes, summary) => {
+      expect(metadataSourceNotes(snapshot)).toEqual(notes);
+      expect(metadataSourceSummary(snapshot)).toBe(summary);
+    });
   });
 
   test("formats paired dates and clamps subtitle preview scales to Host bounds", () => {

@@ -592,6 +592,27 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test("Metadata source sends the Addon chosen", async () => {
+    const { host } = mount({
+      snapshot: {
+        ...WITH_SETTINGS,
+        metadataSource: { chosen: null, inEffect: null, choices: ["cinemeta"] },
+      },
+    });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    fireEvent.click(within(screen.getByTestId("pref-row-metadata-source")).getByRole("button"));
+    const sub = await screen.findByTestId("settings-sublevel-metadata-source");
+
+    fireEvent.click(within(sub).getByRole("button", { name: /Cinemeta/ }));
+    await waitFor(() =>
+      expect(host.asked("set_metadata_source")).toEqual([
+        { type: "set_metadata_source", addon: "cinemeta" },
+      ]),
+    );
+  });
+
   test("a refused preference surfaces the Host's words", async () => {
     const refusal: ActionError = { kind: "store", detail: "could not save" };
     mount({ snapshot: WITH_SETTINGS, respond: () => refusal });
