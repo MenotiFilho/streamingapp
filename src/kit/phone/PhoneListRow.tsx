@@ -1,5 +1,6 @@
 import { Icon, type IconName } from "../icons";
 import { PhoneSwitchMark } from "./controls";
+import "../wait.css";
 
 export type PhoneListRowProps = {
   icon: IconName;
@@ -7,6 +8,8 @@ export type PhoneListRowProps = {
   /** A second line under the label. */
   description?: string;
   disabled?: boolean;
+  /** What it asked is on its way: busy, and it takes no press. */
+  pending?: boolean;
 } & (
   | {
       /** A value with a chevron: a press opens what holds the choice. */
@@ -29,7 +32,7 @@ export type PhoneListRowProps = {
 
 /** A Settings row at hand scale, 60px (sheet `C8`, "List row · phone"). */
 export function PhoneListRow(props: PhoneListRowProps) {
-  const { icon, label, description, disabled = false } = props;
+  const { icon, label, description, disabled = false, pending = false } = props;
   const toggles = props.kind === "switch";
 
   return (
@@ -41,7 +44,12 @@ export function PhoneListRow(props: PhoneListRowProps) {
       role={toggles ? "switch" : undefined}
       aria-checked={props.kind === "switch" ? props.checked : undefined}
       disabled={disabled}
+      aria-busy={pending || undefined}
+      aria-disabled={pending || undefined}
       onClick={() => {
+        if (pending) {
+          return;
+        }
         if (props.kind === "switch") {
           props.onChange(!props.checked);
         } else {
@@ -49,7 +57,11 @@ export function PhoneListRow(props: PhoneListRowProps) {
         }
       }}
     >
-      <Icon name={icon} size={22} className="mq-ph-list-icon" />
+      {pending ? (
+        <span className="mq-wait mq-ph-list-icon" aria-hidden="true" />
+      ) : (
+        <Icon name={icon} size={22} className="mq-ph-list-icon" />
+      )}
       <span className="mq-ph-list-label">
         {label}
         {description ? <span className="mq-ph-list-description">{description}</span> : null}

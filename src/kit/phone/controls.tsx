@@ -1,6 +1,7 @@
 import { useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import { cx } from "../cx";
+import "../wait.css";
 import { Icon, type IconName } from "../icons";
 import { clampRatio } from "./seekMath";
 
@@ -73,6 +74,8 @@ export type PhoneButtonProps = Omit<ComponentPropsWithoutRef<"button">, "childre
   /** The leading glyph, where the button has one. */
   icon?: IconName;
   filled?: boolean;
+  /** What it asked is on its way: busy, takes no press, keeps the focus. */
+  pending?: boolean;
   children: ReactNode;
 };
 
@@ -81,6 +84,8 @@ export function PhoneButton({
   kind = "primary",
   icon,
   filled = false,
+  pending = false,
+  onClick,
   className,
   children,
   type = "button",
@@ -93,8 +98,15 @@ export function PhoneButton({
       className={cx("mq-ph mq-ph-button mq-focus-control", className)}
       data-focusable
       data-kind={kind}
+      aria-busy={pending || button["aria-busy"]}
+      aria-disabled={pending || undefined}
+      onClick={pending ? undefined : onClick}
     >
-      {icon ? <Icon name={icon} weight={filled ? "fill" : "regular"} size={18} /> : null}
+      {pending ? (
+        <span className="mq-wait" aria-hidden="true" />
+      ) : icon ? (
+        <Icon name={icon} weight={filled ? "fill" : "regular"} size={18} />
+      ) : null}
       <span>{children}</span>
     </button>
   );

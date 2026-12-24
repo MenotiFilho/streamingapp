@@ -66,7 +66,7 @@ export function libraryPreview(entry: LibraryEntry): MetaPreview {
  */
 export function libraryExpired(failure: ActionError | null): boolean {
   return (
-    failure?.kind === "library" &&
+    (failure?.kind === "library" || failure?.kind === "library_write") &&
     (failure.detail ?? "").includes("Session does not exist")
   );
 }

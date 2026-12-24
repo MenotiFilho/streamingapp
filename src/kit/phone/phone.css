@@ -530,6 +530,10 @@
 }
 
 .mq-ph.mq-ph-poster {
+  /* A long press is the card's menu, not the browser's callout or a selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   width: 116px;
   height: 174px;
   border-radius: var(--mq-remote-radius-12);

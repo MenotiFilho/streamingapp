@@ -16,3 +16,21 @@
 .mq-card-menu-box .mq-c7-menu {
   width: max-content;
 }
+
+/* The Library choice changes its words; the menu keeps its width. */
+.mq-card-menu-box .mq-c7-menu {
+  min-width: calc(var(--mq-u) * 320);
+}
+
+/* Why it failed, under the menu it was asked from. */
+.mq-card-menu-line {
+  max-width: calc(var(--mq-u) * 420);
+  margin: calc(var(--mq-u) * 8) 0 0;
+  padding: calc(var(--mq-u) * 12) calc(var(--mq-u) * 16);
+  border-radius: var(--mq-radius-16);
+  background: var(--mq-surface-2);
+  color: var(--mq-text);
+  font-family: var(--mq-font);
+  font-size: var(--mq-text-caption);
+  line-height: var(--mq-leading);
+}
