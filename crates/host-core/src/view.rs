@@ -43,7 +43,9 @@ use crate::response::{Answer, StreamsSoFar};
 use crate::secret::{CredentialKind, SecretStore, TmdbKey};
 use crate::stream::AddonStreams;
 use crate::stremio::StremioApi;
-use crate::title_cache::{CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource};
+use crate::title_cache::{
+    CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource, FALLBACK_FRESH_MILLIS,
+};
 use crate::title_link::{TitleLink, TitleLinks};
 use crate::title_open::{
     as_tmdb_identity, as_tmdb_identity_for_season, cache_unmapped_fallback, fallback_source,
@@ -185,6 +187,18 @@ pub(crate) struct KeptTitle {
     source: TitleSource,
     status: Option<tmdb::SeriesStatus>,
     next_episode: Option<tmdb::NextEpisode>,
+    /// Whether it was read in the Metadata source's place (ADR-0054).
+    fallback: bool,
+}
+
+impl KeptTitle {
+    /// The same read under the identity a kept copy already holds: the Title
+    /// the client opened is still that one, however it was described.
+    fn onto_identity_of(mut self, cached: &Title) -> Self {
+        self.title.addon = cached.addon.clone();
+        self.title.id = cached.id.clone();
+        self
+    }
 }
 
 /// What a question answered, and whether keeping the Title it read moved
@@ -202,7 +216,6 @@ pub(crate) struct Answered {
 impl HostView {
     /// The Addon that is the Metadata source in effect, as this view was
     /// frozen; `None` is TMDB.
-    #[expect(dead_code, reason = "Titles are read by it from #529 on")]
     pub(crate) fn metadata_source(&self) -> Option<&Addon> {
         metadata_source_in_effect(self.metadata_source.as_ref(), &self.addons)
     }
@@ -887,10 +900,9 @@ impl HostView {
                 let Some(kind) = kind else {
                     return self.open_fallback_required(addon, asked, preview, None, None);
                 };
-                match self.tmdb_find(kind, &asked.id) {
-                    Ok(Some(id)) => {
-                        self.keep_tmdb_link(kind, asked.id.clone(), id);
-                        match self.read_discovered(id, kind, None) {
+                match self.link_imdb(kind, &asked.id) {
+                    Ok(Some((id, read))) => {
+                        match read.map_or_else(|| self.read_discovered(id, kind, None), Ok) {
                             Ok(read) => {
                                 self.keep_title(&read, None, now);
                                 Ok(Answer::Title(Box::new(read.title)))
@@ -915,6 +927,7 @@ impl HostView {
                                     source: TitleSource::Addon,
                                     status: None,
                                     next_episode: None,
+                                    fallback: self.metadata_source().is_some(),
                                 },
                                 None,
                                 now,
@@ -957,6 +970,7 @@ impl HostView {
                             source: TitleSource::Addon,
                             status: None,
                             next_episode: None,
+                            fallback: self.metadata_source().is_some(),
                         },
                         None,
                         now,
@@ -1041,6 +1055,7 @@ impl HostView {
                             source: TitleSource::Addon,
                             status: None,
                             next_episode: None,
+                            fallback: self.metadata_source().is_some(),
                         },
                         None,
                         now,
@@ -1078,12 +1093,8 @@ impl HostView {
                     if self.tmdb_link_for(r#type, source_id).is_some() {
                         continue;
                     }
-                    if self.tmdb_credential().is_none() {
-                        continue;
-                    }
-                    if let Ok(Some(tmdb_id)) = self.tmdb_find(kind, source_id) {
-                        self.keep_tmdb_link(kind, source_id.clone(), tmdb_id);
-                    }
+                    // A failed lookup keeps nothing, so a later pass retries.
+                    let _ = self.link_imdb(kind, source_id);
                 }
                 OpenIdKind::Anime => {
                     if self.anime_link_for(r#type, source_id).is_some() {
@@ -1122,6 +1133,101 @@ impl HostView {
                 OpenIdKind::Tmdb(_) | OpenIdKind::Other => {}
             }
         }
+    }
+
+    /// The TMDB id of a whole-title IMDb id, kept as the link. The Metadata
+    /// source is asked first and `/find` where its answer names none. Where
+    /// the source's answer is a whole record, it comes back too, so the same
+    /// Title is not asked for twice.
+    fn link_imdb(
+        &self,
+        kind: tmdb::Kind,
+        imdb: &str,
+    ) -> Result<Option<(tmdb::TmdbId, Option<KeptTitle>)>, ActionError> {
+        let linked = self.metadata_source().and_then(|source| {
+            let record = self.ask_source(source, kind, imdb)?;
+            let id = record.tmdb_id?;
+            Some((id, self.source_title(source, record, kind, id)))
+        });
+        let linked = match linked {
+            Some(linked) => Some(linked),
+            None => self.tmdb_find(kind, imdb)?.map(|id| (id, None)),
+        };
+        if let Some((id, _)) = &linked {
+            self.keep_tmdb_link(kind, imdb.to_owned(), *id);
+        }
+        Ok(linked)
+    }
+
+    /// Ask the Metadata source for one `meta`, saying in the log why it gave
+    /// none. The request is built directly: the source was judged by
+    /// [`Manifest::can_be_metadata_source`], and `answers` reads a manifest's
+    /// prefixes more narrowly. Only the Addon's id is logged, because an
+    /// address can carry credentials.
+    fn ask_source(&self, source: &Addon, kind: tmdb::Kind, id: &str) -> Option<meta::SourceRecord> {
+        let asked = TitleRef::parse(kind.as_protocol(), id).ok()?;
+        let requested = ResourceRequest::new(META, &asked.r#type, &asked.id);
+        let url = requested.url(source.manifest_url().as_str());
+        let failed = match self.fetcher.fetch(&url) {
+            Err(_) => "fetch failed",
+            Ok(body) => match meta::source_record(&body, source.id().clone(), &asked) {
+                Ok(Some(record)) => return Some(record),
+                Ok(None) => "no meta",
+                Err(_) => "answer refused",
+            },
+        };
+        fallback_log(source.id(), failed);
+        None
+    }
+
+    /// The source's record as TMDB's Title `id`, or `None` where it is a
+    /// series with no Videos, which TMDB is asked for instead.
+    fn source_title(
+        &self,
+        source: &Addon,
+        record: meta::SourceRecord,
+        kind: tmdb::Kind,
+        id: tmdb::TmdbId,
+    ) -> Option<KeptTitle> {
+        if let Some(imdb) = record.imdb_id {
+            self.keep_tmdb_link(kind, imdb, id);
+        }
+        let mut title = record.title;
+        as_tmdb_identity(&mut title, id);
+        match kind {
+            // A film is played by its Title's own id.
+            tmdb::Kind::Movie => title.videos.clear(),
+            tmdb::Kind::Tv if title.videos.is_empty() => {
+                fallback_log(source.id(), "no videos");
+                return None;
+            }
+            tmdb::Kind::Tv => title.videos = meta::ordered_videos(&title.videos),
+        }
+        Some(KeptTitle {
+            title,
+            // TMDB's word for a copy its terms' ceiling applies to, and one an
+            // older Host reads (ADR-0054 §5).
+            source: TitleSource::Both,
+            status: record.status,
+            next_episode: None,
+            fallback: false,
+        })
+    }
+
+    /// TMDB's Title `id` as the Metadata source has it.
+    fn read_from_source(
+        &self,
+        source: &Addon,
+        id: tmdb::TmdbId,
+        kind: tmdb::Kind,
+    ) -> Option<KeptTitle> {
+        let record = self.ask_source(source, kind, &tmdb::video_spelling(id, None))?;
+        // Asked by TMDB's id, so another in the answer is another Title.
+        if record.tmdb_id.is_some_and(|other| other != id) {
+            fallback_log(source.id(), "another record");
+            return None;
+        }
+        self.source_title(source, record, kind, id)
     }
 
     /// Ask TMDB's `/find` for an IMDb id of `kind`.
@@ -1301,18 +1407,20 @@ impl HostView {
         let protection = self.protection();
         let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
         let before = crate::progress::continue_watching(&self.watch, cache.cached());
-        let changed = cache.keep(
-            CachedTitle {
-                title: read.title.clone(),
-                read_at: now,
-                source: read.source,
-                status: read.status,
-                next_episode: read.next_episode,
-            },
-            replacing,
-            &protection,
-            now,
-        );
+        let mut kept = CachedTitle {
+            title: read.title.clone(),
+            read_at: now,
+            source: read.source,
+            status: read.status,
+            next_episode: read.next_episode,
+        };
+        // A read begun before the source changed may hold the old one's word.
+        match cache.predates_switch(now) {
+            Some(at) if matches!(kept.title.key, TitleKey::Tmdb { .. }) => kept.age(at, 0),
+            _ if read.fallback => kept.age(now, FALLBACK_FRESH_MILLIS),
+            _ => {}
+        }
+        let changed = cache.keep(kept, replacing, &protection, now);
         let after = crate::progress::continue_watching(&self.watch, cache.cached());
 
         let moved = changed && before != after;
@@ -1560,8 +1668,10 @@ impl HostView {
             }
         } else if id_kind == OpenIdKind::Imdb {
             if let Some(kind) = tmdb::Kind::parse(&asked.r#type) {
-                if let Ok(Some(id)) = self.tmdb_find(kind, &asked.id) {
-                    self.keep_tmdb_link(kind, asked.id.clone(), id);
+                if let Ok(Some((id, read))) = self.link_imdb(kind, &asked.id) {
+                    if let Some(read) = read {
+                        return Ok(read);
+                    }
                     if let Ok(read) = self.read_discovered(id, kind, cached) {
                         return Ok(read);
                     }
@@ -1622,7 +1732,27 @@ impl HostView {
             source,
             status,
             next_episode,
+            fallback: self.metadata_source().is_some(),
         })
+    }
+
+    /// Read TMDB's record of a Title, in the one order the Title answer
+    /// publishes. This is the one place that decides who is asked for it: the
+    /// Metadata source Addon where one is in effect, and TMDB where none is or
+    /// it cannot answer (ADR-0054).
+    pub(crate) fn read_discovered(
+        &self,
+        id: tmdb::TmdbId,
+        kind: tmdb::Kind,
+        cached: Option<&Title>,
+    ) -> Result<KeptTitle, ActionError> {
+        let source = self.metadata_source();
+        if let Some(read) = source.and_then(|source| self.read_from_source(source, id, kind)) {
+            return Ok(read);
+        }
+        let mut read = self.read_from_tmdb(id, kind, cached)?;
+        read.fallback = source.is_some();
+        Ok(read)
     }
 
     /// Read a Discovered Title: TMDB's record is the whole of it, in the one
@@ -1631,7 +1761,7 @@ impl HostView {
     /// `cached` is the copy a stale open answered from, where it did: its
     /// Videos already carry the record's season numbering, so the first batch
     /// is built from them rather than the protocol's guess (#270).
-    pub(crate) fn read_discovered(
+    fn read_from_tmdb(
         &self,
         id: tmdb::TmdbId,
         kind: tmdb::Kind,
@@ -1648,6 +1778,7 @@ impl HostView {
             source: TitleSource::Tmdb,
             status: opened.status,
             next_episode: opened.next_episode,
+            fallback: false,
         })
     }
 
@@ -1666,6 +1797,13 @@ impl HostView {
         source: TitleSource,
         cached: &Title,
     ) -> Result<KeptTitle, ActionError> {
+        // An Addon has no single season to ask for: its whole `meta` is read.
+        let metadata = self.metadata_source();
+        if let Some(read) =
+            metadata.and_then(|metadata| self.read_from_source(metadata, id, tmdb::Kind::Tv))
+        {
+            return Ok(read.onto_identity_of(cached));
+        }
         let key = self
             .tmdb_credential()
             .ok_or(ActionError::NoTmdbCredential)?;
@@ -1708,6 +1846,7 @@ impl HostView {
             source,
             status,
             next_episode,
+            fallback: metadata.is_some(),
         })
     }
 
@@ -1720,6 +1859,10 @@ impl HostView {
         id: tmdb::TmdbId,
         kind: tmdb::Kind,
     ) -> Result<KeptTitle, ActionError> {
+        let source = self.metadata_source();
+        if let Some(read) = source.and_then(|source| self.read_from_source(source, id, kind)) {
+            return Ok(read.onto_identity_of(cached));
+        }
         let key = self
             .tmdb_credential()
             .ok_or(ActionError::NoTmdbCredential)?;
@@ -1743,6 +1886,7 @@ impl HostView {
             source: TitleSource::Tmdb,
             status,
             next_episode,
+            fallback: source.is_some(),
         })
     }
 
@@ -2388,6 +2532,11 @@ where
         .into_iter()
         .map(|answer| answer.expect("every fan-out item writes its answer"))
         .collect()
+}
+
+/// Why the Metadata source was passed over for TMDB.
+fn fallback_log(addon: &AddonId, reason: &str) {
+    tracing::warn!(addon = %addon, reason, "the Metadata source could not answer");
 }
 
 /// One `info` line per Addon ask inside a fan-out.

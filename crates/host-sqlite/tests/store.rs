@@ -511,6 +511,17 @@ fn the_metadata_source_round_trips_and_tmdb_leaves_no_row() {
 }
 
 #[test]
+fn the_moment_the_metadata_source_changed_round_trips() {
+    let store = store();
+    let mut written = Preferences::new();
+    written.set_metadata_source_changed_at(Some(1_700_000_000_000));
+
+    store.write_preferences(&written).expect("written");
+
+    assert_eq!(store.read_preferences(), Ok(written));
+}
+
+#[test]
 fn a_featured_catalog_round_trips() {
     let store = store();
     let written = featured_preferences(featured("org.example.first", "movie", "top"));

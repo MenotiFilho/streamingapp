@@ -221,6 +221,10 @@ impl State {
     }
 
     /// The Addon that is the Metadata source in effect; `None` is TMDB.
+    pub(crate) fn metadata_source_changed(&mut self, at: i64) {
+        self.preferences.set_metadata_source_changed_at(Some(at));
+    }
+
     pub(crate) fn metadata_source(&self) -> Option<&Addon> {
         metadata_source_in_effect(self.preferences.metadata_source(), &self.addons)
     }

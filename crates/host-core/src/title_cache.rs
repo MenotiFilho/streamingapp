@@ -51,6 +51,10 @@ pub const CAUGHT_UP_CHECK_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// The longest TMDB's API Terms allow its data to be held: six months.
 pub const TMDB_CACHE_CEILING_MILLIS: i64 = 180 * 24 * 60 * 60 * 1000;
 
+/// How long a copy TMDB gave in the Metadata source's place stays fresh, so
+/// the source is asked again on a later open (ADR-0054).
+pub(crate) const FALLBACK_FRESH_MILLIS: i64 = 60 * 60 * 1000;
+
 /// Where a cached Title's copy came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleSource {
@@ -139,6 +143,12 @@ impl CachedTitle {
     /// Whether the copy is still fresh at `now`.
     pub fn is_fresh(&self, now: i64) -> bool {
         !self.is_expired(now) && now.saturating_sub(self.read_at) < self.fresh_for()
+    }
+
+    /// Re-date the copy so that, at `now`, it has at most `left` of its
+    /// freshness to go. Never forward, so TMDB's ceiling is never put off.
+    pub(crate) fn age(&mut self, now: i64, left: i64) {
+        self.read_at = self.read_at.min(now - self.fresh_for() + left);
     }
 
     /// Whether TMDB's six-month ceiling has passed, for a copy any of which is
@@ -275,6 +285,9 @@ pub(crate) struct TitleCache {
     /// the Library's probes. Until then a write may hold more than the bound,
     /// which is the lesser error.
     deferred: bool,
+    /// When the Metadata source in effect last changed: a record's copy read
+    /// up to then is the other source's, and stale (ADR-0054).
+    switched_at: Option<i64>,
 }
 
 impl TitleCache {
@@ -287,6 +300,7 @@ impl TitleCache {
             entries: Vec::new(),
             library: Vec::new(),
             deferred: true,
+            switched_at: None,
         };
         for cached in cache.store.read_titles()? {
             if cached.is_expired(now) {
@@ -296,6 +310,23 @@ impl TitleCache {
             cache.put(cached);
         }
         Ok(cache)
+    }
+
+    /// The Metadata source changed at `at`: every record's copy read by then
+    /// is stale. Kept, not deleted, and re-dated only in memory — the Host
+    /// stores `at` and says it again at the next start.
+    pub(crate) fn source_switched(&mut self, at: i64) {
+        self.switched_at = Some(at);
+        for held in &mut self.entries {
+            if matches!(held.title.key, TitleKey::Tmdb { .. }) && held.read_at <= at {
+                held.age(at, 0);
+            }
+        }
+    }
+
+    /// Whether a read begun at `at` was overtaken by a switch of source.
+    pub(crate) fn predates_switch(&self, at: i64) -> Option<i64> {
+        self.switched_at.filter(|switched| at <= *switched)
     }
 
     /// Keep the Titles a Library read named from eviction, whichever view does
