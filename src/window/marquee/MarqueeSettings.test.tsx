@@ -468,6 +468,55 @@ describe("Signing in by code with a D-pad (#548)", () => {
     expect(document.activeElement).toBe(button("Sign in with a code"));
   });
 
+  const HELD: Snapshot = {
+    ...BASE_SNAPSHOT,
+    protection: { ...BASE_SNAPSHOT.protection, stremioHeld: true },
+  };
+
+  async function openThenApprove(act_: () => Promise<void> | void) {
+    codeAsk.mockClear();
+    const view = render(<SettingsFrameHarness ask={codeAsk} />);
+    fireEvent.click(category("Credentials"));
+    await screen.findByRole("button", { name: "Sign in with a code" });
+    await act_();
+    view.rerender(<SettingsFrameHarness ask={codeAsk} snapshot={HELD} />);
+    await screen.findByTestId("stremio-signed-in");
+    await act(async () => {});
+  }
+
+  test("an approved code leaves focus on the Credentials section, not on Sign out", async () => {
+    await openThenApprove(async () => {
+      act(() => button("Sign in with a code").focus());
+      await act(async () => {
+        fireEvent.click(button("Sign in with a code"));
+      });
+    });
+
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("so does the password form going away, though its button had dropped focus", async () => {
+    await openThenApprove(async () => {
+      await act(async () => {
+        fireEvent.click(button("Use email and password"));
+      });
+      // A browser drops focus from the Sign in button it disables while it asks.
+      act(() => (document.activeElement as HTMLElement).blur());
+    });
+
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("focus that was elsewhere is left alone", async () => {
+    const key = () => screen.getByLabelText("TMDB API key or read-access token");
+    await openThenApprove(() => {
+      act(() => button("Sign in with a code").focus());
+      act(() => key().focus());
+    });
+
+    expect(document.activeElement).toBe(key());
+  });
+
   test("leaving the section cancels the code", async () => {
     await openCredentials();
     await act(async () => {

@@ -31,6 +31,7 @@ import { Spinner } from "../../kit/Spinner";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { lookHintHandlers, useLookHints } from "../useLookHints";
+import { useSignInLanding } from "../useSignInLanding";
 import { useMarqueeTitleOpener as useTitleOpener } from "./MarqueeTitle";
 import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
 import "./browse.css";
@@ -45,6 +46,7 @@ import "./browse.css";
 export function MarqueeLibrary() {
   const { snapshot } = useShell();
   const held = snapshot?.protection.stremioHeld ?? false;
+  const onGone = useSignInLanding(held, enterLibrary);
 
   return (
     <section
@@ -67,13 +69,21 @@ export function MarqueeLibrary() {
       ) : (
         <div className="mq-library-gate" data-testid="library-gate">
           <p className="mq-library-gate-body">{LIBRARY_SIGNED_OUT_BODY}</p>
-          <MarqueeSignInChoice>
+          <MarqueeSignInChoice onGone={onGone}>
             <MarqueeStremioSignIn />
           </MarqueeSignInChoice>
         </div>
       )}
     </section>
   );
+}
+
+/**
+ * Choose the Library on the rail again, which lands focus as arriving does: on
+ * the content once it is drawn, the rail shut meanwhile (#447).
+ */
+function enterLibrary() {
+  document.querySelector<HTMLElement>('[data-destination="library"][data-focusable]')?.click();
 }
 
 function MarqueeStremioSignIn({ onSignedIn }: { onSignedIn?: () => void }) {
@@ -192,8 +202,9 @@ function LibraryRoom() {
   );
 
   const failure = libraryFailure(library, error);
+  const expired = libraryExpired(failure);
+  const onGone = useSignInLanding(!expired, enterLibrary);
   if (failure) {
-    const expired = libraryExpired(failure);
     return (
       <div className="mq-library-failure" data-testid="library-failure">
         {expired ? (
@@ -204,7 +215,7 @@ function LibraryRoom() {
             <p className="mq-library-expired-note">
               The Stremio session has expired. Sign in again to read your Library.
             </p>
-            <MarqueeSignInChoice checkSignedIn={readAgain}>
+            <MarqueeSignInChoice checkSignedIn={readAgain} onGone={onGone}>
               <MarqueeStremioSignIn onSignedIn={() => void load()} />
             </MarqueeSignInChoice>
           </>

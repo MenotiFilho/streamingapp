@@ -350,6 +350,9 @@ measurements below are its own.
   over the card says each change of state, politely; the time is not announced.
   Only an `https` address is a link or a QR code. The Remote stacks the same, and
   adds *Open Stremio's page*, which opens it in a new tab.
+  Signing in takes the panel away: focus that was in it goes, in Settings, to
+  the section in the list (never *Sign out*), and in the Library where arriving
+  puts it, with the rail shut.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from

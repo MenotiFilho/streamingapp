@@ -6,7 +6,16 @@ import { QrCode } from "./QrCode";
  * code, the QR code of its page and the time left. Each client draws its own
  * buttons under it.
  */
-export function SignInCode({ state, secondsLeft }: { state: CodeSignIn; secondsLeft: number }) {
+export function SignInCode({
+  state,
+  secondsLeft,
+  hint,
+}: {
+  state: CodeSignIn;
+  secondsLeft: number;
+  /** Where to open the page from, in the client's words. */
+  hint: string;
+}) {
   return (
     <>
       {/* Always mounted, so a change of state is announced. The time is not in it. */}
@@ -36,7 +45,7 @@ export function SignInCode({ state, secondsLeft }: { state: CodeSignIn; secondsL
               </span>
             ) : (
               <>
-                <span className="mq-c7-pairing-hint">On the phone, scan or open</span>
+                <span className="mq-c7-pairing-hint">{hint}</span>
                 <span className="mq-c7-pairing-address">{state.link}</span>
                 <span className="mq-c7-pairing-note">
                   Sign in there and approve. This screen follows on its own.

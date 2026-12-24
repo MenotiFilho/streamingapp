@@ -45,6 +45,7 @@ import { ScreenTitle } from "../../kit/ScreenTitle";
 import { TextField } from "../../kit/TextField";
 import { useShell, type NewShellLevel } from "../context";
 import { focusAndReveal } from "../reveal";
+import { useSignInLanding } from "../useSignInLanding";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
 import { DataPane } from "./MarqueeDataFile";
 import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
@@ -428,6 +429,16 @@ function MarqueeStremioAccount() {
   const [error, setError] = useState<ActionError | null>(null);
   const [working, setWorking] = useState(false);
 
+  // On the section, not on Sign out, where one more OK would undo the sign-in.
+  const card = useRef<HTMLDivElement | null>(null);
+  const onGone = useSignInLanding(snapshot?.protection.stremioHeld ?? false, () =>
+    focusAndReveal(
+      card.current
+        ?.closest('[data-region="settings"]')
+        ?.querySelector<HTMLElement>('[data-region="settings-categories"] [aria-current="page"]'),
+    ),
+  );
+
   if (!snapshot) {
     return (
       <p className="mq-settings-note" role="status">
@@ -438,7 +449,7 @@ function MarqueeStremioAccount() {
 
   if (snapshot.protection.stremioHeld) {
     return (
-      <div className="mq-account-card" data-testid="stremio-signed-in">
+      <div ref={card} className="mq-account-card" data-testid="stremio-signed-in">
         <div className="mq-account-copy">
           <span className="mq-account-state" role="status">
             Signed in
@@ -487,7 +498,7 @@ function MarqueeStremioAccount() {
   };
 
   return (
-    <MarqueeSignInChoice>
+    <MarqueeSignInChoice onGone={onGone}>
       <form className="mq-settings-form" onSubmit={(event) => void signIn(event)} noValidate>
         <TextField
           id="settings-stremio-email"

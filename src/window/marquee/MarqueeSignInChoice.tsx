@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { CODE_INTRO, USE_PASSWORD, codeControl } from "../../core/stremioCode";
+import { CODE_INTRO, USE_PASSWORD, codeControl, codeHint } from "../../core/stremioCode";
 import { useStremioCode } from "../../core/react/useStremioCode";
 import { Button } from "../../kit/Button";
 import { SignInCode } from "../../kit/SignInCode";
 import { useBackCloses } from "../backTrap";
 import { useShell } from "../context";
 import { focusAndReveal, reveal } from "../reveal";
+import { useFocusOnLeaving } from "../useSignInLanding";
 import "./marqueeSignIn.css";
 
 /**
@@ -15,8 +16,11 @@ import "./marqueeSignIn.css";
  */
 export function MarqueeSignInChoice({
   checkSignedIn,
+  onGone,
   children,
 }: {
+  /** Whether focus was here, told as the panel leaves. */
+  onGone: (hadFocus: boolean) => void;
   checkSignedIn?: () => Promise<boolean>;
   /** The e-mail and password form. */
   children: ReactNode;
@@ -28,6 +32,8 @@ export function MarqueeSignInChoice({
   const primary = useRef<HTMLButtonElement | null>(null);
   const form = useRef<HTMLDivElement | null>(null);
   const control = codeControl(code.state);
+
+  useFocusOnLeaving(root, onGone);
 
   // The choice that opened the form is gone with it, so the form takes focus.
   useEffect(() => {
@@ -66,7 +72,11 @@ export function MarqueeSignInChoice({
       {code.state.kind === "idle" && !password ? (
         <p className="mq-signin-intro">{CODE_INTRO}</p>
       ) : null}
-      <SignInCode state={code.state} secondsLeft={code.secondsLeft} />
+      <SignInCode
+        state={code.state}
+        secondsLeft={code.secondsLeft}
+        hint={codeHint("window")}
+      />
       <div
         className="mq-signin-choices"
         data-region="stremio-sign-in-choices"

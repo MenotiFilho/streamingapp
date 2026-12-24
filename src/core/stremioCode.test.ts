@@ -4,6 +4,7 @@ import type { ActionOutcome } from "./answers";
 import {
   IDLE,
   announcement,
+  codeHint,
   answeredStart,
   atTime,
   codeControl,
@@ -110,5 +111,13 @@ describe("an expired session, where stremioHeld is already true", () => {
     expect(mayHaveSignedIn({ kind: "ended", since: 7 }, 8)).toBe(true);
     expect(mayHaveSignedIn(IDLE, 8)).toBe(false);
     expect(mayHaveSignedIn({ kind: "signedIn" }, 8)).toBe(false);
+  });
+});
+
+describe("where to open the page", () => {
+  test("on the phone itself, it is here or on another device, never 'on the phone'", () => {
+    expect(codeHint("remote")).toMatch(/button.*another device/i);
+    expect(codeHint("remote")).not.toMatch(/on the phone/i);
+    expect(codeHint("window")).toMatch(/on the phone/i);
   });
 });

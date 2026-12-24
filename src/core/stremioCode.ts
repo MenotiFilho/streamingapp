@@ -28,6 +28,13 @@ export const CODE_NO_LINK = "Stremio sent no page to open. Try again.";
 export const USE_PASSWORD = "Use email and password";
 export const OPEN_STREMIO = "Open Stremio's page";
 
+/** Where the page can be opened from, as each client's screen has it. */
+export function codeHint(client: "window" | "remote"): string {
+  return client === "window"
+    ? "On the phone, scan or open"
+    : "Open it here with the button below, or scan from another device";
+}
+
 /** The link, only where it may be drawn as a link or a QR code. */
 export function openableLink(link: string): string | null {
   try {

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { useStremioCode } from "../core/react/useStremioCode";
 import type { Session, SessionState } from "../core/session";
-import { CODE_INTRO, OPEN_STREMIO, USE_PASSWORD, codeControl } from "../core/stremioCode";
+import { CODE_INTRO, OPEN_STREMIO, USE_PASSWORD, codeControl, codeHint } from "../core/stremioCode";
 import { SignInCode } from "../kit/SignInCode";
 import { PhoneButton } from "../kit/phone/controls";
 
@@ -36,7 +36,11 @@ export function StremioSignIn({
       {code.state.kind === "idle" && !password ? (
         <p className="mq-remote-gate-body">{CODE_INTRO}</p>
       ) : null}
-      <SignInCode state={code.state} secondsLeft={code.secondsLeft} />
+      <SignInCode
+        state={code.state}
+        secondsLeft={code.secondsLeft}
+        hint={codeHint("remote")}
+      />
       {link === null ? null : (
         // The phone is where the code is approved.
         <a
