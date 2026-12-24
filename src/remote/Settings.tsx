@@ -35,6 +35,9 @@ import {
   clampPreviewScale,
   featuredCatalogAction,
   featuredCatalogChoices,
+  metadataSourceAction,
+  metadataSourceChoices,
+  metadataSourceNotes,
   formatDeviceDetail,
   preferenceListEntries,
   preferenceSwitchAction,
@@ -560,6 +563,8 @@ export function PreferenceSubLevel({
       return <StreamBufferSubLevel session={session} state={state} pop={pop} />;
     case "up-next":
       return <UpNextSubLevel session={session} state={state} pop={pop} />;
+    case "metadata-source":
+      return <MetadataSourceSubLevel session={session} state={state} pop={pop} />;
   }
 }
 
@@ -910,6 +915,66 @@ function UpNextSubLevel({
             </Chip>
           ))}
         </div>
+
+        {error ? (
+          <p role="alert" className="mq-remote-inline-error">
+            {explain(error)}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function MetadataSourceSubLevel({
+  session,
+  state,
+  pop,
+}: {
+  session: Session;
+  state: SessionState;
+  pop: () => void;
+}) {
+  const snapshot = state.snapshot;
+  const meta = PREFERENCE_SUB_LEVELS["metadata-source"];
+  const [error, setError] = useState<ActionError | null>(null);
+
+  const pick = async (addon: string | null) => {
+    setError(null);
+    const outcome = await session.ask(metadataSourceAction(addon));
+    if (outcome.error) {
+      setError(outcome.error);
+    }
+  };
+
+  return (
+    <section
+      className="mq-remote-screen"
+      aria-label={meta.title}
+      data-testid="settings-sublevel-metadata-source"
+    >
+      <PhoneHeader title={meta.title} subtitle={meta.crumb} onBack={pop} />
+
+      <div className="mq-remote-body">
+        <p className="mq-remote-large-subtitle">{meta.intro}</p>
+
+        <div className="mq-remote-sub-chips">
+          {metadataSourceChoices(snapshot).map((choice) => (
+            <Chip
+              key={choice.addon === null ? "tmdb" : `addon:${choice.addon}`}
+              selected={choice.selected}
+              onClick={() => void pick(choice.addon)}
+            >
+              {choice.label}
+            </Chip>
+          ))}
+        </div>
+
+        {metadataSourceNotes(snapshot).map((note) => (
+          <p key={note} className="mq-remote-large-subtitle" role="status">
+            {note}
+          </p>
+        ))}
 
         {error ? (
           <p role="alert" className="mq-remote-inline-error">

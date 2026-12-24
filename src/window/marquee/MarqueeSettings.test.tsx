@@ -634,6 +634,26 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
     subView.unmount();
   });
 
+  test("Metadata source sends the Addon chosen, and null for TMDB", async () => {
+    const { value, pushed, ask } = harness({
+      ...BASE_SNAPSHOT,
+      metadataSource: { chosen: null, inEffect: null, choices: ["cinemeta"] },
+    });
+    render(withShell(value, <MarqueeSettings />));
+    fireEvent.click(screen.getByRole("button", { name: /Metadata source/ }));
+    const subView = render(withShell(value, pushed.at(-1)!.payload.render()));
+
+    fireEvent.click(screen.getByTestId("metadata-source-cinemeta"));
+    fireEvent.click(screen.getByTestId("metadata-source-tmdb"));
+    await waitFor(() =>
+      expect(actions(ask)).toEqual([
+        { type: "set_metadata_source", addon: "cinemeta" },
+        { type: "set_metadata_source", addon: null },
+      ]),
+    );
+    subView.unmount();
+  });
+
   test("every Preferences sub-level keeps distinct data-region ids for spatial focus", () => {
     const { value, pushed } = harness();
     render(withShell(value, <MarqueeSettings />));
@@ -644,6 +664,7 @@ describe("Marquee Preferences sub-levels (23 – 26)", () => {
       /Subtitle appearance/,
       /Stream buffer/,
       /Featured catalog/,
+      /Metadata source/,
     ]) {
       fireEvent.click(screen.getByRole("button", { name }));
       const subView = render(withShell(value, pushed.at(-1)!.payload.render()));

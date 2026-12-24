@@ -6,6 +6,7 @@ import {
   manifestFrom,
   PREVIEW_DEVICES,
   publishedFeaturedCatalog,
+  publishedMetadataSource,
   removedAddon,
   reorderedAddons,
 } from "./previewState";
@@ -139,5 +140,22 @@ describe("the preview's Addon enable/disable mirror (ADR-0044 §2)", () => {
     expect(publishedFeaturedCatalog(featured, [TORRENTIO])).toBeNull();
     expect(addonDisabled([{ ...CINEMETA, enabled: false }], CINEMETA.id)).toBe(true);
     expect(addonDisabled([CINEMETA], CINEMETA.id)).toBe(false);
+  });
+});
+
+describe("the rehearsal's Metadata source", () => {
+  const FILMS: AddonManifest = { ...CINEMETA, id: "films", idPrefixes: ["tmdb:"] };
+
+  it("offers the Addons that answer meta by tmdb id, and keeps the choice while disabled", () => {
+    expect(publishedMetadataSource("films", [CINEMETA, FILMS])).toEqual({
+      chosen: "films",
+      inEffect: "films",
+      choices: ["films"],
+    });
+    expect(publishedMetadataSource("films", [{ ...FILMS, enabled: false }])).toEqual({
+      chosen: "films",
+      inEffect: null,
+      choices: ["films"],
+    });
   });
 });
