@@ -9,6 +9,7 @@ import { PreviewLink } from "./previewLink";
 import { previewTransport } from "./rehearsal/previewHost";
 import { TauriLink } from "./tauriLink";
 import type { Transport } from "./tauriLink";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 // The rehearsal Host reads Cinemeta, and a slow network is not what these tests
 // are about: it answers as it does with none.
@@ -78,6 +79,7 @@ const REFUSAL: ActionError = { kind: "invalid_volume", level: "999" };
 const REVISED: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "movie",
   name: "One, again",

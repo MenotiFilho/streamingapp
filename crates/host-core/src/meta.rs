@@ -40,8 +40,14 @@
 //! `firstAired` are read because a Title screen marks an announced episode with
 //! it (#269). Its synopsis (`overview`, falling back to `description`) is
 //! another, drawn beside the still on Marquee's Title surface (ADR-0044 §6).
+//!
+//! A metadata Addon can say more, and four of those facts are read: `tagline`,
+//! and from `app_extras` the critics' `ratings`, the certification, and the
+//! `cast`, `directors` and `writers` with each person's `tmdbId` (a rating's
+//! `url` and a `tvdbId` are ignored). The top-level `cast` above and the plain
+//! `director` and `writer` texts are other fields and stay ignored.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::addon::{AddonId, MAX_STRING_LEN};
@@ -58,6 +64,11 @@ pub const MAX_META_BYTES: usize = 4 * 1024 * 1024;
 /// Its own bound, not a manifest's [`MAX_ITEMS`](crate::MAX_ITEMS): a daily or
 /// long-running series passes that one. [`MAX_META_BYTES`] is the real guard.
 pub(crate) const MAX_VIDEOS: usize = 8192;
+
+/// The most people of a cast a Title keeps.
+const MAX_CAST: usize = 20;
+/// The most directors, and the most writers.
+const MAX_CREW: usize = 10;
 
 /// A film or series, as its Addon describes it — the identity and the metadata a
 /// Title screen is drawn from, and the Videos it can be watched as.
@@ -106,6 +117,97 @@ pub struct Title {
     /// answer reorders them with [`ordered_videos`] before it is published
     /// (ADR-0039).
     pub videos: Vec<Video>,
+    /// Scores from the sources the Host knows, in the Addon's order, one per
+    /// source. `#[serde(default)]` here and below keeps earlier cached Titles
+    /// readable.
+    #[serde(default)]
+    pub ratings: Vec<Rating>,
+    /// The age certification, the local one where the Addon gave it.
+    #[serde(default)]
+    pub certification: Option<String>,
+    #[serde(default)]
+    pub tagline: Option<String>,
+    /// The first [`MAX_CAST`] people the Addon named.
+    #[serde(default)]
+    pub cast: Vec<Person>,
+    /// The first [`MAX_CREW`] directors the Addon named.
+    #[serde(default)]
+    pub directors: Vec<Person>,
+    /// The first [`MAX_CREW`] writers; one who also directed is in both lists.
+    #[serde(default)]
+    pub writers: Vec<Person>,
+}
+
+/// One source's score of a Title, on that source's own scale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rating {
+    pub source: RatingSource,
+    pub value: Score,
+    pub scale: Score,
+}
+
+/// Who gave a score. A source that is not here is one the Host does not show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RatingSource {
+    Imdb,
+    Tomatoes,
+    TomatoesAudience,
+    Metacritic,
+    Letterboxd,
+    Rogerebert,
+    Trakt,
+    Tmdb,
+    Mal,
+}
+
+/// A score to two decimal places, held as hundredths so that a [`Title`] stays
+/// comparable. It reads and writes as a plain JSON number: `4.2`, not `420`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "f64")]
+pub struct Score(u32);
+
+impl Score {
+    /// Far above any source's scale.
+    const MAX: f64 = 1_000_000.0;
+
+    /// `None` for what is not a score: negative, not finite, or absurdly large.
+    pub fn new(number: f64) -> Option<Self> {
+        (0.0..=Self::MAX)
+            .contains(&number)
+            .then(|| Self((number * 100.0).round() as u32))
+    }
+}
+
+impl TryFrom<f64> for Score {
+    type Error = &'static str;
+
+    fn try_from(number: f64) -> Result<Self, Self::Error> {
+        Self::new(number).ok_or("not a score")
+    }
+}
+
+impl Serialize for Score {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0 % 100 == 0 {
+            serializer.serialize_u32(self.0 / 100)
+        } else {
+            serializer.serialize_f64(f64::from(self.0) / 100.0)
+        }
+    }
+}
+
+/// One person of a Title's cast or crew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub name: String,
+    /// Who they play; never set for a director or a writer.
+    pub character: Option<String>,
+    /// Their picture's address.
+    pub photo: Option<String>,
+    /// TMDB's number for them, where the Addon gave it.
+    pub tmdb_id: Option<u32>,
 }
 
 /// What a Title is keyed by: the identity the Host and its stores speak the
@@ -343,6 +445,10 @@ impl Title {
             }
         };
 
+        let extras = meta
+            .and_then(|meta| meta.get("app_extras"))
+            .and_then(Value::as_object);
+
         Ok(Self {
             // The identity belongs to the client, never to the body: the Title
             // *is* the item that was asked about, and an Addon cannot rename it.
@@ -373,8 +479,83 @@ impl Title {
                 None | Some(Value::Null) => Vec::new(),
                 Some(value) => videos(value)?,
             },
+            ratings: extras.map(ratings).unwrap_or_default(),
+            certification: extras.and_then(|extras| {
+                trimmed_field(extras, "certificationLocal")
+                    .or_else(|| trimmed_field(extras, "certification"))
+            }),
+            tagline: meta.and_then(|meta| trimmed_field(meta, "tagline")),
+            cast: extras.map(cast).unwrap_or_default(),
+            directors: extras
+                .map(|extras| crew(extras, "directors"))
+                .unwrap_or_default(),
+            writers: extras
+                .map(|extras| crew(extras, "writers"))
+                .unwrap_or_default(),
         })
     }
+}
+
+/// The scores that can be read, in the Addon's order. The first score of a
+/// source stands, so the list can never outgrow the sources the Host knows.
+fn ratings(extras: &Map<String, Value>) -> Vec<Rating> {
+    let mut ratings: Vec<Rating> = Vec::new();
+    let items = extras.get("ratings").and_then(Value::as_array);
+    for rating in items.into_iter().flatten().filter_map(rating) {
+        if !ratings.iter().any(|kept| kept.source == rating.source) {
+            ratings.push(rating);
+        }
+    }
+    ratings
+}
+
+/// One score, or nothing when its source is unknown or its value does not lie
+/// on its scale.
+fn rating(value: &Value) -> Option<Rating> {
+    let object = value.as_object()?;
+    let source = RatingSource::deserialize(object.get("source")?).ok()?;
+    let value = object.get("value")?.as_f64()?;
+    let scale = object.get("scale")?.as_f64()?;
+    if !(scale > 0.0 && value <= scale) {
+        return None;
+    }
+
+    Some(Rating {
+        source,
+        value: Score::new(value)?,
+        scale: Score::new(scale)?,
+    })
+}
+
+/// The first [`MAX_CAST`] entries that name somebody.
+fn cast(extras: &Map<String, Value>) -> Vec<Person> {
+    people(extras, "cast").take(MAX_CAST).collect()
+}
+
+/// The directors or the writers. An Addon repeats the name as their
+/// `character`, which says nothing, so it is not carried.
+fn crew(extras: &Map<String, Value>, list: &str) -> Vec<Person> {
+    people(extras, list)
+        .map(|person| Person {
+            character: None,
+            ..person
+        })
+        .take(MAX_CREW)
+        .collect()
+}
+
+/// The entries of one list of people that name somebody.
+fn people<'a>(extras: &'a Map<String, Value>, list: &str) -> impl Iterator<Item = Person> + 'a {
+    let items = extras.get(list).and_then(Value::as_array);
+    items.into_iter().flatten().filter_map(|value| {
+        let person = value.as_object()?;
+        Some(Person {
+            name: trimmed_field(person, "name")?,
+            character: trimmed_field(person, "character"),
+            photo: field(person, "photo"),
+            tmdb_id: number(person, "tmdbId").filter(|id| *id > 0),
+        })
+    })
 }
 
 /// The seasons' Videos, in the Addon's order.
@@ -1133,6 +1314,274 @@ mod tests {
             thumbnail: None,
             air_date: None,
             description: None,
+        }
+    }
+
+    #[test]
+    fn ratings_of_known_sources_are_read_in_the_addons_order() {
+        let title = with_meta(serde_json::json!({ "app_extras": { "ratings": [
+            { "source": "tomatoes", "value": 83, "scale": 100, "url": "https://example.org/x" },
+            { "source": "imdb", "value": 8.7, "scale": 10 },
+            { "source": "tomatoesAudience", "value": 0, "scale": 100 },
+            { "source": "metacritic", "value": 100, "scale": 100 },
+            { "source": "letterboxd", "value": 4.2, "scale": 5 },
+            { "source": "rogerebert", "value": 1.5, "scale": 4 },
+            { "source": "trakt", "value": 77, "scale": 100 },
+            { "source": "tmdb", "value": 7.9, "scale": 10 },
+            { "source": "mal", "value": 8.12, "scale": 10 }
+        ] } }));
+
+        assert_eq!(
+            title.ratings,
+            vec![
+                rating(RatingSource::Tomatoes, 83.0, 100.0),
+                rating(RatingSource::Imdb, 8.7, 10.0),
+                rating(RatingSource::TomatoesAudience, 0.0, 100.0),
+                rating(RatingSource::Metacritic, 100.0, 100.0),
+                rating(RatingSource::Letterboxd, 4.2, 5.0),
+                rating(RatingSource::Rogerebert, 1.5, 4.0),
+                rating(RatingSource::Trakt, 77.0, 100.0),
+                rating(RatingSource::Tmdb, 7.9, 10.0),
+                rating(RatingSource::Mal, 8.12, 10.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rating_the_host_cannot_hold_is_dropped_alone() {
+        let title = with_meta(serde_json::json!({ "app_extras": { "ratings": [
+            { "source": "someoneElse", "value": 5, "scale": 10 },
+            { "source": "imdb", "value": "8.7", "scale": 10 },
+            { "source": "imdb", "value": 11, "scale": 10 },
+            { "source": "imdb", "value": -1, "scale": 10 },
+            { "source": "imdb", "value": 5 },
+            { "source": "imdb", "value": 0, "scale": 0 },
+            { "source": "imdb", "value": 5, "scale": 1e30 },
+            { "value": 5, "scale": 10 },
+            "not a rating",
+            { "source": "trakt", "value": 70, "scale": 100 },
+            { "source": "trakt", "value": 10, "scale": 100 }
+        ] } }));
+
+        assert_eq!(
+            title.ratings,
+            vec![rating(RatingSource::Trakt, 70.0, 100.0)],
+            "the one that reads survives, once per source"
+        );
+    }
+
+    #[test]
+    fn the_local_certification_is_preferred_and_the_other_stands_in() {
+        let certified =
+            |extras: Value| with_meta(serde_json::json!({ "app_extras": extras })).certification;
+
+        assert_eq!(
+            certified(serde_json::json!({ "certification": "R", "certificationLocal": "12" })),
+            Some("12".to_owned())
+        );
+        for local in [
+            serde_json::json!(null),
+            serde_json::json!(" "),
+            serde_json::json!(12),
+        ] {
+            assert_eq!(
+                certified(serde_json::json!({ "certification": "R", "certificationLocal": local })),
+                Some("R".to_owned()),
+                "{local} is no local certification"
+            );
+        }
+        assert_eq!(
+            certified(serde_json::json!({ "certification": false })),
+            None
+        );
+        assert_eq!(
+            certified(serde_json::json!({ "certification": "a".repeat(MAX_STRING_LEN + 1) })),
+            None
+        );
+    }
+
+    #[test]
+    fn a_tagline_is_read_where_it_is_text_the_host_will_hold() {
+        let tagline = |value: Value| with_meta(serde_json::json!({ "tagline": value })).tagline;
+
+        assert_eq!(
+            tagline(serde_json::json!("A line.")),
+            Some("A line.".to_owned())
+        );
+        for value in [
+            serde_json::json!(7),
+            serde_json::json!("  "),
+            serde_json::json!("a".repeat(MAX_STRING_LEN + 1)),
+        ] {
+            assert_eq!(tagline(value), None);
+        }
+    }
+
+    #[test]
+    fn a_cast_is_the_first_named_people() {
+        let mut people = vec![
+            serde_json::json!({ "name": "A", "character": "B", "photo": "https://example.org/a", "tmdbId": 1 }),
+            serde_json::json!({ "character": "no name" }),
+            serde_json::json!({ "name": "" }),
+            serde_json::json!("not a person"),
+            serde_json::json!({ "name": "C", "character": null, "photo": 4, "tvdbId": 9 }),
+        ];
+        people.extend((0..30).map(|n| serde_json::json!({ "name": format!("P{n}") })));
+        let title = with_meta(serde_json::json!({ "app_extras": { "cast": people } }));
+
+        assert_eq!(title.cast.len(), 20);
+        assert_eq!(
+            title.cast[0],
+            Person {
+                name: "A".to_owned(),
+                character: Some("B".to_owned()),
+                photo: Some("https://example.org/a".to_owned()),
+                tmdb_id: Some(1),
+            }
+        );
+        assert_eq!(
+            title.cast[1],
+            Person {
+                name: "C".to_owned(),
+                character: None,
+                photo: None,
+                tmdb_id: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_tmdb_id_is_a_positive_whole_number_or_nothing() {
+        let id = |value: Value| {
+            with_meta(serde_json::json!({ "app_extras": { "cast": [
+                { "name": "A", "tmdbId": value }
+            ] } }))
+            .cast[0]
+                .tmdb_id
+        };
+
+        assert_eq!(id(serde_json::json!(42)), Some(42));
+        for value in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+            serde_json::json!("42"),
+            serde_json::json!(u64::from(u32::MAX) + 1),
+        ] {
+            assert_eq!(id(value.clone()), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn directors_and_writers_are_the_first_named_people_without_a_character() {
+        let both = serde_json::json!({
+            "name": "A", "character": "A", "photo": "https://example.org/a", "tmdbId": 7
+        });
+        let mut directors = vec![both.clone(), serde_json::json!({ "character": "no name" })];
+        directors.extend((0..20).map(|n| serde_json::json!({ "name": format!("D{n}") })));
+        let title = with_meta(serde_json::json!({ "app_extras": {
+            "directors": directors,
+            "writers": [both]
+        } }));
+        let person = Person {
+            name: "A".to_owned(),
+            character: None,
+            photo: Some("https://example.org/a".to_owned()),
+            tmdb_id: Some(7),
+        };
+
+        assert_eq!(title.directors.len(), 10);
+        assert_eq!(title.directors[0], person);
+        assert_eq!(title.writers, vec![person], "one who does both is in both");
+    }
+
+    #[test]
+    fn directors_and_writers_that_are_not_lists_are_empty_and_nothing_stands_in() {
+        for extras in [
+            serde_json::json!({}),
+            serde_json::json!({ "directors": null, "writers": null }),
+            serde_json::json!({ "directors": "A", "writers": {} }),
+        ] {
+            let title = with_meta(serde_json::json!({
+                "director": ["A"], "writer": "B", "app_extras": extras
+            }));
+
+            assert!(title.directors.is_empty(), "in {extras}");
+            assert!(title.writers.is_empty(), "in {extras}");
+        }
+    }
+
+    #[test]
+    fn facts_that_are_absent_or_of_the_wrong_shape_are_facts_the_title_lacks() {
+        for extras in [
+            serde_json::json!(null),
+            serde_json::json!("extras"),
+            serde_json::json!({}),
+            serde_json::json!({ "ratings": {}, "cast": "everyone" }),
+        ] {
+            let title = with_meta(serde_json::json!({ "app_extras": extras }));
+
+            assert!(title.ratings.is_empty(), "in {extras}");
+            assert!(title.cast.is_empty(), "in {extras}");
+            assert_eq!(title.certification, None, "in {extras}");
+            assert_eq!(title.tagline, None, "in {extras}");
+        }
+    }
+
+    #[test]
+    fn a_title_survives_the_json_it_is_cached_as() {
+        let title = with_meta(serde_json::json!({ "tagline": "A line.", "app_extras": {
+            "certification": "R",
+            "cast": [{ "name": "A", "tmdbId": 1 }],
+            "directors": [{ "name": "B" }],
+            "writers": [{ "name": "C" }],
+            "ratings": [
+                { "source": "letterboxd", "value": 4.2, "scale": 5 },
+                { "source": "tomatoes", "value": 83, "scale": 100 }
+            ]
+        } }));
+        let written = serde_json::to_string(&title).expect("a Title serializes");
+
+        assert!(
+            written.contains(r#"{"source":"letterboxd","value":4.2,"scale":5}"#),
+            "a score is written as the number it is: {written}"
+        );
+        assert!(written.contains(r#""value":83,"scale":100"#), "{written}");
+        assert_eq!(
+            serde_json::from_str::<Title>(&written).expect("it reads back"),
+            title
+        );
+    }
+
+    #[test]
+    fn a_title_cached_without_the_facts_still_reads() {
+        let cached: Title = serde_json::from_str(
+            r#"{"addon":null,"id":"tmdb:1","key":{"kind":"tmdb","id":1},"type":"movie",
+                "name":"One","poster":null,"background":null,"logo":null,"description":null,
+                "releaseInfo":null,"runtime":null,"imdbRating":null,"genres":[],"videos":[]}"#,
+        )
+        .expect("an earlier Host's Title deserializes");
+
+        assert!(cached.ratings.is_empty());
+        assert!(cached.cast.is_empty());
+        assert!(cached.directors.is_empty());
+        assert!(cached.writers.is_empty());
+        assert_eq!(cached.certification, None);
+        assert_eq!(cached.tagline, None);
+    }
+
+    fn with_meta(meta: Value) -> Title {
+        parsed(
+            &serde_json::json!({ "meta": meta }).to_string(),
+            &asked("movie", "tt1"),
+        )
+    }
+
+    fn rating(source: RatingSource, value: f64, scale: f64) -> Rating {
+        Rating {
+            source,
+            value: Score::new(value).expect("a score"),
+            scale: Score::new(scale).expect("a scale"),
         }
     }
 

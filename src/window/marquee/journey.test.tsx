@@ -15,6 +15,7 @@ import type {
 } from "../../core/wire";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 /**
  * The gate's one journey (`docs/agents/testing.md`): Home → Title → Streams →
@@ -139,6 +140,7 @@ const PREVIEW: MetaPreview = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt0903747",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt0903747" },
   type: "series",
   name: "Breaking Bad",

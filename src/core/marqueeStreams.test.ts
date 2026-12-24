@@ -13,6 +13,7 @@ import {
   streamsSubjectParts,
 } from "./marqueeStreams";
 import type { AddonManifest, AddonStreams, PlaybackSnapshot, Stream, Title, Video } from "./wire";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 const TORRENTIO_MANIFEST: AddonManifest = {
   id: "torrentio",
@@ -74,6 +75,7 @@ const GROUPS: AddonStreams[] = [
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt11280740",
+  ...NO_TITLE_FACTS,
   key: { kind: "tmdb", id: 95396 },
   type: "series",
   name: "Severance",

@@ -40,6 +40,7 @@ import { NOTHING } from "./fakeSocket.testing";
 import { PlayerSheets } from "./PlayerSheets";
 import { NO_EPISODES, SHEET_TITLES, type PlayerSheetName } from "./playerSheets";
 import { CARD_NAME, STRIP_EXPAND, STRIP_LABEL } from "./playerScreen";
+import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 /**
  * The fullscreen Remote's seven sheets over a fake HostLink (#214, #364,
@@ -119,6 +120,7 @@ const PLAYBACK: PlaybackSnapshot = {
 const SERIES: Title = {
   addon: "cinemeta",
   id: "tt1",
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id: "tt1" },
   type: "series",
   name: "One",

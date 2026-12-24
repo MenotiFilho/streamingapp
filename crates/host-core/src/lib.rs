@@ -106,7 +106,8 @@ pub use fetcher::{FetchError, Fetcher, FixtureFetcher};
 pub use host::{Drained, Host};
 pub use library::{Library, LibraryEntry};
 pub use meta::{
-    next_video, ordered_videos, previous_video, MetaError, Title, TitleKey, Video, MAX_META_BYTES,
+    next_video, ordered_videos, previous_video, MetaError, Person, Rating, RatingSource, Score,
+    Title, TitleKey, Video, MAX_META_BYTES,
 };
 pub use paired_devices::PairedDevices;
 pub use pairing::{InvalidPairingCode, PairingCode, PAIRING_CODE_LEN};

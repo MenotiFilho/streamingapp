@@ -32,6 +32,7 @@ import {
 import { OSD_IDLE_MS } from "../useOsdVisibility";
 import { dockedTransport } from "./MarqueeDock";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -257,6 +258,7 @@ function seriesResume(overrides: Partial<ResumeEntry> = {}): ResumeEntry {
 const SERIES_TITLE: Title = {
   addon: "cinemeta",
   id: "tt11280740",
+  ...NO_TITLE_FACTS,
   key: { kind: "tmdb", id: 95396 },
   type: "series",
   name: "Severance",

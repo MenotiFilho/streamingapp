@@ -223,6 +223,20 @@ fn every_nested_variant() {
         ]),
     );
     add(
+        "ratingSource",
+        serde_json::to_value(every_variant![
+            RatingSource::Imdb => RatingSource::Imdb,
+            RatingSource::Tomatoes => RatingSource::Tomatoes,
+            RatingSource::TomatoesAudience => RatingSource::TomatoesAudience,
+            RatingSource::Metacritic => RatingSource::Metacritic,
+            RatingSource::Letterboxd => RatingSource::Letterboxd,
+            RatingSource::Rogerebert => RatingSource::Rogerebert,
+            RatingSource::Trakt => RatingSource::Trakt,
+            RatingSource::Tmdb => RatingSource::Tmdb,
+            RatingSource::Mal => RatingSource::Mal,
+        ]),
+    );
+    add(
         "picture",
         serde_json::to_value(every_variant![
             Picture::InWindow => Picture::InWindow,
@@ -642,6 +656,30 @@ fn title() -> Title {
         imdb_rating: Some("9.0".into()),
         genres: vec!["Drama".into()],
         videos: vec![video()],
+        ratings: vec![Rating {
+            source: RatingSource::Letterboxd,
+            value: Score::new(4.2).expect("a score"),
+            scale: Score::new(5.0).expect("a scale"),
+        }],
+        certification: Some("12".into()),
+        tagline: Some("A line.".into()),
+        cast: vec![Person {
+            name: "An Actor".into(),
+            character: Some("A Part".into()),
+            photo: Some("https://example.com/face.jpg".into()),
+            tmdb_id: Some(1),
+        }],
+        directors: vec![crew("A Director", 2)],
+        writers: vec![crew("A Writer", 3)],
+    }
+}
+
+fn crew(name: &str, tmdb_id: u32) -> Person {
+    Person {
+        name: name.into(),
+        character: None,
+        photo: Some("https://example.com/face.jpg".into()),
+        tmdb_id: Some(tmdb_id),
     }
 }
 

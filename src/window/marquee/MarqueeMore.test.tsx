@@ -6,6 +6,7 @@ import { markNavigation, markPointer } from "../../core/inputModality";
 import type { Action, AddonManifest, MetaPreview, Snapshot, Title } from "../../core/wire";
 import { TauriLink, type Transport } from "../tauriLink";
 import { MarqueeEntry } from "./MarqueeEntry";
+import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
 
 let previousSkipAnimations: boolean | undefined;
 beforeAll(() => {
@@ -116,6 +117,7 @@ const many = (from: number, count: number): MetaPreview[] =>
 const titleAnswer = (id: string): Title => ({
   addon: "cinemeta",
   id,
+  ...NO_TITLE_FACTS,
   key: { kind: "addon", addon: "cinemeta", id },
   type: "movie",
   name: `Title ${id}`,

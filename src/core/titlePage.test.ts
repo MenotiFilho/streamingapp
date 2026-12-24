@@ -10,11 +10,13 @@ import {
   titleSide,
   unmappedOf,
 } from "./titlePage";
+import { NO_TITLE_FACTS } from "./testing/titleFacts";
 
 function title(overrides: Partial<Title> = {}): Title {
   return {
     addon: "community.stremboxd",
     id: "tt0133093",
+    ...NO_TITLE_FACTS,
     key: { kind: "addon", addon: "community.stremboxd", id: "tt0133093" },
     type: "movie",
     name: "The Matrix",
