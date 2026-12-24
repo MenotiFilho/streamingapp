@@ -132,7 +132,7 @@ queue (`HostDoor::drain` / `HostDoor::migrate_watch`):
 
 ## Amendment 2026-12-24: the record can come from a metadata Addon (#525)
 
-As a trial, [ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md)
+[ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md)
 lets the owner choose an Addon as the **Metadata source**. The identity of §1
 stands. Where §2 reads TMDB directly, that Addon's `meta` for `tmdb:<id>` is
 read instead, with TMDB behind it and then the ladder of §3.

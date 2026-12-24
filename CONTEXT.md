@@ -58,7 +58,7 @@ Where the Host reads a Title's page, Videos and art from, and what Discover is
 drawn from: TMDB, the default, or one configured Addon that answers `meta`. A
 preference of the Host's, shared by every client. It never changes a Title's
 identity. TMDB is its fallback, and is the source *in effect* while the chosen
-Addon is absent or disabled (ADR-0054, a trial).
+Addon is absent or disabled (ADR-0054).
 _Avoid_: metadata provider (**Provider** is for Streams), source (unqualified)
 
 **Unmapped Title**:
