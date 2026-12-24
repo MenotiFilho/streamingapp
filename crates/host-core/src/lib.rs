@@ -37,6 +37,7 @@
 
 mod action;
 mod addon;
+mod addon_sync;
 mod arm;
 mod autoplay;
 mod background;
@@ -91,6 +92,10 @@ pub use addon::{
     Addon, AddonId, BehaviorHints, Catalog, ExtraProp, InvalidAddonId, InvalidManifestUrl,
     Manifest, ManifestError, ManifestUrl, Resource, MAX_ITEMS, MAX_MANIFEST_BYTES, MAX_STRING_LEN,
     MAX_URL_LEN,
+};
+pub use addon_sync::{
+    merge_addons, AccountAccess, AccountEntry, AccountList, AddonMerge, FirstSync, Named, NewEntry,
+    NoAccountList, Notice, NoticeReason, Plan, Preview, Step, SyncInput, Synced,
 };
 pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};

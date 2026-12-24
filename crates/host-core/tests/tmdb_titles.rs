@@ -168,6 +168,18 @@ impl StremioApi for RecordingStremio {
     fn read_code(&self, _code: &str) -> Result<CodeRead, SyncError> {
         unimplemented!("no test here signs in by code")
     }
+
+    fn addon_collection(&self, _auth_key: &str) -> Result<Vec<serde_json::Value>, SyncError> {
+        Ok(Vec::new())
+    }
+
+    fn set_addon_collection(
+        &self,
+        _auth_key: &str,
+        _entries: &[serde_json::Value],
+    ) -> Result<(), SyncError> {
+        Ok(())
+    }
 }
 
 #[test]

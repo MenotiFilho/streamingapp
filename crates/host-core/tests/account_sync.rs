@@ -100,6 +100,14 @@ impl StremioApi for Account {
     fn read_code(&self, _code: &str) -> Result<CodeRead, SyncError> {
         unimplemented!("no test here signs in by code")
     }
+
+    fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
+        self.inner.addon_collection(key)
+    }
+
+    fn set_addon_collection(&self, key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        self.inner.set_addon_collection(key, entries)
+    }
 }
 
 struct Fixture {
