@@ -223,6 +223,49 @@ function midRowUnderStrip(window: Rect): Layout {
   return held;
 }
 
+/**
+ * A series' Title page under the strip: the actions and the season chips keep
+ * to the left, and the episodes run past them to the right. `scrolled` moves the
+ * page, never the strip.
+ */
+function seriesTitle(scrolled = 0): Layout {
+  const y = (at: number) => at + scrolled;
+  return layout([
+    region("level", {
+      kind: "branch",
+      rect: rect(0, 0, 1366, 768),
+      children: ["title", "window"],
+    }),
+    region("title", {
+      kind: "branch",
+      parent: "level",
+      rect: rect(0, y(0), 1366, 900),
+      children: ["actions", "seasons", "episodes"],
+    }),
+    region("actions", {
+      parent: "title",
+      rect: rect(60, y(380), 1246, 48),
+      items: [rect(60, y(380), 140, 48), rect(212, y(380), 48, 48)],
+    }),
+    region("seasons", {
+      parent: "title",
+      rect: rect(60, y(450), 1246, 36),
+      items: Array.from({ length: 3 }, (_, index) => rect(60 + index * 100, y(450), 90, 36)),
+    }),
+    region("episodes", {
+      parent: "title",
+      rect: rect(60, y(510), 1246, 200),
+      items: Array.from({ length: 4 }, (_, index) => rect(60 + index * 270, y(510), 250, 200)),
+    }),
+    region("window", {
+      kind: "window",
+      parent: "level",
+      rect: rect(0, 0, 1366, 68),
+      items: [rect(1286, 17, 34, 34)],
+    }),
+  ]);
+}
+
 const cards = (y: number, count: number, width = 100) =>
   Array.from({ length: count }, (_, index) => rect(120 + index * (width + 20), y, width, 100));
 
@@ -974,6 +1017,106 @@ describe("the walls", () => {
     );
 
     expect(decision).toMatchObject({ kind: "crossed", regionId: "window", index: 0 });
+  });
+
+  test("Up from a later episode reaches the season row off to the side, not the strip", () => {
+    // Only the first episode has a chip straight above it; the strip's box is
+    // above every one of them, far beyond the chips.
+    const held = seriesTitle();
+
+    expect(
+      decideMove(held, { regionId: "episodes", index: 2 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "seasons", index: 2 });
+  });
+
+  test("a single season is still the row above a far episode, not the wider actions", () => {
+    const held = seriesTitle();
+    const seasons = held.regions["seasons"];
+    if (!seasons) {
+      throw new Error("the fixture has no seasons");
+    }
+    seasons.itemRects = seasons.itemRects.slice(0, 1);
+
+    expect(
+      decideMove(held, { regionId: "episodes", index: 3 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "seasons", index: 0 });
+  });
+
+  test("Up walks a series back to the strip, one row at a time", () => {
+    const held = seriesTitle();
+    const visited: string[] = [];
+    let focus = { regionId: "episodes", index: 2 };
+    for (let press = 0; press < 3; press += 1) {
+      const decision = decideMove(held, focus, "up", DEFAULT_RULES);
+      if (decision.kind === "blocked") {
+        break;
+      }
+      focus = { regionId: decision.regionId, index: decision.index };
+      visited.push(focus.regionId);
+    }
+
+    expect(visited).toEqual(["seasons", "actions", "window"]);
+  });
+
+  test("Up from a Back drawn beside the strip's button still reaches the strip", () => {
+    // Back shares the strip's band, so the strip is not above it by geometry.
+    const held = seriesTitle();
+    const title = held.regions["title"];
+    if (!title) {
+      throw new Error("the fixture has no title");
+    }
+    title.itemRects = [rect(51, 28, 34, 34)];
+
+    expect(
+      decideMove(held, { regionId: "actions", index: 1 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "title", index: 0 });
+    expect(
+      decideMove(held, { regionId: "title", index: 0 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "window", index: 0 });
+  });
+
+  test("Up reaches a row scrolled past the strip before the strip itself", () => {
+    // The strip stays put while the page scrolls under it, so the row above can
+    // be farther away than the strip is.
+    const held = seriesTitle(-400);
+
+    expect(
+      decideMove(held, { regionId: "episodes", index: 2 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "seasons", index: 2 });
+  });
+
+  test("Up reaches a lined-up card scrolled past the strip before the strip", () => {
+    const held = withChrome(
+      shell([
+        { id: "row:above", y: -200, items: cards(-200, 3) },
+        { id: "row:shown", y: 200, items: cards(200, 3) },
+      ]),
+    );
+
+    expect(
+      decideMove(held, { regionId: "row:shown", index: 1 }, "up", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "row:above", index: 1 });
+  });
+
+  test("Up from the top of a pane passes the list of sections beside it for the strip", () => {
+    // The first section starts a little higher than the pane's first row, but
+    // the list is beside the pane: Left enters it, at the section shown.
+    const held = withChrome(shell([{ id: "pane", y: 156, items: [rect(420, 156, 480, 54)] }]));
+    held.regions["sections"] = region("sections", {
+      kind: "branch",
+      parent: "screen",
+      rect: rect(120, 100, 256, 200),
+      items: [rect(120, 100, 256, 42), rect(120, 150, 256, 42)],
+      current: 1,
+    });
+    held.regions["screen"]?.children.unshift("sections");
+    const from = { regionId: "pane", index: 0 };
+
+    expect(decideMove(held, from, "up", DEFAULT_RULES)).toMatchObject({ regionId: "window" });
+    expect(decideMove(held, from, "left", DEFAULT_RULES)).toMatchObject({
+      regionId: "sections",
+      index: 1,
+    });
   });
 
   test("the chrome's Left and Right both enter the first content control", () => {

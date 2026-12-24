@@ -30,7 +30,10 @@
  *   while the rail — a column, not a card row — stays reachable as the left
  *   edge (#245, ADR-0053). `rowExit: "level"` keeps #128's diagonal crossing for
  *   comparison. The window's full-width strip adds its own box to that search
- *   beside its one control, so Up from any top-row card still reaches it; the
+ *   beside its one control, so Up from any top-row card still reaches it, but
+ *   Up takes the strip last: the first line of the page above comes before it,
+ *   off to the side or scrolled past the strip as it may be, and with nothing
+ *   above at all the strip is the answer (ADR-0025). The
  *   dialog's safe-head landing still applies. The rail's vertical ends stay
  *   walls, and a row's end stops when no overlapping control exists on that
  *   side (#128, ADR-0025);
@@ -506,13 +509,28 @@ function levelRoot(regions: Record<string, Region>, region: Region): Region {
 }
 
 /**
+ * The candidates on the first line above the origin: the one with the shortest
+ * step, and those that are not above it in turn. Taking the line before the
+ * distance keeps a far-off origin from skipping a short row for a wider one
+ * beyond it.
+ */
+function lineAbove(from: Rect, candidates: readonly LevelCandidate[]): LevelCandidate[] {
+  const above = candidates
+    .filter(({ rect }) => step(from, rect, "up") > MIN_STEP)
+    .sort((a, b) => step(from, a.rect, "up") - step(from, b.rect, "up"));
+  const first = above[0];
+  return first ? above.filter(({ rect }) => step(first.rect, rect, "up") <= MIN_STEP) : [];
+}
+
+/**
  * The closest control anywhere in the focused region's active level, outside
  * the focused region itself. This is the cross-region half of `edge: "nearest"`
  * (#128): one level-wide search, direct-first then closest, finds the control
  * on that side even when it sits in a region the old overlap guard did not
  * reach — an off-side child or sibling — rather than stopping at the region's
  * wall. A horizontal exit from a row restores that guard for its own
- * candidates (#245, ADR-0053).
+ * candidates (#245, ADR-0053), and Up takes the window's strip only when the
+ * page has no control above.
  */
 function controlInLevel(
   layout: Layout,
@@ -569,15 +587,28 @@ function controlInLevel(
     }
   }
 
-  const pick = nearest(
-    from,
-    candidates.map((candidate) => candidate.rect),
-    direction,
-  );
-  if (pick < 0) {
-    return null;
+  const closest = (among: LevelCandidate[]): LevelCandidate | undefined =>
+    among[
+      nearest(
+        from,
+        among.map((candidate) => candidate.rect),
+        direction,
+      )
+    ];
+
+  let chosen = closest(candidates);
+  // The strip's box is lined up with every control under it, and it stays put
+  // while the page scrolls, so by geometry alone it hides an off-side row, or
+  // one scrolled past it. Up leaves the page only from the page's top.
+  if (direction === "up" && chosen?.region.kind === "window") {
+    const page = candidates.filter(({ region }) => isPage(region));
+    chosen = closest(lineAbove(from, page)) ?? chosen;
   }
-  const chosen = candidates[pick];
+  // A Back drawn in the strip's own band has nothing above it, the strip
+  // included; Up still leaves the page there.
+  if (direction === "up" && !chosen) {
+    chosen = candidates.find(({ region }) => region.kind === "window");
+  }
   return chosen ? { region: chosen.region, index: chosen.index } : null;
 }
 
@@ -770,6 +801,16 @@ export function entryFocus(layout: Layout, held: Focus | null, first: Focus): Fo
 /** Whether a region is programme content rather than frame furniture. */
 function isContent(region: Region): boolean {
   return region.kind !== "rail" && region.kind !== "window" && region.kind !== "dialog";
+}
+
+/**
+ * Whether a region is part of the page Up walks before the window's strip. A
+ * region that marks a current item is a list of sections beside the page, as
+ * the rail is: Left reaches it, and it is entered at that item, which need not
+ * lie above.
+ */
+function isPage(region: Region): boolean {
+  return isContent(region) && region.current === undefined;
 }
 
 /**

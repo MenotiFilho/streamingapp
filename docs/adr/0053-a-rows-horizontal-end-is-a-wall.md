@@ -70,10 +70,11 @@ Rejected, with reasons:
 ADR-0025 §1 (direct-first, then closest, inside a region) and §2 (the
 cross-region order, the level-wide search and the strip's box) stand. §4 (the
 window and dialog scoping) stands: the strip's box is still an extra candidate
-in the level-wide search, and a dialog with nothing under the origin still lands
-on its head. §3's diagonal row-end crossing is reversed; its vertical moves, its
-off-side sibling and child crossings, and its other screens are untouched. §5's
-evidence list follows the change.
+in the level-wide search (which Up takes last since ADR-0025's amendment), and a
+dialog with nothing under the origin still lands on its head. §3's diagonal
+row-end crossing is reversed; its vertical moves, its off-side sibling and child
+crossings, and its other screens are untouched. §5's evidence list follows the
+change.
 
 ## 5. Tests and evidence
 
