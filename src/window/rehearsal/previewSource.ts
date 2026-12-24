@@ -7,6 +7,11 @@
  * boots with it in effect; `?source=films` also gives it no series Catalog, and
  * `?source=empty` none at all. `?source=ineligible` boots with an Addon chosen
  * that does not qualify, the one state the screens cannot reach by themselves.
+ *
+ * For the Title page (#533), Discover's Catalog **Staff picks** leads with:
+ * - films: *The Paper Lighthouse* (every fact), then *Staff picks Picture 2* (none);
+ * - series: *Harbour of Clocks* (cast and scores), then *Harbour of Quiet Clocks*
+ *   (the same seasons and synopsis with no facts, to compare positions).
  */
 
 import type {
@@ -15,6 +20,10 @@ import type {
   CatalogExtra,
   CatalogRow,
   Extra,
+  Person,
+  Rating,
+  Title,
+  Video,
 } from "../../core/wire";
 
 const ID = "org.example.reel-index";
@@ -66,6 +75,135 @@ function mode(): string | null {
   return typeof window === "undefined"
     ? null
     : new URLSearchParams(window.location.search).get("source");
+}
+
+/** A portrait drawn here, so the rehearsal fetches nothing. */
+function portrait(hue: number): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="276" height="350">` +
+    `<rect width="276" height="350" fill="hsl(${hue} 35% 32%)"/>` +
+    `<circle cx="138" cy="135" r="62" fill="hsl(${hue} 40% 68%)"/>` +
+    `<path d="M38 350c0-90 45-135 100-135s100 45 100 135z" fill="hsl(${hue} 40% 55%)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** A bright backdrop, the hard case for the words over it. */
+const BACKDROP = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">' +
+    '<rect width="1920" height="1080" fill="#d9c7a3"/>' +
+    '<circle cx="1450" cy="330" r="220" fill="#fff6dc"/></svg>',
+)}`;
+
+const CAST: [string, string][] = [
+  ["Orla Fennick", "Wren"],
+  ["Tobiah Marsk", "The Keeper"],
+  ["Ilse Vantongeren", "Margit"],
+  ["Cassio Durell", "Pell"],
+  ["Nnamdi Okorafor-Vale", "Inspector Hale"],
+  ["Juno Ashgrove", "Young Wren"],
+  ["Percival Ondine", "The Ferryman who never gives his name"],
+  ["Mirela Stroud", "Dot"],
+  ["Anselm Kray", "Bram"],
+  ["Sunniva Holt", "The Cartographer"],
+  ["Dario Lenz", "Oskar"],
+  ["Petra Quillon", "Nan"],
+  ["Ruben Achterberg", "The Porter"],
+];
+
+/** The third has no photo and the fifth one that does not load. */
+const cast: Person[] = CAST.map(([name, character], index) => ({
+  name,
+  character,
+  photo:
+    index === 2 ? null : index === 4 ? "data:image/png;base64,broken" : portrait(index * 47),
+  tmdbId: null,
+}));
+
+const crew = (name: string): Person => ({ name, character: null, photo: null, tmdbId: null });
+
+const score = (source: Rating["source"], value: number, scale: number): Rating => ({
+  source,
+  value,
+  scale,
+});
+
+const RATINGS: Rating[] = [
+  score("imdb", 7.9, 10),
+  score("tomatoes", 83, 100),
+  score("tomatoesAudience", 85, 100),
+  score("metacritic", 73, 100),
+  score("letterboxd", 4.2, 5),
+  score("rogerebert", 3.5, 4),
+  score("trakt", 87, 100),
+  score("tmdb", 8.2, 10),
+  score("mal", 8.7, 10),
+];
+
+const FILM_SYNOPSIS =
+  "On a coast where the lamps are folded from paper, a keeper's daughter finds that one " +
+  "of them has started answering ships that sank forty years ago. To learn who is calling " +
+  "she has to row past the breakwater with a borrowed map, a stubborn inspector and a " +
+  "ferryman who will not say his name, before the autumn storms put every light out and " +
+  "leave the town with nothing but the version of the story it prefers to tell.";
+
+const SERIES_SYNOPSIS =
+  "Every clock in a harbour town loses the same hour each night, and only the woman who " +
+  "repairs them notices. Season by season she traces the missing time through ledgers, " +
+  "tide tables and the memories of neighbours who swear that nothing is wrong, and finds " +
+  "that someone has been living in it.";
+
+const EPISODES: Video[] = [1, 2, 3].flatMap((season) =>
+  Array.from({ length: 10 }, (_, index) => ({
+    id: `reel-harbour:${season}:${index + 1}`,
+    name: `The ${["First", "Second", "Third"][season - 1]} Tide, part ${index + 1}`,
+    season,
+    episode: index + 1,
+    thumbnail: null,
+    airDate: `202${season + 2}-03-${String(index + 1).padStart(2, "0")}`,
+    description: "Another hour goes missing, and somebody remembers it differently.",
+  })),
+);
+
+const series = (name: string): Partial<Title> => ({
+  name,
+  description: SERIES_SYNOPSIS,
+  releaseInfo: "2023–",
+  runtime: "52 min",
+  imdbRating: "8.4",
+  genres: ["Drama", "Mystery"],
+  videos: EPISODES,
+});
+
+/** The cards of **Staff picks** that open with more than a card says. */
+const PICKS: Record<string, Partial<Title>> = {
+  "reel-movie-picks-all-1": {
+    name: "The Paper Lighthouse",
+    description: FILM_SYNOPSIS,
+    background: BACKDROP,
+    releaseInfo: "2025",
+    runtime: "128 min",
+    genres: ["Drama", "Mystery"],
+    ratings: RATINGS,
+    certification: "PG-13",
+    tagline: "Some lights are waiting for an answer.",
+    cast,
+    directors: [crew("Hollis Vane")],
+    writers: [crew("Hollis Vane"), crew("Ada Merriwether")],
+  },
+  "reel-series-picks-all-1": {
+    ...series("Harbour of Clocks"),
+    ratings: RATINGS.slice(1),
+    certification: "TV-14",
+    tagline: "Never drawn on a series.",
+    cast,
+    directors: [crew("Hollis Vane")],
+  },
+  "reel-series-picks-all-2": series("Harbour of Quiet Clocks"),
+};
+
+/** What opening a card adds to it. */
+export function previewSourceTitle(id: string): Partial<Title> {
+  return PICKS[id] ?? {};
 }
 
 /** The Addon, with the Catalogs the address asks for. */
@@ -136,7 +274,9 @@ export function previewSourceAnswer(asked: {
     return {
       id: `reel-${type}-${id}-${genre ?? "all"}-${number}`,
       type,
-      name: `${genre ?? row.name} ${type === "movie" ? "Picture" : "Serial"} ${number}`,
+      name:
+        PICKS[`reel-${type}-${id}-${genre ?? "all"}-${number}`]?.name ??
+        `${genre ?? row.name} ${type === "movie" ? "Picture" : "Serial"} ${number}`,
       poster: null,
       posterShape: "poster" as const,
       background: null,

@@ -69,6 +69,7 @@ import {
   previewSourceAsks,
   previewSourceChosen,
   previewSourceManifest,
+  previewSourceTitle,
 } from "./previewSource";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
@@ -446,7 +447,10 @@ async function answerOpenTitle(
   }
   if (action.addon === PREVIEW_SOURCE.id) {
     const invented = fallbackTitleFromPreview(action);
-    return { snapshots: [], answer: invented ? { title: invented } : null };
+    return {
+      snapshots: [],
+      answer: invented ? { title: { ...invented, ...previewSourceTitle(action.title.id) } } : null,
+    };
   }
   let body: { meta?: Record<string, unknown> };
   try {

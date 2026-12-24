@@ -77,6 +77,12 @@
   line-height: var(--mq-leading);
 }
 
+/* One window high: a page that scrolls to its cast must not stretch the art. */
+.mq-title-screen .mq-title-backdrop {
+  bottom: auto;
+  height: 100vh;
+}
+
 .mq-title-content {
   position: relative;
   z-index: 1;
@@ -118,8 +124,67 @@
   line-height: var(--mq-leading);
 }
 
+/* As wide as the left scrim reaches, so no score sits on the bare picture. */
 .mq-title-meta {
+  max-width: calc(var(--mq-u) * 1328);
   margin-top: calc(var(--mq-u) * 20);
+}
+
+.mq-title-scores {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Holds the first line, so even the first score can drop out whole. */
+.mq-title-scores::before {
+  content: "";
+  height: 100%;
+}
+
+.mq-title-score {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mq-u) * 14);
+  height: 100%;
+}
+
+.mq-title-score + .mq-title-score {
+  margin-left: calc(var(--mq-u) * 14);
+}
+
+.mq-title-tagline {
+  overflow: hidden;
+  max-width: calc(var(--mq-u) * 760);
+  margin: calc(var(--mq-u) * 14) 0 0;
+  font-size: var(--mq-text-control);
+  font-style: italic;
+  font-weight: var(--mq-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-title-tagline + .mq-title-synopsis-box {
+  margin-top: calc(var(--mq-u) * 8);
+}
+
+.mq-title-crew {
+  overflow: hidden;
+  max-width: calc(var(--mq-u) * 760);
+  margin: calc(var(--mq-u) * 10) 0 0;
+  color: var(--mq-text-muted);
+  font-size: var(--mq-text-caption);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-title-crew-names {
+  color: var(--mq-text);
+  font-weight: var(--mq-weight-bold);
 }
 
 .mq-title-synopsis-box {
@@ -270,6 +335,60 @@
   display: flex;
   flex: none;
   flex-direction: column;
+}
+
+.mq-title-cast {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--mq-u) * 24);
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+  margin: calc(var(--mq-u) * 4) calc(var(--mq-margin-full) * -1) 0;
+  padding: calc(var(--mq-u) * 20) var(--mq-margin-full);
+  scroll-padding-left: var(--mq-margin-full);
+  scroll-padding-right: var(--mq-margin-full);
+}
+
+.mq-title-cast::-webkit-scrollbar {
+  display: none;
+}
+
+.mq-cast-card {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: calc(var(--mq-u) * 168);
+  outline: none;
+}
+
+.mq-cast-photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 276 / 350;
+  margin-bottom: calc(var(--mq-u) * 14);
+}
+
+.mq-cast-initials {
+  font-size: var(--mq-text-heading);
+}
+
+.mq-cast-name,
+.mq-cast-character {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-cast-name {
+  font-size: var(--mq-text-caption);
+  font-weight: var(--mq-weight-bold);
+}
+
+.mq-cast-character {
+  color: var(--mq-text-muted);
+  font-size: var(--mq-text-caption-sm);
 }
 
 .mq-title-empty-series {
