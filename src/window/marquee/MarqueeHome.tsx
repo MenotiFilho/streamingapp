@@ -1,3 +1,4 @@
+import { logoReserve } from "../../core/logoReserve";
 import { animate, motion, useMotionValue, type MotionStyle } from "motion/react";
 import {
   useCallback,
@@ -663,6 +664,7 @@ export function MarqueeHome() {
             titleKey={display.titleKey}
             name={display.name}
             logo={display.logo}
+            logoReserve={display.logoReserve}
             backdrop={display.backdrop}
             poster={display.poster}
             meta={display.meta}
@@ -787,6 +789,7 @@ export function MarqueeHome() {
                       backdrop={entry.title.background ?? null}
                       still={entry.video.thumbnail ?? null}
                       logo={entry.title.logo ?? null}
+                      logoReserve={logoReserve(entry.title.id, entry.video.id)}
                       progress={progressOf(entry)}
                       upNext={entry.upNext}
                       data-testid={`resume-${entry.video.id}`}

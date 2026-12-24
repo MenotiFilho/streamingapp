@@ -23,6 +23,8 @@ export type WideCardProps = Omit<
   still?: string | null;
   /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   progress?: number | null;
   upNext?: boolean;
   /** Draw the focus treatment whatever the input modality says. */
@@ -35,6 +37,7 @@ export function WideCard({
   backdrop,
   still,
   logo,
+  logoReserve,
   progress,
   upNext = false,
   focused,
@@ -51,7 +54,7 @@ export function WideCard({
     onBlur,
   });
   const [art, failArt] = useArtChain([backdrop, still]);
-  const [wordmark, failLogo] = useLogoArt([logo]);
+  const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
 
   return (
     <button
@@ -78,11 +81,11 @@ export function WideCard({
             {wordmark ? (
               <img
                 className="mq-wide-card-logo"
-                src={wordmark}
+                {...wordmark}
                 alt=""
                 loading="lazy"
                 draggable={false}
-                onError={() => failLogo(wordmark)}
+                onError={() => failLogo(wordmark.src)}
               />
             ) : (
               <span className="mq-wide-card-name">{name}</span>

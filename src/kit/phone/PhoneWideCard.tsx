@@ -9,6 +9,8 @@ export type PhoneWideCardProps = {
   art?: string | null;
   /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve?: string | null;
   /** The accent mark of a Video that is Up next. */
   upNext?: boolean;
   /** Watch progress from 0 to 1; absent draws no track. */
@@ -28,6 +30,7 @@ export function PhoneWideCard({
   name,
   art,
   logo,
+  logoReserve,
   upNext = false,
   progress,
   pressed = false,
@@ -37,7 +40,7 @@ export function PhoneWideCard({
   cardKey,
 }: PhoneWideCardProps) {
   const longPress = useLongPress(onMenu);
-  const [wordmark] = useLogoArt([logo]);
+  const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
   return (
     <button
       type="button"
@@ -57,11 +60,17 @@ export function PhoneWideCard({
           fallback={<span className="mq-ph-plate" />}
         />
         <span className="mq-ph-wide-scrim" aria-hidden="true" />
-        <PhoneArt
-          src={wordmark}
-          className="mq-ph-wide-logo"
-          fallback={<span className="mq-ph-wide-name">{name}</span>}
-        />
+        {wordmark ? (
+          <img
+            className="mq-ph-wide-logo"
+            {...wordmark}
+            alt=""
+            draggable={false}
+            onError={() => failLogo(wordmark.src)}
+          />
+        ) : (
+          <span className="mq-ph-wide-name">{name}</span>
+        )}
         {upNext ? (
           <span className="mq-ph-wide-badge">
             <PhoneBadge tone="accent">UP NEXT</PhoneBadge>

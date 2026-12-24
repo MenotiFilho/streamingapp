@@ -8,6 +8,7 @@
  * OSD and the Remote's strip are two drawings of these facts (#191 §5).
  */
 
+import { logoReserve } from "./logoReserve";
 import { autoplayStrip, autoplayView, type AutoplayView } from "./autoplay";
 import {
   controllable,
@@ -96,6 +97,8 @@ export type PlaybackView = {
   title: string;
   /** The Watch-progress Title's wordmark logo, where one is held (ADR-0044 §7). */
   logo: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve: string | null;
   /** The kicker's `S2E3`, the Watch-progress Video's label, or `Feature`. */
   episodeLabel: string;
   quality: string | null;
@@ -200,6 +203,7 @@ export function playbackView(
     nowPlaying: playback.nowPlaying,
     title: progress?.title.name ?? streamTitle(playback.nowPlaying),
     logo: progress?.title.logo ?? null,
+    logoReserve: logoReserve(progress?.title.id, progress?.video.id),
     episodeLabel: episodeLabelOf(playback.episode, progress),
     quality: qualityBadge(playback.nowPlaying),
     details: streamDetails(playback),

@@ -1,3 +1,4 @@
+import { logoReserve } from "../core/logoReserve";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { catalogKey, declaredCatalogs, keyOf, pageable } from "../core/browse";
@@ -202,6 +203,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
                   name={heroDisplay.name}
                   backdrop={heroDisplay.backdrop ?? heroDisplay.poster}
                   logo={heroDisplay.logo}
+                  logoReserve={heroDisplay.logoReserve}
                   facts={heroFacts}
                   index={activeIndex}
                   count={featuredMetas.length}
@@ -263,6 +265,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
                         name={cardName(entry)}
                         art={continueArt(entry)}
                         logo={entry.title.logo}
+                        logoReserve={logoReserve(entry.title.id, entry.video.id)}
                         upNext={entry.upNext}
                         progress={progressOf(entry)}
                         testId={`resume-${entry.video.id}`}

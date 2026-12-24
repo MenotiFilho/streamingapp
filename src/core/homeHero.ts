@@ -7,6 +7,7 @@
  * them into the Marquee kit primitives.
  */
 
+import { logoReserve } from "./logoReserve";
 import { keyOf, type Row } from "./browse";
 import { formatShortDuration, timeLeftLabel } from "./duration";
 import { heroArt, type HeroSlide } from "./home";
@@ -113,6 +114,8 @@ export type HeroDisplay = {
   titleKey: string;
   name: string;
   logo: string | null;
+  /** Tried where that one is missing, does not load or is blank. */
+  logoReserve: string | null;
   backdrop: string | null;
   poster: string | null;
   meta:
@@ -383,6 +386,7 @@ export function heroDisplayFor(params: {
       titleKey: `continue:${entry.title.type}:${entry.title.id}`,
       name: entry.title.name,
       logo: entry.title.logo ?? null,
+      logoReserve: logoReserve(entry.title.id, entry.video.id),
       backdrop: entry.title.background ?? matched?.background ?? null,
       poster: matched ? landscapePoster(matched) : null,
       meta:
@@ -407,6 +411,7 @@ export function heroDisplayFor(params: {
         : `featured:${meta.type}:${meta.id}`,
     name: meta.name,
     logo: meta.logo ?? findMatchingContinueLogo(meta.type, meta.id, continueWatching),
+    logoReserve: logoReserve(meta.id),
     backdrop: meta.background ?? null,
     poster: landscapePoster(meta),
     meta: {
