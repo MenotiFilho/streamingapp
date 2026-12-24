@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::account::StremioAccount;
 use crate::secret::InvalidStremioLogin;
 use crate::*;
 
@@ -124,6 +125,12 @@ fn every_answer() {
                 aliases: vec!["tmdb:1396".into()],
             }],
             failure: Some(ActionError::Library { detail: "the session expired".into() }),
+        }),
+        Answer::StremioAccount(_) => Answer::StremioAccount(StremioAccount {
+            name: None,
+            email: Some("someone@example.org".into()),
+            avatar: Some("https://example.com/avatar.png".into()),
+            additional_profile: true,
         }),
         Answer::StremioCode(_) => Answer::StremioCode(StremioCode {
             code: "AB12".into(),
@@ -381,6 +388,7 @@ fn full_snapshot() -> Snapshot {
     Snapshot {
         revision: 42,
         library_revision: 2,
+        account_revision: 1_700_000_000_000,
         playback: PlaybackSnapshot {
             state: PlaybackState::Playing,
             picture: Picture::InWindow,
@@ -552,6 +560,7 @@ fn minimal_snapshot() -> Snapshot {
     Snapshot {
         revision: 0,
         library_revision: 0,
+        account_revision: 0,
         playback: PlaybackSnapshot {
             state: PlaybackState::Idle,
             picture: Picture::Nowhere,

@@ -64,6 +64,7 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import { previewAccount } from "./previewAccount";
 import { previewCode } from "./previewCode";
 import { previewDataFile } from "./previewDataFile";
 import {
@@ -548,6 +549,15 @@ function rehearsalQuery(name: string): string | null {
 /** `?session=expired`: signed in, and the account no longer answers. */
 let sessionExpired = rehearsalQuery("session") === "expired";
 
+/** `?account=`: who is signed in, and how the read of it goes. */
+async function answerAccount(): Promise<Response> {
+  const { answer, afterMs } = previewAccount(rehearsalQuery("account"), sessionExpired);
+  await new Promise((done) => setTimeout(done, afterMs));
+  return "error" in answer
+    ? refuse(answer.error)
+    : { snapshots: [], answer: { stremio_account: answer.account } };
+}
+
 /** The approval of the code on the screen, on its way. */
 let approval: ReturnType<typeof setTimeout> | undefined;
 
@@ -561,6 +571,7 @@ function signedIn(): Response {
   sessionExpired = false;
   return change((state) => ({
     protection: { ...state.protection, stremioHeld: true },
+    accountRevision: (state.accountRevision ?? 0) + 1,
   }));
 }
 
@@ -624,7 +635,11 @@ async function buildSnapshot(): Promise<Snapshot> {
       lastSynced: null,
       notices: [],
     },
-    protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: sessionExpired },
+    protection: {
+      backend: "file",
+      tmdbHeld: rehearsalHoldsTmdbKey(),
+      stremioHeld: sessionExpired || rehearsalQuery("account") !== null,
+    },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to
     // move on to.
@@ -1180,6 +1195,8 @@ async function dispatch(action: Action): Promise<Response> {
     }
     case "library":
       return answerLibrary();
+    case "stremio_account":
+      return answerAccount();
     case "browse_catalog":
       return answerCatalog(action);
     case "open_title":

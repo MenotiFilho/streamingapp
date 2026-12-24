@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::account::{self, StremioAccount};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::{metadata_source_in_effect, Addon, AddonId, Manifest};
 use crate::arm::{self, AnimeSource, ArmMisses};
@@ -510,6 +511,7 @@ impl HostView {
                     .map(|frame| frame.image().to_owned()),
             },
             ValidatedAction::Library => Answer::Library(self.library()?),
+            ValidatedAction::StremioAccount => Answer::StremioAccount(self.stremio_account()?),
             // The door classifies before it gets here; a change is refused
             // rather than answered. Every change is named, so adding one to
             // `ValidatedAction` fails to compile until it is classified here
@@ -2262,6 +2264,21 @@ impl HostView {
     pub(crate) fn tmdb_credential(&self) -> Option<tmdb::Credential> {
         let key = self.secrets.read(CredentialKind::TmdbKey).ok().flatten()?;
         Some(tmdb::Credential::parse(&key))
+    }
+
+    /// Who the account is, read anew each time it is asked (#555).
+    fn stremio_account(&self) -> Result<StremioAccount, ActionError> {
+        let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
+        let key = self
+            .secrets
+            .read(CredentialKind::StremioAuthKey)
+            .ok()
+            .flatten()
+            .ok_or(ActionError::SyncUnavailable)?;
+        match stremio.user(&key) {
+            Ok(user) => Ok(StremioAccount::of(user)),
+            Err(error) => Err(account::refusal(&error)),
+        }
     }
 
     /// Read the account Library, diffed against the index the cache was last

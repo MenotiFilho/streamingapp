@@ -41,6 +41,7 @@
     "find_streams",
     "preview",
     "library",
+    "stremio_account",
     "play_stream",
     "switch_stream",
     "resume",
@@ -78,6 +79,7 @@
     "open_discovered_title",
     "find_streams",
     "preview",
-    "library"
+    "library",
+    "stremio_account"
   ]
 }

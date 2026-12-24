@@ -204,7 +204,10 @@ carried one.
   `libraryItem` collection. Saving and removing a Title write that item back
   whole (`host/library_write.rs`), outside the change lock and one write at a
   time, and move the Snapshot's `libraryRevision`; no item travels in a
-  Snapshot. Account sync merges Watch progress both ways,
+  Snapshot. Who the account is, for Settings, is a question answered from
+  `getUser` each time (`account.rs`); none of it is kept or in a Snapshot, which
+  only moves `accountRevision` when the account changes, so a client asks again.
+  Account sync merges Watch progress both ways,
   newest timestamp wins, and per-episode watched bitfields are merged.
   Everything is pulled at start, on signing in and when the window comes back to
   the front; one Title's items when it is opened, behind the answer

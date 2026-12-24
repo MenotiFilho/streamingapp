@@ -35,6 +35,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod account;
 mod account_copy;
 mod action;
 mod addon;
@@ -88,6 +89,7 @@ mod wire;
 #[cfg(test)]
 mod wire_fixtures;
 
+pub use account::StremioAccount;
 pub use account_copy::{AccountCopies, InMemoryAccountCopies};
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};
 pub use addon::{

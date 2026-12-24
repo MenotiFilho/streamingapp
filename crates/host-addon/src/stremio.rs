@@ -230,9 +230,22 @@ fn user_from(value: &Value) -> Result<AccountUser, SyncError> {
         None => true,
         Some(flag) => flag.as_bool().ok_or_else(unreadable)?,
     };
+    // Shown in Settings only: anything odd is absent, so that it never stops the
+    // Addon sync, which needs the two above.
+    let own = &user["premiumPrefs"]["userProfiles"][id];
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
     Ok(AccountUser {
         id: id.to_owned(),
         can_manage_addons,
+        email: text(&user["email"]),
+        avatar: text(&user["avatar"]).or_else(|| text(&own["gravatar"])),
+        profile_name: text(&own["name"]),
+        additional_profile: text(&user["parent_id"]).is_some(),
     })
 }
 
@@ -545,6 +558,66 @@ mod tests {
             assert!(user(unreadable).is_err());
         }
         assert!(user_from(&serde_json::json!({"result": {}})).is_err());
+    }
+
+    #[test]
+    fn what_settings_shows_is_read_from_the_user() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "email": "a@example.org",
+            "avatar": "https://images.example.org/a.png",
+            "parent_id": "u0",
+            "premiumPrefs": {"userProfiles": {
+                "u0": {"name": "Other"},
+                "u1": {"name": "Ada", "gravatar": "https://images.example.org/g.png"}
+            }}
+        }}))
+        .expect("a user");
+
+        assert_eq!(user.email.as_deref(), Some("a@example.org"));
+        assert_eq!(
+            user.avatar.as_deref(),
+            Some("https://images.example.org/a.png")
+        );
+        assert_eq!(user.profile_name.as_deref(), Some("Ada"));
+        assert!(user.additional_profile);
+    }
+
+    #[test]
+    fn the_profile_picture_stands_in_for_an_account_with_none() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "avatar": "",
+            "parent_id": null,
+            "premiumPrefs": {"userProfiles": {
+                "u1": {"gravatar": "https://images.example.org/g.png"}
+            }}
+        }}))
+        .expect("a user");
+
+        assert_eq!(
+            user.avatar.as_deref(),
+            Some("https://images.example.org/g.png")
+        );
+        assert!(!user.additional_profile);
+    }
+
+    #[test]
+    fn a_missing_or_odd_word_about_the_person_never_fails_the_read() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "email": 7,
+            "avatar": {"url": "x"},
+            "parent_id": [],
+            "premiumPrefs": {"userProfiles": {"u1": {"name": 3, "gravatar": false}}}
+        }}))
+        .expect("a user");
+
+        assert_eq!(
+            (user.email, user.avatar, user.profile_name),
+            (None, None, None)
+        );
+        assert!(!user.additional_profile);
     }
 
     #[test]

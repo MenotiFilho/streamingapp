@@ -328,6 +328,14 @@
     }
   },
   {
+    "stremio_account": {
+      "name": null,
+      "email": "someone@example.org",
+      "avatar": "https://example.com/avatar.png",
+      "additionalProfile": true
+    }
+  },
+  {
     "stremio_code": {
       "code": "AB12",
       "link": "https://link.example.com/AB12",

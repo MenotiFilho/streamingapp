@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import tmdbLogo from "../../assets/tmdb-logo.svg";
 import { stremioSignIn } from "../../core/accountLibrary";
+import { useStremioAccount } from "../../core/react/useStremioAccount";
+import { accountView } from "../../core/stremioAccount";
+import { AccountIdentity } from "../../kit/AccountIdentity";
 import {
   WINDOW_SETTINGS_CATEGORIES,
   type WindowSettingsCategoryId,
@@ -429,6 +432,12 @@ function MarqueeStremioAccount() {
   const [error, setError] = useState<ActionError | null>(null);
   const [working, setWorking] = useState(false);
 
+  const account = useStremioAccount({
+    ask,
+    held: snapshot?.protection.stremioHeld ?? false,
+    revision: snapshot?.accountRevision ?? 0,
+  });
+
   // On the section, not on Sign out, where one more OK would undo the sign-in.
   const card = useRef<HTMLDivElement | null>(null);
   const onGone = useSignInLanding(snapshot?.protection.stremioHeld ?? false, () =>
@@ -450,14 +459,11 @@ function MarqueeStremioAccount() {
   if (snapshot.protection.stremioHeld) {
     return (
       <div ref={card} className="mq-account-card" data-testid="stremio-signed-in">
-        <div className="mq-account-copy">
-          <span className="mq-account-state" role="status">
-            Signed in
-          </span>
+        <AccountIdentity view={accountView(account)}>
           <span className="mq-account-detail">
             Watch progress syncs both ways · the Library is read from the account
           </span>
-        </div>
+        </AccountIdentity>
         <Button
           kind="secondary"
           size="md"

@@ -38,6 +38,10 @@ pub struct Snapshot {
     /// (ADR-0029 §2).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub library_revision: u64,
+    /// Moves when the Stremio account is signed in or out of: what a client was
+    /// answered about it is then stale. Nothing of the account travels here.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub account_revision: u64,
     /// What is playing, where it is, and how the last open went — the one
     /// genuinely shared state the spec names, which is why it is a Snapshot and
     /// not an answer.
@@ -319,6 +323,7 @@ impl Snapshot {
         Self {
             revision,
             library_revision: 0,
+            account_revision: 0,
             playback,
             preferences: PreferencesSnapshot {
                 subtitle_languages: state.preferences().subtitle_languages().to_vec(),

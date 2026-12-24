@@ -323,6 +323,9 @@ pub enum Action {
     /// carries the rows and, when the account could not be read, the reason —
     /// an expired session is a failure, never an empty Library (ADR-0029).
     Library,
+    /// Read the Stremio account's name, avatar and profile for Settings (#555,
+    /// ADR-0059 §4). A question: none of it is Host state or in a Snapshot.
+    StremioAccount,
     /// Play a Stream a client chose.
     ///
     /// The candidate a client sends back is one the Host answered it with, and
@@ -545,6 +548,7 @@ action_spellings! {
     Action::FindStreams { .. } => "find_streams",
     Action::Preview { .. } => "preview",
     Action::Library => "library",
+    Action::StremioAccount => "stremio_account",
     Action::PlayStream { .. } => "play_stream",
     Action::SwitchStream { .. } => "switch_stream",
     Action::Resume { .. } => "resume",
@@ -625,7 +629,8 @@ impl Action {
             | Self::OpenDiscoveredTitle { .. }
             | Self::FindStreams { .. }
             | Self::Preview { .. }
-            | Self::Library => true,
+            | Self::Library
+            | Self::StremioAccount => true,
             Self::SetSubtitleLanguages { .. }
             | Self::SetAudioLanguages { .. }
             | Self::SetSubtitleColor { .. }
@@ -865,6 +870,7 @@ impl Action {
             // A moment of a Stream is a finite number of seconds from its start,
             // judged here so a worker is never asked about a `NaN` (ADR-0028).
             Action::Library => Ok(ValidatedAction::Library),
+            Action::StremioAccount => Ok(ValidatedAction::StremioAccount),
             Action::Preview { at } => Ok(ValidatedAction::Preview {
                 at: checked_preview_at(at)?,
             }),
@@ -1164,6 +1170,7 @@ pub enum ValidatedAction {
     /// ADR-0029). It has no payload to judge; whether the account can answer is
     /// the view's question.
     Library,
+    StremioAccount,
     /// A candidate judged: the URL a Player will be given, the words that will
     /// be published about it, and the Title the Video is of — which is what
     /// Continue watching records the play against. Boxed because a Stream
@@ -1256,7 +1263,7 @@ pub enum ValidatedAction {
 impl ValidatedAction {
     /// Whether this Action asks the Host something rather than changing it.
     ///
-    /// The nine questions are the Actions that resolve from a [`crate::HostView`]
+    /// The ten questions are the Actions that resolve from a [`crate::HostView`]
     /// outside the change lock (ADR-0022). Classification lives here, in the
     /// Host's vocabulary, so that the door, the window and the wire cannot each
     /// have their own list: a capability added to the surface is classified once.
@@ -1270,7 +1277,8 @@ impl ValidatedAction {
             | Self::OpenDiscoveredTitle { .. }
             | Self::FindStreams { .. }
             | Self::Preview { .. }
-            | Self::Library => true,
+            | Self::Library
+            | Self::StremioAccount => true,
             Self::SetSubtitleLanguages(_)
             | Self::SetAudioLanguages(_)
             | Self::SetSubtitleColor(_)
@@ -1351,6 +1359,7 @@ impl ValidatedAction {
             | Self::FindStreams { .. }
             | Self::Preview { .. }
             | Self::Library
+            | Self::StremioAccount
             | Self::SetSubtitleLanguages(_)
             | Self::SetAudioLanguages(_)
             | Self::SetSubtitleColor(_)
@@ -2887,6 +2896,7 @@ mod tests {
         r#"{"type":"find_streams","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
+        r#"{"type":"stremio_account"}"#,
         r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
@@ -2974,7 +2984,7 @@ mod tests {
     }
 
     #[test]
-    fn the_nine_questions_are_named_once_and_only_they_escape() {
+    fn the_ten_questions_are_named_once_and_only_they_escape() {
         let questions: Vec<&str> = EVERY_ACTION
             .iter()
             .filter(|body| {
@@ -3006,8 +3016,9 @@ mod tests {
                 "find_streams",
                 "preview",
                 "library",
+                "stremio_account",
             ],
-            "the questions are the nine the door resolves outside the change lock"
+            "the questions are the ten the door resolves outside the change lock"
         );
 
         let browse = Action::parse(&format!(

@@ -205,7 +205,9 @@ pub struct Host {
     /// When the account was last asked, for the once-a-minute limit.
     pulled: pull::Pulled,
     /// Counts signings in and out: sync queued or in flight under an earlier
-    /// count belongs to an account no longer held (#455).
+    /// count belongs to an account no longer held (#455). Published so that what
+    /// a client was answered about the account is asked again (#555), and seeded
+    /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
     /// The sign-in by code under way (ADR-0059), and the count that tells an
     /// answer for an ended one apart.
@@ -361,6 +363,7 @@ impl Host {
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
         let watch = store.read_watch_progress()?;
+        let started_at = clock.now_millis() as u64;
         // The Titles the last run kept, loaded before any question can ask: the
         // Titles behind Watch progress are what the row and Up next are drawn
         // from, and they must open on a Host that started with no network
@@ -443,7 +446,7 @@ impl Host {
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
             pulled: pull::Pulled::default(),
-            account_epoch: 0,
+            account_epoch: started_at,
             addon_sync: addon_sync::Runtime::default(),
             account_copies: None,
             code_wait: None,
@@ -572,6 +575,7 @@ impl Host {
             self.addon_sync_snapshot(),
         );
         snapshot.library_revision = self.library_writes;
+        snapshot.account_revision = self.account_epoch;
         snapshot
     }
 
@@ -2120,7 +2124,8 @@ impl Host {
             | ValidatedAction::OpenDiscoveredTitle { .. }
             | ValidatedAction::FindStreams { .. }
             | ValidatedAction::Preview { .. }
-            | ValidatedAction::Library => {
+            | ValidatedAction::Library
+            | ValidatedAction::StremioAccount => {
                 return Err(ActionError::Malformed {
                     detail: "a question is not a change".to_owned(),
                 })

@@ -286,6 +286,7 @@ const FULL: Complete<Snapshot> = {
   onWindows: true,
   hostVersion: "0.1.0",
   libraryRevision: 2,
+  accountRevision: 1_700_000_000_000,
 };
 
 const MINIMAL: Snapshot = {
@@ -393,6 +394,14 @@ const ANSWERS: (Answer | { streams_so_far: StreamsSoFar })[] = [
         },
       ],
       failure: { kind: "library", detail: "the session expired" },
+    },
+  },
+  {
+    stremio_account: {
+      name: null,
+      email: "someone@example.org",
+      avatar: "https://example.com/avatar.png",
+      additionalProfile: true,
     },
   },
   { stremio_code: { code: "AB12", link: "https://link.example.com/AB12", waitSeconds: 300 } },

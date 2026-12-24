@@ -353,6 +353,16 @@ measurements below are its own.
   Signing in takes the panel away: focus that was in it goes, in Settings, to
   the section in the list (never *Sign out*), and in the Library where arriving
   puts it, with the rail shut.
+- **Signed-in account** (#555, ADR-0059 §4), where Settings holds the account
+  (Credentials in the window, the account section on the Remote): a round picture
+  of 64 units beside the name, a line about the read, and, in the window, the line
+  about syncing, with *Sign out* at the trailing edge. The name is the signed-in
+  profile's, on one line with an ellipsis; with none, the e-mail; with neither,
+  *Signed in*. The second line is *Signed in*, *· additional profile* after it for
+  one, *Reading the account…*, *Could not read the account* or *Session ended: sign
+  out, then sign in*, in the muted text, never a refusal. Its place is held from
+  the start, so nothing moves when the answer comes. With no picture, or one that
+  does not load, the initials of the name or e-mail. *Sign out* is always there.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
