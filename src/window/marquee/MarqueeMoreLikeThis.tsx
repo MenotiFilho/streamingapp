@@ -46,6 +46,7 @@ export function MarqueeMoreLikeThis({
               data-testid={`similar-card-${meta.id}`}
               name={meta.name}
               poster={meta.poster}
+              logo={meta.logo}
               watched={watched.has(`${meta.type}:${meta.id}`)}
               onClick={() => onOpen(row.addon, meta)}
             />

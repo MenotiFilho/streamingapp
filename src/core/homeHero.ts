@@ -41,6 +41,11 @@ export function heroSlideTitle(slide: HeroSlideItem): { type: string; id: string
   return slide.kind === "continue" ? slide.entry.title : slide.meta;
 }
 
+/** The logo a slide carries itself. */
+export function heroSlideLogo(slide: HeroSlideItem): string | null {
+  return (slide.kind === "continue" ? slide.entry.title.logo : slide.meta.logo) ?? null;
+}
+
 /**
  * A description as a synopsis, or null where it says nothing: missing, blank, or
  * only the item's rank, as some Catalogs send (#445).

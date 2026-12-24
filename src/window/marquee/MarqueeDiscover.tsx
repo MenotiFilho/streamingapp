@@ -415,6 +415,7 @@ export function MarqueeDiscover() {
                       data-testid={`discover-card-${meta.id}`}
                       name={meta.name}
                       poster={meta.poster}
+                      logo={meta.logo}
                       watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                       onClick={() => openCard(meta)}
                     />

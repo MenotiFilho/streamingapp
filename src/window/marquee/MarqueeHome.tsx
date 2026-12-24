@@ -25,6 +25,7 @@ import { addonLabel, featuredRow } from "../../core/home";
 import {
   continueRowHeroTarget,
   heroDisplayFor,
+  heroSlideLogo,
   heroMode,
   heroPadStep,
   heroRotatesInMode,
@@ -78,6 +79,7 @@ import { panel } from "../../kit/motion";
 import { Poster } from "../../kit/Poster";
 import { RowHeader } from "../../kit/RowHeader";
 import { WideCard } from "../../kit/WideCard";
+import { warmLogo } from "../../kit/warmLogo";
 import { useShell } from "../context";
 import { firstFocusable } from "../layout";
 import { useLookHints } from "../useLookHints";
@@ -495,6 +497,11 @@ export function MarqueeHome() {
     rows: visibleRows,
     found: synopses,
   });
+
+  // The hero turns on a clock: each slide's logo is there before its turn.
+  useEffect(() => {
+    slides.forEach((each) => warmLogo(heroSlideLogo(each)));
+  }, [slides]);
 
   // Only the Title the rotating hero is on is asked for, never a row's card.
   useEffect(() => {
@@ -939,6 +946,7 @@ function HomeCatalogRow({
                 )}
                 name={meta.name}
                 poster={meta.poster}
+                logo={meta.logo}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 data-testid={`card-${row.addon}-${meta.id}`}
                 onClick={() => openTitle(row.addon, meta)}

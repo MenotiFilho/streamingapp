@@ -287,6 +287,31 @@ describe("cards", () => {
     expect(screen.getByText("MobLand")).toBeInTheDocument();
   });
 
+  it("fetches a card's logo once its poster is in, and only once", () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "Image",
+      class {
+        set src(value: string) {
+          asked.push(value);
+        }
+      },
+    );
+    const { container } = render(
+      <>
+        <Poster name="Dune" poster="https://art.test/p.jpg" logo="https://art.test/warm.png" />
+        <Poster name="Plain" poster="https://art.test/q.jpg" />
+      </>,
+    );
+    expect(asked).toEqual([]);
+
+    const drawn = [...container.querySelectorAll("img")];
+    drawn.forEach((art) => fireEvent.load(art));
+    drawn.forEach((art) => fireEvent.load(art));
+    expect(asked).toEqual(["https://art.test/warm.png"]);
+    vi.unstubAllGlobals();
+  });
+
   it("opens a Continue watching card and says it is Up next", () => {
     const onClick = vi.fn();
     render(<WideCard name="MobLand" upNext progress={0} onClick={onClick} />);

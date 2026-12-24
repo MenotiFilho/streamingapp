@@ -645,7 +645,7 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
 |---|---|
 | Hero, Title page | backdrop, under a left and a bottom scrim → landscape poster → the name in Screen title type over canvas |
 | Logo | the Title's logo, fitted in its box and anchored bottom-left → the name in type, in the same box; never both (#540). Posters, rows, bars, the Remote's player and dialogs name a Title in text |
-| Poster card | poster → the name centred on surface-2 |
+| Poster card | poster → the name centred on surface-2. Its Title's logo is fetched after the poster, for the hero and the page it opens |
 | Wide card | backdrop → episode still → surface-2; the logo over it → the name |
 | Episode card and row | still → surface-2 with S#E# and the name |
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
