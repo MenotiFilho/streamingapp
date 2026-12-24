@@ -87,6 +87,9 @@ export type Snapshot = {
     armEnabled: boolean;
     /** Draw Streams with the Addon's own text, not standard rows (#438). */
     showAddonText: boolean;
+    /** Draw the Title page's cast row, and *More like this*. On by default. */
+    showCast: boolean;
+    showMoreLikeThis: boolean;
   };
   addons: AddonManifest[];
   /**
@@ -855,6 +858,8 @@ export type Action =
   // (ADR-0049). Links already kept still work when switched off.
   | { type: "set_arm_enabled"; enabled: boolean }
   | { type: "set_show_addon_text"; show: boolean }
+  | { type: "set_show_cast"; show: boolean }
+  | { type: "set_show_more_like_this"; show: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is
   // no countdown (#316).

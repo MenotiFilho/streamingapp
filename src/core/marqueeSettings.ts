@@ -10,6 +10,10 @@ import {
   ADDON_TEXT_SWITCH_LABEL,
   ARM_SWITCH_LABEL,
   AUTOPLAY_SWITCH_LABEL,
+  CAST_SWITCH_HELP,
+  CAST_SWITCH_LABEL,
+  MORE_LIKE_THIS_SWITCH_HELP,
+  MORE_LIKE_THIS_SWITCH_LABEL,
   STREAM_BUFFER_MEGABYTES,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
@@ -27,6 +31,7 @@ import {
   formatTorrentCache,
   heldPreferences,
   scaleSelected,
+  titleRowsOn,
 } from "./controls";
 import { FOLLOW_THE_FILE, languageName } from "./languages";
 import { SETTINGS_LEVEL_PREFIX } from "./settingsRegister";
@@ -191,7 +196,12 @@ export function revokeConsequence(device: DeviceDates, now: number): string {
   return `${formatDeviceDetail(device, now)}. The device's token stops working immediately. Every other paired device keeps working.`;
 }
 
-export type PreferenceSwitchId = "autoplay" | "arm-enabled" | "addon-text";
+export type PreferenceSwitchId =
+  | "autoplay"
+  | "arm-enabled"
+  | "addon-text"
+  | "cast"
+  | "more-like-this";
 
 /** The Action a Preferences switch sends when it is flipped. */
 export function preferenceSwitchAction(id: PreferenceSwitchId, next: boolean): Action {
@@ -202,6 +212,10 @@ export function preferenceSwitchAction(id: PreferenceSwitchId, next: boolean): A
       return { type: "set_arm_enabled", enabled: next };
     case "addon-text":
       return { type: "set_show_addon_text", show: next };
+    case "cast":
+      return { type: "set_show_cast", show: next };
+    case "more-like-this":
+      return { type: "set_show_more_like_this", show: next };
   }
 }
 
@@ -217,8 +231,10 @@ export type PreferenceListEntry =
   | {
       kind: "switch";
       id: PreferenceSwitchId;
-      icon: "skip-forward" | "globe" | "info";
+      icon: "skip-forward" | "globe" | "info" | "users" | "film";
       label: string;
+      /** One line of help under the label. */
+      description?: string;
       checked: boolean;
     };
 
@@ -227,6 +243,7 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
   const subtitleLanguages = snapshot?.preferences.subtitleLanguages ?? [];
   const audioLanguages = snapshot?.preferences.audioLanguages ?? [];
   const held = heldPreferences(snapshot);
+  const titleRows = titleRowsOn(snapshot);
 
   return [
     {
@@ -313,6 +330,22 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       icon: "info",
       label: ADDON_TEXT_SWITCH_LABEL,
       checked: addonTextShown(snapshot),
+    },
+    {
+      kind: "switch",
+      id: "cast",
+      icon: "users",
+      label: CAST_SWITCH_LABEL,
+      description: CAST_SWITCH_HELP,
+      checked: titleRows.cast,
+    },
+    {
+      kind: "switch",
+      id: "more-like-this",
+      icon: "film",
+      label: MORE_LIKE_THIS_SWITCH_LABEL,
+      description: MORE_LIKE_THIS_SWITCH_HELP,
+      checked: titleRows.moreLikeThis,
     },
   ];
 }

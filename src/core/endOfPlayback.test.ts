@@ -87,6 +87,8 @@ function snapshot(
       autoplay: options.autoplayPreference ?? true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     watchProgress: [],
     continueWatching: options.continueWatching ?? [],

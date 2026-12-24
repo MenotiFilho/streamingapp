@@ -293,6 +293,19 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test.each([
+    ["cast", "set_show_cast"],
+    ["more-like-this", "set_show_more_like_this"],
+  ] as const)("the %s switch turns its row off through the Host", async (id, type) => {
+    const { host } = mount({ snapshot: WITH_SETTINGS });
+    await openSettings();
+    await openCategory(PREFERENCES);
+
+    const row = screen.getByTestId(`pref-row-${id}`);
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() => expect(host.asked(type)).toEqual([{ type, show: false }]));
+  });
+
   test("the Addon's own text switch sends set_show_addon_text", async () => {
     const { host } = mount({ snapshot: WITH_SETTINGS });
     await openSettings();

@@ -63,6 +63,8 @@ function snapshotWith(addons: AddonManifest[]): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons,
     featuredCatalog: null,

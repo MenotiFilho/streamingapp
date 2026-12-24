@@ -839,9 +839,10 @@ describe("Cast and More like this (#535)", () => {
         expect.objectContaining({ addon: "source", title: { type: "movie", id: "tmdb:10" } }),
       ]),
     );
-    expect(scrolled).not.toHaveBeenCalled();
-
     await act(async () => {});
+    expect(scrolled).toHaveBeenLastCalledWith(0, 0);
+    scrolled.mockClear();
+
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect(scrolled.mock.calls).toEqual([[0, 900]]);
@@ -860,6 +861,19 @@ describe("Cast and More like this (#535)", () => {
     expect(within(screen.getByTestId("title-cast")).queryAllByRole("button")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Go to the cast" }));
     expect(reached).toHaveBeenCalled();
+  });
+
+  test("both rows switched off are not drawn, and no Catalog is asked", async () => {
+    const { host } = mountStack(respond, answered, {
+      ...sourced,
+      preferences: { ...sourced.preferences, showCast: false, showMoreLikeThis: false },
+    });
+    await act(async () => {});
+
+    expect(screen.queryByTestId("title-cast")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to the cast" })).toBeNull();
+    expect(screen.queryByTestId("title-similar")).toBeNull();
+    expect(host.asked("browse_catalog")).toEqual([]);
   });
 
   test("a Title with no cast and no source offers no way to them and asks no Catalog", async () => {

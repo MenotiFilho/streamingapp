@@ -41,7 +41,9 @@
         "upNextPlayback": "direct",
         "autoplay": false,
         "armEnabled": false,
-        "showAddonText": false
+        "showAddonText": false,
+        "showCast": false,
+        "showMoreLikeThis": false
       },
       "addons": [],
       "featuredCatalog": null,

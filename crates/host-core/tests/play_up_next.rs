@@ -571,3 +571,23 @@ fn the_up_next_actions_and_refusals_round_trip_the_wire_codec() {
         assert_eq!(json["detail"], error.to_string());
     }
 }
+
+#[test]
+fn the_title_row_preferences_default_to_on_are_published_and_survive_a_restart() {
+    let store = Arc::new(InMemoryStore::new());
+    let mut fixture = fixture_over(store.clone(), Vec::new());
+    let before = fixture.host.snapshot().preferences;
+    assert!(before.show_cast && before.show_more_like_this);
+
+    for name in ["set_show_cast", "set_show_more_like_this"] {
+        let set = action(&serde_json::json!({ "type": name, "show": false }));
+        assert_eq!(
+            serde_json::to_value(&set).expect("an Action serializes"),
+            serde_json::json!({ "type": name, "show": false })
+        );
+        fixture.host.dispatch(set).expect("the preference is set");
+    }
+
+    let after = restarted(store).host.snapshot().preferences;
+    assert!(!after.show_cast && !after.show_more_like_this);
+}

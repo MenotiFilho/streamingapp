@@ -18,6 +18,7 @@ import {
   seasonName,
   type Season,
 } from "../core/title";
+import { titleRowsOn } from "../core/controls";
 import { titleStory } from "../core/titleExtras";
 import {
   titleFacts,
@@ -286,7 +287,7 @@ function AnsweredTitleView({
   const factsLine = useMemo(() => facts.map((item) => item.text).join(" · "), [facts]);
 
   const { tagline, crew } = titleStory(title, initialModel.side.kind);
-  const cast = title.cast;
+  const cast = titleRowsOn(snapshot).cast ? title.cast : [];
 
   const showCast = () => {
     back.page.current

@@ -22,6 +22,7 @@ function snapshot(catalogs: AddonCatalog[], inEffect: string | null = "reel", en
   return {
     addons: [{ id: "reel", name: "Reel", enabled, catalogs }],
     metadataSource: { chosen: inEffect, inEffect, choices: [] },
+    preferences: {},
   } as unknown as Snapshot;
 }
 
@@ -65,6 +66,16 @@ describe("which Catalog is asked", () => {
       catalog: { type: "movie", id: "alike" },
       extra: [{ name: "similar", value: "tmdb:7" }],
     });
+  });
+
+  it("is none with the row switched off, so nothing is asked", () => {
+    const switched = (showMoreLikeThis: boolean) =>
+      moreLikeThisQuestion(TITLE, {
+        ...snapshot([wanted]),
+        preferences: { showMoreLikeThis } as Snapshot["preferences"],
+      });
+    expect(switched(false)).toBeNull();
+    expect(switched(true)).not.toBeNull();
   });
 
   it("is none without such a Catalog, with TMDB in effect or the Addon off", () => {

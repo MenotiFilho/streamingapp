@@ -77,6 +77,8 @@ const BASE_SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
@@ -116,7 +118,7 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(featuredCatalogSummary({ ...BASE_SNAPSHOT, featuredCatalog: null })).toBe("None");
   });
 
-  test("builds the eleven Preferences rows with its three switches inline and sub-levels on the rest", () => {
+  test("builds the thirteen Preferences rows with its five switches inline and sub-levels on the rest", () => {
     const entries = preferenceListEntries(BASE_SNAPSHOT);
     expect(entries.map((entry) => entry.id)).toEqual([
       "subtitle-languages",
@@ -130,6 +132,12 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
       "torrent-cache",
       "arm-enabled",
       "addon-text",
+      "cast",
+      "more-like-this",
+    ]);
+    expect(entries.slice(11)).toMatchObject([
+      { kind: "switch", label: "Cast", description: "Actors on a Title page", checked: true },
+      { kind: "switch", label: "More like this", checked: true },
     ]);
     expect(entries[10]).toEqual({
       kind: "switch",
@@ -172,6 +180,14 @@ describe("Marquee Settings decisions (ADR-0032)", () => {
     expect(preferenceSwitchAction("arm-enabled", false)).toEqual({
       type: "set_arm_enabled",
       enabled: false,
+    });
+    expect(preferenceSwitchAction("cast", false)).toEqual({
+      type: "set_show_cast",
+      show: false,
+    });
+    expect(preferenceSwitchAction("more-like-this", false)).toEqual({
+      type: "set_show_more_like_this",
+      show: false,
     });
     expect(preferenceSwitchAction("addon-text", true)).toEqual({
       type: "set_show_addon_text",

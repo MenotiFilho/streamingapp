@@ -23,6 +23,8 @@ export function useTitleReturn(session: Session, levelId: string) {
   useLayoutEffect(() => {
     const was = returned.current;
     if (!was || !page.current) {
+      // The page scrolls the window, and the last one's offset may still be on it.
+      window.scrollTo(0, 0);
       return;
     }
     for (const row of rowsOf(page.current)) {

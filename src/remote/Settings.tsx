@@ -393,6 +393,7 @@ function PreferencesLeaf({
                 kind="switch"
                 icon={entry.icon}
                 label={entry.label}
+                description={entry.description}
                 checked={entry.checked}
                 disabled={busySwitch === entry.id}
                 onChange={(next) => void toggleSwitch(entry.id, next)}

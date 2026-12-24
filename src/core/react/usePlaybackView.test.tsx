@@ -46,6 +46,8 @@ function snapshot(overrides: Partial<Snapshot["playback"]> = {}): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [],
     featuredCatalog: null,
