@@ -71,6 +71,23 @@ With TMDB in effect, Discover is as ADR-0020 has it.
   stale, not deleted. A stale copy is answered at once and revised (ADR-0038 §2),
   so Continue watching and Up next do not blink.
 
+## 6. What reading Titles from it settled (#529)
+
+- **Older Hosts.** A copy read from the source Addon is stored as `both`: an
+  older Host reads it as a copy TMDB met, drops it at six months, and otherwise
+  serves and refreshes it from TMDB as its status says.
+- **A switch** (the source in effect is another Addon, another address or
+  manifest of it, or TMDB) is stored as its moment, in the preference row
+  `metadata_source_changed_at`. A record's copy read up to then is stale, after
+  a restart too. Nothing is rewritten or asked for at the switch.
+- **A copy from the fallback** is re-dated to stay fresh for one hour, so a
+  later open asks the source Addon again.
+- **Another record.** An answer to `tmdb:<id>` that names another TMDB id is
+  refused. One that names none is accepted.
+- **A film's Videos** in an answer are dropped: a film is played by its Title's
+  id.
+- **No `meta`** includes a `meta` with no `name`.
+
 ## The numbering risk
 
 Videos are matched by season and episode number alone. An Addon that numbers a

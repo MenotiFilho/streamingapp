@@ -906,11 +906,9 @@ impl HostView {
             }
         }
 
-        let key = self.tmdb_credential()?;
-        let read = self.tmdb_details(video.kind, video.id, &key, &[]).ok()?;
-        let videos = self.tmdb_videos(&read, video.id, &key)?;
+        let read = self.read_discovered(video.id, video.kind, None).ok()?;
 
-        step.neighbour(&videos, &id).cloned()
+        step.neighbour(&read.title.videos, &id).cloned()
     }
 
     /// A playable Stream for `video` by continuity from `stream_addon` and

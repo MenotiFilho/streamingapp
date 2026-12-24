@@ -92,6 +92,14 @@ impl Host {
         for (kind, _) in &data.credentials {
             next.hold(*kind);
         }
+        // The file's preferences replace this Host's, and not its record of when
+        // the Titles it keeps became stale (ADR-0054).
+        let switched = (next.metadata_source() != self.state.metadata_source())
+            .then(|| self.clock.now_millis());
+        if let Some(at) = switched.or_else(|| self.state.preferences().metadata_source_changed_at())
+        {
+            next.metadata_source_changed(at);
+        }
         let replacement = Replacement {
             preferences: next.preferences().clone(),
             addons: next.addons().to_vec(),
@@ -130,6 +138,12 @@ impl Host {
             "a Data file was imported"
         );
         self.state = next;
+        if let Some(at) = switched {
+            self.titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(at);
+        }
         self.title_links
             .lock()
             .expect("the title links are not poisoned")

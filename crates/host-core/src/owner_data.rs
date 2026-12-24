@@ -164,6 +164,8 @@ impl FiledPreferences {
             show_addon_text,
             featured_catalog,
             metadata_source,
+            // This Host's own record of when its kept Titles became stale.
+            metadata_source_changed_at: _,
         } = preferences;
         let tags = |list: &LanguageList| list.iter().map(ToString::to_string).collect();
 

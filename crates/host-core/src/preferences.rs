@@ -22,6 +22,7 @@ pub struct Preferences {
     pub(crate) show_addon_text: bool,
     pub(crate) featured_catalog: Option<FeaturedCatalog>,
     pub(crate) metadata_source: Option<AddonId>,
+    pub(crate) metadata_source_changed_at: Option<i64>,
 }
 
 impl Default for Preferences {
@@ -39,6 +40,7 @@ impl Default for Preferences {
             show_addon_text: false,
             featured_catalog: None,
             metadata_source: None,
+            metadata_source_changed_at: None,
         }
     }
 }
@@ -181,6 +183,17 @@ impl Preferences {
         self.metadata_source = addon;
     }
 
+    /// When the Metadata source in effect last changed, in milliseconds since
+    /// the Unix epoch: Titles read before it are stale (ADR-0054).
+    pub fn metadata_source_changed_at(&self) -> Option<i64> {
+        self.metadata_source_changed_at
+    }
+
+    /// Record a change of the Metadata source in effect.
+    pub fn set_metadata_source_changed_at(&mut self, at: Option<i64>) {
+        self.metadata_source_changed_at = at;
+    }
+
     /// The preferences a store read back, in one step: every value it holds,
     /// with an absent row already resolved to its default.
     #[allow(clippy::too_many_arguments)]
@@ -211,6 +224,7 @@ impl Preferences {
             show_addon_text,
             featured_catalog,
             metadata_source,
+            metadata_source_changed_at: None,
         }
     }
 

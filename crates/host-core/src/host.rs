@@ -373,6 +373,12 @@ impl Host {
             // that was restarted is a Host whose screen nobody was reading.
             PairingCode::generate(),
         );
+        if let Some(at) = state.preferences().metadata_source_changed_at() {
+            titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(at);
+        }
         let paired = PairedDevices::default();
         paired.follow(state.devices());
         let picture = player.picture();
@@ -1101,8 +1107,21 @@ impl Host {
         );
 
         let mut next = self.state.clone();
-        let persist = next.apply(change, self.clock.now_millis());
-        let kept = match persist {
+        let now = self.clock.now_millis();
+        let persist = next.apply(change, now);
+        // Another Addon, another manifest of it, or TMDB: what was read from
+        // the source before is stale from here on (ADR-0054).
+        let switched = next.metadata_source() != self.state.metadata_source();
+        if switched {
+            next.metadata_source_changed(now);
+        }
+        // Written first, so a change that is kept is never kept without it.
+        let noted = if switched {
+            self.store.write_preferences(next.preferences())
+        } else {
+            Ok(())
+        };
+        let kept = noted.and_then(|()| match persist {
             Persist::Preferences => self.store.write_preferences(next.preferences()),
             Persist::Addons => self.store.write_addons(next.addons()),
             // One change — removing the Addon that owned the Featured catalog —
@@ -1125,12 +1144,18 @@ impl Host {
             // is not stored at all: nothing the non-secret store holds was left
             // behind by those.
             Persist::Nothing => Ok(()),
-        };
+        });
         kept.map_err(|error| ActionError::Store {
             detail: error.to_string(),
         })?;
 
         self.state = next;
+        if switched {
+            self.titles
+                .lock()
+                .expect("the Title cache is not poisoned")
+                .source_switched(now);
+        }
         // Only after the store kept it, and before the Response leaves.
         self.paired.follow(self.state.devices());
         self.revision += 1;

@@ -54,6 +54,10 @@ const FEATURED_CATALOG: &str = "featured_catalog";
 /// The key the Metadata source preference is stored under; no row is TMDB.
 const METADATA_SOURCE: &str = "metadata_source";
 
+/// The key the moment the Metadata source in effect last changed is stored
+/// under.
+const METADATA_SOURCE_CHANGED_AT: &str = "metadata_source_changed_at";
+
 /// Write one preference row, or drop it when the value is `None`: setting and
 /// clearing are one decision, so the two preferences cannot drift apart.
 fn put_preference(
@@ -191,6 +195,14 @@ fn put_preferences(
         METADATA_SOURCE,
         preferences.metadata_source().map(AddonId::as_str),
     )?;
+    let changed_at = preferences
+        .metadata_source_changed_at()
+        .map(|at| at.to_string());
+    put_preference(
+        transaction,
+        METADATA_SOURCE_CHANGED_AT,
+        changed_at.as_deref(),
+    )?;
 
     Ok(())
 }
@@ -314,6 +326,7 @@ impl Store for SqliteStore {
         let mut show_addon_text = false;
         let mut featured_catalog = None;
         let mut metadata_source = None;
+        let mut metadata_source_changed_at = None;
         for row in rows {
             let (key, value) = row.map_err(StoreError::read)?;
             match key.as_str() {
@@ -358,6 +371,14 @@ impl Store for SqliteStore {
                     metadata_source =
                         Some(AddonId::parse(&value).map_err(|error| StoreError::Read {
                             detail: format!("the stored Metadata source is unusable: {error}"),
+                        })?);
+                }
+                METADATA_SOURCE_CHANGED_AT => {
+                    metadata_source_changed_at =
+                        Some(value.parse::<i64>().map_err(|error| StoreError::Read {
+                            detail: format!(
+                                "the stored Metadata source change is unusable: {error}"
+                            ),
                         })?);
                 }
                 STREAM_BUFFER => {
@@ -417,7 +438,7 @@ impl Store for SqliteStore {
             }
         }
 
-        Ok(Preferences::from_stored(
+        let mut preferences = Preferences::from_stored(
             subtitle_languages,
             audio_languages,
             subtitle_color,
@@ -430,7 +451,9 @@ impl Store for SqliteStore {
             show_addon_text,
             featured_catalog,
             metadata_source,
-        ))
+        );
+        preferences.set_metadata_source_changed_at(metadata_source_changed_at);
+        Ok(preferences)
     }
 
     fn write_preferences(&self, preferences: &Preferences) -> Result<(), StoreError> {

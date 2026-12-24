@@ -52,6 +52,8 @@ use serde_json::{Map, Value};
 
 use crate::addon::{AddonId, MAX_STRING_LEN};
 use crate::request::TitleRef;
+use crate::tmdb::{is_imdb_id, SeriesStatus, TmdbId};
+
 /// The most of a meta body the Host will read.
 ///
 /// A Title is one item's metadata; addon answers in the wild are tens of
@@ -418,33 +420,14 @@ impl Title {
     /// are known before the Addon answered, and the identity is the client's own
     /// however the answer phrases it.
     pub fn parse(body: &str, addon: AddonId, asked: &TitleRef) -> Result<Self, MetaError> {
-        if body.len() > MAX_META_BYTES {
-            return Err(MetaError::TooLarge {
-                field: "the meta response".to_owned(),
-                limit: MAX_META_BYTES,
-            });
-        }
+        Self::from_meta(meta_object(body)?.as_ref(), addon, asked)
+    }
 
-        let value: Value = serde_json::from_str(body).map_err(|error| MetaError::NotJson {
-            detail: error.to_string(),
-        })?;
-        let object = value.as_object().ok_or_else(|| MetaError::NotJson {
-            detail: "a meta response is a JSON object".to_owned(),
-        })?;
-
-        // No `meta`, or an explicit `null`, is an Addon saying it knows nothing
-        // about this Title — which is an answer, not a failure.
-        let meta = match object.get("meta") {
-            None | Some(Value::Null) => None,
-            Some(Value::Object(meta)) => Some(meta),
-            Some(_) => {
-                return Err(MetaError::WrongType {
-                    field: "meta".to_owned(),
-                    expected: "an object",
-                })
-            }
-        };
-
+    fn from_meta(
+        meta: Option<&Map<String, Value>>,
+        addon: AddonId,
+        asked: &TitleRef,
+    ) -> Result<Self, MetaError> {
         let extras = meta
             .and_then(|meta| meta.get("app_extras"))
             .and_then(Value::as_object);
@@ -494,6 +477,68 @@ impl Title {
                 .unwrap_or_default(),
         })
     }
+}
+
+/// The `meta` object of a response, or `None` where the Addon knows nothing
+/// about the Title — which is an answer, not a failure.
+fn meta_object(body: &str) -> Result<Option<Map<String, Value>>, MetaError> {
+    if body.len() > MAX_META_BYTES {
+        return Err(MetaError::TooLarge {
+            field: "the meta response".to_owned(),
+            limit: MAX_META_BYTES,
+        });
+    }
+
+    let value: Value = serde_json::from_str(body).map_err(|error| MetaError::NotJson {
+        detail: error.to_string(),
+    })?;
+    let Value::Object(mut object) = value else {
+        return Err(MetaError::NotJson {
+            detail: "a meta response is a JSON object".to_owned(),
+        });
+    };
+
+    match object.remove("meta") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(meta)) => Ok(Some(meta)),
+        Some(_) => Err(MetaError::WrongType {
+            field: "meta".to_owned(),
+            expected: "an object",
+        }),
+    }
+}
+
+/// What a Metadata source's `meta` says: the Title, and what the Host needs to
+/// move it onto TMDB's identity (ADR-0054).
+pub(crate) struct SourceRecord {
+    pub(crate) title: Title,
+    pub(crate) tmdb_id: Option<TmdbId>,
+    pub(crate) imdb_id: Option<String>,
+    pub(crate) status: Option<SeriesStatus>,
+}
+
+/// Read a Metadata source's answer, or `None` where it names no Title.
+pub(crate) fn source_record(
+    body: &str,
+    addon: AddonId,
+    asked: &TitleRef,
+) -> Result<Option<SourceRecord>, MetaError> {
+    let Some(meta) = meta_object(body)?.filter(|meta| field(meta, "name").is_some()) else {
+        return Ok(None);
+    };
+    let tmdb_id = ["moviedb_id", "_tmdbId"]
+        .iter()
+        .find_map(|name| match meta.get(*name)? {
+            Value::String(raw) => TmdbId::parse(raw),
+            _ => number(&meta, name).and_then(TmdbId::from_number),
+        });
+
+    Ok(Some(SourceRecord {
+        title: Title::from_meta(Some(&meta), addon, asked)?,
+        tmdb_id,
+        imdb_id: field(&meta, "imdb_id").filter(|imdb| is_imdb_id(imdb)),
+        status: field(&meta, "status").and_then(|status| SeriesStatus::parse(&status)),
+    }))
 }
 
 /// The scores that can be read, in the Addon's order. The first score of a

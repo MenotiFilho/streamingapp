@@ -666,7 +666,10 @@ impl SeriesStatus {
     /// Read TMDB's status string, where it is one the Host knows.
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
-            "Returning Series" | "In Production" | "Planned" | "Pilot" => Some(Self::Running),
+            // *Continuing* is how a metadata Addon says it (ADR-0054).
+            "Returning Series" | "In Production" | "Planned" | "Pilot" | "Continuing" => {
+                Some(Self::Running)
+            }
             "Ended" => Some(Self::Ended),
             "Canceled" => Some(Self::Cancelled),
             _ => None,
