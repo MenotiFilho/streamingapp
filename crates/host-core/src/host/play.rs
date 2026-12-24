@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::addon_sync::AddonJob;
 use super::code_sign_in::CodeJob;
 use super::library_write::Wish;
 use super::{episode_title, playable, EpisodeStep, Host};
@@ -107,6 +108,8 @@ pub(crate) enum Planned {
     Code(Box<CodeJob>),
     /// A save or removal, whose account calls run with the lock released.
     Library(Box<crate::host::library_write::LibraryJob>),
+    /// The account's Addons to read before answering (ADR-0060 §2).
+    AddonPreview(Box<AddonJob>),
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -292,6 +295,9 @@ impl Host {
             ValidatedAction::RemoveFromLibrary(title) => {
                 let job = self.plan_library(Wish::Remove(title))?;
                 return Ok(Planned::Library(Box::new(job)));
+            }
+            ValidatedAction::SetAddonSync(true) => {
+                return Ok(Planned::AddonPreview(Box::new(self.plan_addon_sync_on()?)))
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,

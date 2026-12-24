@@ -17,6 +17,7 @@ import fullJson from "./testing/wire/snapshot-full.json";
 import minimalJson from "./testing/wire/snapshot-minimal.json";
 import variantsJson from "./testing/wire/variants.json";
 import type {
+  AddonNoticeReason,
   AddonStreams,
   Aspect,
   AutoplaySnapshot,
@@ -246,6 +247,14 @@ const FULL: Complete<Snapshot> = {
   ],
   featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
   metadataSource: { chosen: ADDON, inEffect: ADDON, choices: [ADDON] },
+  addonSync: {
+    on: true,
+    choiceOwed: true,
+    running: true,
+    failure: "Stremio could not be reached.",
+    lastSynced: 1_700_000_000_000,
+    notices: [{ id: ADDON, name: "Example", reason: "not_fetched" }],
+  },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: true },
   continueWatching: [
     {
@@ -322,6 +331,14 @@ const MINIMAL: Snapshot = {
   addons: [],
   featuredCatalog: null,
   metadataSource: { chosen: null, inEffect: null, choices: [] },
+  addonSync: {
+    on: false,
+    choiceOwed: false,
+    running: false,
+    failure: null,
+    lastSynced: null,
+    notices: [],
+  },
   protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -379,6 +396,13 @@ const ANSWERS: (Answer | { streams_so_far: StreamsSoFar })[] = [
     },
   },
   { stremio_code: { code: "AB12", link: "https://link.example.com/AB12", waitSeconds: 300 } },
+  {
+    addon_sync_preview: {
+      comingIn: [{ id: ADDON, name: "Example" }],
+      goingOut: [{ id: ADDON, name: "Example" }],
+      onlyHere: [{ id: ADDON, name: "Example" }],
+    },
+  },
   { paired: { device: DEVICE } },
 ];
 
@@ -536,7 +560,18 @@ describe("what the Host writes is what the client's types say", () => {
       upNextPlayback: [...variantsJson.upNextPlayback].sort(),
       control: [...variantsJson.control].sort(),
       ratingSource: [...variantsJson.ratingSource].sort(),
+      noticeReason: [...variantsJson.noticeReason].sort(),
     }).toStrictEqual({
+      noticeReason: names<AddonNoticeReason>({
+        this_machine_only: true,
+        not_sent: true,
+        unusable_address: true,
+        no_usable_id: true,
+        repeated_id: true,
+        protected: true,
+        read_only: true,
+        not_fetched: true,
+      }),
       playbackState: names<PlaybackState>({
         idle: true,
         opening: true,

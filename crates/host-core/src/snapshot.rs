@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::addon::{Addon, AddonId, BehaviorHints, Catalog, Manifest, Resource};
+use crate::addon_sync::Notice;
 use crate::autoplay::AutoplaySnapshot;
 use crate::device::DeviceSummary;
 use crate::pairing::PairingCode;
@@ -61,6 +62,9 @@ pub struct Snapshot {
     /// thing about credentials that is not itself one, and is what the interface
     /// shows when it says how exposed they are.
     pub protection: ProtectionSnapshot,
+    /// Keeping the Addons in step with the Stremio account (ADR-0060). Never
+    /// an address.
+    pub addon_sync: AddonSyncSnapshot,
     /// Continue watching: one entry per Title the Host has Watch progress in,
     /// the Title's card — the Video it played last, or that Video's Up next once
     /// it is finished — most recently played first, the row every client draws.
@@ -188,6 +192,24 @@ pub struct MetadataSourceSnapshot {
     pub choices: Vec<AddonId>,
 }
 
+/// Where keeping the Addons in step with the account stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddonSyncSnapshot {
+    /// The permission.
+    pub on: bool,
+    /// A first sync waits for **Join** or **Use the account's**.
+    pub choice_owed: bool,
+    /// A sync is queued or running.
+    pub running: bool,
+    /// Why the last one did not finish, in the Host's words.
+    pub failure: Option<String>,
+    /// When one last succeeded in this run, in milliseconds since the epoch.
+    pub last_synced: Option<i64>,
+    /// What the last one has to say about single Addons.
+    pub notices: Vec<Notice>,
+}
+
 /// The preference fields a client may see.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -271,6 +293,7 @@ impl Snapshot {
         serving: Option<&Serving>,
         autoplay: Option<AutoplaySnapshot>,
         host_version: Option<&str>,
+        addon_sync: AddonSyncSnapshot,
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
         playback.autoplay = autoplay;
@@ -339,6 +362,7 @@ impl Snapshot {
                 tmdb_held: state.protection().tmdb_held,
                 stremio_held: state.protection().stremio_held,
             },
+            addon_sync,
             continue_watching,
             watch_progress,
             devices: state

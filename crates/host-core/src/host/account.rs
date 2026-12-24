@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use super::Host;
+use super::{addon_sync, Host};
 use crate::background::{Push, SyncJob};
 use crate::progress::{TitleStub, WatchProgress};
 use crate::request::{ResourceRequest, TitleRef, META};
@@ -218,6 +218,7 @@ impl Host {
     }
 
     pub(crate) fn queue_pull(&mut self) {
+        self.queue_addon_sync();
         self.background
             .lock()
             .expect("the background queue is not poisoned")
@@ -246,8 +247,14 @@ impl Host {
     pub fn sync(&mut self) -> Option<Snapshot> {
         let mut moved = false;
         // Pushes first: they are short, and a pull downloads the whole Library.
-        while let Some(job) = self.take_push().or_else(|| self.take_pull()) {
-            moved |= run(&mut *self, job);
+        loop {
+            if let Some(job) = self.take_push().or_else(|| self.take_pull()) {
+                moved |= run(&mut *self, job);
+            } else if let Some(job) = self.take_addon_sync() {
+                moved |= addon_sync::run(&mut *self, job);
+            } else {
+                break;
+            }
         }
         moved.then(|| self.snapshot())
     }

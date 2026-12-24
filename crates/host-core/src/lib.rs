@@ -35,6 +35,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod account_copy;
 mod action;
 mod addon;
 mod addon_sync;
@@ -87,6 +88,7 @@ mod wire;
 #[cfg(test)]
 mod wire_fixtures;
 
+pub use account_copy::{AccountCopies, InMemoryAccountCopies};
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};
 pub use addon::{
     Addon, AddonId, BehaviorHints, Catalog, ExtraProp, InvalidAddonId, InvalidManifestUrl,
@@ -95,7 +97,7 @@ pub use addon::{
 };
 pub use addon_sync::{
     merge_addons, AccountAccess, AccountEntry, AccountList, AddonMerge, FirstSync, Named, NewEntry,
-    NoAccountList, Notice, NoticeReason, Plan, Preview, Step, SyncInput, Synced,
+    NoAccountList, Notice, NoticeReason, Plan, Preview, Step, SyncInput, Synced, SyncedList,
 };
 pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
@@ -155,12 +157,14 @@ pub use secret::{
     TmdbKey,
 };
 pub use snapshot::{
-    AddonSnapshot, MetadataSourceSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving,
-    Snapshot,
+    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
+    ProtectionSnapshot, Serving, Snapshot,
 };
 pub use store::{InMemoryStore, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
-pub use stremio::{CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError};
+pub use stremio::{
+    AccountUser, CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError,
+};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};
 pub use title_cache::{

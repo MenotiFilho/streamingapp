@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::addon::{
     AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_ITEMS, MAX_STRING_LEN,
 };
+use crate::addon_sync::FirstSync;
 use crate::catalog::MetaPreview;
 use crate::device::{DeviceId, DeviceName, InvalidDeviceId, InvalidDeviceName};
 use crate::meta::TitleKey;
@@ -170,6 +171,23 @@ pub enum Action {
     /// Forget the account: the `authKey` is taken out, and nothing talks to
     /// Stremio afterwards. Watch progress already merged stays where it is.
     SignOutStremio,
+    /// Keep the Addons in step with the Stremio account, or stop (ADR-0060).
+    /// Turning it on needs an account, and is answered with what a first sync
+    /// would move where there is a choice to make; sent again, it answers that
+    /// again. Turning it off forgets the last sync.
+    SetAddonSync { enabled: bool },
+    /// The choice a first sync owes. `shown` is the `onlyHere` ids of the
+    /// preview the client drew: nothing else is removed from this Host. With no
+    /// choice owed it changes nothing.
+    ChooseAddonSync {
+        choice: FirstSync,
+        #[serde(default)]
+        shown: Vec<String>,
+    },
+    /// Sync the Addons now.
+    SyncAddons,
+    /// A client opened Addons in Settings: sync, at most once a minute.
+    AddonsOpened,
     /// Redeem the pairing code the Host is showing for a token of this device's
     /// own, under `name` (#31).
     ///
@@ -510,6 +528,10 @@ action_spellings! {
     Action::SetTmdbKey { .. } => "set_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
+    Action::SetAddonSync { .. } => "set_addon_sync",
+    Action::ChooseAddonSync { .. } => "choose_addon_sync",
+    Action::SyncAddons => "sync_addons",
+    Action::AddonsOpened => "addons_opened",
     Action::StartStremioCode => "start_stremio_code",
     Action::CancelStremioCode => "cancel_stremio_code",
     Action::PairDevice { .. } => "pair_device",
@@ -627,6 +649,10 @@ impl Action {
             | Self::SetTmdbKey { .. }
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
+            | Self::SetAddonSync { .. }
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
             | Self::StartStremioCode
             | Self::CancelStremioCode
             | Self::PairDevice { .. }
@@ -732,6 +758,23 @@ impl Action {
                 StremioLogin::parse(&email, password.expose())?,
             )),
             Action::SignOutStremio => Ok(ValidatedAction::SignOutStremio),
+            Action::SetAddonSync { enabled } => Ok(ValidatedAction::SetAddonSync(enabled)),
+            Action::ChooseAddonSync { choice, shown } => {
+                if shown.len() > MAX_ITEMS {
+                    return Err(ActionError::Malformed {
+                        detail: "that is more Addons than a preview holds".to_owned(),
+                    });
+                }
+                Ok(ValidatedAction::ChooseAddonSync {
+                    choice,
+                    shown: shown
+                        .iter()
+                        .map(|id| AddonId::parse(id))
+                        .collect::<Result<_, _>>()?,
+                })
+            }
+            Action::SyncAddons => Ok(ValidatedAction::SyncAddons),
+            Action::AddonsOpened => Ok(ValidatedAction::AddonsOpened),
             Action::StartStremioCode => Ok(ValidatedAction::StartStremioCode),
             Action::CancelStremioCode => Ok(ValidatedAction::CancelStremioCode),
             Action::PairDevice { code, name } => Ok(ValidatedAction::PairDevice {
@@ -1064,6 +1107,13 @@ pub enum ValidatedAction {
     SetTmdbKey(TmdbKey),
     SignInStremio(StremioLogin),
     SignOutStremio,
+    SetAddonSync(bool),
+    ChooseAddonSync {
+        choice: FirstSync,
+        shown: Vec<AddonId>,
+    },
+    SyncAddons,
+    AddonsOpened,
     StartStremioCode,
     CancelStremioCode,
     /// A redeemed pairing code and the name to pair the device under, both judged
@@ -1244,6 +1294,10 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::SetAddonSync(_)
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
             | Self::StartStremioCode
             | Self::CancelStremioCode
             | Self::PairDevice { .. }
@@ -1320,6 +1374,10 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::SetAddonSync(_)
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
             | Self::StartStremioCode
             | Self::CancelStremioCode
             | Self::PairDevice { .. }
@@ -2814,6 +2872,10 @@ mod tests {
         r#"{"type":"sign_out_stremio"}"#,
         r#"{"type":"start_stremio_code"}"#,
         r#"{"type":"cancel_stremio_code"}"#,
+        r#"{"type":"set_addon_sync","enabled":true}"#,
+        r#"{"type":"choose_addon_sync","choice":"use_account","shown":["a"]}"#,
+        r#"{"type":"sync_addons"}"#,
+        r#"{"type":"addons_opened"}"#,
         r#"{"type":"pair_device","code":"ABCDEF","name":"Phone"}"#,
         r#"{"type":"revoke_device","id":"4K7Q2M"}"#,
         r#"{"type":"browse_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"},"extra":[]}"#,

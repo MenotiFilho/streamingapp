@@ -27,7 +27,7 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, library_write, Drained, Host, Planned};
+use crate::host::{account, addon_sync, library_write, Drained, Host, Planned};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
@@ -61,6 +61,8 @@ pub struct HostDoor {
     host: Arc<Mutex<Host>>,
     /// Held across one push, so two never write the account out of order.
     pushing: Arc<Mutex<()>>,
+    /// Held across one Addon sync, so two never write the account at once.
+    keeping: Mutex<()>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
     /// What the Host's clock is opening, or reading, on its own.
@@ -74,6 +76,7 @@ impl HostDoor {
             paired: host.paired_devices(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
+            keeping: Mutex::default(),
             openings: Mutex::default(),
         }
     }
@@ -173,6 +176,10 @@ impl HostDoor {
                     self.host.lock().expect(POISONED).finish_code(created)
                 }
                 Planned::Library(job) => library_write::run(&*self.host, *job),
+                Planned::AddonPreview(job) => {
+                    let read = job.read();
+                    Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
+                }
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
@@ -329,6 +336,11 @@ impl HostDoor {
         let moved = ran_push.or_else(|| {
             let job = self.host.lock().expect(POISONED).take_pull();
             job.map(|job| account::run(&*self.host, job))
+        });
+        let moved = moved.or_else(|| {
+            let _keeping = self.keeping.lock().expect(POISONED);
+            let job = self.host.lock().expect(POISONED).take_addon_sync();
+            job.map(|job| addon_sync::run(&*self.host, job))
         });
         match moved {
             None => Drained::nothing(),

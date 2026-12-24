@@ -539,6 +539,10 @@ impl HostView {
             | ValidatedAction::SignOutStremio
             | ValidatedAction::StartStremioCode
             | ValidatedAction::CancelStremioCode
+            | ValidatedAction::SetAddonSync(_)
+            | ValidatedAction::ChooseAddonSync { .. }
+            | ValidatedAction::SyncAddons
+            | ValidatedAction::AddonsOpened
             | ValidatedAction::PairDevice { .. }
             | ValidatedAction::RevokeDevice(_)
             | ValidatedAction::PlayStream { .. }

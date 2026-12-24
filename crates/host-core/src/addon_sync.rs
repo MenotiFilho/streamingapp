@@ -27,6 +27,21 @@ impl fmt::Debug for Synced {
     }
 }
 
+/// The last sync's list and the account it was made with: a list of another
+/// account is not this one's.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SyncedList {
+    /// The user's `_id`, never an e-mail or an address.
+    pub account: String,
+    pub list: Vec<Synced>,
+}
+
+impl fmt::Debug for SyncedList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SyncedList({} entries)", self.list.len())
+    }
+}
+
 /// The account's Addon list, as read: there is one only where the read worked and
 /// held something, so neither a failure nor an empty answer can read as removals.
 #[derive(Clone, PartialEq)]
@@ -69,7 +84,8 @@ pub enum AccountAccess {
 }
 
 /// The owner's choice at the first sync of a Host that has Addons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FirstSync {
     Join,
     UseAccount,
@@ -93,7 +109,8 @@ pub enum AddonMerge {
 }
 
 /// What a first sync would move, by name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preview {
     /// The account's Addons this Host would take in.
     pub coming_in: Vec<Named>,
@@ -103,7 +120,8 @@ pub struct Preview {
     pub only_here: Vec<Named>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Named {
     pub id: AddonId,
     pub name: String,
@@ -205,14 +223,16 @@ impl NewEntry {
 }
 
 /// Something to tell the owner about one Addon. Never its address.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Notice {
     pub id: Option<AddonId>,
     pub name: String,
     pub reason: NoticeReason,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NoticeReason {
     /// The account's address answers only on the machine it runs on.
     ThisMachineOnly,
@@ -228,6 +248,64 @@ pub enum NoticeReason {
     Protected,
     /// A change made here that the profile may not send.
     ReadOnly,
+    /// Its manifest could not be fetched or judged, so it was neither taken in
+    /// nor sent.
+    NotFetched,
+}
+
+/// The configured Addons once the steps are carried out. `added` holds what
+/// each [`Step::Add`] fetched; an Add that is not there is not carried out. An
+/// id already configured is replaced in place and keeps whether it is enabled.
+pub(crate) fn carry_out(steps: &[Step], added: &[Addon], addons: &[Addon]) -> Vec<Addon> {
+    let mut next = addons.to_vec();
+    for step in steps {
+        match step {
+            Step::Add { id, .. } => {
+                let Some(mut addon) = added.iter().find(|a| a.id() == id).cloned() else {
+                    continue;
+                };
+                match next.iter_mut().find(|held| held.id() == id) {
+                    Some(held) => {
+                        addon.set_enabled(held.is_enabled());
+                        *held = addon;
+                    }
+                    None => next.push(addon),
+                }
+            }
+            Step::Remove(id) => next.retain(|held| held.id() != id),
+            Step::Disable(id) => {
+                if let Some(held) = next.iter_mut().find(|held| held.id() == id) {
+                    held.set_enabled(false);
+                }
+            }
+            Step::Reorder(order) => next.sort_by_key(|held| {
+                order
+                    .iter()
+                    .position(|id| id == held.id())
+                    .unwrap_or(order.len())
+            }),
+        }
+    }
+    next
+}
+
+/// The last sync's list without the entries that neither side still holds at
+/// that address. For when the account was not written: forgetting one can only
+/// make the next merge add, never remove.
+pub(crate) fn forget_stale(last: &[Synced], host: &[Addon], account: &AccountList) -> Vec<Synced> {
+    let known: Vec<(&AddonId, &ManifestUrl)> = last.iter().map(|s| (&s.id, &s.url)).collect();
+    let reads: Vec<Read> = account.0.iter().map(|entry| read(entry, &known)).collect();
+    last.iter()
+        .filter(|synced| {
+            host.iter().any(|addon| {
+                addon.id() == &synced.id && same(Some(addon.manifest_url()), Some(&synced.url))
+            }) || reads.iter().any(|read| {
+                read.id.as_ref() == Some(&synced.id)
+                    && matches!(&read.address, Address::Usable(url) if same(Some(url), Some(&synced.url)))
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 enum Address {

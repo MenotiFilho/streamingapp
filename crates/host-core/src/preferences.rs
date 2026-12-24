@@ -22,6 +22,7 @@ pub struct Preferences {
     pub(crate) show_addon_text: bool,
     pub(crate) show_cast: bool,
     pub(crate) show_more_like_this: bool,
+    pub(crate) addon_sync: bool,
     pub(crate) featured_catalog: Option<FeaturedCatalog>,
     pub(crate) metadata_source: Option<AddonId>,
     pub(crate) metadata_source_changed_at: Option<i64>,
@@ -42,6 +43,7 @@ impl Default for Preferences {
             show_addon_text: false,
             show_cast: true,
             show_more_like_this: true,
+            addon_sync: false,
             featured_catalog: None,
             metadata_source: None,
             metadata_source_changed_at: None,
@@ -185,6 +187,17 @@ impl Preferences {
         self.show_more_like_this = show;
     }
 
+    /// Whether the Host keeps its Addons in step with the Stremio account:
+    /// permission to send addresses there, off until given (ADR-0060 §1).
+    pub fn addon_sync(&self) -> bool {
+        self.addon_sync
+    }
+
+    /// Give or take away that permission.
+    pub fn set_addon_sync(&mut self, on: bool) {
+        self.addon_sync = on;
+    }
+
     /// The one Catalog the owner has marked as the Host's featured feed, where
     /// one is marked: what a client's Home hero is drawn from.
     pub fn featured_catalog(&self) -> Option<&FeaturedCatalog> {
@@ -250,6 +263,7 @@ impl Preferences {
             show_addon_text,
             show_cast,
             show_more_like_this,
+            addon_sync: false,
             featured_catalog,
             metadata_source,
             metadata_source_changed_at: None,

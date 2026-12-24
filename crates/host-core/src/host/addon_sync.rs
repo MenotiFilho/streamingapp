@@ -1,0 +1,578 @@
+//! Keeping the Addons in step with the Stremio account (ADR-0060).
+//!
+//! The same three steps as account sync: take under the lock, reach the account
+//! and the Addons with it released, then commit under the lock. It can delete
+//! the owner's Addons from their account, so where anything is in doubt it does
+//! nothing and says so.
+//!
+//! The order is: merge; fetch every manifest needed; keep the copy; read the
+//! account again; apply the Host's steps; write the account; remember. The
+//! Host's steps come before the write because they only copy the account into
+//! the Host, so a Host that dies between the two merges to the same result.
+//! Writing first would leave the account ahead of a Host the owner may edit
+//! meanwhile, and the next merge would undo that edit.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::account::Reach;
+use super::Host;
+use crate::account_copy::AccountCopies;
+use crate::action::ActionError;
+use crate::addon::{Addon, AddonId, Manifest, ManifestUrl};
+use crate::addon_sync::{
+    carry_out, forget_stale, merge_addons, AccountAccess, AccountEntry, AccountList, AddonMerge,
+    FirstSync, NoAccountList, Notice, NoticeReason, Preview, Step, SyncInput, Synced, SyncedList,
+};
+use crate::fetcher::Fetcher;
+use crate::response::{Answer, Response};
+use crate::snapshot::AddonSyncSnapshot;
+use crate::state::Change;
+use crate::stremio::{AccountUser, StremioApi, SyncError};
+
+/// How often opening Addons in Settings may pull.
+const OPENED_EVERY_MS: i64 = 60_000;
+
+/// How many times a merge is redone because the account's list moved.
+const MOVED_RETRIES: usize = 3;
+
+// What a client is told. Fixed words: nothing Stremio or an Addon said, which
+// may hold an address.
+const UNREACHABLE: &str = "Stremio could not be reached.";
+const REFUSED: &str = "Stremio refused the request. Signing in again may help.";
+const MALFORMED: &str = "Stremio answered with something the Host could not read.";
+const NO_ADDONS: &str = "The account answered with no Addons, so nothing was changed.";
+const EMPTIED: &str = "The account's Addon list would be left empty, so nothing was changed.";
+const STORE: &str = "The Host could not read or save what it keeps for the sync.";
+const NO_COPY: &str = "A copy of the account's list could not be kept, so nothing was changed.";
+const MOVED: &str = "The account's Addon list kept changing. The Host will try again later.";
+const WITHHELD: &str = "An Addon's manifest could not be read, so nothing was sent to the account.";
+const NOT_WRITTEN: &str = "The account did not take the Addon list.";
+
+/// Where keeping in step stands. None of it outlives the run.
+#[derive(Default)]
+pub(crate) struct Runtime {
+    /// Moves when the permission or the account does: what was planned before
+    /// is dropped.
+    generation: u64,
+    queued: bool,
+    in_flight: bool,
+    choice_owed: bool,
+    /// The choice made, and the Addons the client was shown as removable.
+    chosen: Option<(FirstSync, Vec<AddonId>)>,
+    failure: Option<&'static str>,
+    last_synced: Option<i64>,
+    notices: Vec<Notice>,
+    opened_at: Option<i64>,
+}
+
+impl Runtime {
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            generation: self.generation + 1,
+            ..Self::default()
+        };
+    }
+}
+
+/// One sync, with everything it takes off the lock. No `Debug`: it holds the
+/// account's key.
+pub(crate) struct AddonJob {
+    generation: u64,
+    account_epoch: u64,
+    stremio: Arc<dyn StremioApi>,
+    key: String,
+    fetcher: Arc<dyn Fetcher>,
+    copies: Option<Arc<dyn AccountCopies>>,
+    chosen: Option<(FirstSync, Vec<AddonId>)>,
+}
+
+/// What turning it on reads before answering.
+pub(crate) struct PreviewRead {
+    job: AddonJob,
+    read: Result<(AccountUser, AccountList), &'static str>,
+}
+
+impl AddonJob {
+    /// Ask who the account is and what it holds. Nothing is sent.
+    pub(crate) fn read(self) -> PreviewRead {
+        let read = self
+            .stremio
+            .user(&self.key)
+            .map_err(|error| why(&error))
+            .and_then(|user| Ok((user, self.account_list()?)));
+        PreviewRead { job: self, read }
+    }
+
+    fn account_list(&self) -> Result<AccountList, &'static str> {
+        AccountList::read(self.stremio.addon_collection(&self.key)).map_err(|none| match none {
+            NoAccountList::Empty => NO_ADDONS,
+            NoAccountList::Failed(error) => why(&error),
+        })
+    }
+}
+
+fn why(error: &SyncError) -> &'static str {
+    match error {
+        SyncError::Unreachable { .. } => UNREACHABLE,
+        SyncError::Refused { .. } => REFUSED,
+        SyncError::Malformed { .. } => MALFORMED,
+    }
+}
+
+fn access(user: &AccountUser) -> AccountAccess {
+    if user.can_manage_addons {
+        AccountAccess::Writable
+    } else {
+        AccountAccess::ReadOnly
+    }
+}
+
+/// Fetch and judge the manifest at `url`, as adding an Addon does; the body is
+/// what the account keeps.
+pub(super) fn fetch_addon(
+    fetcher: &dyn Fetcher,
+    url: &ManifestUrl,
+) -> Result<(String, Manifest), ActionError> {
+    let body = fetcher
+        .fetch(url.as_str())
+        .map_err(|error| ActionError::Fetch {
+            detail: error.to_string(),
+        })?;
+    let manifest = Manifest::parse(&body).map_err(|error| ActionError::Manifest {
+        detail: error.to_string(),
+    })?;
+    Ok((body, manifest))
+}
+
+/// How one sync ended.
+enum End {
+    Done(Vec<Notice>),
+    /// A first sync, and nothing moves until the owner chooses.
+    Choice,
+    /// The Addons changed here while the network was asked.
+    Again,
+    /// The permission or the account is not the one it began under.
+    Dropped,
+    Failed(&'static str, Vec<Notice>),
+}
+
+fn failed(why: &'static str) -> End {
+    End::Failed(why, Vec::new())
+}
+
+/// What the Host holds as a merge begins.
+struct Held {
+    addons: Vec<Addon>,
+    /// The last sync's list, where it was with this account.
+    last: Option<Vec<Synced>>,
+}
+
+fn merge<'a>(
+    held: &'a Held,
+    account: &'a AccountList,
+    access: AccountAccess,
+    choice: Option<FirstSync>,
+) -> AddonMerge {
+    merge_addons(SyncInput {
+        last: held.last.as_deref(),
+        host: &held.addons,
+        account,
+        access,
+        choice,
+    })
+}
+
+/// What the Host's commit found.
+enum Commit {
+    Applied,
+    Ended(End),
+}
+
+/// Run one sync, and answer whether what a client sees moved.
+pub(crate) fn run(mut host: impl Reach, job: AddonJob) -> bool {
+    let end = attempt(&mut host, &job);
+    host.reach(|host| host.finish_addon_sync(&job, end))
+}
+
+fn attempt(host: &mut impl Reach, job: &AddonJob) -> End {
+    let user = match job.stremio.user(&job.key) {
+        Ok(user) => user,
+        Err(error) => return failed(why(&error)),
+    };
+    for _ in 0..=MOVED_RETRIES {
+        let held = match host.reach(|host| host.addon_sync_inputs(job, &user.id)) {
+            Ok(Some(held)) => held,
+            Ok(None) => return End::Dropped,
+            Err(why) => return failed(why),
+        };
+        let account = match job.account_list() {
+            Ok(account) => account,
+            Err(why) => return failed(why),
+        };
+        // The lists may have changed since the preview: never remove what the
+        // owner was not shown.
+        if let (None, Some((FirstSync::UseAccount, shown))) = (&held.last, &job.chosen) {
+            if let AddonMerge::NeedsChoice(preview) = merge(&held, &account, access(&user), None) {
+                if preview.only_here.iter().any(|it| !shown.contains(&it.id)) {
+                    return End::Choice;
+                }
+            }
+        }
+        let choice = job.chosen.as_ref().map(|(choice, _)| *choice);
+        let mut plan = match merge(&held, &account, access(&user), choice) {
+            AddonMerge::NeedsChoice(_) => return End::Choice,
+            AddonMerge::Merged(plan) => plan,
+        };
+        let mut notices = plan.notices.clone();
+        let mut not_fetched = |id: &AddonId, name: String| {
+            notices.push(Notice {
+                id: Some(id.clone()),
+                name,
+                reason: NoticeReason::NotFetched,
+            });
+        };
+
+        let mut added = Vec::new();
+        for step in plan.steps.clone() {
+            let Step::Add { id, name, url } = step else {
+                continue;
+            };
+            match fetch_addon(job.fetcher.as_ref(), &url) {
+                Ok((_, manifest)) if manifest.id == id => added.push(Addon::new(url, manifest)),
+                _ => {
+                    plan.add_failed(&id);
+                    not_fetched(&id, name);
+                }
+            }
+        }
+
+        let mut withheld = false;
+        let mut write = plan.account.as_ref().map(|next| {
+            let mut entries = Vec::new();
+            for entry in next {
+                match entry {
+                    AccountEntry::Kept(value) => entries.push(value.clone()),
+                    AccountEntry::New(new) => {
+                        let raw = fetch_addon(job.fetcher.as_ref(), &new.url)
+                            .ok()
+                            .filter(|(_, manifest)| manifest.id == new.id)
+                            .and_then(|(body, _)| serde_json::from_str::<Value>(&body).ok());
+                        match raw {
+                            Some(raw) => entries.push(new.entry(raw)),
+                            None => {
+                                withheld = true;
+                                let name = held
+                                    .addons
+                                    .iter()
+                                    .find(|addon| addon.id() == &new.id)
+                                    .map(|addon| addon.manifest().name.clone())
+                                    .unwrap_or_else(|| new.id.to_string());
+                                not_fetched(&new.id, name);
+                            }
+                        }
+                    }
+                }
+            }
+            entries
+        });
+        if withheld {
+            write = None;
+        }
+        if let Some(entries) = &write {
+            if entries.is_empty() {
+                return End::Failed(EMPTIED, notices);
+            }
+            let copy = json!({ "addons": account.entries() }).to_string();
+            let kept = job
+                .copies
+                .as_ref()
+                .is_some_and(|copies| copies.keep_once(&user.id, copy.as_bytes()).is_ok());
+            if !kept {
+                return End::Failed(NO_COPY, notices);
+            }
+            match job.account_list() {
+                Ok(again) if again == account => {}
+                Ok(_) => continue,
+                Err(why) => return End::Failed(why, notices),
+            }
+        }
+
+        let unwritten = write.is_some() || withheld;
+        let remember = SyncedList {
+            account: user.id.clone(),
+            list: plan.remember.clone(),
+        };
+        let commit = host.reach(|host| {
+            let now = unwritten.then_some(&account);
+            host.commit_addon_sync(job, &held, &plan.steps, &added, &remember, now)
+        });
+        match commit {
+            Commit::Applied => {}
+            Commit::Ended(End::Failed(why, _)) => return End::Failed(why, notices),
+            Commit::Ended(end) => return end,
+        }
+        if withheld {
+            return End::Failed(WITHHELD, notices);
+        }
+        if let Some(entries) = write {
+            if !host.reach(|host| host.addon_job_stands(job)) {
+                return End::Dropped;
+            }
+            if job
+                .stremio
+                .set_addon_collection(&job.key, &entries)
+                .is_err()
+            {
+                return End::Failed(NOT_WRITTEN, notices);
+            }
+            let stored = host.reach(|host| {
+                host.addon_job_stands(job)
+                    .then(|| host.store.write_synced_addons(Some(&remember)))
+            });
+            match stored {
+                None => return End::Dropped,
+                Some(Err(_)) => return End::Failed(STORE, notices),
+                Some(Ok(())) => {}
+            }
+        }
+        return End::Done(notices);
+    }
+    failed(MOVED)
+}
+
+impl Host {
+    /// Owe the account a sync, where one may run.
+    pub(crate) fn queue_addon_sync(&mut self) {
+        let may = self.stremio.is_some()
+            && self.state.preferences().addon_sync()
+            && self.state.protection().stremio_held
+            && (!self.addon_sync.choice_owed || self.addon_sync.chosen.is_some());
+        if may {
+            self.addon_sync.queued = true;
+        }
+    }
+
+    pub(crate) fn take_addon_sync(&mut self) -> Option<AddonJob> {
+        // Queued before a choice came to be owed is as good as not queued.
+        let owed = self.addon_sync.choice_owed && self.addon_sync.chosen.is_none();
+        if !std::mem::take(&mut self.addon_sync.queued) || owed {
+            return None;
+        }
+        let job = self.addon_job()?;
+        self.addon_sync.in_flight = true;
+        Some(job)
+    }
+
+    fn addon_job(&self) -> Option<AddonJob> {
+        if !self.state.preferences().addon_sync() {
+            return None;
+        }
+        let (stremio, key) = self.account()?;
+        Some(AddonJob {
+            generation: self.addon_sync.generation,
+            account_epoch: self.account_epoch,
+            stremio,
+            key,
+            fetcher: self.fetcher.clone(),
+            copies: self.account_copies.clone(),
+            chosen: self.addon_sync.chosen.clone(),
+        })
+    }
+
+    /// Turn the permission on, and plan the read that says whether there is a
+    /// choice to make.
+    pub(crate) fn plan_addon_sync_on(&mut self) -> Result<AddonJob, ActionError> {
+        let refused = || ActionError::Sync {
+            detail: "Sign in to Stremio first.".to_owned(),
+        };
+        if self.account().is_none() {
+            return Err(refused());
+        }
+        if !self.state.preferences().addon_sync() {
+            self.commit(Change::SetAddonSync(true), None)?;
+        }
+        self.addon_job().ok_or_else(refused)
+    }
+
+    /// Answer what the first sync would move, or queue a sync where there is
+    /// nothing to ask.
+    pub(crate) fn finish_addon_preview(&mut self, read: PreviewRead) -> Response {
+        let PreviewRead { job, read } = read;
+        let mut answer = None;
+        if self.addon_job_stands(&job) {
+            match read.and_then(|(user, account)| self.preview_of(&job, &user, &account)) {
+                Ok(preview) => {
+                    self.addon_sync.failure = None;
+                    self.addon_sync.choice_owed = preview.is_some();
+                    self.queue_addon_sync();
+                    answer = preview.map(Answer::AddonSyncPreview);
+                }
+                Err(why) => self.addon_sync.failure = Some(why),
+            }
+        }
+        self.revision += 1;
+        Response::changed(vec![self.snapshot()], answer)
+    }
+
+    fn preview_of(
+        &mut self,
+        job: &AddonJob,
+        user: &AccountUser,
+        account: &AccountList,
+    ) -> Result<Option<Preview>, &'static str> {
+        let Some(held) = self.addon_sync_inputs(job, &user.id)? else {
+            return Ok(None);
+        };
+        Ok(match merge(&held, account, access(user), None) {
+            AddonMerge::NeedsChoice(preview) => Some(preview),
+            AddonMerge::Merged(_) => None,
+        })
+    }
+
+    /// Take the choice owed; `false` where none is.
+    pub(super) fn choose_addon_sync(&mut self, choice: FirstSync, shown: Vec<AddonId>) -> bool {
+        let owed = self.state.preferences().addon_sync() && self.addon_sync.choice_owed;
+        if owed {
+            self.addon_sync.chosen = Some((choice, shown));
+        }
+        owed
+    }
+
+    /// Whether opening Addons in Settings pulls now: at most once a minute.
+    pub(super) fn addons_opened(&mut self) -> bool {
+        let now = self.clock.now_millis();
+        let due = self
+            .addon_sync
+            .opened_at
+            .is_none_or(|at| now - at >= OPENED_EVERY_MS);
+        if due && self.state.preferences().addon_sync() {
+            self.addon_sync.opened_at = Some(now);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn addon_sync_snapshot(&self) -> AddonSyncSnapshot {
+        let runtime = &self.addon_sync;
+        AddonSyncSnapshot {
+            on: self.state.preferences().addon_sync(),
+            choice_owed: runtime.choice_owed,
+            running: runtime.queued || runtime.in_flight,
+            failure: runtime.failure.map(str::to_owned),
+            last_synced: runtime.last_synced,
+            notices: runtime.notices.clone(),
+        }
+    }
+
+    fn addon_job_stands(&self, job: &AddonJob) -> bool {
+        job.generation == self.addon_sync.generation
+            && job.account_epoch == self.account_epoch
+            && self.state.preferences().addon_sync()
+    }
+
+    fn addon_sync_inputs(
+        &self,
+        job: &AddonJob,
+        account: &str,
+    ) -> Result<Option<Held>, &'static str> {
+        if !self.addon_job_stands(job) {
+            return Ok(None);
+        }
+        let last = self.store.read_synced_addons().map_err(|_| STORE)?;
+        Ok(Some(Held {
+            addons: self.state.addons().to_vec(),
+            last: last
+                .filter(|last| last.account == account)
+                .map(|last| last.list),
+        }))
+    }
+
+    /// Carry out the Host's steps as one change, and keep the list: the plan's
+    /// own where the account needs no write, and otherwise only the last one
+    /// without what neither side holds.
+    fn commit_addon_sync(
+        &mut self,
+        job: &AddonJob,
+        held: &Held,
+        steps: &[Step],
+        added: &[Addon],
+        remember: &SyncedList,
+        unwritten: Option<&AccountList>,
+    ) -> Commit {
+        if !self.addon_job_stands(job) {
+            return Commit::Ended(End::Dropped);
+        }
+        let merged_over = |addons: &[Addon]| -> Vec<(AddonId, ManifestUrl)> {
+            addons
+                .iter()
+                .map(|addon| (addon.id().clone(), addon.manifest_url().clone()))
+                .collect()
+        };
+        if merged_over(self.state.addons()) != merged_over(&held.addons) {
+            return Commit::Ended(End::Again);
+        }
+        let next = carry_out(steps, added, self.state.addons());
+        if next != self.state.addons() && self.commit(Change::SyncAddons(next), None).is_err() {
+            return Commit::Ended(failed(STORE));
+        }
+        let kept = match unwritten {
+            None => self.store.write_synced_addons(Some(remember)),
+            Some(account) => match &held.last {
+                Some(last) => self.store.write_synced_addons(Some(&SyncedList {
+                    account: remember.account.clone(),
+                    list: forget_stale(last, self.state.addons(), account),
+                })),
+                None => Ok(()),
+            },
+        };
+        match kept {
+            Ok(()) => Commit::Applied,
+            Err(_) => Commit::Ended(failed(STORE)),
+        }
+    }
+
+    fn finish_addon_sync(&mut self, job: &AddonJob, end: End) -> bool {
+        if !self.addon_job_stands(job) {
+            return false;
+        }
+        self.addon_sync.in_flight = false;
+        // A choice made while a sync without one ran is not this one's to take,
+        // and one that runs again is still to be carried out.
+        if job.chosen.is_some() && !matches!(end, End::Again) {
+            self.addon_sync.chosen = None;
+        }
+        match end {
+            End::Again => {
+                self.addon_sync.queued = true;
+                return false;
+            }
+            End::Dropped => return false,
+            End::Choice => {
+                self.addon_sync.choice_owed = true;
+                self.addon_sync.failure = None;
+            }
+            End::Done(notices) => {
+                tracing::info!(
+                    addons = self.state.addons().len(),
+                    notices = notices.len(),
+                    "the Addons are in step with the account"
+                );
+                self.addon_sync.choice_owed = false;
+                self.addon_sync.failure = None;
+                self.addon_sync.last_synced = Some(self.clock.now_millis());
+                self.addon_sync.notices = notices;
+            }
+            End::Failed(why, notices) => {
+                tracing::warn!(why, "the Addons could not be kept in step");
+                // A choice that did not go through is owed again.
+                self.addon_sync.choice_owed |= job.chosen.is_some();
+                self.addon_sync.failure = Some(why);
+                self.addon_sync.notices = notices;
+            }
+        }
+        self.revision += 1;
+        true
+    }
+}

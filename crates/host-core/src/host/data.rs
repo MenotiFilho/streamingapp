@@ -107,6 +107,13 @@ impl Host {
             title_links: links,
         };
 
+        // What was last synced is not what the file holds: the next sync is a
+        // first one. Forgotten before anything moves, which is safe either way.
+        self.store
+            .write_synced_addons(None)
+            .map_err(|error| DataFileError::Store {
+                detail: error.to_string(),
+            })?;
         let before = self.keep_credentials(&data.credentials)?;
         if let Err(error) = self.store.replace_owner_data(&replacement) {
             self.restore_credentials(&before)?;
@@ -138,6 +145,8 @@ impl Host {
             "a Data file was imported"
         );
         self.state = next;
+        self.addon_sync.reset();
+        self.queue_addon_sync();
         if let Some(at) = switched {
             self.titles
                 .lock()

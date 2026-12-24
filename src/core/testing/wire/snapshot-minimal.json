@@ -55,6 +55,14 @@
     "tmdbHeld": false,
     "stremioHeld": false
   },
+  "addonSync": {
+    "on": false,
+    "choiceOwed": false,
+    "running": false,
+    "failure": null,
+    "lastSynced": null,
+    "notices": []
+  },
   "continueWatching": [],
   "watchProgress": [],
   "devices": [],

@@ -318,6 +318,9 @@ impl StremioApi for Held {
         self.park();
         self.inner.read_code(code)
     }
+    fn user(&self, key: &str) -> Result<host_core::AccountUser, SyncError> {
+        self.inner.user(key)
+    }
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
         self.inner.addon_collection(key)
     }

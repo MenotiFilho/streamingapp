@@ -169,6 +169,10 @@ impl StremioApi for RecordingStremio {
         unimplemented!("no test here signs in by code")
     }
 
+    fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
+        unimplemented!("not used here")
+    }
+
     fn addon_collection(&self, _auth_key: &str) -> Result<Vec<serde_json::Value>, SyncError> {
         Ok(Vec::new())
     }

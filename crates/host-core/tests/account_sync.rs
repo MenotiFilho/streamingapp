@@ -101,6 +101,10 @@ impl StremioApi for Account {
         unimplemented!("no test here signs in by code")
     }
 
+    fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
+        unimplemented!("not used here")
+    }
+
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
         self.inner.addon_collection(key)
     }

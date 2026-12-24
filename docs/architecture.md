@@ -207,6 +207,11 @@ carried one.
   Snapshot. Account sync merges Watch progress both ways,
   newest timestamp wins, and per-episode watched bitfields are merged. With no
   sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
+- **Addons with the account** (`addon_sync.rs`, the merge; `host/addon_sync.rs`,
+  the flow): off until allowed. It runs off the change lock, one at a time, and
+  applies the Host's side as one change before writing the account. The account's
+  list is kept once, before the first write, in the data directory
+  (`account_copy.rs`). (ADR-0060)
 
 ### 3.4 Caches and the background queue
 
@@ -468,6 +473,7 @@ Host's record flips at once, and both screens show it in the next Snapshot.
 |---|---|
 | `%APPDATA%\dev.streamingapp.host\host.sqlite3` (+ `-wal`, `-shm`) | Addons (manifest URLs included), preferences, Devices (token digests), Watch progress, Title cache |
 | `…\host.log` | JSON-lines logs |
+| `…\account-addons-<id>.json` | the account's Addon list as it was before the Host first wrote to it (addresses included); owner-only |
 | `…\secrets.json` | only if no OS keyring answered; owner-only |
 | `%LOCALAPPDATA%\dev.streamingapp.host\torrents\` | per-torrent piece cache directory, wiped on stop, let-go, and startup |
 | Windows Credential Manager (`dev.streamingapp.host`) | TMDB key, Stremio `authKey` |

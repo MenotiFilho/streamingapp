@@ -40,6 +40,8 @@ it. That tells "added here" from "removed there" without a clock.
 | Two entries with one manifest id | The Host uses the first and says so; both stay in the account |
 | An address that answers only on the machine it runs on | Stays in the account, not taken in |
 | The profile may not change Addons | Read only |
+| An Addon to take in does not answer | The rest goes on; it is tried at the next sync |
+| An Addon to send does not answer | Nothing is sent, and the owner is told which one |
 
 The merge is a pure function, as ADR-0016 §4 has it. An entry is written back as it
 came, with the fields the Host does not read.

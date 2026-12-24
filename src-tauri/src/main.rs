@@ -12,6 +12,7 @@
 //! (ADR-0013).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account_copy;
 mod data_file;
 mod firewall;
 #[cfg(target_os = "linux")]
@@ -184,6 +185,7 @@ fn main() {
             .with_previewer(previewer)
             .with_torrent_engine(torrent_engine)
             .with_stremio(stremio)
+            .with_account_copies(Arc::new(account_copy::DirectoryCopies(data_dir.clone())))
             // Tauri's version and not the crate's: a release sets only this one.
             .with_version(app.package_info().version.to_string());
 
@@ -226,7 +228,7 @@ fn main() {
                     if let Some(snapshot) = snapshot {
                         tracing::info!(
                             revision = snapshot.revision,
-                            "remote progress pulled into library"
+                            "account sync moved the state"
                         );
                         ipc::publish(&sync_handle, &[snapshot]);
                     }

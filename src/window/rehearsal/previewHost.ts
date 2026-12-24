@@ -616,6 +616,14 @@ async function buildSnapshot(): Promise<Snapshot> {
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
     metadataSource: publishedMetadataSource(previewSourceChosen(ADDON), [source]),
+    addonSync: {
+      on: false,
+      choiceOwed: false,
+      running: false,
+      failure: null,
+      lastSynced: null,
+      notices: [],
+    },
     protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: sessionExpired },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to

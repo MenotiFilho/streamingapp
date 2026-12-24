@@ -103,6 +103,8 @@ export type Snapshot = {
   /** The Metadata source (ADR-0054): what is chosen, in effect and on offer. */
   metadataSource: MetadataSource;
   protection: Protection;
+  /** Keeping the Addons in step with the Stremio account (ADR-0060). */
+  addonSync: AddonSync;
   /**
    * Moves when the Host saves a Title to the Library or removes one; absent
    * until the first time. What was drawn of the Library is then asked again.
@@ -158,6 +160,42 @@ export type Snapshot = {
   onWindows?: boolean;
   /** The version of the running app; absent where nothing told the Host. */
   hostVersion?: string;
+};
+
+/** Why one Addon has something to say after a sync. Mirrors `NoticeReason`. */
+export type AddonNoticeReason =
+  | "this_machine_only"
+  | "not_sent"
+  | "unusable_address"
+  | "no_usable_id"
+  | "repeated_id"
+  | "protected"
+  | "read_only"
+  | "not_fetched";
+
+/** Something to tell the owner about one Addon, never its address. */
+export type AddonNotice = { id: string | null; name: string; reason: AddonNoticeReason };
+
+/** Where keeping in step stands. Mirrors `AddonSyncSnapshot` in `host-core`. */
+export type AddonSync = {
+  /** The permission to send Addon addresses to the account. */
+  on: boolean;
+  /** A first sync waits for Join or Use the account's. */
+  choiceOwed: boolean;
+  running: boolean;
+  /** Why the last one did not finish, in the Host's words. */
+  failure: string | null;
+  /** When one last succeeded in this run, in milliseconds since the epoch. */
+  lastSynced: number | null;
+  notices: AddonNotice[];
+};
+
+/** What a first sync would move, by name. Mirrors `Preview` in `host-core`. */
+export type AddonSyncPreview = {
+  comingIn: { id: string; name: string }[];
+  goingOut: { id: string; name: string }[];
+  /** The Host's Addons the account lacks: Use the account's removes them. */
+  onlyHere: { id: string; name: string }[];
 };
 
 /**
@@ -837,6 +875,8 @@ export type Response = {
     // The code to sign in to Stremio with (ADR-0059). A secret while it lives:
     // it is drawn and never kept.
     | { stremio_code: StremioCode }
+    // What a first sync of the Addons would move (ADR-0060 §2).
+    | { addon_sync_preview: AddonSyncPreview }
     // The same Title answered again, after a background refresh (ADR-0038 §2).
     // It never rides a Response: it reaches the client after the Reply that
     // opened the Title, on its own event or frame, and is marked here so both
@@ -912,6 +952,13 @@ export type Action =
   // in a later Snapshot says it was approved. Nothing says it was not.
   | { type: "start_stremio_code" }
   | { type: "cancel_stremio_code" }
+  // Keeping the Addons in step (ADR-0060). Turning it on is answered with
+  // `addon_sync_preview` while there is a choice to make; sent again, it answers
+  // that again. `shown` is the preview's `onlyHere` ids.
+  | { type: "set_addon_sync"; enabled: boolean }
+  | { type: "choose_addon_sync"; choice: "join" | "use_account"; shown: string[] }
+  | { type: "sync_addons" }
+  | { type: "addons_opened" }
   | {
       type: "browse_catalog";
       addon: string;

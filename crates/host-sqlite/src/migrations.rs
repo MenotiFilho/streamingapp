@@ -230,6 +230,7 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 17,
         sql: "CREATE TABLE addon_sync (
                  id   INTEGER PRIMARY KEY CHECK (id = 0),
+                 account TEXT NOT NULL,
                  list TEXT NOT NULL
              );",
     },
