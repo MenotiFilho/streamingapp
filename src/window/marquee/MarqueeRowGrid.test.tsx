@@ -53,8 +53,8 @@ const CINEMETA: AddonManifest = {
       id: "top",
       name: "Popular",
       extra: [
-        { name: "skip", isRequired: false, options: [], optionsLimit: 0 },
-        { name: "search", isRequired: false, options: [], optionsLimit: 0 },
+        { name: "skip", isRequired: false, options: [] },
+        { name: "search", isRequired: false, options: [] },
       ],
     },
   ],

@@ -27,7 +27,7 @@ const SEARCHABLE: AddonCatalog = {
   type: "movie",
   id: "top",
   name: "Popular",
-  extra: [{ name: "search", isRequired: true, options: [], optionsLimit: 0 }],
+  extra: [{ name: "search", isRequired: true, options: [] }],
 };
 
 const CINEMETA: AddonManifest = {

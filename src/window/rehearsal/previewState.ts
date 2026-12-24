@@ -96,7 +96,6 @@ function catalog(value: unknown): AddonCatalog | null {
             name: prop.name.trim(),
             isRequired: prop.isRequired === true,
             options: strings(prop.options),
-            optionsLimit: typeof prop.optionsLimit === "number" ? prop.optionsLimit : 0,
           },
         ];
       })

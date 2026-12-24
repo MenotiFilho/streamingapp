@@ -82,6 +82,8 @@ mod tracks;
 mod view;
 mod watch_migrate;
 mod wire;
+#[cfg(test)]
+mod wire_fixtures;
 
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};
 pub use addon::{

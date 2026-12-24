@@ -87,6 +87,17 @@ artifact's capability list, `build-info.json`, is compared to
 `Action::SPELLINGS` and `ACTION_VERSION` by a Rust test, so a capability added
 on one side cannot pass.
 
+## The wire contract
+
+`src/core/testing/wire/*.json` is what the Host writes for representative
+Snapshots, a Response, every Answer and refusal, and the variants of their enums.
+`crates/host-core/src/wire_fixtures.rs` fails when the Host no longer writes
+those bytes; `src/core/wireContract.test.ts` holds a typed twin of each file, so
+`pnpm typecheck` checks the twin against the client's types and `pnpm test`
+checks it against the file. After a meant change, regenerate with
+`docker compose exec -e UPDATE_WIRE_FIXTURES=1 dev cargo test -p host-core wire_fixtures`,
+then update the types and the twin.
+
 ## Writing a test
 
 Name the behaviour in the title, as the existing suites do, and drive it from
