@@ -1075,6 +1075,47 @@ describe("the walls", () => {
     ).toMatchObject({ kind: "crossed", regionId: "window", index: 0 });
   });
 
+  test("Down from the strip enters a series at its Back, not at the episode under the button", () => {
+    const held = seriesTitle();
+    const title = held.regions["title"];
+    const episodes = held.regions["episodes"];
+    if (!title || !episodes) {
+      throw new Error("the fixture has no title or episodes");
+    }
+    title.itemRects = [rect(51, 28, 34, 34)];
+    // The fifth episode is the only control straight under the button.
+    episodes.itemRects.push(rect(1140, 510, 250, 200));
+
+    expect(
+      decideMove(held, { regionId: "window", index: 0 }, "down", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "title", index: 0 });
+  });
+
+  test("Down from the strip enters the first line, whatever lies under the button", () => {
+    const held = seriesTitle();
+    held.regions["episodes"]?.itemRects.push(rect(1140, 510, 250, 200));
+
+    expect(
+      decideMove(held, { regionId: "window", index: 0 }, "down", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "actions" });
+  });
+
+  test("Down from the strip reaches a field drawn in its band, not the rail", () => {
+    const held = withChrome(shell([{ id: "field", y: 30, items: [rect(120, 30, 700, 50)] }]));
+
+    expect(
+      decideMove(held, { regionId: "window", index: 0 }, "down", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "field", index: 0 });
+  });
+
+  test("Down from the strip skips a line the page scrolled above the window", () => {
+    const held = seriesTitle(-400);
+
+    expect(
+      decideMove(held, { regionId: "window", index: 0 }, "down", DEFAULT_RULES),
+    ).toMatchObject({ kind: "crossed", regionId: "seasons" });
+  });
+
   test("Up reaches a row scrolled past the strip before the strip itself", () => {
     // The strip stays put while the page scrolls under it, so the row above can
     // be farther away than the strip is.

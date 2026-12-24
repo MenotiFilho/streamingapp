@@ -1,7 +1,7 @@
 # Focus crosses to the closest control on that side: #51's anti-leak walls, reversed
 
 **Superseded in part by ADR-0053** — §3's diagonal row-end crossing is reversed; §1, §2 and §4 stand.
-**Amended 2026-12-24** — Up takes the window's strip last; see the amendment at the end.
+**Amended 2026-12-24** — Up takes the window's strip last, and Down from it enters the page's first line; see the amendment at the end.
 
 Ticket #128 changes where a D-pad move goes when nothing inside the focused
 region lies that way. #51 deliberately made a short row stop at its end rather
@@ -137,7 +137,7 @@ measurement and keys, not this model, and cannot search the level for the
 crossing); **a second focus implementation for the Remote** (the tested lifted
 code keeps the two clients on one ranking).
 
-## Amendment (2026-12-24): Up takes the strip last
+## Amendment (2026-12-24): Up takes the strip last, and Down enters the first line
 
 §2 made the strip's box a candidate beside every control. The box spans the
 window, so it is lined up with every origin, and direct-first then put it ahead
@@ -162,9 +162,15 @@ asked first:
   Back is drawn inside the strip's band, so no geometry puts the strip above it.
   Up from Back was a wall, and the skip above was the pad's way to the
   fullscreen button on Streams; Up from Back now reaches it.
-- **Nothing else moves.** Down, Left and Right, an Up that already found a
-  control of the page, the dialog's crossings and `edge: "stop"` are as they
-  were.
+- **Down from the strip enters the page's first line.** Direct-first took what
+  lay straight under the button at the right: an episode, past Back, the actions
+  and the seasons. The line is measured from the strip's top edge, so a Back or a
+  search field drawn in its band counts; from the button's own edge neither was
+  below it, and Down on Search went to the rail. A page with no such line keeps
+  the search of §2, which is how the strip still enters a dialog.
+- **Nothing else moves.** Down from anywhere else, Left and Right, an Up that
+  already found a control of the page, the dialog's crossings and
+  `edge: "stop"` are as they were.
 
 Rejected, with reasons: **the closest control of the page, by §1 alone** (from an
 episode far to the right, the wider actions row is closer than a series' one or
