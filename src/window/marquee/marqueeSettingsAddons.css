@@ -484,6 +484,11 @@ html[data-input="navigation"] .mq-btn-danger-text:focus,
   line-height: calc(var(--mq-u) * 22);
 }
 
+/* A path has no spaces to break at. */
+.mq-data-words {
+  overflow-wrap: anywhere;
+}
+
 .mq-inline-refusal,
 .mq-confirm-error {
   margin: calc(var(--mq-u) * 10) 0 0;

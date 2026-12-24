@@ -1,12 +1,15 @@
 import { MotionConfig } from "motion/react";
 
 import type { HostLink } from "../../core/link";
+import { DataFilesContext, type DataFiles } from "../dataFiles";
 import "../../kit/kit.css";
 import "./marquee.css";
 import { MarqueeShell } from "./MarqueeShell";
 
 export type MarqueeEntryProps = {
   client?: HostLink;
+  /** The shell's Data file commands; Tauri's own where none are handed in. */
+  dataFiles?: DataFiles;
 };
 
 /**
@@ -16,11 +19,17 @@ export type MarqueeEntryProps = {
  * reducedMotion="user">` (ADR-0031 §5) and `.mq-root`, and connects to the Host
  * through `TauriLink` (or an explicit `HostLink` in tests / rehearsal).
  */
-export function MarqueeEntry({ client }: MarqueeEntryProps = {}) {
+export function MarqueeEntry({ client, dataFiles }: MarqueeEntryProps = {}) {
   return (
     <MotionConfig reducedMotion="user">
       <div className="mq-root mq-ui">
-        <MarqueeShell client={client} />
+        {dataFiles ? (
+          <DataFilesContext value={dataFiles}>
+            <MarqueeShell client={client} />
+          </DataFilesContext>
+        ) : (
+          <MarqueeShell client={client} />
+        )}
       </div>
     </MotionConfig>
   );

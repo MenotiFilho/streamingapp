@@ -321,10 +321,23 @@ measurements below are its own.
   passes clicks through to the content. In navigation, Left from content lands on the item of the
   destination being shown (`aria-current="page"`), not the nearest one; Right
   returns to where the content was left.
-- **Settings**: a column of four categories beside the pane of the chosen one.
+- **Settings**: a column of five categories beside the pane of the chosen one.
   Coming into the column, from the rail or from the pane, lands on the category
   being shown. In navigation, Back goes up one level at a time: a sub-level, then
   the pane's controls, then the category, then out of Settings (#448).
+- **Your data** (#538, ADR-0055), a Settings category before About/Credits, has
+  two sections. *Export*: what the file holds, that its Addon addresses can carry
+  access to paid services and it should be kept private, a switch row (off) for
+  the TMDB key and Stremio sign-in, and a primary Button M. *Import*: a line and a
+  secondary Button M. Both open the system's own file dialog; closing it says
+  nothing. Import then asks on a confirm card (*Import this file?*): what the file
+  holds, what is replaced, what is merged and what stays, focus on **Cancel**.
+  What came of either is a line under its section: lavender when done (an import
+  names where the copy of the previous state is), red for a refusal, which says
+  whether anything changed and what to do. A refused import stays on the card.
+- **TMDB key gate**: the brand mark, the key field and Save, then a ghost Button M,
+  *Import a Data file*, which opens the same dialog and card. Back cancels the
+  card. A file with no key leaves the gate up and says the rest was imported.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from

@@ -62,6 +62,7 @@ import {
   removedAddon,
   reorderedAddons,
 } from "./previewState";
+import { previewDataFile } from "./previewDataFile";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const ADDON = PREVIEW_ADDON;
@@ -1079,6 +1080,22 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
       return none as T;
     }
     return (await dispatch(envelope.action)) as T;
+  }
+  const data = previewDataFile(
+    command,
+    new URLSearchParams(window.location.search).get("data"),
+  );
+  if (data) {
+    if ("refusal" in data) {
+      throw data.refusal;
+    }
+    if ("imported" in data && data.imported.tmdbKey) {
+      await ensureSnapshot();
+      await change((state) => ({
+        protection: { ...state.protection, tmdbHeld: true, stremioHeld: true },
+      }));
+    }
+    return data.answer as T;
   }
   const none: Response = { snapshots: [], answer: null };
   return none as T;

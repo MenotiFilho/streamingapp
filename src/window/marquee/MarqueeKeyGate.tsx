@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import tmdbLogo from "../../assets/tmdb-logo.svg";
+import {
+  DATA_GATE_IMPORT,
+  asDataFileError,
+  explainDataFile,
+  importedNotice,
+  type DataSummary,
+} from "../../core/dataFile";
 import { explain, type ActionError } from "../../core/errors";
 import { TMDB_NOTICE } from "../../core/settingsRegister";
 import {
@@ -19,10 +26,12 @@ import { BrandMark } from "../../kit/BrandMark";
 import { Button } from "../../kit/Button";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
+import { useDataFiles } from "../dataFiles";
 import { focusAndReveal } from "../reveal";
 import { toggleFullscreen, useFullscreen } from "../useFullscreen";
 import { useSpatialFocus } from "../useSpatialFocus";
 import { WindowChrome } from "../WindowChrome";
+import { ImportQuestion } from "./MarqueeDataFile";
 
 /**
  * The start-up TMDB key gate for the window (ADR-0020's amendment, 2026-12-20).
@@ -30,6 +39,9 @@ import { WindowChrome } from "../WindowChrome";
  * Shown ahead of the destinations once the first Snapshot reports no held key.
  * Focus lands on the input, Back / Escape / gamepad B do nothing, and the
  * window chrome stays live for fullscreen and close.
+ *
+ * Import is offered too, since a new machine starts here. No Level is drawn
+ * over the gate, so its question is the gate's own, and Back cancels it.
  */
 export function MarqueeKeyGate() {
   const { ask } = useShell();
@@ -56,11 +68,31 @@ export function MarqueeKeyGate() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fullscreenSupported]);
 
+  const files = useDataFiles();
+  const questionRef = useRef<HTMLDivElement | null>(null);
+  const [asked, setAsked] = useState<DataSummary | null>(null);
+  const [importSaid, setImportSaid] = useState<{ ok: boolean; words: string } | null>(null);
+  const choosing = useRef(false);
+
   useSpatialFocus({
-    root: () => rootRef.current,
-    levelKey: "tmdb-key-gate",
-    onBack: () => {},
+    root: () => questionRef.current ?? rootRef.current,
+    levelKey: asked ? "tmdb-key-gate-import" : "tmdb-key-gate",
+    onBack: () => setAsked(null),
   });
+
+  const chooseFile = async () => {
+    if (choosing.current) {
+      return;
+    }
+    choosing.current = true;
+    setImportSaid(null);
+    try {
+      setAsked(await files.choose());
+    } catch (caught: unknown) {
+      setImportSaid({ ok: false, words: explainDataFile(asDataFileError(caught)) });
+    }
+    choosing.current = false;
+  };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -98,7 +130,7 @@ export function MarqueeKeyGate() {
       data-kind="branch"
       data-label="TMDB key"
     >
-      <main className="mq-key-gate">
+      <main className="mq-key-gate" inert={asked ? true : undefined}>
         <div
           className="mq-key-gate-panel"
           data-region="tmdb-gate-panel"
@@ -146,6 +178,23 @@ export function MarqueeKeyGate() {
             </Button>
           </form>
 
+          <Button
+            kind="secondary"
+            size="md"
+            className="mq-key-gate-import"
+            onClick={() => void chooseFile()}
+          >
+            {DATA_GATE_IMPORT}
+          </Button>
+          {importSaid ? (
+            <p
+              className={importSaid.ok ? "mq-inline-status mq-data-words" : "mq-inline-refusal"}
+              role={importSaid.ok ? "status" : "alert"}
+            >
+              {importSaid.words}
+            </p>
+          ) : null}
+
           <p className="mq-key-gate-where">
             {TMDB_GATE_WHERE}{" "}
             <span className="mq-key-gate-url">{TMDB_KEY_SETTINGS_URL}</span>
@@ -161,6 +210,19 @@ export function MarqueeKeyGate() {
           </footer>
         </div>
       </main>
+
+      {asked ? (
+        <div ref={questionRef}>
+          <ImportQuestion
+            summary={asked}
+            onImported={(previous) =>
+              setImportSaid({ ok: true, words: importedNotice(previous, asked, "gate") })
+            }
+            onRefused={(words) => setImportSaid({ ok: false, words })}
+            onClose={() => setAsked(null)}
+          />
+        </div>
+      ) : null}
 
       <WindowChrome />
     </div>
