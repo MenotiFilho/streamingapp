@@ -749,3 +749,146 @@ test("an unstarted series names the episode its control opens (#450)", () => {
   fireEvent.click(screen.getByTestId("season-2"));
   expect(choose).toHaveTextContent(`${FIND_STREAMS} · S2E1`);
 });
+
+describe("Cast and More like this (#535)", () => {
+  const SOURCE: AddonManifest = {
+    ...CINEMETA,
+    id: "source",
+    catalogs: [
+      {
+        type: "movie",
+        id: "alike",
+        name: "More like this",
+        extra: [{ name: "similar", isRequired: true, options: [] }],
+      },
+      {
+        type: "series",
+        id: "alike",
+        name: "More like this",
+        extra: [{ name: "similar", isRequired: true, options: [] }],
+      },
+    ],
+  };
+  const sourced: Snapshot = {
+    ...SNAPSHOT,
+    addons: [SOURCE],
+    metadataSource: { ...SNAPSHOT.metadataSource, chosen: "source", inEffect: "source" },
+  };
+  const CAST = [{ name: "Ada Vale", character: "The keeper", photo: null, tmdbId: null }];
+  const told: Title = { ...SERIES, key: { kind: "tmdb", id: 9 }, cast: CAST };
+  const alike: MetaPreview = { ...CARD_META, id: "tmdb:10", name: "Ten" };
+
+  const respond: Respond = (action) => {
+    if (action.type === "browse_catalog") {
+      return {
+        snapshots: [],
+        answer: {
+          catalogs: [{ ...ROW, addon: "source", id: "alike", metas: [alike] }],
+        },
+      };
+    }
+    return answering(told)(action);
+  };
+
+  const answered: NewLevel<RemotePayload> = {
+    id: "title-1",
+    name: "Title",
+    kind: "overlay",
+    payload: {
+      kind: "title",
+      title: { addon: "source", id: "tmdb:9", type: "series", name: "One" },
+      answer: told,
+    },
+  };
+
+  /** As the app draws a stack: one screen for each level, so none is reused. */
+  function Keyed({ session }: { session: Session }) {
+    const nav = useNavigation<RemotePayload>();
+    const state = useSyncExternalStore(session.subscribe, session.getState);
+    useEffect(() => {
+      nav.push(answered);
+    }, []);
+    const top = nav.levels[nav.levels.length - 1];
+    return top ? (
+      <RemoteLevel
+        key={top.id}
+        level={top}
+        session={session}
+        state={state}
+        push={nav.push}
+        pop={nav.pop}
+      />
+    ) : null;
+  }
+
+  test("a card opens its Title over this one, and Back returns to the season and the scroll left", async () => {
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    const host = new FakeHost(sourced, respond);
+    const session = new Session(doorOf(host));
+    session.start();
+    render(<Keyed session={session} />);
+    await act(async () => {});
+    const card = await screen.findByTestId("similar-card-tmdb:10");
+    fireEvent.click(screen.getByTestId("season-2"));
+    vi.stubGlobal("scrollY", 900);
+    screen.getByTestId("title-similar").scrollLeft = 120;
+
+    fireEvent.click(card);
+    await waitFor(() =>
+      expect(host.asked("open_title")).toEqual([
+        expect.objectContaining({ addon: "source", title: { type: "movie", id: "tmdb:10" } }),
+      ]),
+    );
+    await act(async () => {});
+    expect(scrolled).toHaveBeenLastCalledWith(0, 0);
+    scrolled.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(scrolled.mock.calls).toEqual([[0, 900]]);
+    expect(screen.getByTestId("title-similar").scrollLeft).toBe(120);
+    expect(screen.getByTestId("episode-tt1:2:1")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+    scrolled.mockRestore();
+  });
+
+  test("cast cards are not buttons, and a series offers a way to them from over the episodes", async () => {
+    const reached = vi.fn();
+    Element.prototype.scrollIntoView = reached;
+    mountStack(respond, answered, sourced);
+    await act(async () => {});
+
+    expect(within(screen.getByTestId("title-cast")).queryAllByRole("button")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Go to the cast" }));
+    expect(reached).toHaveBeenCalled();
+  });
+
+  test("both rows switched off are not drawn, and no Catalog is asked", async () => {
+    const { host } = mountStack(respond, answered, {
+      ...sourced,
+      preferences: { ...sourced.preferences, showCast: false, showMoreLikeThis: false },
+    });
+    await act(async () => {});
+
+    expect(screen.queryByTestId("title-cast")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to the cast" })).toBeNull();
+    expect(screen.queryByTestId("title-similar")).toBeNull();
+    expect(host.asked("browse_catalog")).toEqual([]);
+  });
+
+  test("a Title with no cast and no source offers no way to them and asks no Catalog", async () => {
+    const { host } = mountStack(respond, {
+      ...answered,
+      payload: {
+        kind: "title",
+        title: { addon: "cinemeta", id: "tt1", type: "series", name: "One" },
+        answer: SERIES,
+      },
+    });
+    await act(async () => {});
+
+    expect(screen.queryByTestId("title-cast")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to the cast" })).toBeNull();
+    expect(host.asked("browse_catalog")).toEqual([]);
+  });
+});

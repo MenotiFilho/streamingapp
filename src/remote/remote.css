@@ -136,6 +136,7 @@ body,
 .mq-remote-title-empty-series,
 .mq-remote-title-episodes,
 .mq-remote-episodes-list,
+.mq-remote-cast-card,
 .mq-remote-streams,
 .mq-remote-streams-body,
 .mq-remote-streams-group,
@@ -1203,6 +1204,113 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
 .mq-remote-episodes-list {
   display: grid;
   gap: 10px;
+}
+
+.mq-remote-title-scores {
+  /* Two lines: a third is hidden, so no score is ever half drawn. */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 12px;
+  overflow: hidden;
+  max-height: 36px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--mq-text-muted);
+}
+
+.mq-remote-title-scores li {
+  white-space: nowrap;
+}
+
+.mq-remote-title-tagline {
+  overflow: hidden;
+  margin: 0 0 -8px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mq-white);
+}
+
+.mq-remote-title-crew {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--mq-text-muted);
+}
+
+.mq-remote-title-crew + .mq-remote-title-crew {
+  margin-top: -12px;
+}
+
+.mq-remote-title-crew span {
+  font-weight: 700;
+  color: var(--mq-white);
+}
+
+.mq-remote-title-episodes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* A 44px target that leaves the line its own height. */
+.mq-remote-title-episodes-head .mq-ph-row-see-all {
+  margin-block: -14px;
+}
+
+/* A row runs to the screen's edges, past the body's gutter. */
+.mq-remote-title-row {
+  margin: 0 -16px;
+  /* Clear of the header that sticks once the page has scrolled. */
+  scroll-margin-top: 76px;
+}
+
+.mq-remote-cast {
+  margin: 0;
+  list-style: none;
+}
+
+.mq-remote-cast-card {
+  display: grid;
+  flex: none;
+  align-content: start;
+  width: 96px;
+}
+
+.mq-remote-cast-photo {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 276 / 350;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: var(--mq-surface-2);
+}
+
+.mq-remote-cast-name,
+.mq-remote-cast-character {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mq-remote-cast-name {
+  font-weight: 700;
+  color: var(--mq-white);
+}
+
+.mq-remote-cast-character {
+  color: var(--mq-text-muted);
 }
 
 .mq-remote-streams {

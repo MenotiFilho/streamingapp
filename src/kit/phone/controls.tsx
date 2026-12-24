@@ -179,12 +179,14 @@ export function PhoneArt({
   className,
   alt = "",
   fallback = null,
+  lazy = false,
 }: {
   src: string | null | undefined;
   className?: string;
   /** Empty where the control around the art already names it. */
   alt?: string;
   fallback?: ReactNode;
+  lazy?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -197,6 +199,7 @@ export function PhoneArt({
       className={className}
       src={src}
       alt={alt}
+      loading={lazy ? "lazy" : undefined}
       draggable={false}
       onError={() => setFailed(src)}
     />
