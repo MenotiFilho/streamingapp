@@ -638,6 +638,7 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
             },
             "addons": [],
             "featuredCatalog": serde_json::Value::Null,
+            "metadataSource": { "chosen": null, "inEffect": null, "choices": [] },
             "protection": { "backend": "keyring", "tmdbHeld": false, "stremioHeld": false },
             "continueWatching": [],
             "watchProgress": [],

@@ -110,6 +110,7 @@ const NOTHING_SAID: Snapshot = {
     },
   ],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],

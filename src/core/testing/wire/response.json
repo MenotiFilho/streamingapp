@@ -45,6 +45,11 @@
       },
       "addons": [],
       "featuredCatalog": null,
+      "metadataSource": {
+        "chosen": null,
+        "inEffect": null,
+        "choices": []
+      },
       "protection": {
         "backend": "file",
         "tmdbHeld": false,

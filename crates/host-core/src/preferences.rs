@@ -21,6 +21,7 @@ pub struct Preferences {
     arm_enabled: bool,
     show_addon_text: bool,
     featured_catalog: Option<FeaturedCatalog>,
+    metadata_source: Option<AddonId>,
 }
 
 impl Default for Preferences {
@@ -37,6 +38,7 @@ impl Default for Preferences {
             arm_enabled: true,
             show_addon_text: false,
             featured_catalog: None,
+            metadata_source: None,
         }
     }
 }
@@ -168,6 +170,17 @@ impl Preferences {
         self.featured_catalog = featured;
     }
 
+    /// The Addon chosen as the Metadata source; `None` is TMDB. Kept while
+    /// that Addon is absent or disabled (ADR-0054).
+    pub fn metadata_source(&self) -> Option<&AddonId> {
+        self.metadata_source.as_ref()
+    }
+
+    /// Choose the Metadata source.
+    pub fn set_metadata_source(&mut self, addon: Option<AddonId>) {
+        self.metadata_source = addon;
+    }
+
     /// The preferences a store read back, in one step: every value it holds,
     /// with an absent row already resolved to its default.
     #[allow(clippy::too_many_arguments)]
@@ -183,6 +196,7 @@ impl Preferences {
         arm_enabled: bool,
         show_addon_text: bool,
         featured_catalog: Option<FeaturedCatalog>,
+        metadata_source: Option<AddonId>,
     ) -> Self {
         Self {
             subtitle_languages,
@@ -196,6 +210,7 @@ impl Preferences {
             arm_enabled,
             show_addon_text,
             featured_catalog,
+            metadata_source,
         }
     }
 
@@ -213,6 +228,7 @@ impl Preferences {
             true,
             true,
             false,
+            None,
             None,
         )
     }

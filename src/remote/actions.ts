@@ -29,6 +29,7 @@ export const REMOTE_ACTIONS = [
   "cancel_autoplay",
   "set_featured_catalog",
   "clear_featured_catalog",
+  "set_metadata_source",
   "add_addon",
   "reorder_addon",
   "remove_addon",

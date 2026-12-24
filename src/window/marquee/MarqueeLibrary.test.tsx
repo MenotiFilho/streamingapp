@@ -79,6 +79,7 @@ function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): 
     },
     addons: [CINEMETA],
     featuredCatalog: null,
+    metadataSource: { chosen: null, inEffect: null, choices: [] },
     protection: { backend: "file", tmdbHeld: true, stremioHeld },
     continueWatching: [],
     watchProgress: [],

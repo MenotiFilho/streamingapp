@@ -172,6 +172,13 @@
       "id": "top"
     }
   },
+  "metadataSource": {
+    "chosen": "org.example.addon",
+    "inEffect": "org.example.addon",
+    "choices": [
+      "org.example.addon"
+    ]
+  },
   "protection": {
     "backend": "keyring",
     "tmdbHeld": true,

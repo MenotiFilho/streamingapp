@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::request::{Extra, ResourceRequest, CATALOG, SEARCH};
+use crate::request::{Extra, ResourceRequest, CATALOG, META, SEARCH};
 
 /// The longest a manifest body may be before it is refused rather than parsed.
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
@@ -518,6 +518,22 @@ impl Manifest {
         }
     }
 
+    /// Whether this Addon can be the Metadata source: it answers `meta` for a
+    /// movie and for a series by a `tmdb:` id (ADR-0054).
+    ///
+    /// The prefixes are [`Manifest::declared_prefixes`]' rather than
+    /// [`Manifest::answers`]', which skips the manifest's own list: an Addon
+    /// that declares `tt` alone there must not qualify.
+    pub fn can_be_metadata_source(&self) -> bool {
+        let tmdb_ids = self.declared_prefixes(META).is_none_or(|prefixes| {
+            prefixes.is_empty()
+                || prefixes
+                    .iter()
+                    .any(|prefix| "tmdb:1".starts_with(prefix.as_str()))
+        });
+        tmdb_ids && self.declares(META, "movie") && self.declares(META, "series")
+    }
+
     /// Whether this Addon answers for this request.
     ///
     /// `catalog` is the special case the protocol asks about by name: an Addon is
@@ -559,6 +575,18 @@ impl Manifest {
 
         type_supported && id_supported
     }
+}
+
+/// The Addon that is the Metadata source in effect: the chosen one, while it is
+/// configured, enabled and still eligible. `None` is TMDB (ADR-0054 §1).
+pub(crate) fn metadata_source_in_effect<'a>(
+    chosen: Option<&AddonId>,
+    addons: &'a [Addon],
+) -> Option<&'a Addon> {
+    let chosen = chosen?;
+    addons.iter().find(|addon| {
+        addon.id() == chosen && addon.is_enabled() && addon.manifest().can_be_metadata_source()
+    })
 }
 
 /// The field of a path to look up: `resources[0].name` is the `name` of a
@@ -836,6 +864,51 @@ mod tests {
 
     fn parsed(body: &str) -> Manifest {
         Manifest::parse(body).unwrap_or_else(|error| panic!("{body} should parse: {error}"))
+    }
+
+    #[test]
+    fn only_an_addon_answering_meta_for_both_types_by_tmdb_id_can_be_the_metadata_source() {
+        // (the `resources`, the manifest's own `idPrefixes`, eligible)
+        let cases = [
+            (r#"["meta"]"#, "null", true),
+            (r#"["meta"]"#, r#"[]"#, true),
+            (r#"["meta"]"#, r#"["tt", "tmdb:"]"#, true),
+            (r#"["meta"]"#, r#"["tt"]"#, false),
+            (r#"[{"name": "meta"}]"#, r#"["tmdb:"]"#, true),
+            (r#"[{"name": "meta"}]"#, r#"["tt"]"#, false),
+            (
+                r#"[{"name": "meta", "idPrefixes": ["tmdb:"]}]"#,
+                r#"["tt"]"#,
+                true,
+            ),
+            (
+                r#"[{"name": "meta", "idPrefixes": ["tt"]}]"#,
+                r#"["tmdb:"]"#,
+                false,
+            ),
+            (r#"[{"name": "meta", "idPrefixes": []}]"#, r#"["tt"]"#, true),
+            (r#"[{"name": "meta", "types": ["movie"]}]"#, "null", false),
+            (r#"[{"name": "meta", "types": ["series"]}]"#, "null", false),
+            (r#"["stream"]"#, "null", false),
+        ];
+
+        for (resources, prefixes, eligible) in cases {
+            let prefixes = match prefixes {
+                "null" => String::new(),
+                list => format!(r#""idPrefixes": {list},"#),
+            };
+            let manifest = parsed(&format!(
+                r#"{{ "id": "org.example.addon", "name": "Example", "version": "1.0.0",
+                     "resources": {resources}, {prefixes}
+                     "types": ["movie", "series"], "catalogs": [] }}"#
+            ));
+
+            assert_eq!(
+                manifest.can_be_metadata_source(),
+                eligible,
+                "resources {resources}, manifest {prefixes}"
+            );
+        }
     }
 
     fn refused(body: &str) -> ManifestError {

@@ -90,6 +90,7 @@ const SNAPSHOT: Snapshot = {
   },
   addons: [TORRENTIO, COMET, MEDIAFUSION],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   protection: { backend: "file", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],

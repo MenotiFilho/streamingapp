@@ -54,6 +54,7 @@ const ADDON: AddonManifest = {
 const SNAPSHOT = {
   addons: [ADDON],
   featuredCatalog: null,
+  metadataSource: { chosen: null, inEffect: null, choices: [] },
   watchProgress: [],
 } as unknown as Snapshot;
 

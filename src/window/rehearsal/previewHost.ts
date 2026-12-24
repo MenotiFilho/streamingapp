@@ -534,6 +534,7 @@ async function buildSnapshot(): Promise<Snapshot> {
       TORRENTIO_MANIFEST,
     ],
     featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
+    metadataSource: { chosen: null, inEffect: null, choices: [] },
     protection: { backend: "file", tmdbHeld: rehearsalHoldsTmdbKey(), stremioHeld: false },
     // The preview's sample progress is one Video per Title, so the per-Video
     // list and the per-Title row hold the same cards here, with no Up next to

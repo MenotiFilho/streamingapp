@@ -494,6 +494,23 @@ fn a_stored_stream_buffer_that_is_out_of_range_is_reported_and_not_a_panic() {
 }
 
 #[test]
+fn the_metadata_source_round_trips_and_tmdb_leaves_no_row() {
+    let (_guard, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    let chosen = AddonId::parse("org.example.first").expect("an Addon id");
+    let mut preferences = Preferences::new();
+
+    preferences.set_metadata_source(Some(chosen.clone()));
+    store.write_preferences(&preferences).expect("written");
+    let read = store.read_preferences().expect("read");
+    assert_eq!(read.metadata_source(), Some(&chosen));
+
+    preferences.set_metadata_source(None);
+    store.write_preferences(&preferences).expect("written");
+    assert_eq!(stored_rows(&path, "metadata_source"), 0);
+}
+
+#[test]
 fn a_featured_catalog_round_trips() {
     let store = store();
     let written = featured_preferences(featured("org.example.first", "movie", "top"));
