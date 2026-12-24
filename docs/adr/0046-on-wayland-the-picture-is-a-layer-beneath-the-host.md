@@ -33,6 +33,13 @@ on Wayland too, and mpv still owns its swapchain.
    compositor without `wl_subcompositor`, and where `STREAMINGAPP_OWN_WINDOW` is
    set. A proxy that stops while the Host runs takes GTK's connection with it, so
    the Host starts itself again with that variable set.
+8. **The layer is made at mpv's first frame, not before.** mpv is told its size
+   at once, as in 5, but a compositor says which screen a layer is on as soon as
+   there is one, and mpv 0.42 told that before it has set itself up never works
+   out its scale: at 100% it divides by zero, asks for a 0x0 picture and has the
+   connection closed on it. A real window is on no screen until it has shown
+   something, so mpv never meets this elsewhere. It happened whenever the Host's
+   window was laid out before mpv made its own, which is every fast start.
 
 Two things came with it. libmpv refuses to start where the C library writes
 numbers with a comma, and GTK sets the person's locale, so the shell puts

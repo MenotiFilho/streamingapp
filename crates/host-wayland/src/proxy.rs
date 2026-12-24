@@ -651,6 +651,19 @@ struct PlayerSurface {
 }
 
 impl WlSurfaceHandler for PlayerSurface {
+    fn handle_attach(
+        &mut self,
+        slf: &Rc<WlSurface>,
+        buffer: Option<&Rc<WlBuffer>>,
+        x: i32,
+        y: i32,
+    ) {
+        if buffer.is_some() && self.scene.is_window(&self.toplevel) {
+            self.scene.arrangement.borrow_mut().picture_attached();
+        }
+        slf.send_attach(buffer, x, y);
+    }
+
     fn handle_commit(&mut self, slf: &Rc<WlSurface>) {
         slf.send_commit();
         if self.scene.is_window(&self.toplevel) {
