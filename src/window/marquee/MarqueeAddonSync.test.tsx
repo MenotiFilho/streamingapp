@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ADDON_SYNC_LABELS, ADDON_SYNC_TITLE } from "../../core/addonSync";
@@ -43,7 +43,13 @@ function host(revision: number, sync: Partial<AddonSync> = {}, signedIn = true):
 
 const OWED = host(2, { on: true, choiceOwed: true });
 
-function mount(snapshot: Snapshot) {
+/** A screen that opens with focus on the switch. */
+function Arrived({ children }: { children: ReactNode }) {
+  useLayoutEffect(() => theSwitch().focus(), []);
+  return children;
+}
+
+function mount(snapshot: Snapshot, screenOf = (sync: ReactNode) => sync) {
   let trap: BackTrap = () => false;
   const ask = vi.fn(async (action: Action): Promise<ActionOutcome> => ({
     response:
@@ -60,7 +66,7 @@ function mount(snapshot: Snapshot) {
           return () => {};
         }}
       >
-        <MarqueeAddonSync />
+        {screenOf(<MarqueeAddonSync />)}
       </BackTrapContext.Provider>
     </ShellContext.Provider>
   );
@@ -91,6 +97,15 @@ describe("turning it on", () => {
     await view.back();
     expect(document.activeElement).toBe(theSwitch());
     expect(view.sent()).toEqual([]);
+  });
+
+  test("rests on Cancel too where the screen opened on the switch", async () => {
+    mount(host(1), (sync) => <Arrived>{sync}</Arrived>);
+    expect(document.activeElement).toBe(theSwitch());
+    await act(async () => {
+      fireEvent.click(theSwitch());
+    });
+    expect(document.activeElement).toBe(button(ADDON_SYNC_LABELS.cancel));
   });
 
   test("lands the choice on Join both, and Back leaves it owed", async () => {

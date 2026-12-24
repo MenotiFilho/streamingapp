@@ -463,7 +463,7 @@ function MarqueeStremioAccount() {
       <div ref={card} className="mq-account-card" data-testid="stremio-signed-in">
         <AccountIdentity view={accountView(account)}>
           <span className="mq-account-detail">
-            Watch progress syncs both ways · the Library is read from the account
+            Watch progress syncs both ways · the Library is the account's
           </span>
         </AccountIdentity>
         <Button

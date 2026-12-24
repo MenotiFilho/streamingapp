@@ -56,6 +56,10 @@ export function MarqueeAddonSync({ visit = false }: { visit?: boolean }) {
     const follow = (event: FocusEvent) => {
       inside.current = Boolean(section.current?.contains(event.target as Node));
     };
+    // Arrival may have focused the section before this listens.
+    if (section.current?.contains(document.activeElement)) {
+      inside.current = true;
+    }
     document.addEventListener("focusin", follow);
     return () => document.removeEventListener("focusin", follow);
   }, []);
