@@ -4,7 +4,7 @@
 //! This implements [`host_core::StremioApi`] using `ureq`, with the same
 //! native TLS and platform certificates as [`crate::HttpFetcher`].
 
-use host_core::{CodeRead, LibraryMeta, SignInCode, StremioApi, SyncError};
+use host_core::{AccountUser, CodeRead, LibraryMeta, SignInCode, StremioApi, SyncError};
 use serde_json::Value;
 
 use crate::{default_agent, MAX_BODY_BYTES};
@@ -202,6 +202,40 @@ fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
         .collect()
 }
 
+/// Read `getUser`'s answer: the `_id`, and
+/// `premiumPrefs.userProfiles[<_id>].canManageAddons`, true when absent, as
+/// stremio-core reads it. Anything of another shape is no answer.
+fn user_from(value: &Value) -> Result<AccountUser, SyncError> {
+    let unreadable = || SyncError::Malformed {
+        detail: "getUser answered something unreadable".to_owned(),
+    };
+    // `null` and absent are the same to the account; any other non-object is not.
+    fn within<'a>(value: &'a Value, key: &str) -> Result<Option<&'a Value>, ()> {
+        match value.as_object().ok_or(())?.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(inner) => Ok(Some(inner)),
+        }
+    }
+    let user = &value["result"];
+    let id = user["_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(unreadable)?;
+    let flag = within(user, "premiumPrefs")
+        .and_then(|prefs| prefs.map_or(Ok(None), |prefs| within(prefs, "userProfiles")))
+        .and_then(|profiles| profiles.map_or(Ok(None), |profiles| within(profiles, id)))
+        .and_then(|profile| profile.map_or(Ok(None), |profile| within(profile, "canManageAddons")))
+        .map_err(|()| unreadable())?;
+    let can_manage_addons = match flag {
+        None => true,
+        Some(flag) => flag.as_bool().ok_or_else(unreadable)?,
+    };
+    Ok(AccountUser {
+        id: id.to_owned(),
+        can_manage_addons,
+    })
+}
+
 /// Read `addonCollectionGet`'s `{addons, lastModified}` answer. An answer with no
 /// list is not an empty one.
 fn addons_from(value: &Value) -> Result<Vec<Value>, SyncError> {
@@ -305,6 +339,11 @@ impl StremioApi for HttpStremio {
             });
         }
         code_read_from(&self.get_link(&format!("read?type=Read&code={code}"))?)
+    }
+
+    fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError> {
+        let body = serde_json::json!({ "type": "GetUser", "authKey": auth_key });
+        user_from(&self.post("getUser", &body)?)
     }
 
     fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
@@ -480,6 +519,32 @@ mod tests {
 
         assert!(matches!(error, SyncError::Unreachable { .. }));
         assert!(!format!("{error:?} {error}").contains("SECRETCODE"));
+    }
+
+    #[test]
+    fn a_user_may_change_addons_unless_their_profile_says_not() {
+        let user = |prefs: Value| {
+            user_from(&serde_json::json!({"result": {"_id": "u1", "premiumPrefs": prefs}}))
+                .map(|user| user.can_manage_addons)
+        };
+        assert_eq!(user(Value::Null), Ok(true));
+        assert_eq!(user(serde_json::json!({})), Ok(true));
+        assert_eq!(
+            user(serde_json::json!({"userProfiles": {"other": {"canManageAddons": false}}})),
+            Ok(true)
+        );
+        assert_eq!(
+            user(serde_json::json!({"userProfiles": {"u1": {"canManageAddons": false}}})),
+            Ok(false)
+        );
+        for unreadable in [
+            serde_json::json!("x"),
+            serde_json::json!({"userProfiles": []}),
+            serde_json::json!({"userProfiles": {"u1": {"canManageAddons": "no"}}}),
+        ] {
+            assert!(user(unreadable).is_err());
+        }
+        assert!(user_from(&serde_json::json!({"result": {}})).is_err());
     }
 
     #[test]

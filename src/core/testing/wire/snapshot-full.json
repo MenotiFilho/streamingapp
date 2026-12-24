@@ -186,6 +186,20 @@
     "tmdbHeld": true,
     "stremioHeld": true
   },
+  "addonSync": {
+    "on": true,
+    "choiceOwed": true,
+    "running": true,
+    "failure": "Stremio could not be reached.",
+    "lastSynced": 1700000000000,
+    "notices": [
+      {
+        "id": "org.example.addon",
+        "name": "Example",
+        "reason": "not_fetched"
+      }
+    ]
+  },
   "continueWatching": [
     {
       "video": {

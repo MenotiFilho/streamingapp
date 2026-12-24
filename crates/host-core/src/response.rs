@@ -15,6 +15,7 @@
 use serde::Serialize;
 
 use crate::addon::AddonId;
+use crate::addon_sync::Preview;
 use crate::catalog::CatalogRow;
 use crate::device::{DeviceSummary, DeviceToken};
 use crate::discover::DiscoverRow;
@@ -122,6 +123,15 @@ impl Response {
         }
     }
 
+    /// What a first sync of the Addons would move, when that is what was
+    /// answered.
+    pub fn addon_sync_preview(&self) -> Option<&Preview> {
+        match &self.answer {
+            Some(Answer::AddonSyncPreview(preview)) => Some(preview),
+            _ => None,
+        }
+    }
+
     /// The account Library a client asked to read, when that is what it asked
     /// (#165, ADR-0029). The failure, where there is one, travels inside it: an
     /// expired session is not an empty Library.
@@ -181,6 +191,8 @@ pub enum Answer {
     /// The code to sign in to Stremio with, its link and how long the Host will
     /// wait (ADR-0059). Only the client that asked gets it.
     StremioCode(StremioCode),
+    /// What a first sync of the Addons would move, by name (ADR-0060 §2).
+    AddonSyncPreview(Preview),
     /// The token a pairing was just issued, and the device it belongs to. The one
     /// answer that carries something a client holds rather than something it
     /// reads: it goes to the device that redeemed the code and to nobody else,

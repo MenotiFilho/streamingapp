@@ -170,6 +170,9 @@ impl FiledPreferences {
             metadata_source,
             // This Host's own record of when its kept Titles became stale.
             metadata_source_changed_at: _,
+            // Permission about one account on one Host, not data: a file
+            // carries none, and an import keeps what is held (ADR-0060 §1).
+            addon_sync: _,
         } = preferences;
         let tags = |list: &LanguageList| list.iter().map(ToString::to_string).collect();
 

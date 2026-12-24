@@ -47,6 +47,13 @@ fn check<T: Serialize>(name: &str, value: &T) {
     );
 }
 
+fn named() -> Named {
+    Named {
+        id: addon_id(),
+        name: "Example".into(),
+    }
+}
+
 #[test]
 fn a_full_snapshot() {
     check("snapshot-full", &full_snapshot());
@@ -121,6 +128,11 @@ fn every_answer() {
             code: "AB12".into(),
             link: "https://link.example.com/AB12".into(),
             wait_seconds: 300,
+        }),
+        Answer::AddonSyncPreview(_) => Answer::AddonSyncPreview(Preview {
+            coming_in: vec![named()],
+            going_out: vec![named()],
+            only_here: vec![named()],
         }),
         Answer::Paired { .. } => Answer::Paired {
             device: device(),
@@ -227,6 +239,22 @@ fn every_nested_variant() {
             S::Ended => S::Ended,
         ]),
     );
+    {
+        use NoticeReason as N;
+        add(
+            "noticeReason",
+            serde_json::to_value(every_variant![
+                N::ThisMachineOnly => N::ThisMachineOnly,
+                N::NotSent => N::NotSent,
+                N::UnusableAddress => N::UnusableAddress,
+                N::NoUsableId => N::NoUsableId,
+                N::RepeatedId => N::RepeatedId,
+                N::Protected => N::Protected,
+                N::ReadOnly => N::ReadOnly,
+                N::NotFetched => N::NotFetched,
+            ]),
+        );
+    }
     add(
         "ratingSource",
         serde_json::to_value(every_variant![
@@ -472,6 +500,18 @@ fn full_snapshot() -> Snapshot {
             in_effect: Some(addon_id()),
             choices: vec![addon_id()],
         },
+        addon_sync: AddonSyncSnapshot {
+            on: true,
+            choice_owed: true,
+            running: true,
+            failure: Some("Stremio could not be reached.".into()),
+            last_synced: Some(1_700_000_000_000),
+            notices: vec![Notice {
+                id: Some(addon_id()),
+                name: "Example".into(),
+                reason: NoticeReason::NotFetched,
+            }],
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::Keyring,
             tmdb_held: true,
@@ -553,6 +593,7 @@ fn minimal_snapshot() -> Snapshot {
             in_effect: None,
             choices: Vec::new(),
         },
+        addon_sync: AddonSyncSnapshot::default(),
         protection: ProtectionSnapshot {
             backend: SecretBackend::File,
             tmdb_held: false,

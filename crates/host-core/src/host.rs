@@ -1,8 +1,9 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
+use crate::account_copy::AccountCopies;
 use crate::action::{Action, ActionError, ValidatedAction};
-use crate::addon::{Addon, AddonId, Manifest};
+use crate::addon::{Addon, AddonId};
 use crate::arm::ArmMisses;
 use crate::autoplay::Pending;
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
@@ -50,6 +51,7 @@ use crate::view::{HostView, HostViewShared};
 use crate::watch_migrate;
 
 pub(crate) mod account;
+pub(crate) mod addon_sync;
 mod code_sign_in;
 mod countdown;
 mod data;
@@ -193,6 +195,11 @@ pub struct Host {
     /// `None` is a Host that cannot sync, and a Host that holds no `authKey` is
     /// one that does not: in both, nothing here is ever called.
     stremio: Option<Arc<dyn StremioApi>>,
+    /// Keeping the Addons in step with the account (ADR-0060).
+    addon_sync: addon_sync::Runtime,
+    /// Where the account's list is kept before this Host first writes to it.
+    /// With none, the account is never written.
+    account_copies: Option<Arc<dyn AccountCopies>>,
     /// Counts signings in and out: sync queued or in flight under an earlier
     /// count belongs to an account no longer held (#455).
     account_epoch: u64,
@@ -427,6 +434,8 @@ impl Host {
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
             account_epoch: 0,
+            addon_sync: addon_sync::Runtime::default(),
+            account_copies: None,
             code_wait: None,
             code_ticket: 0,
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
@@ -509,6 +518,14 @@ impl Host {
         self
     }
 
+    /// The same Host, able to keep a copy of the account's Addon list before
+    /// its first write to it (ADR-0060 §4).
+    #[must_use]
+    pub fn with_account_copies(mut self, copies: Arc<dyn AccountCopies>) -> Self {
+        self.account_copies = Some(copies);
+        self
+    }
+
     /// Tell the Host where it answers remote clients.
     ///
     /// A setter rather than a builder: the address belongs to the wire server,
@@ -540,6 +557,7 @@ impl Host {
                 .as_ref()
                 .map(|pending| pending.snapshot(self.clock.now_millis())),
             self.version.as_deref(),
+            self.addon_sync_snapshot(),
         )
     }
 
@@ -1082,6 +1100,10 @@ impl Host {
                 let created = job.create();
                 self.finish_code(created)
             }
+            Planned::AddonPreview(job) => {
+                let read = job.read();
+                Ok(self.finish_addon_preview(read))
+            }
         }
     }
 
@@ -1116,6 +1138,15 @@ impl Host {
             change,
             Change::SignInStremio { .. } | Change::SignOutStremio
         );
+        // Signing out, and turning it off or on, forget the last sync's list.
+        let forgets = matches!(change, Change::SignOutStremio | Change::SetAddonSync(_));
+        let asks_addon_sync = matches!(
+            change,
+            Change::SyncAddonsRequested
+                | Change::AddAddon(_)
+                | Change::ReorderAddon { .. }
+                | Change::RemoveAddon(_)
+        );
 
         let mut next = self.state.clone();
         let now = self.clock.now_millis();
@@ -1132,6 +1163,10 @@ impl Host {
         } else {
             Ok(())
         };
+        let noted = noted.and_then(|()| match forgets {
+            true => self.store.write_synced_addons(None),
+            false => Ok(()),
+        });
         let kept = noted.and_then(|()| match persist {
             Persist::Preferences => self.store.write_preferences(next.preferences()),
             Persist::Addons => self.store.write_addons(next.addons()),
@@ -1175,6 +1210,12 @@ impl Host {
         }
         self.note_idle();
         self.settle_countdown(countdown);
+        if forgets || account_changed {
+            self.addon_sync.reset();
+        }
+        if asks_addon_sync {
+            self.queue_addon_sync();
+        }
         if account_changed {
             self.account_epoch += 1;
             self.background
@@ -1860,15 +1901,7 @@ impl Host {
                 }
             }
             ValidatedAction::AddAddon(url) => {
-                let body =
-                    self.fetcher
-                        .fetch(url.as_str())
-                        .map_err(|error| ActionError::Fetch {
-                            detail: error.to_string(),
-                        })?;
-                let manifest = Manifest::parse(&body).map_err(|error| ActionError::Manifest {
-                    detail: error.to_string(),
-                })?;
+                let (_, manifest) = addon_sync::fetch_addon(self.fetcher.as_ref(), &url)?;
                 Resolved::Change(Change::AddAddon(Box::new(Addon::new(url, manifest))))
             }
             ValidatedAction::ReorderAddon { id, position } => {
@@ -1982,6 +2015,35 @@ impl Host {
             ValidatedAction::CancelStremioCode => {
                 self.end_code_wait();
                 Resolved::Silent
+            }
+            ValidatedAction::SetAddonSync(false) => Resolved::Change(Change::SetAddonSync(false)),
+            ValidatedAction::ChooseAddonSync { choice, shown } => {
+                if self.choose_addon_sync(choice, shown) {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            ValidatedAction::SyncAddons => {
+                if self.state.preferences().addon_sync() && !self.addon_sync_snapshot().choice_owed
+                {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            ValidatedAction::AddonsOpened => {
+                if self.addons_opened() {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            // Planned, so the account is read with the lock released.
+            ValidatedAction::SetAddonSync(true) => {
+                return Err(ActionError::Malformed {
+                    detail: "turning Addon sync on is planned, not applied".to_owned(),
+                })
             }
             // Planned, so Stremio is asked with the lock released.
             ValidatedAction::StartStremioCode => {

@@ -387,9 +387,25 @@ impl State {
                 };
                 Persist::Nothing
             }
+            // The permission was for the account signed out of (ADR-0060).
             Change::SignOutStremio => {
                 self.protection.stremio_held = false;
-                Persist::Nothing
+                if self.preferences.addon_sync() {
+                    self.preferences.set_addon_sync(false);
+                    Persist::Preferences
+                } else {
+                    Persist::Nothing
+                }
+            }
+            Change::SetAddonSync(on) => {
+                self.preferences.set_addon_sync(on);
+                Persist::Preferences
+            }
+            // The sync queued is the Host's own record beside the state.
+            Change::SyncAddonsRequested => Persist::Nothing,
+            Change::SyncAddons(addons) => {
+                self.addons = addons;
+                self.addons_persist()
             }
             // Nothing stored: a code lasts no longer than the run.
             Change::NewPairingCode(code) => {
@@ -641,7 +657,9 @@ impl State {
         addons: Vec<Addon>,
         winners: &[WatchProgress],
     ) {
+        let addon_sync = self.preferences.addon_sync();
         self.preferences = preferences;
+        self.preferences.set_addon_sync(addon_sync);
         self.addons = addons;
         let replaced: HashSet<(&str, &str)> = winners
             .iter()
@@ -740,6 +758,12 @@ pub(crate) enum Change {
         backend: SecretBackend,
     },
     SignOutStremio,
+    /// Give or take away the permission to keep Addons in step (ADR-0060).
+    SetAddonSync(bool),
+    /// A sync of the Addons was asked for.
+    SyncAddonsRequested,
+    /// The Addons as a sync with the account leaves them, in one change.
+    SyncAddons(Vec<Addon>),
     /// Another Pairing code, without a pairing.
     NewPairingCode(PairingCode),
     /// A device was paired, and the code it redeemed is spent: `next_code` is the

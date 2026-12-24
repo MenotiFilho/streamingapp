@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use host_core::{
     Addon, AddonId, ArmMiss, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest,
     ManifestUrl, Preferences, Replacement, Store, StoreError, StreamBuffer, SubtitleColor,
-    SubtitleScale, Synced, TitleLink, TorrentCache, UpNextPlayback,
+    SubtitleScale, Synced, SyncedList, TitleLink, TorrentCache, UpNextPlayback,
 };
 use host_sqlite::SqliteStore;
 use rusqlite::Connection;
@@ -1053,6 +1053,13 @@ fn the_title_row_preferences_round_trip_and_default_to_on() {
     assert!(!read.show_cast() && read.show_more_like_this());
 }
 
+fn of(list: Vec<Synced>) -> SyncedList {
+    SyncedList {
+        account: "user-1".to_owned(),
+        list,
+    }
+}
+
 fn synced(id: &str, url: &str) -> Synced {
     Synced {
         id: AddonId::parse(id).expect("an Addon id"),
@@ -1066,17 +1073,19 @@ fn the_list_at_the_last_sync_survives_a_restart_and_none_is_not_empty() {
     let store = SqliteStore::open(&path).expect("the store opens");
     assert_eq!(store.read_synced_addons(), Ok(None));
 
-    let list = [
+    let list = of(vec![
         synced("b", "https://b.example.org/manifest.json"),
         synced("a", "https://a.example.org/manifest.json"),
-    ];
+    ]);
     store.write_synced_addons(Some(&list)).expect("writes");
     drop(store);
     let store = SqliteStore::open(&path).expect("reopens");
-    assert_eq!(store.read_synced_addons(), Ok(Some(list.to_vec())));
+    assert_eq!(store.read_synced_addons(), Ok(Some(list.clone())));
 
-    store.write_synced_addons(Some(&[])).expect("writes");
-    assert_eq!(store.read_synced_addons(), Ok(Some(Vec::new())));
+    store
+        .write_synced_addons(Some(&of(Vec::new())))
+        .expect("writes");
+    assert_eq!(store.read_synced_addons(), Ok(Some(of(Vec::new()))));
     store.write_synced_addons(None).expect("writes");
     assert_eq!(store.read_synced_addons(), Ok(None));
 }
@@ -1088,8 +1097,8 @@ fn an_unreadable_list_is_refused_without_repeating_an_address() {
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "INSERT INTO addon_sync (id, list)
-             VALUES (0, '[{\"id\":\"a\",\"url\":\"ftp://secret.example.org\"}]')",
+            "INSERT INTO addon_sync (id, account, list)
+             VALUES (0, 'user-1', '[{\"id\":\"a\",\"url\":\"ftp://secret.example.org\"}]')",
             [],
         )
         .expect("a row that drifted");

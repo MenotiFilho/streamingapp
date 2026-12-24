@@ -100,6 +100,16 @@
       "y": 140
     }
   ],
+  "noticeReason": [
+    "this_machine_only",
+    "not_sent",
+    "unusable_address",
+    "no_usable_id",
+    "repeated_id",
+    "protected",
+    "read_only",
+    "not_fetched"
+  ],
   "picture": [
     "in_window",
     "own_window",

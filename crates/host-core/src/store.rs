@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::addon::Addon;
-use crate::addon_sync::Synced;
+use crate::addon_sync::SyncedList;
 use crate::arm::ArmMiss;
 use crate::device::{Device, DeviceId};
 use crate::meta::TitleKey;
@@ -111,12 +111,12 @@ pub trait Store: Send + Sync + 'static {
     /// Take a paired device out by name: its token matches nothing from here on.
     fn remove_device(&self, id: &DeviceId) -> Result<(), StoreError>;
 
-    /// The Addon list as of the last sync with the account, `None` before the
-    /// first (ADR-0060 §3). It holds addresses.
-    fn read_synced_addons(&self) -> Result<Option<Vec<Synced>>, StoreError>;
+    /// The Addon list as of the last sync with the account, and whose it is;
+    /// `None` before the first (ADR-0060 §3). It holds addresses.
+    fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError>;
 
     /// Replace it; `None` forgets it, so that the next sync is a first one.
-    fn write_synced_addons(&self, synced: Option<&[Synced]>) -> Result<(), StoreError>;
+    fn write_synced_addons(&self, synced: Option<&SyncedList>) -> Result<(), StoreError>;
 }
 
 /// What an import writes.
@@ -187,7 +187,7 @@ pub struct InMemoryStore {
     title_links: Mutex<Vec<TitleLink>>,
     arm_misses: Mutex<Vec<ArmMiss>>,
     devices: Mutex<Vec<Device>>,
-    synced_addons: Mutex<Option<Vec<Synced>>>,
+    synced_addons: Mutex<Option<SyncedList>>,
     failing_writes: AtomicBool,
     failing_replacement: AtomicBool,
 }
@@ -591,7 +591,7 @@ impl Store for InMemoryStore {
         Ok(())
     }
 
-    fn read_synced_addons(&self) -> Result<Option<Vec<Synced>>, StoreError> {
+    fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError> {
         Ok(self
             .synced_addons
             .lock()
@@ -599,7 +599,7 @@ impl Store for InMemoryStore {
             .clone())
     }
 
-    fn write_synced_addons(&self, synced: Option<&[Synced]>) -> Result<(), StoreError> {
+    fn write_synced_addons(&self, synced: Option<&SyncedList>) -> Result<(), StoreError> {
         if self.failing_writes.load(Ordering::SeqCst) {
             return Err(StoreError::Write {
                 detail: "the store is failing every write".to_owned(),
@@ -608,7 +608,7 @@ impl Store for InMemoryStore {
         *self
             .synced_addons
             .lock()
-            .expect("the in-memory store is not poisoned") = synced.map(<[Synced]>::to_vec);
+            .expect("the in-memory store is not poisoned") = synced.cloned();
         Ok(())
     }
 }

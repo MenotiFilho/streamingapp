@@ -85,6 +85,8 @@ _Avoid_: episode (for films), media, stream
 A service the Host is configured with that speaks the Stremio addon protocol. The
 owner may disable one without removing it: it keeps its configured place, and the
 Host asks it for no catalog, Title, Stream or subtitle until it is enabled again.
+Where the owner allowed **Account sync** to cover them, the Addons added, removed
+and reordered are the account's too.
 _Avoid_: plugin, extension, provider
 
 **Manifest**:
@@ -187,6 +189,8 @@ personal Stremio account. Remote progress newer than local records is pulled on
 open; local progress is pushed on pause, stop, and exit. Conflicts resolve by
 timestamp, and per-episode watched bitfields are merged without clobbering
 positions. It does not sync Library membership — that is not built.
+The Addons are kept in step too, by a permission of their own that is off until
+given, because their addresses leave the Host with it (ADR-0060).
 _Avoid_: backup, cloud storage
 
 ### Playback
