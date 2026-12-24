@@ -202,6 +202,9 @@ fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
         .collect()
 }
 
+/// What Stremio calls a main profile nobody has named.
+const UNNAMED_PROFILE: &str = "Master Profile";
+
 /// Read `getUser`'s answer: the `_id`, and
 /// `premiumPrefs.userProfiles[<_id>].canManageAddons`, true when absent, as
 /// stremio-core reads it. Anything of another shape is no answer.
@@ -244,7 +247,7 @@ fn user_from(value: &Value) -> Result<AccountUser, SyncError> {
         can_manage_addons,
         email: text(&user["email"]),
         avatar: text(&user["avatar"]).or_else(|| text(&own["gravatar"])),
-        profile_name: text(&own["name"]),
+        profile_name: text(&own["name"]).filter(|name| name != UNNAMED_PROFILE),
         additional_profile: text(&user["parent_id"]).is_some(),
     })
 }
@@ -600,6 +603,17 @@ mod tests {
             Some("https://images.example.org/g.png")
         );
         assert!(!user.additional_profile);
+    }
+
+    #[test]
+    fn the_name_stremio_gives_every_main_profile_is_no_name() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "premiumPrefs": {"userProfiles": {"u1": {"name": "Master Profile"}}}
+        }}))
+        .expect("a user");
+
+        assert_eq!(user.profile_name, None);
     }
 
     #[test]
