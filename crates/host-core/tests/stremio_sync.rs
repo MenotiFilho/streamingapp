@@ -980,8 +980,8 @@ fn tmdb_series_syncs_both_directions_and_bitfield_with_no_source_addon() {
     let pushed = RemoteItem::parse(items[0].clone()).expect("a library item");
     assert_eq!(pushed.id(), "tt0903747");
     assert_eq!(pushed.video_id(), Some("tt0903747:1:3"));
-    let flags = pushed.watched().expect("a bitfield").resolve(&tmdb_order());
-    assert_eq!(flags, vec![true, false, true, false, false]);
+    let flags = pushed.watched().expect("a bitfield").resolve(&order());
+    assert_eq!(flags, vec![false, true, false, true, false]);
     assert!(
         fetcher.asked().is_empty(),
         "cached TMDB Videos and kept link required zero network calls: {:?}",
@@ -1241,8 +1241,8 @@ fn push_learns_imdb_id_from_external_ids_and_never_writes_tmdb_id() {
     .expect("valid item");
     assert_eq!(series.video_id(), Some("tt0903747:1:2"));
     assert_eq!(
-        series.watched().expect("bitfield").resolve(&tmdb_order()),
-        vec![false, true, false, false, false]
+        series.watched().expect("bitfield").resolve(&order()),
+        vec![false, false, true, false, false]
     );
 }
 
@@ -1309,4 +1309,433 @@ fn library_item_with_kept_link_protects_tmdb_cached_copy_from_eviction() {
             .any(|c| c.title.key == TitleKey::Tmdb { id: 1396 }),
         "Library item tt0903747 must protect linked tmdb:1396 cache entry"
     );
+}
+
+// What a push may do to the account's item (#546, ADR-0061 §2 and §3).
+
+/// `{prefix}:{s}:{e}` in the cached series' order.
+fn spelled_order(prefix: &str) -> Vec<String> {
+    tmdb_order()
+        .iter()
+        .map(|id| id.replacen("tt0903747", prefix, 1))
+        .collect()
+}
+
+/// An account item carrying fields the Host does not read.
+fn account_item(id: &str, kind: &str, video: Option<&str>, mtime: &str) -> Value {
+    json!({
+        "_id": id, "name": "Held", "type": kind,
+        "removed": false, "temp": false, "_mtime": mtime,
+        "background": "https://img.example.org/b.jpg",
+        "logo": "https://img.example.org/l.png",
+        "year": "2008-2013",
+        "state": { "video_id": video, "timeOffset": 60_000, "duration": 2_820_000,
+                   "season": 1, "episode": 1 }
+    })
+}
+
+fn watched_in(prefix: &str) -> String {
+    WatchedField::from_flags(&[true, false, false, false, false], &spelled_order(prefix)).encode()
+}
+
+fn linked_store() -> Arc<InMemoryStore> {
+    Arc::new(
+        InMemoryStore::new()
+            .holding_title_links(vec![
+                TitleLink::whole("series", "tt0903747", host_core::TmdbId(1396)),
+                TitleLink::whole("movie", "tt0133093", host_core::TmdbId(603)),
+            ])
+            .holding_titles(vec![cached_tmdb_series()]),
+    )
+}
+
+/// A signed-in Host over `items`.
+fn signed_in(
+    items: Vec<Value>,
+) -> (
+    Host,
+    Arc<FixturePlayer>,
+    Arc<FixtureClock>,
+    Arc<FixtureStremio>,
+) {
+    let stremio = Arc::new(account().holding(items));
+    let fetcher = Arc::new(FixtureFetcher::new());
+    let (mut host, player, clock) = tmdb_host(linked_store(), fetcher, stremio.clone(), NEWER);
+    sign_in_host(&mut host);
+    (host, player, clock, stremio)
+}
+
+fn watch_then_pause(host: &mut Host, player: &FixturePlayer, clock: &FixtureClock) {
+    player.now_reporting(Observation::playing(600.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.sync();
+    host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+        .expect("pausing");
+    host.sync();
+}
+
+fn push_episode(items: Vec<Value>) -> Vec<Value> {
+    let (mut host, player, clock, stremio) = signed_in(items);
+    play_tmdb_episode(&mut host, "tmdb:1396:1:2");
+    watch_then_pause(&mut host, &player, &clock);
+    stremio.stored()
+}
+
+fn push_film(items: Vec<Value>) -> Vec<Value> {
+    let (mut host, player, clock, stremio) = signed_in(items);
+    play_tmdb_movie(&mut host);
+    watch_then_pause(&mut host, &player, &clock);
+    stremio.stored()
+}
+
+fn by_id<'a>(items: &'a [Value], id: &str) -> &'a Value {
+    items
+        .iter()
+        .find(|item| item["_id"] == id)
+        .unwrap_or_else(|| panic!("{id} is held: {items:?}"))
+}
+
+#[test]
+fn watching_a_title_never_held_creates_it_outside_the_library() {
+    let stored = push_episode(Vec::new());
+
+    assert_eq!(stored.len(), 1);
+    let item = by_id(&stored, "tt0903747");
+    assert_eq!(item["removed"], json!(true));
+    assert_eq!(item["temp"], json!(true));
+}
+
+#[test]
+fn a_push_to_a_removed_item_leaves_it_removed_and_marks_it_temporary() {
+    let mut held = account_item("tt0903747", "series", Some("tt0903747:1:1"), REMOTE_ISO);
+    held["removed"] = json!(true);
+
+    let stored = push_episode(vec![held]);
+
+    let item = by_id(&stored, "tt0903747");
+    assert_eq!(item["state"]["video_id"], json!("tt0903747:1:2"));
+    assert_eq!(item["removed"], json!(true));
+    assert_eq!(item["temp"], json!(true));
+}
+
+#[test]
+fn a_push_to_a_saved_item_keeps_it_saved_and_keeps_what_the_host_does_not_read() {
+    let held = account_item("tt0903747", "series", Some("tt0903747:1:1"), REMOTE_ISO);
+
+    let stored = push_episode(vec![held]);
+
+    let item = by_id(&stored, "tt0903747");
+    assert_eq!(item["state"]["video_id"], json!("tt0903747:1:2"));
+    assert_eq!(item["removed"], json!(false));
+    assert_eq!(item["temp"], json!(false));
+    assert_eq!(item["background"], json!("https://img.example.org/b.jpg"));
+    assert_eq!(item["logo"], json!("https://img.example.org/l.png"));
+    assert_eq!(item["year"], json!("2008-2013"));
+    assert_eq!(item["state"]["season"], json!(1));
+    assert_eq!(item["state"]["episode"], json!(1));
+}
+
+#[test]
+fn a_film_held_by_its_tmdb_id_is_the_one_written_to() {
+    let held = account_item("tmdb:603", "movie", Some("tmdb:603"), REMOTE_ISO);
+
+    let stored = push_film(vec![held]);
+
+    assert_eq!(stored.len(), 1, "no second item: {stored:?}");
+    let item = by_id(&stored, "tmdb:603");
+    assert_eq!(item["state"]["video_id"], json!("tmdb:603"));
+    assert_eq!(item["state"]["timeOffset"], json!(600_000));
+    assert_eq!(item["year"], json!("2008-2013"));
+}
+
+#[test]
+fn a_tmdb_series_item_is_written_in_the_spelling_it_shows() {
+    for prefix in ["tmdb:1396", "tt0903747"] {
+        let video = format!("{prefix}:1:1");
+        let mut held = account_item("tmdb:1396", "series", Some(&video), REMOTE_ISO);
+        held["state"]["watched"] = json!(watched_in(prefix));
+
+        let stored = push_episode(vec![held]);
+
+        assert_eq!(stored.len(), 1, "{prefix}: {stored:?}");
+        let item = RemoteItem::parse(stored[0].clone()).expect("an item");
+        assert_eq!(item.id(), "tmdb:1396");
+        assert_eq!(item.video_id(), Some(format!("{prefix}:1:2").as_str()));
+        let field = item.watched().expect("a bitfield");
+        assert!(field.encode().starts_with(&format!("{prefix}:1:1:")));
+        assert_eq!(
+            field.resolve(&spelled_order(prefix)),
+            vec![true, false, false, false, false]
+        );
+    }
+}
+
+#[test]
+fn a_tmdb_series_item_with_only_a_watched_anchor_is_spelled_from_it() {
+    let mut held = account_item("tmdb:1396", "series", None, REMOTE_ISO);
+    held["state"]["watched"] = json!(watched_in("tmdb:1396"));
+
+    let stored = push_episode(vec![held]);
+
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0]["state"]["video_id"], json!("tmdb:1396:1:2"));
+}
+
+#[test]
+fn a_tmdb_series_item_whose_spelling_cannot_be_read_is_left_alone() {
+    let mut mixed = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), REMOTE_ISO);
+    mixed["state"]["watched"] = json!(watched_in("tt0903747"));
+    let mut garbled = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), REMOTE_ISO);
+    garbled["state"]["watched"] = json!("not a field");
+
+    for held in [
+        account_item("tmdb:1396", "series", None, REMOTE_ISO),
+        account_item("tmdb:1396", "series", Some("kitsu:12:3"), REMOTE_ISO),
+        account_item("tmdb:1396", "series", Some("tt9999999:1:1"), REMOTE_ISO),
+        mixed,
+        garbled,
+    ] {
+        let stored = push_episode(vec![held.clone()]);
+        assert_eq!(stored, vec![held]);
+    }
+}
+
+#[test]
+fn a_title_held_under_both_ids_is_written_to_the_one_touched_last() {
+    let older = "2019-01-01T00:00:00.000Z";
+    for (imdb_at, tmdb_at, written, untouched) in [
+        (older, REMOTE_ISO, "tmdb:1396", "tt0903747"),
+        (REMOTE_ISO, older, "tt0903747", "tmdb:1396"),
+    ] {
+        let imdb = account_item("tt0903747", "series", Some("tt0903747:1:1"), imdb_at);
+        let tmdb = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), tmdb_at);
+
+        let stored = push_episode(vec![imdb.clone(), tmdb.clone()]);
+
+        assert_eq!(stored.len(), 2);
+        assert_eq!(
+            by_id(&stored, written)["state"]["timeOffset"],
+            json!(600_000)
+        );
+        let before = if untouched == "tt0903747" { imdb } else { tmdb };
+        assert_eq!(by_id(&stored, untouched), &before);
+    }
+}
+
+#[test]
+fn an_unreadable_tmdb_item_touched_last_does_not_stop_the_imdb_one() {
+    let imdb = account_item(
+        "tt0903747",
+        "series",
+        Some("tt0903747:1:1"),
+        "2019-01-01T00:00:00Z",
+    );
+    let tmdb = account_item("tmdb:1396", "series", None, REMOTE_ISO);
+
+    let stored = push_episode(vec![imdb, tmdb.clone()]);
+
+    assert_eq!(stored.len(), 2);
+    assert_eq!(by_id(&stored, "tmdb:1396"), &tmdb);
+    assert_eq!(
+        by_id(&stored, "tt0903747")["state"]["video_id"],
+        json!("tt0903747:1:2")
+    );
+}
+
+#[test]
+fn a_tmdb_item_of_another_type_or_of_none_is_not_the_title() {
+    let film = account_item("tmdb:1396", "movie", Some("tmdb:1396"), REMOTE_ISO);
+    let mut untyped = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), REMOTE_ISO);
+    untyped.as_object_mut().expect("an object").remove("type");
+
+    for held in [film, untyped] {
+        let stored = push_episode(vec![held.clone()]);
+
+        assert_eq!(stored.len(), 2, "{stored:?}");
+        assert_eq!(by_id(&stored, "tmdb:1396"), &held);
+        assert_eq!(by_id(&stored, "tt0903747")["removed"], json!(true));
+    }
+}
+
+#[test]
+fn an_item_of_another_type_under_the_imdb_id_is_not_overwritten_by_creating() {
+    let held = account_item("tt0903747", "movie", Some("tt0903747"), REMOTE_ISO);
+
+    let stored = push_episode(vec![held.clone()]);
+
+    assert_eq!(stored, vec![held]);
+}
+
+#[test]
+fn a_title_known_by_imdb_id_is_written_to_the_tmdb_item_that_holds_it() {
+    let held = account_item("tmdb:1396", "series", Some("tmdb:1396:1:1"), REMOTE_ISO);
+    let (mut host, player, clock, stremio) = signed_in(vec![held]);
+
+    play_tmdb_title(&mut host, "tt0903747", "tt0903747:1:2");
+    watch_then_pause(&mut host, &player, &clock);
+
+    let stored = stremio.stored();
+    assert_eq!(stored.len(), 1, "no second item: {stored:?}");
+    assert_eq!(stored[0]["state"]["video_id"], json!("tmdb:1396:1:2"));
+}
+
+#[test]
+fn a_pulled_tmdb_item_lands_on_local_videos_and_a_push_writes_nothing_back() {
+    for local in ["tmdb:1396", "tt0903747"] {
+        let mut held = account_item("tmdb:1396", "series", Some("tmdb:1396:1:2"), REMOTE_ISO);
+        held["state"]["timeOffset"] = json!(900_000);
+        held["state"]["watched"] = json!(watched_in("tmdb:1396"));
+        let stremio = Arc::new(account().holding(vec![held.clone()]));
+        // An IMDb Title's episode order comes from its Addon's `meta`.
+        let manifest = format!(
+            r#"{{"id":"{SERIES_ID}","name":"Series","version":"1.0.0",
+                 "resources":["meta"],"types":["series"],"catalogs":[]}}"#
+        );
+        let fetcher = FixtureFetcher::new()
+            .serving(SERIES, manifest)
+            .serving(META_URL, SERIES_META);
+        let (mut host, player, clock) =
+            tmdb_host(linked_store(), Arc::new(fetcher), stremio.clone(), OLDER);
+        host.dispatch(action(&json!({ "type": "add_addon", "url": SERIES })))
+            .expect("configuring the Addon");
+        play_tmdb_title(&mut host, local, &format!("{local}:1:1"));
+        player.now_reporting(Observation::playing(100.0, 2820.0));
+        clock.set(OLDER + 10);
+        host.sample().expect("progress");
+        host.sync();
+        host.dispatch(action(&json!({ "type": "stop_playback" })))
+            .expect("stopping");
+        host.sync();
+
+        sign_in_host(&mut host);
+
+        let watch = host.snapshot().watch_progress;
+        let video = |id: String| {
+            watch
+                .iter()
+                .find(|entry| entry.video.id == id)
+                .unwrap_or_else(|| panic!("{id}: {watch:?}"))
+        };
+        assert!(video(format!("{local}:1:1")).watched);
+        assert_eq!(video(format!("{local}:1:2")).position, Some(900.0));
+
+        // Played on from where the account left it, the push has nothing to say.
+        clock.set(NEWER);
+        play_tmdb_title(&mut host, local, &format!("{local}:1:2"));
+        player.now_reporting(Observation::playing(900.0, 2820.0));
+        clock.set(NEWER + 10);
+        host.sample().expect("progress");
+        host.sync();
+        let asked = stremio.calls().len();
+        host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+            .expect("pausing");
+        host.sync();
+        assert!(stremio.calls().len() > asked, "the push read the account");
+        assert_eq!(stremio.stored(), vec![held], "{local}");
+    }
+}
+
+fn play_tmdb_title(host: &mut Host, title: &str, video: &str) {
+    host.dispatch(action(&json!({
+        "type": "play_stream",
+        "video": { "type": "series", "id": video },
+        "addon": SERIES_ID,
+        "title": { "addon": SERIES_ID, "id": title, "type": "series",
+                   "name": "Breaking Bad", "poster": null },
+        "stream": { "name": "1080p",
+                    "playback": { "kind": "direct", "url": EPISODE } },
+    })))
+    .expect("playing an episode");
+    host.sync();
+}
+
+// The watched field is in stremio-core's order: specials first (#546).
+
+/// The episodes of `video`s the Host has as watched, after an account holding
+/// `field` is pulled over entries for each of them.
+fn watched_after_pull(field: &WatchedField) -> Vec<String> {
+    let mut held = account_item("tt0903747", "series", None, REMOTE_ISO);
+    held["state"]["watched"] = json!(field.encode());
+    let stremio = Arc::new(account().holding(vec![held]));
+    let (mut host, player, clock) = tmdb_host(
+        linked_store(),
+        Arc::new(FixtureFetcher::new()),
+        stremio,
+        OLDER,
+    );
+    for video in ["tmdb:1396:0:1", "tmdb:1396:1:1", "tmdb:1396:1:2"] {
+        play_tmdb_episode(&mut host, video);
+        player.now_reporting(Observation::playing(100.0, 2820.0));
+        clock.set(OLDER + 10);
+        host.sample().expect("progress");
+        host.sync();
+        host.dispatch(action(&json!({ "type": "stop_playback" })))
+            .expect("stopping");
+        host.sync();
+    }
+    sign_in_host(&mut host);
+    let mut watched: Vec<String> = host
+        .snapshot()
+        .watch_progress
+        .into_iter()
+        .filter(|entry| entry.watched)
+        .map(|entry| entry.video.id)
+        .collect();
+    watched.sort();
+    watched
+}
+
+#[test]
+fn episodes_and_specials_the_account_watched_are_read_in_its_order() {
+    let field = |flags: [bool; 5]| WatchedField::from_flags(&flags, &order());
+
+    assert_eq!(
+        watched_after_pull(&field([false, true, true, false, false])),
+        vec!["tmdb:1396:1:1", "tmdb:1396:1:2"]
+    );
+    assert_eq!(
+        watched_after_pull(&field([true, false, false, false, false])),
+        vec!["tmdb:1396:0:1"]
+    );
+    assert_eq!(
+        watched_after_pull(&field([true, true, false, false, false])),
+        vec!["tmdb:1396:0:1", "tmdb:1396:1:1"]
+    );
+}
+
+#[test]
+fn a_field_written_with_specials_last_still_reads_its_regular_episodes() {
+    let earlier = WatchedField::from_flags(&[true, true, false, false, false], &tmdb_order());
+
+    assert_eq!(
+        watched_after_pull(&earlier),
+        vec!["tmdb:1396:1:1", "tmdb:1396:1:2"]
+    );
+}
+
+#[test]
+fn an_episode_finished_here_is_written_as_stremio_would_write_it() {
+    // 1:2 is the third of 0:1, 1:1, 1:2, 1:3, 2:1.
+    let expected = WatchedField::from_flags(&[false, false, true, false, false], &order()).encode();
+    assert!(expected.starts_with("tt0903747:1:2:3:"), "{expected}");
+
+    // A TMDB Title, and one whose order comes from its Addon.
+    let (mut host, player, clock, stremio) = signed_in(Vec::new());
+    play_tmdb_episode(&mut host, "tmdb:1396:1:2");
+    player.now_reporting(Observation::playing(2810.0, 2820.0));
+    clock.set(NEWER + 10);
+    host.sample().expect("progress");
+    host.sync();
+    host.dispatch(action(&json!({ "type": "set_paused", "paused": true })))
+        .expect("pausing");
+    host.sync();
+    assert_eq!(stremio.stored()[0]["state"]["watched"], json!(expected));
+
+    let mut f = fixture(account(), NEWER);
+    sign_in(&mut f).expect("signing in");
+    play(&mut f, "tt0903747:1:2");
+    watching(&mut f, 2810.0, NEWER + 10);
+    pause(&mut f);
+    assert_eq!(f.stremio.stored()[0]["state"]["watched"], json!(expected));
 }

@@ -139,7 +139,10 @@ impl WatchedField {
     /// The field that says exactly these Videos, in this order, are watched.
     pub fn from_flags(flags: &[bool], order: &[String]) -> Self {
         let last = flags.iter().rposition(|flag| *flag).unwrap_or(0);
-        let mut bits = BitField::default();
+        // A byte for every eight Videos, set or not, as Stremio writes it.
+        let mut bits = BitField {
+            bytes: vec![0; flags.len().div_ceil(8)],
+        };
         for (index, flag) in flags.iter().enumerate() {
             if *flag {
                 bits.set(index, true);
@@ -220,8 +223,10 @@ impl RemoteItem {
                 "type": latest.title.r#type(),
                 "poster": latest.title.poster().unwrap_or(""),
                 "posterShape": "poster",
-                "removed": false,
-                "temp": false,
+                // Watching never saves: the item is in Continue watching and
+                // not in the Library (ADR-0061 §3).
+                "removed": true,
+                "temp": true,
                 "_ctime": stamp,
                 "_mtime": stamp,
                 "state": {
@@ -388,6 +393,25 @@ impl RemoteItem {
             .insert("watched".to_owned(), json!(field.encode()));
     }
 
+    /// A removed item that is being watched is in Continue watching there, and
+    /// stays removed.
+    fn keep_as_temporary(&mut self) {
+        if self.removed() {
+            if let Some(object) = self.raw.as_object_mut() {
+                object.insert("temp".to_owned(), json!(true));
+            }
+        }
+    }
+
+    /// The watched field as written, whether or not it can be read.
+    fn watched_text(&self) -> Option<&str> {
+        self.raw
+            .get("state")?
+            .get("watched")?
+            .as_str()
+            .filter(|text| !text.is_empty())
+    }
+
     fn mark_watched_once(&mut self) {
         self.state().insert("timesWatched".to_owned(), json!(1));
     }
@@ -411,6 +435,16 @@ pub struct Merged {
     pub remote: Option<RemoteItem>,
 }
 
+/// A Title's Videos in the order Stremio indexes its watched field by
+/// (`stremio-core`, `LibraryItemState::watched_bitfield`): season, then episode,
+/// then release, a missing one first. So the specials lead, unlike in the order
+/// the Host draws. A Video not numbered by both counts as neither.
+pub(crate) fn account_order(videos: &[Video]) -> Vec<&Video> {
+    let mut ordered: Vec<&Video> = videos.iter().collect();
+    ordered.sort_by_key(|video| (video.season.zip(video.episode), video.air_date.as_deref()));
+    ordered
+}
+
 /// Respell a Title's Videos into the Stremio account's `{imdb}:{s}:{e}` form.
 ///
 /// Uses each Video's `(season, episode)` numbers rather than any Addon's id
@@ -418,8 +452,8 @@ pub struct Merged {
 /// Video with no season/episode numbers is dropped so `tmdb:` never enters a
 /// watched bitfield or its anchor.
 pub(crate) fn respell_order(account_id: &str, videos: &[Video]) -> Vec<String> {
-    videos
-        .iter()
+    account_order(videos)
+        .into_iter()
         .filter_map(|video| match (video.season, video.episode) {
             (Some(season), Some(episode)) => Some(format!("{account_id}:{season}:{episode}")),
             _ if !video.id.starts_with("tmdb:") => Some(video.id.clone()),
@@ -428,20 +462,50 @@ pub(crate) fn respell_order(account_id: &str, videos: &[Video]) -> Vec<String> {
         .collect()
 }
 
-/// Convert a local Video id to the account's spelling (`tt...` or `tt...:s:e`).
+/// The id the account's item spells its Videos under, or `None` where writing
+/// would mean guessing.
 ///
-/// Returns `None` if the id cannot be spelled without leaking a `tmdb:` prefix.
+/// A film's is the item's own. A series shows it in its `video_id` and in the
+/// anchor of its watched field, which are the Addon's Video ids and so may be
+/// under another of the Title's ids than the item's `_id`. Everything shown has
+/// to agree and be one of `title_ids`, the ids the Title is known by.
+pub(crate) fn spelling_of(item: &RemoteItem, title_ids: &[String]) -> Option<String> {
+    if item.r#type() == Some("movie") {
+        return Some(item.id().to_owned());
+    }
+    let anchor = match item.watched_text() {
+        Some(text) => Some(WatchedField::parse(text).ok()?.anchor_video),
+        None => None,
+    };
+    let mut spelling: Option<&str> = None;
+    // `undefined` is what Stremio anchors a field with nothing watched on.
+    let shown = [item.video_id(), anchor.as_deref()];
+    for video in shown.into_iter().flatten().filter(|id| *id != "undefined") {
+        let (prefix, _, _) = meta::episode_of(video)?;
+        let known = prefix == item.id() || title_ids.iter().any(|id| id == prefix);
+        if !known || spelling.is_some_and(|other| other != prefix) {
+            return None;
+        }
+        spelling = Some(prefix);
+    }
+    spelling.map(str::to_owned)
+}
+
+/// Convert a local Video id to the account's spelling, `account_id` being what
+/// the account spells the Title's Videos under.
+///
+/// Returns `None` where the id cannot be spelled that way.
 pub(crate) fn to_remote_video(
     local_title_id: &str,
     account_id: &str,
     local_video_id: &str,
     is_movie: bool,
 ) -> Option<String> {
-    if local_title_id
+    let tmdb_title = local_title_id
         .strip_prefix("tmdb:")
         .and_then(TmdbId::parse)
-        .is_some()
-    {
+        .is_some();
+    if tmdb_title || account_id != local_title_id {
         if is_movie {
             Some(account_id.to_owned())
         } else {
@@ -455,11 +519,10 @@ pub(crate) fn to_remote_video(
     }
 }
 
-/// Convert an account Video id (`tt...` or `tt...:s:e`) to the local Title's
-/// spelling (`tmdb:<id>` / `tmdb:<id>:<s>:<e>` for a TMDB Title, or untouched
-/// for an unmapped Title).
+/// The inverse: an account Video id in the local Title's spelling.
 pub(crate) fn to_local_video(
     local_title_id: &str,
+    account_id: &str,
     remote_video_id: &str,
     is_movie: bool,
 ) -> Option<String> {
@@ -470,39 +533,44 @@ pub(crate) fn to_local_video(
             meta::episode_of(remote_video_id)
                 .map(|(_, season, episode)| tmdb::video_spelling(tmdb_id, Some((season, episode))))
         }
+    } else if account_id != local_title_id {
+        if is_movie {
+            Some(local_title_id.to_owned())
+        } else {
+            meta::episode_of(remote_video_id)
+                .map(|(_, season, episode)| format!("{local_title_id}:{season}:{episode}"))
+        }
     } else {
         Some(remote_video_id.to_owned())
     }
 }
 
-/// Whether a library item is safe to write to a Stremio account: never a
-/// `tmdb:` title id, `video_id`, or watched bitfield anchor.
-pub(crate) fn is_account_safe(item: &RemoteItem) -> bool {
-    if item.id().starts_with("tmdb:") {
-        return false;
-    }
-    if item.video_id().is_some_and(|id| id.starts_with("tmdb:")) {
-        return false;
-    }
-    if item
-        .raw
-        .get("state")
-        .and_then(|state| state.get("watched"))
-        .and_then(Value::as_str)
-        .is_some_and(|field| field.starts_with("tmdb:"))
-    {
-        return false;
-    }
-    true
+/// The `tmdb:<id>` ids an item names anywhere this Host writes one.
+fn tmdb_ids_in(item: &RemoteItem) -> impl Iterator<Item = String> + '_ {
+    [Some(item.id()), item.video_id(), item.watched_text()]
+        .into_iter()
+        .flatten()
+        .filter_map(|text| {
+            let number = text.strip_prefix("tmdb:")?.split(':').next()?;
+            Some(format!("tmdb:{number}"))
+        })
+}
+
+/// Whether a library item is safe to write to a Stremio account: it names no
+/// `tmdb:` id that the item the account already `held` did not. Creating, with
+/// nothing held, therefore puts none there (ADR-0061 §2).
+pub(crate) fn is_account_safe(item: &RemoteItem, held: Option<&RemoteItem>) -> bool {
+    tmdb_ids_in(item).all(|id| held.is_some_and(|held| tmdb_ids_in(held).any(|other| other == id)))
 }
 
 /// Merge one Title's Watch progress with the account's library item for it,
-/// mapping between the Host's Title identity (e.g. `tmdb:1396`) and the
-/// account's IMDb identity (`account_id`, e.g. `tt0903747`).
+/// mapping between the Host's Title identity (e.g. `tmdb:1396`) and the one the
+/// account spells its Videos under (`account_id`: see [`spelling_of`]).
 ///
-/// A non-IMDb `account_id` is refused without writing anything so no `tmdb:` id
-/// can ever reach the account. `order`, when provided, must already be in the
-/// account's spelling (`tt...:s:e`, via [`respell_order`]).
+/// An `account_id` that is not IMDb's is refused unless the item `remote` holds
+/// already names it, so no `tmdb:` id is ever newly put on the account.
+/// `order`, when provided, must already be in the account's spelling
+/// (via [`respell_order`]).
 pub fn merge_for_account(
     local: &[WatchProgress],
     remote: Option<&RemoteItem>,
@@ -510,7 +578,8 @@ pub fn merge_for_account(
     account_id: &str,
     now: i64,
 ) -> Merged {
-    if !tmdb::is_imdb_id(account_id) {
+    let held = remote.is_some_and(|item| tmdb_ids_in(item).any(|id| id == account_id));
+    if !tmdb::is_imdb_id(account_id) && !held {
         return Merged::default();
     }
     merge_inner(local, remote, order, Some(account_id), now)
@@ -555,7 +624,7 @@ fn merge_inner(
     let movie = latest.title.r#type() == "movie";
     let map_to_local = |remote_video_id: &str| -> Option<String> {
         match account_id {
-            Some(_) => to_local_video(local_title_id, remote_video_id, movie),
+            Some(id) => to_local_video(local_title_id, id, remote_video_id, movie),
             None => Some(remote_video_id.to_owned()),
         }
     };
@@ -718,12 +787,13 @@ fn merge_inner(
     changed.sort_unstable();
     changed.dedup();
     if dirty {
+        item.keep_as_temporary();
         item.touch(now);
     }
 
     let remote_out = dirty
         .then_some(item)
-        .filter(|candidate| account_id.is_none() || is_account_safe(candidate));
+        .filter(|candidate| account_id.is_none() || is_account_safe(candidate, remote));
 
     Merged {
         local: changed.into_iter().map(|at| entries[at].clone()).collect(),
@@ -1129,7 +1199,8 @@ mod tests {
             vec![false, true, false, false, false, false]
         );
         let value = created.into_value();
-        assert_eq!(value["removed"], json!(false));
+        assert_eq!(value["removed"], json!(true));
+        assert_eq!(value["temp"], json!(true));
         assert_eq!(value["name"], json!("Breaking Bad"));
     }
 
@@ -1269,16 +1340,29 @@ mod tests {
     }
 
     #[test]
-    fn respell_order_uses_season_and_episode_and_drops_unnumbered_tmdb_videos() {
-        let video = |id: &str, season: Option<u32>, episode: Option<u32>| Video {
-            id: id.to_owned(),
-            name: None,
-            season,
-            episode,
-            thumbnail: None,
-            air_date: None,
-            description: None,
+    fn a_tmdb_id_is_written_only_where_the_held_item_already_names_it() {
+        let item = |id: &str, video: &str| {
+            RemoteItem::parse(json!({ "_id": id, "state": { "video_id": video } }))
+                .expect("a library item")
         };
+        let tmdb = item("tmdb:603", "tmdb:603");
+        let imdb = item("tt0133093", "tt0133093");
+
+        assert!(is_account_safe(&tmdb, Some(&tmdb)));
+        assert!(!is_account_safe(&tmdb, None), "never created");
+        assert!(!is_account_safe(&tmdb, Some(&imdb)));
+        assert!(!is_account_safe(
+            &item("tt0133093", "tmdb:603"),
+            Some(&imdb)
+        ));
+        assert_eq!(
+            merge_for_account(&[tmdb_movie(1.0, false, 1)], None, None, "tmdb:603", 2),
+            Merged::default()
+        );
+    }
+
+    #[test]
+    fn respell_order_uses_season_and_episode_and_drops_unnumbered_tmdb_videos() {
         let videos = vec![
             video("tmdb:1396:1:1", Some(1), Some(1)),
             video("tmdb:1396:1:2", Some(1), Some(2)),
@@ -1288,7 +1372,56 @@ mod tests {
 
         assert_eq!(
             respell_order("tt0903747", &videos),
-            vec!["tt0903747:1:1", "tt0903747:1:2", "tt0903747:0:1"]
+            vec!["tt0903747:0:1", "tt0903747:1:1", "tt0903747:1:2"]
+        );
+    }
+
+    fn video(id: &str, season: Option<u32>, episode: Option<u32>) -> Video {
+        Video {
+            id: id.to_owned(),
+            name: None,
+            season,
+            episode,
+            thumbnail: None,
+            air_date: None,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn the_accounts_order_puts_unnumbered_videos_first_and_breaks_ties_by_air_date() {
+        let aired = |id: &str, day: &str| Video {
+            air_date: Some(day.to_owned()),
+            ..video(id, Some(1), Some(1))
+        };
+        let videos = vec![
+            aired("late", "2009-01-01"),
+            aired("early", "2008-01-01"),
+            video("half", Some(1), None),
+        ];
+
+        let order: Vec<&str> = account_order(&videos)
+            .iter()
+            .map(|video| video.id.as_str())
+            .collect();
+
+        assert_eq!(order, vec!["half", "early", "late"]);
+    }
+
+    #[test]
+    fn a_field_holds_a_byte_for_every_eight_videos_as_stremios_does() {
+        let order: Vec<String> = (1..=10).map(|n| format!("tt1:1:{n}")).collect();
+        let flags: Vec<bool> = (0..10).map(|i| i == 1).collect();
+
+        // stremio-core: ceil(length / 8) bytes, zlib level 6.
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::new(6));
+        zlib.write_all(&[0b10, 0]).expect("writing to a Vec");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .encode(zlib.finish().expect("writing to a Vec"));
+
+        assert_eq!(
+            WatchedField::from_flags(&flags, &order).encode(),
+            format!("tt1:1:2:2:{bytes}")
         );
     }
 
@@ -1318,7 +1451,7 @@ mod tests {
         assert_eq!(pushed.video_id(), Some("tt0133093"));
         assert_eq!(pushed.offset_seconds(), Some(1500.0));
         assert_eq!(pushed.times_watched(), 1);
-        assert!(is_account_safe(&pushed));
+        assert!(is_account_safe(&pushed, None));
     }
 
     #[test]
@@ -1370,7 +1503,7 @@ mod tests {
         let pushed = merged.remote.expect("local 1:3 is newer");
         assert_eq!(pushed.id(), "tt0903747");
         assert_eq!(pushed.video_id(), Some("tt0903747:1:3"));
-        assert!(is_account_safe(&pushed));
+        assert!(is_account_safe(&pushed, None));
         let pushed_flags = pushed.watched().expect("a field").resolve(&tmdb_order);
         assert_eq!(pushed_flags, vec![true, false, true, false, false]);
     }
