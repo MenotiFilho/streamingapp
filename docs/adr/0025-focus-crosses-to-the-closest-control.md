@@ -1,6 +1,7 @@
 # Focus crosses to the closest control on that side: #51's anti-leak walls, reversed
 
 **Superseded in part by ADR-0053** — §3's diagonal row-end crossing is reversed; §1, §2 and §4 stand.
+**Amended 2026-12-24** — Up takes the window's strip last, and Down from it enters the page's first line; see the amendment at the end.
 
 Ticket #128 changes where a D-pad move goes when nothing inside the focused
 region lies that way. #51 deliberately made a short row stop at its end rather
@@ -135,3 +136,48 @@ Rejected, with reasons: **adopting Norigin** (research #129: it replaces
 measurement and keys, not this model, and cannot search the level for the
 crossing); **a second focus implementation for the Remote** (the tested lifted
 code keeps the two clients on one ranking).
+
+## Amendment (2026-12-24): Up takes the strip last, and Down enters the first line
+
+§2 made the strip's box a candidate beside every control. The box spans the
+window, so it is lined up with every origin, and direct-first then put it ahead
+of any row that is off to the side. It is also fixed while the page scrolls, so
+it could be nearer than a lined-up row scrolled past it. Up from the second
+episode of a series skipped the season chips and the actions and landed on the
+fullscreen button; Discover, Streams, the Settings sub-levels and Home in a wide
+window had the same jump.
+
+Under `edge: "nearest"`, when the search for Up chooses the strip, the page is
+asked first:
+
+- **The first line of the page above wins.** The line is the control with the
+  shortest step and those that are not above it in turn; within it the ranking
+  of §1 stands. The strip is taken only when the page has no control above, so
+  Up from any top row still reaches it.
+- **The page is content, without its section lists.** The rail and a region that
+  marks a current item (`Region.current`, Settings' categories) are beside the
+  page: Left reaches them, and they are entered at the item shown, which need
+  not lie above.
+- **With nothing above at all, the strip is the answer.** A Title's and Streams'
+  Back is drawn inside the strip's band, so no geometry puts the strip above it.
+  Up from Back was a wall, and the skip above was the pad's way to the
+  fullscreen button on Streams; Up from Back now reaches it.
+- **Down from the strip enters the page's first line.** Direct-first took what
+  lay straight under the button at the right: an episode, past Back, the actions
+  and the seasons. The line is measured from the strip's top edge, so a Back or a
+  search field drawn in its band counts; from the button's own edge neither was
+  below it, and Down on Search went to the rail. A page with no such line keeps
+  the search of §2, which is how the strip still enters a dialog.
+- **Nothing else moves.** Down from anywhere else, Left and Right, an Up that
+  already found a control of the page, the dialog's crossings and
+  `edge: "stop"` are as they were.
+
+Rejected, with reasons: **the closest control of the page, by §1 alone** (from an
+episode far to the right, the wider actions row is closer than a series' one or
+two season chips, so the season row was skipped again); **dropping the strip's
+box** (Up from a top-row card would go to the rail, which is what §2 and #125
+prevent); **weighing the strip by its distance** (a page scrolled under it puts
+the row above farther away than the strip).
+
+A lined-up control still wins over a nearer one that is not, as §1 has it: only
+the strip lost that claim.
