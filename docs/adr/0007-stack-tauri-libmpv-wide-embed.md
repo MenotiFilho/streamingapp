@@ -1,5 +1,8 @@
 # Stack: Tauri 2 + React, libmpv linked in-process, mpv owning the video surface
 
+> **Amended 2026-12-24.** Android has a shell of its own
+> ([ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md)) and Media3 as its Player ([ADR-0057](0057-on-android-the-player-is-media3.md)).
+
 The Host is a Tauri 2 process: Rust owns state, addon transport and playback, and
 links libmpv in-process through `libmpv2`, embedding it into a child window with
 `wid` so that mpv keeps its own VO, swapchain, present and vsync (the only way to

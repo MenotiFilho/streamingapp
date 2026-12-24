@@ -1,5 +1,8 @@
 # A blocking Fetcher, Addons keyed by their manifest id, and a URL that never leaves the Host
 
+> **Amended 2026-12-24.** With the owner's permission an Addon's address also goes to
+> their Stremio account ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md)).
+
 Ticket #22 ("Configure Addons by manifest URL") is the first time the Host reaches
 the network, so its shape is a decision rather than an accident. Four of them are
 worth writing down.
