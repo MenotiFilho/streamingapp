@@ -153,6 +153,7 @@ mod tests {
             name: "The Matrix".to_owned(),
             poster: None,
             poster_shape: None,
+            logo: None,
             background: None,
             release_info: None,
             imdb_rating: None,

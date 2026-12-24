@@ -16,11 +16,11 @@ export type WideCardProps = Omit<
 > & {
   /** The Title's name: the accessible name, and the fallback for logo and art. */
   name: string;
-  /** The Title's 16:9 backdrop, drawn with the logo over it. */
+  /** The Title's 16:9 backdrop. */
   backdrop?: string | null;
-  /** An episode still, drawn without a logo; the art when no backdrop loads. */
+  /** An episode still: the art when no backdrop loads. */
   still?: string | null;
-  /** The Title's wordmark; without one the name is set over the backdrop. */
+  /** The Title's wordmark; without one the name is set over the art. */
   logo?: string | null;
   progress?: number | null;
   upNext?: boolean;
@@ -74,20 +74,18 @@ export function WideCard({
               onError={() => failArt(art)}
             />
             <span className="mq-wide-card-scrim" aria-hidden="true" />
-            {art === backdrop ? (
-              wordmark ? (
-                <img
-                  className="mq-wide-card-logo"
-                  src={wordmark}
-                  alt=""
-                  loading="lazy"
-                  draggable={false}
-                  onError={() => failLogo(wordmark)}
-                />
-              ) : (
-                <span className="mq-wide-card-name">{name}</span>
-              )
-            ) : null}
+            {wordmark ? (
+              <img
+                className="mq-wide-card-logo"
+                src={wordmark}
+                alt=""
+                loading="lazy"
+                draggable={false}
+                onError={() => failLogo(wordmark)}
+              />
+            ) : (
+              <span className="mq-wide-card-name">{name}</span>
+            )}
           </>
         ) : (
           <span className="mq-card-plate">{name}</span>

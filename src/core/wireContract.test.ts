@@ -116,6 +116,7 @@ const META: Complete<MetaPreview> = {
   poster: "https://example.com/poster.jpg",
   posterShape: "poster",
   background: "https://example.com/background.jpg",
+  logo: "https://example.com/logo.png",
   releaseInfo: "1999",
   imdbRating: "8.7",
   genres: ["Action"],

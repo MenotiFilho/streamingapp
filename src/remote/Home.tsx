@@ -270,10 +270,7 @@ export function Home({ session, state, push, choose }: HomeProps) {
                         cardKey={cardKey(entry.title)}
                         onMenu={(card) => push(cardMenuLevel(entry, card))}
                       />
-                      <PhoneCardCaption
-                        title={cardName(entry)}
-                        note={wideCardNote(entry)}
-                      />
+                      <PhoneCardCaption note={wideCardNote(entry)} />
                     </div>
                   );
                 })}

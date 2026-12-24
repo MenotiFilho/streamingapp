@@ -1813,6 +1813,7 @@ impl HostView {
             kind: tmdb::Kind::Tv,
             id,
             seasons: vec![season],
+            images: true,
         };
         let body = self.fetch_tmdb(&request, &key).map_err(tmdb_failure)?;
         let details =
@@ -2017,10 +2018,10 @@ impl HostView {
     ///
     /// A series' first batch of seasons rides in the details answer itself,
     /// through `append_to_response` (ADR-0038 §4), so a series with up to
-    /// [`tmdb::MAX_APPENDED_SEASONS`] seasons costs one request for its metadata
-    /// and its Videos together. `seasons` is what the caller already knows about
+    /// [`FIRST_SEASONS`] seasons costs one request for its metadata, logos and
+    /// Videos together. `seasons` is what the caller already knows about
     /// the record's numbering — the Addon's own episode list, or the cached
-    /// copy — and the batch is the first twenty of it; a cold Discovered open
+    /// copy — and the batch is the first nineteen of it; a cold Discovered open
     /// knows none and starts at season 0, the protocol's own specials number. A
     /// film has no seasons to append.
     pub(crate) fn tmdb_details(
@@ -2051,7 +2052,7 @@ impl HostView {
     /// none to read.
     ///
     /// The details answer carried [`RecordRead::appended`] — the first
-    /// [`tmdb::MAX_APPENDED_SEASONS`] seasons the caller knew or the record's
+    /// [`FIRST_SEASONS`] seasons the caller knew or the record's
     /// own numbering from zero. Every season the record lists that is not among
     /// them is read in further batches, fanned out as a question's fetches are
     /// (ADR-0023), and only then is anything appended: batches answer in the
@@ -2101,6 +2102,7 @@ impl HostView {
                 kind: tmdb::Kind::Tv,
                 id,
                 seasons: batch.to_vec(),
+                images: false,
             };
             self.fetch_tmdb(&request, key).ok()
         });
@@ -2589,7 +2591,7 @@ fn title_from_preview(addon: &AddonId, asked: &TitleRef, preview: &MetaPreview) 
         },
         poster: preview.poster.clone(),
         background: preview.background.clone(),
-        logo: None,
+        logo: preview.logo.clone(),
         description: preview.description.clone(),
         release_info: preview.release_info.clone(),
         runtime: None,
@@ -2706,13 +2708,18 @@ fn details_request(kind: tmdb::Kind, id: tmdb::TmdbId, seasons: &[u32]) -> tmdb:
             kind,
             id,
             seasons: seasons.to_vec(),
+            images: true,
         },
     }
 }
 
+/// How many seasons the details request carries: its logos take one of the
+/// appended items.
+const FIRST_SEASONS: u32 = tmdb::MAX_APPENDED_SEASONS - 1;
+
 /// The seasons a details request appends: the first
-/// [`tmdb::MAX_APPENDED_SEASONS`] of what is known, or the protocol's own
-/// numbering from season 0 where nothing is.
+/// [`FIRST_SEASONS`] of what is known, or the protocol's own numbering from
+/// season 0 where nothing is.
 ///
 /// The record's season numbers cannot be known before the record answers unless
 /// a copy is in hand, so `known` is the Addon's episode list or the cached
@@ -2721,13 +2728,13 @@ fn details_request(kind: tmdb::Kind, id: tmdb::TmdbId, seasons: &[u32]) -> tmdb:
 /// were asked in.
 fn first_seasons(known: &[u32]) -> Vec<u32> {
     let mut seasons: Vec<u32> = if known.is_empty() {
-        (0..tmdb::MAX_APPENDED_SEASONS).collect()
+        (0..FIRST_SEASONS).collect()
     } else {
         known.to_vec()
     };
     seasons.sort_unstable();
     seasons.dedup();
-    seasons.truncate(tmdb::MAX_APPENDED_SEASONS as usize);
+    seasons.truncate(FIRST_SEASONS as usize);
     seasons
 }
 

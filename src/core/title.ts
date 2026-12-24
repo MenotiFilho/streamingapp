@@ -24,7 +24,7 @@ export const SERIES = "series";
  * draw its art when the Host's meta answer is sparse (ADR-0011).
  */
 export type TitlePreview = Pick<MetaPreview, "name" | "poster"> &
-  Partial<Pick<MetaPreview, "background">>;
+  Partial<Pick<MetaPreview, "background" | "logo">>;
 
 /** The same, plus the identity a card carries into an Action. */
 export type OpenablePreview = TitlePreview &
@@ -320,6 +320,25 @@ export function openTitleAction(
 }
 
 /**
+ * The logos a Title presented large can draw, best first: its own, then the one
+ * of the card it was opened from. With none, or none that loads, the name is drawn.
+ */
+export function titleLogoCandidates(
+  title: Title | null,
+  preview?: Pick<MetaPreview, "logo"> | null,
+): (string | null | undefined)[] {
+  return [title?.logo, preview?.logo];
+}
+
+/** Whether a screen's heading only says again what the logo above it says. */
+export function headingRepeatsLogo(
+  logo: string | null,
+  subject: { heading: string; titleName: string },
+): boolean {
+  return logo !== null && subject.heading === subject.titleName;
+}
+
+/**
  * The least of a Title the Host is told when a Stream is chosen (#29).
  *
  * The client has the Title open — it is the client's own (ADR-0005) — so it
@@ -331,6 +350,7 @@ export function openTitleAction(
 export function titleStubOf(title: Title, preview?: TitlePreview | null): TitleStub {
   const art = titleArtOf(title, preview);
   const background = art.kind === "background" ? art.src : null;
+  const logo = title.logo ?? preview?.logo ?? null;
   const id = title.key.kind === "tmdb" ? tmdbFilmId(title.key.id) : title.id;
   const addon = title.key.kind === "tmdb" ? null : title.addon;
 
@@ -345,6 +365,6 @@ export function titleStubOf(title: Title, preview?: TitlePreview | null): TitleS
     ...(background ? { background } : {}),
     // Carried when the Title has a wordmark so Continue watching Wide cards and
     // the Opening surface can draw it offline (ADR-0044 §7).
-    ...(title.logo ? { logo: title.logo } : {}),
+    ...(logo ? { logo } : {}),
   };
 }

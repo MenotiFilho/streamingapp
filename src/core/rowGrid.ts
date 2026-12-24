@@ -257,6 +257,7 @@ export function continueOpening(entry: ContinueEntry) {
       name: title.name,
       poster: title.poster,
       background: title.background,
+      logo: title.logo,
     },
   };
 }

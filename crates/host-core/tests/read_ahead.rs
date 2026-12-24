@@ -23,13 +23,13 @@ const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 /// A caught-up series' record read with one season appended: the announced one,
 /// or the newest the cached list knows (#277).
 const TMDB_TV_300001_SEASON_2: &str = concat!(
-    "https://api.themoviedb.org/3/tv/300001?append_to_response=season/2",
-    "&api_key=0123456789abcdef0123456789abcdef",
+    "https://api.themoviedb.org/3/tv/300001?append_to_response=images,season/2",
+    "&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef",
 );
 /// A stale Discovered open's first batch, built from the cached copy's seasons.
 const TMDB_TV_300001_KNOWN: &str = concat!(
-    "https://api.themoviedb.org/3/tv/300001?append_to_response=season/1",
-    "&api_key=0123456789abcdef0123456789abcdef",
+    "https://api.themoviedb.org/3/tv/300001?append_to_response=images,season/1",
+    "&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef",
 );
 /// The seasons the record lists past that batch.
 const TMDB_TV_300001_REST: &str = concat!(
@@ -904,7 +904,7 @@ fn a_read_ahead_reads_one_season_for_each_caught_up_series_and_no_more() {
             500 + i64::from(step),
         ));
         let url = format!(
-            "https://api.themoviedb.org/3/tv/{id}?append_to_response=season/2&api_key={TMDB_KEY}"
+            "https://api.themoviedb.org/3/tv/{id}?append_to_response=images,season/2&include_image_language=en,null&api_key={TMDB_KEY}"
         );
         fetcher = fetcher.serving(&url, ANNOUNCED_SEASON);
     }

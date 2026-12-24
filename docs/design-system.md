@@ -439,10 +439,11 @@ cast, and *More like this*. What a Title does not carry takes no room. The backd
 
 - **Poster** 208×312, radius 16. Optional marks: a watched check (top right, on
   an ink disc) and a progress bar along the bottom.
-- **Wide card** 400×225 (Continue watching): the backdrop with the Title's logo
-  bottom-left over a bottom scrim, or an episode still without a logo. A progress
-  bar runs along the bottom, and an optional **UP NEXT** badge sits top-left. A
-  caption under it gives the name and the time left.
+- **Wide card** 400×225 (Continue watching): the backdrop, or an episode still,
+  with the Title's logo bottom-left over a bottom scrim, and its name there only
+  where there is no logo (#540). A progress bar runs along the bottom, and an
+  optional **UP NEXT** badge sits top-left. The caption under it gives the episode
+  and the time left, and does not say the name again.
 - **Episode card** 408×230: the still, a watched check and progress. Its caption
   gives the overline (EPISODE 3), the name, the date and the episode's own
   description in two lines.
@@ -643,9 +644,9 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
 | Surface | Chain |
 |---|---|
 | Hero, Title page | backdrop, under a left and a bottom scrim → landscape poster → the name in Screen title type over canvas |
-| Logo | the Title's logo, fitted in its box and anchored bottom-left → the name in type |
+| Logo | the Title's logo, fitted in its box and anchored bottom-left → the name in type, in the same box; never both (#540). Posters, rows, bars, the Remote's player and dialogs name a Title in text |
 | Poster card | poster → the name centred on surface-2 |
-| Wide card | backdrop with logo → episode still → surface-2 with the name |
+| Wide card | backdrop → episode still → surface-2; the logo over it → the name |
 | Episode card and row | still → surface-2 with S#E# and the name |
 | Remote | the Title's poster beside its name; the ambient background is the backdrop at 14% |
 

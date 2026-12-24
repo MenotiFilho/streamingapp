@@ -751,6 +751,10 @@ html[data-input="navigation"] .mq-episode-card:focus .mq-episode-card-play,
   min-height: calc(var(--mq-u) * 56);
 }
 
+.mq-card-caption--note {
+  min-height: calc(var(--mq-u) * 24);
+}
+
 .mq-card-caption .mq-card-caption-title {
   overflow: hidden;
   color: var(--mq-white);

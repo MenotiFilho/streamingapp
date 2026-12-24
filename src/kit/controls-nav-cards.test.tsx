@@ -277,11 +277,11 @@ describe("cards", () => {
         still="https://art.test/still.jpg"
       />,
     );
-    // The backdrop carries the name where there is no logo; the still does not.
+    // Without a logo the name is on the card, whichever art is behind it.
     expect(screen.getByText("MobLand")).toBeInTheDocument();
 
     breakArt(container);
-    expect(screen.queryByText("MobLand")).toBeNull();
+    expect(screen.getByText("MobLand")).toBeInTheDocument();
 
     breakArt(container);
     expect(screen.getByText("MobLand")).toBeInTheDocument();

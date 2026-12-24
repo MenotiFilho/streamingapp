@@ -785,7 +785,7 @@ export function MarqueeHome() {
                       data-testid={`resume-${entry.video.id}`}
                       onClick={() => openEntry(entry)}
                     />
-                    <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
+                    <CardCaption note={wideCardNote(entry)} />
                   </li>
                 );
               })}

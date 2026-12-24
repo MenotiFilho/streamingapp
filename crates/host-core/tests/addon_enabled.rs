@@ -1037,8 +1037,8 @@ fn a_tmdb_keyed_video_is_not_resolved_for_a_disabled_addon() {
 const DAY: i64 = 24 * 60 * 60 * 1000;
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_SERIES_URL: &str = concat!(
-    "https://api.themoviedb.org/3/tv/300001?append_to_response=season/1",
-    "&api_key=0123456789abcdef0123456789abcdef",
+    "https://api.themoviedb.org/3/tv/300001?append_to_response=images,season/1",
+    "&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_SERIES_BODY: &str = r#"{
   "id": 300001,

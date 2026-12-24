@@ -970,6 +970,7 @@ fn bound_preview(raw: &MetaPreview, title: &TitleRef) -> MetaPreview {
         poster: opt(raw.poster.as_deref()),
         poster_shape: opt(raw.poster_shape.as_deref()),
         background: opt(raw.background.as_deref()),
+        logo: opt(raw.logo.as_deref()),
         release_info: opt(raw.release_info.as_deref()),
         imdb_rating: opt(raw.imdb_rating.as_deref()),
         genres: raw

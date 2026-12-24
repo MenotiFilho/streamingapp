@@ -16,6 +16,7 @@ import type { Session, SessionState } from "../core/session";
 import {
   nameOf,
   seasonName,
+  titleLogoCandidates,
   type Season,
 } from "../core/title";
 import { titleRowsOn } from "../core/controls";
@@ -89,6 +90,8 @@ export function TitleScreen({
     };
   }, []);
 
+  const [loadingLogo, failLoadingLogo] = useArtChain([card.logo]);
+
   const open = useCallback(async () => {
     const action = titleOpenAction(card);
     if (action === null) {
@@ -142,7 +145,31 @@ export function TitleScreen({
       aria-label={card.name}
       data-testid="remote-title-screen"
     >
-      {pop ? <PhoneHeader title={card.name} onBack={pop} /> : null}
+      {/* The logo names the page where the card carried one; the header would say it twice. */}
+      {loadingLogo ? (
+        <>
+          {pop ? (
+            <PhoneIconButton
+              icon="arrow-left"
+              label="Back"
+              kind="secondary"
+              size="l"
+              className="mq-remote-title-back"
+              onClick={pop}
+            />
+          ) : null}
+          <div className="mq-remote-title-logo-box">
+            <img
+              className="mq-remote-title-logo"
+              src={loadingLogo}
+              alt={card.name}
+              onError={() => failLoadingLogo(loadingLogo)}
+            />
+          </div>
+        </>
+      ) : pop ? (
+        <PhoneHeader title={card.name} onBack={pop} />
+      ) : null}
 
       {titleOpenAction(card) === null ? (
         <EmptyState
@@ -207,7 +234,7 @@ function AnsweredTitleView({
     [title],
   );
   const [backdropSrc, failBackdrop] = useArtChain(backdropChain);
-  const [logoSrc, failLogo] = useArtChain([title.logo]);
+  const [logoSrc, failLogo] = useArtChain(titleLogoCandidates(title, fallback));
 
   const initialModel = titleActionsModel({
     title,
@@ -345,23 +372,22 @@ function AnsweredTitleView({
       </div>
 
       <div className="mq-remote-title-hero-copy">
-        {logoSrc ? (
-          <>
-            <img
-              src={logoSrc}
-              alt={name}
-              className="mq-remote-title-logo"
-              onError={() => {
-                if (logoSrc) {
-                  failLogo(logoSrc);
-                }
-              }}
-            />
-            <h1 className="mq-remote-visually-hidden">{name}</h1>
-          </>
-        ) : (
-          <h1 className="mq-remote-title-name">{name}</h1>
-        )}
+        {/* One box for the logo or the name, so nothing moves when it arrives or fails. */}
+        <div className="mq-remote-title-logo-box">
+          {logoSrc ? (
+            <>
+              <img
+                src={logoSrc}
+                alt={name}
+                className="mq-remote-title-logo"
+                onError={() => failLogo(logoSrc)}
+              />
+              <h1 className="mq-remote-visually-hidden">{name}</h1>
+            </>
+          ) : (
+            <h1 className="mq-remote-title-name">{name}</h1>
+          )}
+        </div>
 
         {factsLine ? (
           <p className="mq-remote-title-facts" data-testid="title-facts">

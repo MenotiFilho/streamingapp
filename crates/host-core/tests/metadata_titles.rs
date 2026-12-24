@@ -27,13 +27,14 @@ const STREAM_E2: &str = "https://source.example/stream/series/tmdb%3A1396%3A1%3A
 
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_MOVIE: &str =
-    "https://api.themoviedb.org/3/movie/603?api_key=0123456789abcdef0123456789abcdef";
+    "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_FIND_MOVIE: &str = "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_TV: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1396?append_to_response=",
+    "https://api.themoviedb.org/3/tv/1396?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_MOVIE_BODY: &str = include_str!("fixtures/tmdb-movie-details.json");

@@ -45,7 +45,7 @@ export function titleOpenAction(card: RemoteTitle): Action | null {
  * sparse meta answer (ADR-0011).
  */
 export function cardPreviewOf(card: RemoteTitle): TitlePreview {
-  return { name: card.name, poster: null };
+  return { name: card.name, poster: null, logo: card.logo };
 }
 
 /**

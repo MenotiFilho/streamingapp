@@ -267,4 +267,9 @@ describe("opening a Continue watching entry", () => {
       continueOpening({ ...entry, title: { ...entry.title, addon: "" } }).addon,
     ).toBeNull();
   });
+
+  test("takes its logo to the Title page that is loading", () => {
+    const logo = "https://images.test/one.png";
+    expect(continueOpening({ ...entry, title: { ...entry.title, logo } }).preview.logo).toBe(logo);
+  });
 });

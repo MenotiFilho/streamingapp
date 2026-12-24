@@ -28,6 +28,8 @@ export type RemoteTitle = {
   type: string;
   name: string;
   preview?: MetaPreview;
+  /** The card's logo, held apart: a Continue watching card has no full preview. */
+  logo?: string | null;
 };
 
 export type RemoteConfirm = {
@@ -98,13 +100,14 @@ export function titleLevel(title: RemoteTitle): NewLevel<RemotePayload> {
 
 export function titleLevelOf(
   addon: string | null,
-  meta: { id: string; type: string; name: string },
+  meta: { id: string; type: string; name: string; logo?: string | null },
 ): NewLevel<RemotePayload> {
   return titleLevel({
     addon,
     id: meta.id,
     type: meta.type,
     name: meta.name,
+    ...(meta.logo ? { logo: meta.logo } : {}),
     ...(addon !== null && isMetaPreview(meta) ? { preview: meta } : {}),
   });
 }

@@ -183,7 +183,7 @@ export function MarqueeRowGrid({ source }: { source: RowGridSource }) {
                   upNext={entry.upNext}
                   onClick={() => openEntry(entry)}
                 />
-                <CardCaption title={entry.title.name} note={wideCardNote(entry)} />
+                <CardCaption note={wideCardNote(entry)} />
               </li>
             ))}
           </ul>

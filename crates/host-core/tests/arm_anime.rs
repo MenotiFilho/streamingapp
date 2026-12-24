@@ -52,10 +52,11 @@ const ARM_AOT_S2_NO_IMDB: &str =
 const ARM_ONE_PIECE_BODY: &str = r#"{"anidb":69,"anilist":21,"imdb":"tt0388629","kitsu":12,"myanimelist":21,"media":"TV","themoviedb":37854,"themoviedb-season":null}"#;
 
 const TMDB_TV_1429: &str = concat!(
-    "https://api.themoviedb.org/3/tv/1429?append_to_response=",
+    "https://api.themoviedb.org/3/tv/1429?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_TV_1429_EXT: &str =
@@ -79,10 +80,11 @@ const TMDB_TV_1429_BODY: &str = r#"{
 }"#;
 
 const TMDB_TV_37854: &str = concat!(
-    "https://api.themoviedb.org/3/tv/37854?append_to_response=",
+    "https://api.themoviedb.org/3/tv/37854?append_to_response=images,",
     "season/0,season/1,season/2,season/3,season/4,season/5,season/6,season/7,",
     "season/8,season/9,season/10,season/11,season/12,season/13,season/14,season/15,",
-    "season/16,season/17,season/18,season/19",
+    "season/16,season/17,season/18",
+    "&include_image_language=en,null",
     "&api_key=0123456789abcdef0123456789abcdef",
 );
 const TMDB_TV_37854_BODY: &str = r#"{

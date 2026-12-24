@@ -277,6 +277,8 @@ impl Snapshot {
             .iter()
             .map(|progress| {
                 let mut entry = progress.resume_entry();
+                // The player's opening draws from these.
+                crate::progress::fill_logo(&mut entry.title, cached);
                 entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
                 entry
             })
