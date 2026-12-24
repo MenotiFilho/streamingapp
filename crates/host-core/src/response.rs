@@ -14,7 +14,9 @@
 
 use serde::Serialize;
 
+use crate::account::StremioAccount;
 use crate::addon::AddonId;
+use crate::addon_sync::Preview;
 use crate::catalog::CatalogRow;
 use crate::device::{DeviceSummary, DeviceToken};
 use crate::discover::DiscoverRow;
@@ -114,6 +116,23 @@ impl Response {
         }
     }
 
+    /// The code a client asked to sign in with, when that is what it asked.
+    pub fn stremio_code(&self) -> Option<&StremioCode> {
+        match &self.answer {
+            Some(Answer::StremioCode(code)) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// What a first sync of the Addons would move, when that is what was
+    /// answered.
+    pub fn addon_sync_preview(&self) -> Option<&Preview> {
+        match &self.answer {
+            Some(Answer::AddonSyncPreview(preview)) => Some(preview),
+            _ => None,
+        }
+    }
+
     /// The account Library a client asked to read, when that is what it asked
     /// (#165, ADR-0029). The failure, where there is one, travels inside it: an
     /// expired session is not an empty Library.
@@ -170,6 +189,13 @@ pub enum Answer {
     /// ADR-0029): its rows in `_mtime` order, and the failure that says an empty
     /// answer is not an empty Library.
     Library(Library),
+    /// Who the account is, for Settings (#555).
+    StremioAccount(StremioAccount),
+    /// The code to sign in to Stremio with, its link and how long the Host will
+    /// wait (ADR-0059). Only the client that asked gets it.
+    StremioCode(StremioCode),
+    /// What a first sync of the Addons would move, by name (ADR-0060 §2).
+    AddonSyncPreview(Preview),
     /// The token a pairing was just issued, and the device it belongs to. The one
     /// answer that carries something a client holds rather than something it
     /// reads: it goes to the device that redeemed the code and to nobody else,
@@ -178,6 +204,24 @@ pub enum Answer {
         device: DeviceSummary,
         token: DeviceToken,
     },
+}
+
+/// A code to approve on Stremio's page.
+///
+/// A secret while it lives, so its `Debug` says nothing.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StremioCode {
+    pub code: String,
+    pub link: String,
+    /// How long the Host will keep asking whether it was approved.
+    pub wait_seconds: u64,
+}
+
+impl std::fmt::Debug for StremioCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StremioCode([REDACTED])")
+    }
 }
 
 /// What has arrived of one `find_streams` question, and who is still owed.

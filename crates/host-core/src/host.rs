@@ -1,8 +1,9 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
+use crate::account_copy::AccountCopies;
 use crate::action::{Action, ActionError, ValidatedAction};
-use crate::addon::{Addon, AddonId, Manifest};
+use crate::addon::{Addon, AddonId};
 use crate::arm::ArmMisses;
 use crate::autoplay::Pending;
 use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
@@ -50,9 +51,13 @@ use crate::view::{HostView, HostViewShared};
 use crate::watch_migrate;
 
 pub(crate) mod account;
+pub(crate) mod addon_sync;
+mod code_sign_in;
 mod countdown;
 mod data;
+pub(crate) mod library_write;
 mod play;
+mod pull;
 use countdown::CountdownEffect;
 use play::Claims;
 pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
@@ -192,12 +197,30 @@ pub struct Host {
     /// `None` is a Host that cannot sync, and a Host that holds no `authKey` is
     /// one that does not: in both, nothing here is ever called.
     stremio: Option<Arc<dyn StremioApi>>,
+    /// Keeping the Addons in step with the account (ADR-0060).
+    addon_sync: addon_sync::Runtime,
+    /// Where the account's list is kept before this Host first writes to it.
+    /// With none, the account is never written.
+    account_copies: Option<Arc<dyn AccountCopies>>,
+    /// When the account was last asked, for the once-a-minute limit.
+    pulled: pull::Pulled,
     /// Counts signings in and out: sync queued or in flight under an earlier
-    /// count belongs to an account no longer held (#455).
+    /// count belongs to an account no longer held (#455). Published so that what
+    /// a client was answered about the account is asked again (#555), and seeded
+    /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// The sign-in by code under way (ADR-0059), and the count that tells an
+    /// answer for an ended one apart.
+    code_wait: Option<code_sign_in::CodeWait>,
+    code_ticket: u64,
     /// The raw account Library documents, shared with every view as a memo.
     /// Never state, never a Snapshot; cleared when the account changes.
     library_cache: Arc<Mutex<LibraryCache>>,
+    /// Held by whatever reads an account item and writes it back, so that two
+    /// never cross. Never taken while the Host is locked.
+    account_writes: Arc<Mutex<()>>,
+    /// How many saves and removals the account has taken, and changes of account.
+    library_writes: u64,
     /// The Titles the Host has read, kept in memory and written through the
     /// store (ADR-0038). Shared with every view: a question reads it before it
     /// fetches, and keeps what it fetches.
@@ -340,6 +363,7 @@ impl Host {
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
         let watch = store.read_watch_progress()?;
+        let started_at = clock.now_millis() as u64;
         // The Titles the last run kept, loaded before any question can ask: the
         // Titles behind Watch progress are what the row and Up next are drawn
         // from, and they must open on a Host that started with no network
@@ -421,8 +445,15 @@ impl Host {
             revision: 0,
             cache: Arc::new(Mutex::new(CatalogCache::default())),
             stremio: None,
-            account_epoch: 0,
+            pulled: pull::Pulled::default(),
+            account_epoch: started_at,
+            addon_sync: addon_sync::Runtime::default(),
+            account_copies: None,
+            code_wait: None,
+            code_ticket: 0,
             library_cache: Arc::new(Mutex::new(LibraryCache::default())),
+            account_writes: Arc::default(),
+            library_writes: 0,
             titles,
             title_links,
             arm_misses,
@@ -502,6 +533,14 @@ impl Host {
         self
     }
 
+    /// The same Host, able to keep a copy of the account's Addon list before
+    /// its first write to it (ADR-0060 §4).
+    #[must_use]
+    pub fn with_account_copies(mut self, copies: Arc<dyn AccountCopies>) -> Self {
+        self.account_copies = Some(copies);
+        self
+    }
+
     /// Tell the Host where it answers remote clients.
     ///
     /// A setter rather than a builder: the address belongs to the wire server,
@@ -522,7 +561,7 @@ impl Host {
             .title_links
             .lock()
             .expect("the title links are not poisoned");
-        Snapshot::build(
+        let mut snapshot = Snapshot::build(
             &self.state,
             titles.cached(),
             links.as_slice(),
@@ -533,7 +572,11 @@ impl Host {
                 .as_ref()
                 .map(|pending| pending.snapshot(self.clock.now_millis())),
             self.version.as_deref(),
-        )
+            self.addon_sync_snapshot(),
+        );
+        snapshot.library_revision = self.library_writes;
+        snapshot.account_revision = self.account_epoch;
+        snapshot
     }
 
     /// The device a presented token belongs to, or nothing.
@@ -905,6 +948,10 @@ impl Host {
         }
     }
 
+    pub(crate) fn background_queue(&self) -> Arc<Mutex<BackgroundQueue>> {
+        self.background.clone()
+    }
+
     /// Take every background job waiting, so the caller can run it with the
     /// Host's change lock released.
     pub(crate) fn take_jobs(&self) -> Vec<Job> {
@@ -1071,6 +1118,15 @@ impl Host {
                 let resolved = job.resolve();
                 self.finish(resolved)
             }
+            Planned::Code(job) => {
+                let created = job.create();
+                self.finish_code(created)
+            }
+            Planned::Library(job) => library_write::run(self, *job),
+            Planned::AddonPreview(job) => {
+                let read = job.read();
+                Ok(self.finish_addon_preview(read))
+            }
         }
     }
 
@@ -1105,6 +1161,15 @@ impl Host {
             change,
             Change::SignInStremio { .. } | Change::SignOutStremio
         );
+        // Signing out, and turning it off or on, forget the last sync's list.
+        let forgets = matches!(change, Change::SignOutStremio | Change::SetAddonSync(_));
+        let asks_addon_sync = matches!(
+            change,
+            Change::SyncAddonsRequested
+                | Change::AddAddon(_)
+                | Change::ReorderAddon { .. }
+                | Change::RemoveAddon(_)
+        );
 
         let mut next = self.state.clone();
         let now = self.clock.now_millis();
@@ -1121,6 +1186,10 @@ impl Host {
         } else {
             Ok(())
         };
+        let noted = noted.and_then(|()| match forgets {
+            true => self.store.write_synced_addons(None),
+            false => Ok(()),
+        });
         let kept = noted.and_then(|()| match persist {
             Persist::Preferences => self.store.write_preferences(next.preferences()),
             Persist::Addons => self.store.write_addons(next.addons()),
@@ -1164,8 +1233,16 @@ impl Host {
         }
         self.note_idle();
         self.settle_countdown(countdown);
+        if forgets || account_changed {
+            self.addon_sync.reset();
+        }
+        if asks_addon_sync {
+            self.queue_addon_sync();
+        }
         if account_changed {
             self.account_epoch += 1;
+            self.library_writes += 1;
+            self.pulled = pull::Pulled::default();
             self.background
                 .lock()
                 .expect("the background queue is not poisoned")
@@ -1265,7 +1342,11 @@ impl Host {
     /// timers — so whoever owns the shell's event loop calls this while
     /// something is playing (ADR-0013, ADR-0033).
     pub fn sample(&mut self) -> Option<Snapshot> {
+        let signed_in = self
+            .due_code_read()
+            .and_then(|poll| self.finish_code_read(poll.read()));
         let (snapshot, job) = self.sample_step();
+        let snapshot = snapshot.or(signed_in);
         match job {
             None => snapshot,
             Some(job) => {
@@ -1750,6 +1831,19 @@ impl Host {
             .is_ok()
     }
 
+    /// Keep the `authKey` a sign-in answered with, by password or by code: it
+    /// goes straight to where credentials live.
+    fn keep_stremio_key(&mut self, key: &str) -> Result<Change, ActionError> {
+        self.secrets
+            .write(CredentialKind::StremioAuthKey, key)
+            .map_err(|error| ActionError::Secret {
+                detail: error.to_string(),
+            })?;
+        Ok(Change::SignInStremio {
+            backend: self.secrets.backend(),
+        })
+    }
+
     /// Turn a validated change into the change it will make.
     ///
     /// This is where a change's I/O happens: an Addon's manifest is fetched and
@@ -1832,15 +1926,7 @@ impl Host {
                 }
             }
             ValidatedAction::AddAddon(url) => {
-                let body =
-                    self.fetcher
-                        .fetch(url.as_str())
-                        .map_err(|error| ActionError::Fetch {
-                            detail: error.to_string(),
-                        })?;
-                let manifest = Manifest::parse(&body).map_err(|error| ActionError::Manifest {
-                    detail: error.to_string(),
-                })?;
+                let (_, manifest) = addon_sync::fetch_addon(self.fetcher.as_ref(), &url)?;
                 Resolved::Change(Change::AddAddon(Box::new(Addon::new(url, manifest))))
             }
             ValidatedAction::ReorderAddon { id, position } => {
@@ -1941,14 +2027,7 @@ impl Host {
                     .map_err(|error| ActionError::Sync {
                         detail: error.to_string(),
                     })?;
-                self.secrets
-                    .write(CredentialKind::StremioAuthKey, &key)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::SignInStremio {
-                    backend: self.secrets.backend(),
-                })
+                Resolved::Change(self.keep_stremio_key(&key)?)
             }
             ValidatedAction::SignOutStremio => {
                 self.secrets
@@ -1957,6 +2036,50 @@ impl Host {
                         detail: error.to_string(),
                     })?;
                 Resolved::Change(Change::SignOutStremio)
+            }
+            ValidatedAction::CancelStremioCode => {
+                self.end_code_wait();
+                Resolved::Silent
+            }
+            ValidatedAction::SetAddonSync(false) => Resolved::Change(Change::SetAddonSync(false)),
+            ValidatedAction::ChooseAddonSync { choice, shown } => {
+                if self.choose_addon_sync(choice, shown) {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            ValidatedAction::SyncAddons => {
+                if self.state.preferences().addon_sync() && !self.addon_sync_snapshot().choice_owed
+                {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            ValidatedAction::AddonsOpened => {
+                if self.addons_opened() {
+                    Resolved::Change(Change::SyncAddonsRequested)
+                } else {
+                    Resolved::Silent
+                }
+            }
+            // Planned, so the account is read with the lock released.
+            ValidatedAction::SetAddonSync(true) => {
+                return Err(ActionError::Malformed {
+                    detail: "turning Addon sync on is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::StartStremioCode => {
+                return Err(ActionError::Malformed {
+                    detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "a Library write is planned, not applied".to_owned(),
+                })
             }
             ValidatedAction::PairDevice { code, name } => {
                 // The code is the whole of what lets a device in, so it is the
@@ -2002,7 +2125,8 @@ impl Host {
             | ValidatedAction::OpenDiscoveredTitle { .. }
             | ValidatedAction::FindStreams { .. }
             | ValidatedAction::Preview { .. }
-            | ValidatedAction::Library => {
+            | ValidatedAction::Library
+            | ValidatedAction::StremioAccount => {
                 return Err(ActionError::Malformed {
                     detail: "a question is not a change".to_owned(),
                 })

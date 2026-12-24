@@ -7,6 +7,7 @@
  * the manifest's, and its own id prefixes where it declares any.
  */
 
+import { answeredLibrary, type ActionOutcome } from "./answers";
 import type { Action, AddonManifest, Library, LibraryEntry, MetaPreview } from "./wire";
 import type { ActionError } from "./errors";
 
@@ -65,7 +66,7 @@ export function libraryPreview(entry: LibraryEntry): MetaPreview {
  */
 export function libraryExpired(failure: ActionError | null): boolean {
   return (
-    failure?.kind === "library" &&
+    (failure?.kind === "library" || failure?.kind === "library_write") &&
     (failure.detail ?? "").includes("Session does not exist")
   );
 }
@@ -85,4 +86,10 @@ export function libraryFailure(
   refused: ActionError | null,
 ): ActionError | null {
   return refused ?? answer?.failure ?? null;
+}
+
+/** The Library where the account answered: what tells an expired session ended. */
+export function answeredAccount(outcome: ActionOutcome): Library | null {
+  const answer = answeredLibrary(outcome.response);
+  return libraryFailure(answer, outcome.error) ? null : answer;
 }

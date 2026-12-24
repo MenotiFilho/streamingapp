@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::addon::Addon;
+use crate::addon_sync::SyncedList;
 use crate::arm::ArmMiss;
 use crate::device::{Device, DeviceId};
 use crate::meta::TitleKey;
@@ -109,6 +110,13 @@ pub trait Store: Send + Sync + 'static {
 
     /// Take a paired device out by name: its token matches nothing from here on.
     fn remove_device(&self, id: &DeviceId) -> Result<(), StoreError>;
+
+    /// The Addon list as of the last sync with the account, and whose it is;
+    /// `None` before the first (ADR-0060 §3). It holds addresses.
+    fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError>;
+
+    /// Replace it; `None` forgets it, so that the next sync is a first one.
+    fn write_synced_addons(&self, synced: Option<&SyncedList>) -> Result<(), StoreError>;
 }
 
 /// What an import writes.
@@ -179,6 +187,7 @@ pub struct InMemoryStore {
     title_links: Mutex<Vec<TitleLink>>,
     arm_misses: Mutex<Vec<ArmMiss>>,
     devices: Mutex<Vec<Device>>,
+    synced_addons: Mutex<Option<SyncedList>>,
     failing_writes: AtomicBool,
     failing_replacement: AtomicBool,
 }
@@ -198,6 +207,7 @@ impl InMemoryStore {
             title_links: Mutex::new(Vec::new()),
             arm_misses: Mutex::new(Vec::new()),
             devices: Mutex::new(Vec::new()),
+            synced_addons: Mutex::new(None),
             failing_writes: AtomicBool::new(false),
             failing_replacement: AtomicBool::new(false),
         }
@@ -578,6 +588,27 @@ impl Store for InMemoryStore {
             .lock()
             .expect("the in-memory store is not poisoned")
             .retain(|device| device.id() != id);
+        Ok(())
+    }
+
+    fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError> {
+        Ok(self
+            .synced_addons
+            .lock()
+            .expect("the in-memory store is not poisoned")
+            .clone())
+    }
+
+    fn write_synced_addons(&self, synced: Option<&SyncedList>) -> Result<(), StoreError> {
+        if self.failing_writes.load(Ordering::SeqCst) {
+            return Err(StoreError::Write {
+                detail: "the store is failing every write".to_owned(),
+            });
+        }
+        *self
+            .synced_addons
+            .lock()
+            .expect("the in-memory store is not poisoned") = synced.cloned();
         Ok(())
     }
 }

@@ -23,8 +23,9 @@
 > - **Watched bitfield order** for TMDB series comes from the Title's own TMDB
 >   Videos (cached copy first, else `HostView::read_discovered`), respelled to
 >   `{imdb}:{season}:{episode}` from `(season, episode)` rather than from a
->   source Addon. Anchor realignment handles ordering differences such as
->   specials placed last vs. first.
+>   source Addon. The watched field is
+>   built in Stremio's own order, specials first; anchor realignment only covers
+>   a list that grew or shrank (#546).
 > - **Library cache protection and read-ahead** resolve kept `tt...` links to
 >   `tmdb:<id>` probes so Library items protect their TMDB-keyed cache entries.
 > - `merge_for_account` in `crates/host-core/src/sync.rs` keeps merge pure by

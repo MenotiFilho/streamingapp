@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::account::{self, StremioAccount};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::{metadata_source_in_effect, Addon, AddonId, Manifest};
 use crate::arm::{self, AnimeSource, ArmMisses};
@@ -46,7 +47,7 @@ use crate::stremio::StremioApi;
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource, FALLBACK_FRESH_MILLIS,
 };
-use crate::title_link::{TitleLink, TitleLinks};
+use crate::title_link::{known_aliases, TitleLink, TitleLinks};
 use crate::title_open::{
     as_tmdb_identity, as_tmdb_identity_for_season, cache_unmapped_fallback, fallback_source,
     plan_open, CacheState, FallbackSource, OpenIdKind, OpenPlan,
@@ -510,6 +511,7 @@ impl HostView {
                     .map(|frame| frame.image().to_owned()),
             },
             ValidatedAction::Library => Answer::Library(self.library()?),
+            ValidatedAction::StremioAccount => Answer::StremioAccount(self.stremio_account()?),
             // The door classifies before it gets here; a change is refused
             // rather than answered. Every change is named, so adding one to
             // `ValidatedAction` fails to compile until it is classified here
@@ -537,6 +539,12 @@ impl HostView {
             | ValidatedAction::SetTmdbKey(_)
             | ValidatedAction::SignInStremio(_)
             | ValidatedAction::SignOutStremio
+            | ValidatedAction::StartStremioCode
+            | ValidatedAction::CancelStremioCode
+            | ValidatedAction::SetAddonSync(_)
+            | ValidatedAction::ChooseAddonSync { .. }
+            | ValidatedAction::SyncAddons
+            | ValidatedAction::AddonsOpened
             | ValidatedAction::PairDevice { .. }
             | ValidatedAction::RevokeDevice(_)
             | ValidatedAction::PlayStream { .. }
@@ -544,6 +552,8 @@ impl HostView {
             | ValidatedAction::Resume { .. }
             | ValidatedAction::PlayUpNext { .. }
             | ValidatedAction::RemoveFromContinueWatching { .. }
+            | ValidatedAction::SaveToLibrary(_)
+            | ValidatedAction::RemoveFromLibrary(_)
             | ValidatedAction::MarkWatched { .. }
             | ValidatedAction::SetPaused { .. }
             | ValidatedAction::Seek { .. }
@@ -570,7 +580,23 @@ impl HostView {
             }
         };
 
+        self.owe_title_pull(&answer);
         Ok(self.answered(answer))
+    }
+
+    /// An opened Title is owed a pull of the account's items for it, run behind
+    /// the answer (#554). Whether it is due is the Host's to say.
+    fn owe_title_pull(&self, answer: &Answer) {
+        let (Answer::Title(title), Some(_)) = (answer, &self.stremio) else {
+            return;
+        };
+        self.background
+            .lock()
+            .expect("the background queue is not poisoned")
+            .enqueue_title_pull(TitleRef {
+                r#type: title.r#type.clone(),
+                id: title.id.clone(),
+            });
     }
 
     /// One Answer, with whether this question's cache write moved the row.
@@ -2240,6 +2266,21 @@ impl HostView {
         Some(tmdb::Credential::parse(&key))
     }
 
+    /// Who the account is, read anew each time it is asked (#555).
+    fn stremio_account(&self) -> Result<StremioAccount, ActionError> {
+        let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
+        let key = self
+            .secrets
+            .read(CredentialKind::StremioAuthKey)
+            .ok()
+            .flatten()
+            .ok_or(ActionError::SyncUnavailable)?;
+        match stremio.user(&key) {
+            Ok(user) => Ok(StremioAccount::of(user)),
+            Err(error) => Err(account::refusal(&error)),
+        }
+    }
+
     /// Read the account Library, diffed against the index the cache was last
     /// read against (#165, ADR-0029).
     ///
@@ -2257,7 +2298,12 @@ impl HostView {
             .flatten()
             .ok_or(ActionError::SyncUnavailable)?;
 
-        let meta = match stremio.library_meta(&key) {
+        let since = self
+            .library_cache
+            .lock()
+            .expect("the Library cache is not poisoned")
+            .mark();
+        let mut meta = match stremio.library_meta(&key) {
             Ok(meta) => meta,
             Err(error) => {
                 return Ok(Library {
@@ -2283,11 +2329,12 @@ impl HostView {
         };
 
         match fetched {
-            Ok(items) => {
+            Ok(mut items) => {
                 let mut cache = self
                     .library_cache
                     .lock()
                     .expect("the Library cache is not poisoned");
+                cache.drop_overtaken(since, &mut items, &mut meta);
                 if plan.all || !plan.ids.is_empty() {
                     cache.keep(items, &meta);
                 }
@@ -2327,6 +2374,9 @@ impl HostView {
                 .map_or_else(|| entry.id.clone(), |id| tmdb::video_spelling(id, None));
             shown.insert((entry.r#type.clone(), id))
         });
+        for entry in &mut entries {
+            entry.aliases = known_aliases(&entry.r#type, &entry.id, links.as_slice());
+        }
         entries
     }
 
@@ -2460,6 +2510,23 @@ impl HostView {
         self.keep_tmdb_link(kind, imdb.clone(), id);
 
         Some(imdb)
+    }
+
+    /// The inverse: the TMDB id of an IMDb one, from the kept links first, then
+    /// from `/find` and kept.
+    pub(crate) fn imdb_tmdb(&self, kind: tmdb::Kind, imdb: &str) -> Option<tmdb::TmdbId> {
+        let kept = self
+            .title_links
+            .lock()
+            .expect("the title links are not poisoned")
+            .tmdb_for(kind.as_protocol(), imdb);
+        if kept.is_some() {
+            return kept;
+        }
+        let id = self.tmdb_find(kind, imdb).ok().flatten()?;
+        self.keep_tmdb_link(kind, imdb.to_owned(), id);
+
+        Some(id)
     }
 
     /// Fetch one TMDB answer, or why it could not be fetched. The URL a query

@@ -11,6 +11,7 @@
 //! A Host built without one of these never calls Stremio, which is what "sync is
 //! off by default and nothing depends on it" means in types.
 
+use std::fmt;
 use std::sync::Mutex;
 
 use serde_json::Value;
@@ -41,6 +42,79 @@ pub trait StremioApi: Send + Sync + 'static {
 
     /// Write library items, each replacing the item with its `_id`.
     fn put_library(&self, auth_key: &str, items: &[Value]) -> Result<(), SyncError>;
+
+    /// Ask for a code the owner approves on Stremio's page (ADR-0059 §1).
+    fn create_code(&self) -> Result<SignInCode, SyncError>;
+
+    /// Whether the code was approved. Stremio gives one answer for "not yet"
+    /// and for a dead code, so both are [`CodeRead::NotYet`].
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError>;
+
+    /// Who the key is for, and whether that profile may change Addons.
+    fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError>;
+
+    /// The account's Addon list, each entry as it came (ADR-0060).
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError>;
+
+    /// Replace the account's whole Addon list.
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError>;
+}
+
+/// What the Host needs of `getUser`. Only the first two decide anything; the
+/// rest is what Settings shows, as it came and each of them optional.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccountUser {
+    /// The user's `_id`: never the e-mail or an address.
+    pub id: String,
+    pub can_manage_addons: bool,
+    pub email: Option<String>,
+    pub avatar: Option<String>,
+    /// `premiumPrefs.userProfiles[<_id>].name`.
+    pub profile_name: Option<String>,
+    /// The key is for a profile under another account (`parent_id`).
+    pub additional_profile: bool,
+}
+
+impl fmt::Debug for AccountUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountUser")
+            .field("id", &self.id)
+            .field("can_manage_addons", &self.can_manage_addons)
+            .field("additional_profile", &self.additional_profile)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A code Stremio issued, and the page where it is approved.
+///
+/// A secret while it lives: whoever holds it can ask for the key (ADR-0059 §2).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SignInCode {
+    pub code: String,
+    pub link: String,
+}
+
+impl fmt::Debug for SignInCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SignInCode([REDACTED])")
+    }
+}
+
+/// What reading a code answered.
+#[derive(Clone, PartialEq, Eq)]
+pub enum CodeRead {
+    /// The `authKey` the account's later requests carry.
+    Approved(String),
+    NotYet,
+}
+
+impl fmt::Debug for CodeRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Approved(_) => "Approved([REDACTED])",
+            Self::NotYet => "NotYet",
+        })
+    }
 }
 
 /// Why Stremio did not do what was asked of it, in the Host's own terms.
@@ -71,6 +145,49 @@ pub struct FixtureStremio {
     calls: Mutex<Vec<String>>,
     keys_seen: Mutex<Vec<String>>,
     library_ids: Mutex<Vec<Option<Vec<String>>>>,
+    codes: Mutex<CodeScript>,
+    addons: Mutex<AddonList>,
+    no_addons: Mutex<bool>,
+    user: Mutex<Option<String>>,
+    read_only: Mutex<bool>,
+    described: Mutex<Described>,
+    user_refusal: Mutex<Option<String>>,
+    refusing_writes: Mutex<bool>,
+}
+
+/// What [`FixtureStremio`]'s `getUser` says of the person.
+#[derive(Default)]
+struct Described {
+    email: Option<String>,
+    avatar: Option<String>,
+    profile_name: Option<String>,
+    additional_profile: bool,
+}
+
+impl fmt::Debug for Described {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Described([REDACTED])")
+    }
+}
+
+/// How [`FixtureStremio`] answers sign-in by code.
+#[derive(Debug, Default)]
+struct CodeScript {
+    created: usize,
+    reads: Vec<String>,
+    /// The read, counted from 1, at which the code is approved; `None` never.
+    approve_on: Option<usize>,
+    unreachable_reads: usize,
+}
+
+/// The fixture's Addon list: entries hold addresses, so `Debug` counts them.
+#[derive(Default)]
+struct AddonList(Vec<Value>);
+
+impl std::fmt::Debug for AddonList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AddonList({} entries)", self.0.len())
+    }
 }
 
 impl FixtureStremio {
@@ -138,6 +255,100 @@ impl FixtureStremio {
         self.library_ids
             .lock()
             .expect("the fixture is not poisoned")
+            .clone()
+    }
+
+    /// Approve on the `nth` read of a code, counted from 1; never, by default.
+    pub fn approving_on(self, nth: usize) -> Self {
+        self.codes().approve_on = Some(nth);
+        self
+    }
+
+    /// Make the first `reads` reads of a code fail, as a network that is down.
+    pub fn unreachable_for(self, reads: usize) -> Self {
+        self.codes().unreachable_reads = reads;
+        self
+    }
+
+    /// The code of each read, in order.
+    pub fn codes_read(&self) -> Vec<String> {
+        self.codes().reads.clone()
+    }
+
+    fn codes(&self) -> std::sync::MutexGuard<'_, CodeScript> {
+        self.codes.lock().expect("the fixture is not poisoned")
+    }
+
+    /// Addon entries the account already holds.
+    pub fn holding_addons(self, entries: Vec<Value>) -> Self {
+        self.addons.lock().expect("the fixture is not poisoned").0 = entries;
+        self
+    }
+
+    /// Answer the Addon list with nothing, whatever it holds.
+    pub fn answering_no_addons(&self) -> &Self {
+        *self.no_addons.lock().expect("the fixture is not poisoned") = true;
+        self
+    }
+
+    /// Answer `getUser` with this id; `user-1` by default.
+    pub fn as_user(&self, id: &str) -> &Self {
+        *self.user.lock().expect("the fixture is not poisoned") = Some(id.to_owned());
+        self
+    }
+
+    /// Answer `getUser` with these words about the person; none by default.
+    pub fn describing_user(
+        &self,
+        email: Option<&str>,
+        avatar: Option<&str>,
+        profile_name: Option<&str>,
+        additional_profile: bool,
+    ) -> &Self {
+        *self.described.lock().expect("the fixture is not poisoned") = Described {
+            email: email.map(str::to_owned),
+            avatar: avatar.map(str::to_owned),
+            profile_name: profile_name.map(str::to_owned),
+            additional_profile,
+        };
+        self
+    }
+
+    /// Refuse `getUser` in these words.
+    pub fn refusing_user(&self, detail: &str) -> &Self {
+        *self
+            .user_refusal
+            .lock()
+            .expect("the fixture is not poisoned") = Some(detail.to_owned());
+        self
+    }
+
+    /// A profile that may not change Addons.
+    pub fn read_only(&self) -> &Self {
+        *self.read_only.lock().expect("the fixture is not poisoned") = true;
+        self
+    }
+
+    /// Refuse, or stop refusing, every write of the Addon list.
+    pub fn refusing_addon_writes(&self, refuse: bool) -> &Self {
+        *self
+            .refusing_writes
+            .lock()
+            .expect("the fixture is not poisoned") = refuse;
+        self
+    }
+
+    /// Replace the account's Addon entries, as another client would.
+    pub fn replace_addons(&self, entries: Vec<Value>) {
+        self.addons.lock().expect("the fixture is not poisoned").0 = entries;
+    }
+
+    /// The Addon entries as they stand now.
+    pub fn stored_addons(&self) -> Vec<Value> {
+        self.addons
+            .lock()
+            .expect("the fixture is not poisoned")
+            .0
             .clone()
     }
 
@@ -234,6 +445,87 @@ impl StremioApi for FixtureStremio {
             held.retain(|have| have.get("_id").and_then(Value::as_str) != id);
             held.push(item.clone());
         }
+        Ok(())
+    }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        self.record("create_code");
+        let mut codes = self.codes();
+        codes.created += 1;
+        let code = format!("CD{:02}", codes.created);
+        Ok(SignInCode {
+            link: format!("https://link.example.org/{code}"),
+            code,
+        })
+    }
+
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
+        self.record("read_code");
+        let mut codes = self.codes();
+        codes.reads.push(code.to_owned());
+        let nth = codes.reads.len();
+        if nth <= codes.unreachable_reads {
+            return Err(SyncError::Unreachable {
+                detail: "the fixture is unreachable".to_owned(),
+            });
+        }
+        match &self.account {
+            Some((_, _, key)) if codes.approve_on.is_some_and(|approve| nth >= approve) => {
+                Ok(CodeRead::Approved(key.clone()))
+            }
+            _ => Ok(CodeRead::NotYet),
+        }
+    }
+
+    fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError> {
+        self.record("user");
+        self.check(auth_key)?;
+        let refusal = self
+            .user_refusal
+            .lock()
+            .expect("the fixture is not poisoned")
+            .clone();
+        if let Some(detail) = refusal {
+            return Err(SyncError::Refused { detail });
+        }
+        let described = self.described.lock().expect("the fixture is not poisoned");
+        let id = self
+            .user
+            .lock()
+            .expect("the fixture is not poisoned")
+            .clone();
+        Ok(AccountUser {
+            id: id.unwrap_or_else(|| "user-1".to_owned()),
+            can_manage_addons: !*self.read_only.lock().expect("the fixture is not poisoned"),
+            email: described.email.clone(),
+            avatar: described.avatar.clone(),
+            profile_name: described.profile_name.clone(),
+            additional_profile: described.additional_profile,
+        })
+    }
+
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
+        self.record("addon_collection");
+        self.check(auth_key)?;
+        if *self.no_addons.lock().expect("the fixture is not poisoned") {
+            return Ok(Vec::new());
+        }
+        Ok(self.stored_addons())
+    }
+
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        self.record("set_addon_collection");
+        self.check(auth_key)?;
+        if *self
+            .refusing_writes
+            .lock()
+            .expect("the fixture is not poisoned")
+        {
+            return Err(SyncError::Refused {
+                detail: "the fixture is refusing".to_owned(),
+            });
+        }
+        self.addons.lock().expect("the fixture is not poisoned").0 = entries.to_vec();
         Ok(())
     }
 }

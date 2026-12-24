@@ -7,6 +7,7 @@ import type {
   Library,
   Response,
   SearchRow,
+  StremioAccount,
   StreamsSoFar,
   Title,
 } from "./wire";
@@ -131,6 +132,12 @@ export function answeredPreview(
 export function answeredLibrary(response: Response | null): Library | null {
   const answer = response?.answer;
   return answer && "library" in answer ? answer.library : null;
+}
+
+/** Who the account is, when the Action was `stremio_account`. */
+export function answeredStremioAccount(response: Response | null): StremioAccount | null {
+  const answer = response?.answer;
+  return answer && "stremio_account" in answer ? answer.stremio_account : null;
 }
 
 /**

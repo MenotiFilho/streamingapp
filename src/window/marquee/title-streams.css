@@ -309,6 +309,16 @@
   min-height: calc(var(--mq-u) * 60);
 }
 
+/* Why a save or removal failed: beside the control, on its own line where it must. */
+.mq-title-library-line {
+  flex: 1 1 calc(var(--mq-u) * 360);
+  min-width: 0;
+  margin: 0;
+  color: var(--mq-text-muted);
+  font-size: var(--mq-text-caption);
+  line-height: var(--mq-leading);
+}
+
 .mq-title-series {
   display: flex;
   flex-direction: column;

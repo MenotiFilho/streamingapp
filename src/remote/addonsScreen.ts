@@ -1,4 +1,5 @@
 import { moveTarget } from "../core/addons";
+import { ADDON_REMOVED_THERE } from "../core/addonSync";
 import type { NewLevel } from "../core/navigation";
 import type { Action, AddonManifest } from "../core/wire";
 import type { RemotePayload } from "./levels";
@@ -51,6 +52,7 @@ export function moveRequest(
  */
 export function removeLevel(
   addon: Pick<AddonManifest, "id" | "name" | "catalogs">,
+  synced = false,
 ): NewLevel<RemotePayload> {
   const id = `confirm-remove-${addon.id}`;
   const title = `Remove ${addon.name}?`;
@@ -64,7 +66,7 @@ export function removeLevel(
       confirm: {
         id,
         title,
-        body: removeBody(addon),
+        body: synced ? `${removeBody(addon)} ${ADDON_REMOVED_THERE}` : removeBody(addon),
         confirmLabel: "Remove",
         action: { type: "remove_addon", id: addon.id },
       },

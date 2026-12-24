@@ -184,7 +184,7 @@ fn read(from: &Path) -> Result<Vec<u8>, DataFileError> {
 
 /// Put `bytes` at `to`, readable by the owner alone from the first byte, by way
 /// of a file beside it: a failure leaves what was there.
-fn write_private(to: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(to: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = to.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let temporary = to.with_file_name(format!(
         ".{}.{}.part",

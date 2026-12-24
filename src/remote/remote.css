@@ -681,6 +681,32 @@ body,
   line-height: 18px;
 }
 
+/* A Sign-in code is as long as Stremio makes it, not six cells. */
+.mq-remote-root .mq-c7-signin .mq-c7-pairing-cells {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 56px);
+}
+
+.mq-remote-root .mq-c7-signin-status {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* A link that is a button. */
+.mq-remote-root a.mq-ph-button {
+  box-sizing: border-box;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.mq-remote-signin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 10px;
+}
+
 /* Bottom-anchored confirmation dialog (`P10c`, `P19b`) */
 .mq-remote-root .mq-c7-confirm-scrim {
   position: fixed;
@@ -1623,4 +1649,38 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+/* Addon sync (#551, ADR-0060). */
+
+.mq-remote-sync,
+.mq-remote-sync-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+}
+
+.mq-remote-sync-lines p {
+  margin: 0;
+}
+
+.mq-remote-sync-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mq-remote-sync-list li {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mq-remote-sync-list li span {
+  font-size: 13px;
+  color: var(--mq-text-faint);
 }

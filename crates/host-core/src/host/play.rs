@@ -10,6 +10,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::addon_sync::AddonJob;
+use super::code_sign_in::CodeJob;
+use super::library_write::Wish;
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
@@ -101,6 +104,12 @@ impl Claims {
 pub(crate) enum Planned {
     Done(Response),
     Resolve(Box<PlayJob>),
+    /// A code to ask Stremio for (ADR-0059).
+    Code(Box<CodeJob>),
+    /// A save or removal, whose account calls run with the lock released.
+    Library(Box<crate::host::library_write::LibraryJob>),
+    /// The account's Addons to read before answering (ADR-0060 §2).
+    AddonPreview(Box<AddonJob>),
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -151,6 +160,8 @@ enum Then {
     Resume {
         title: TitleStub,
         start: Option<f64>,
+        /// Whether that Video was the one loaded when Resume was pressed.
+        loaded: bool,
     },
 }
 
@@ -260,11 +271,13 @@ impl Host {
                         video: video.clone(),
                     }
                 })?;
+                let loaded = self.is_loaded(&video);
                 (
                     Find::First(video),
                     Then::Resume {
                         title: entry.title,
                         start: entry.position,
+                        loaded,
                     },
                 )
             }
@@ -275,6 +288,20 @@ impl Host {
                     Find::UpNext(Box::new((entry, previous))),
                     Then::Play { title },
                 )
+            }
+            ValidatedAction::StartStremioCode => {
+                return Ok(Planned::Code(Box::new(self.plan_code()?)))
+            }
+            ValidatedAction::SaveToLibrary(stub) => {
+                let job = self.plan_library(Wish::Save(stub))?;
+                return Ok(Planned::Library(Box::new(job)));
+            }
+            ValidatedAction::RemoveFromLibrary(title) => {
+                let job = self.plan_library(Wish::Remove(title))?;
+                return Ok(Planned::Library(Box::new(job)));
+            }
+            ValidatedAction::SetAddonSync(true) => {
+                return Ok(Planned::AddonPreview(Box::new(self.plan_addon_sync_on()?)))
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,
@@ -488,15 +515,29 @@ impl Host {
         Response::silent()
     }
 
+    pub(super) fn is_loaded(&self, video: &VideoRef) -> bool {
+        self.state
+            .playback()
+            .chosen()
+            .is_some_and(|chosen| chosen.now_playing.video == *video)
+    }
+
     fn finish_play(&mut self, then: Then, served: Served) -> Result<Response, ActionError> {
         let change = match then {
             Then::Play { title } => self.open_served(served, title, None)?,
-            Then::Resume { title, start } => {
+            Then::Resume {
+                title,
+                start,
+                loaded,
+            } => {
                 // What plays may be this very Video, and have moved on since.
+                // Any other starts where it was pressed: a pull may have moved
+                // its entry while the Stream was being found (#554).
                 let video = &served.chosen.now_playing.video;
                 let start = self
                     .state
                     .watch_for(video)
+                    .filter(|_| loaded || self.is_loaded(video))
                     .map_or(start, |entry| entry.position);
                 self.open_served(served, Some(title), start)?
             }

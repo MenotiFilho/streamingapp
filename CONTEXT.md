@@ -85,6 +85,8 @@ _Avoid_: episode (for films), media, stream
 A service the Host is configured with that speaks the Stremio addon protocol. The
 owner may disable one without removing it: it keeps its configured place, and the
 Host asks it for no catalog, Title, Stream or subtitle until it is enabled again.
+Where the owner allowed **Account sync** to cover them, the Addons added, removed
+and reordered are the account's too.
 _Avoid_: plugin, extension, provider
 
 **Manifest**:
@@ -164,6 +166,12 @@ TMDB key and the Stremio `authKey` today. It lives in the secret store, is read 
 the moment of use, and never enters Host state or a Snapshot.
 _Avoid_: token (unqualified), password, secret (unqualified)
 
+**Sign-in code**:
+A short code Stremio issues for the owner to approve on its own page, after which
+the Host is given the `authKey`. A secret while it lives: only the client that
+asked is told it.
+_Avoid_: pairing code (that one pairs a Device to the Host), PIN
+
 **Secret store**:
 Where credentials are kept: the OS keyring where one exists, an owner-only (0600)
 file in the data directory where it does not. Which one is holding them is a fact
@@ -177,11 +185,20 @@ _Avoid_: storage, security, exposure
 
 **Account sync** (or **Stremio sync**):
 Optional, bidirectional reconciliation between the Host's Watch progress and a
-personal Stremio account. Remote progress newer than local records is pulled on
-open; local progress is pushed on pause, stop, and exit. Conflicts resolve by
+personal Stremio account. Remote progress newer than local records is pulled at
+start, on signing in, when a Title is opened and when the app comes back to the
+front; local progress is pushed on pause, stop, and exit. Conflicts resolve by
 timestamp, and per-episode watched bitfields are merged without clobbering
-positions. It does not sync Library membership — that is not built.
+positions. It never saves a Title to the Library or removes one (ADR-0061).
+The Addons are kept in step too, by a permission of their own that is off until
+given, because their addresses leave the Host with it (ADR-0060).
 _Avoid_: backup, cloud storage
+
+**Account profile**:
+One person's place under a Stremio account, with a sign-in and Watch progress of
+its own. Settings shows the one the Host is signed in to (ADR-0059); the Host
+never switches it, so another profile is another sign-in.
+_Avoid_: user
 
 ### Playback
 
@@ -241,8 +258,9 @@ whose card would be a finished Video with nothing after it leaves the row,
 though its Watch progress stays. A card opens its Title, and its menu removes
 the Title from the row until it is played again, or marks the card's Video
 watched (ADR-0051). It is drawn from the
-Host's own record, so every client shows the same row. Real and offline: it
-needs no account and no network, and an entry whose Addon is gone or disabled
+Host's own record, so every client shows the same row. With a Stremio account
+that record also takes in what was begun on another device (ADR-0061). Real and
+offline: it needs no account and no network, and an entry whose Addon is gone or disabled
 is drawn like any other: nothing on the row is marked or hidden.
 _Avoid_: library, history, watchlist, resume
 
@@ -282,12 +300,12 @@ Pausing, seeking, changing the volume or any other Change from a client counts a
 being there and starts the count again (#319, ADR-0040).
 
 **Library**:
-The collection of Titles held in the owner's Stremio account. The room reads the
-account's collection and is read-only: its *membership* — what is saved to the
-account and removed from it, and the sync that would carry those writes — is not
-built. One item is one Title, not one Video: a series carries its current episode
-and its watched episodes in that item. Account sync reconciles Watch progress,
-not membership.
+The collection of Titles held in the owner's Stremio account. A Title is saved to
+it and removed from it (ADR-0061): the Host reads the account's item, changes it
+and writes it back, keeps no Library of its own and queues nothing. One item is
+one Title, not one Video: a series carries its current episode and its watched
+episodes in that item. Saving and removing are the owner's alone; Account sync
+never changes what is saved.
 _Avoid_: history, watchlist, collection, continue watching
 
 **Playback position**:

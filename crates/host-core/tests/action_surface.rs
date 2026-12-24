@@ -600,6 +600,8 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
         published,
         serde_json::json!({
             "revision": 1,
+            // A count of sign-ins and outs, seeded from the clock (#555).
+            "accountRevision": snapshot.account_revision,
             "playback": {
                 "state": "idle",
                 "picture": "in_window",
@@ -641,6 +643,14 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
             "addons": [],
             "featuredCatalog": serde_json::Value::Null,
             "metadataSource": { "chosen": null, "inEffect": null, "choices": [] },
+            "addonSync": {
+                "on": false,
+                "choiceOwed": false,
+                "running": false,
+                "failure": serde_json::Value::Null,
+                "lastSynced": serde_json::Value::Null,
+                "notices": [],
+            },
             "protection": { "backend": "keyring", "tmdbHeld": false, "stremioHeld": false },
             "continueWatching": [],
             "watchProgress": [],
@@ -828,5 +838,17 @@ impl Store for CountingStore {
     fn remove_device(&self, id: &host_core::DeviceId) -> Result<(), StoreError> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.remove_device(id)
+    }
+
+    fn read_synced_addons(&self) -> Result<Option<host_core::SyncedList>, StoreError> {
+        self.inner.read_synced_addons()
+    }
+
+    fn write_synced_addons(
+        &self,
+        synced: Option<&host_core::SyncedList>,
+    ) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.write_synced_addons(synced)
     }
 }

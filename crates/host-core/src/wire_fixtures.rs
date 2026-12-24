@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::account::StremioAccount;
 use crate::secret::InvalidStremioLogin;
 use crate::*;
 
@@ -45,6 +46,13 @@ fn check<T: Serialize>(name: &str, value: &T) {
          regenerate with `UPDATE_WIRE_FIXTURES=1 cargo test -p host-core wire_fixtures`, then \
          make `pnpm typecheck` and `pnpm test` agree.\nThe Host writes:\n{written}"
     );
+}
+
+fn named() -> Named {
+    Named {
+        id: addon_id(),
+        name: "Example".into(),
+    }
 }
 
 #[test]
@@ -114,8 +122,25 @@ fn every_answer() {
                 position: Some(61.5),
                 duration: Some(2700.0),
                 continue_watching: true,
+                aliases: vec!["tmdb:1396".into()],
             }],
             failure: Some(ActionError::Library { detail: "the session expired".into() }),
+        }),
+        Answer::StremioAccount(_) => Answer::StremioAccount(StremioAccount {
+            name: None,
+            email: Some("someone@example.org".into()),
+            avatar: Some("https://example.com/avatar.png".into()),
+            additional_profile: true,
+        }),
+        Answer::StremioCode(_) => Answer::StremioCode(StremioCode {
+            code: "AB12".into(),
+            link: "https://link.example.com/AB12".into(),
+            wait_seconds: 300,
+        }),
+        Answer::AddonSyncPreview(_) => Answer::AddonSyncPreview(Preview {
+            coming_in: vec![named()],
+            going_out: vec![named()],
+            only_here: vec![named()],
         }),
         Answer::Paired { .. } => Answer::Paired {
             device: device(),
@@ -190,6 +215,7 @@ fn every_refusal() {
         E::SyncUnavailable => E::SyncUnavailable,
         E::Sync { .. } => E::Sync { detail: text() },
         E::Library { .. } => E::Library { detail: text() },
+        E::UnsaveableTitle { .. } => E::UnsaveableTitle { title: TitleRef { r#type: text(), id: text() } },
         E::InvalidPairingCode(_) => E::InvalidPairingCode(InvalidPairingCode { code: text() }),
         E::InvalidDeviceId(_) => E::InvalidDeviceId(InvalidDeviceId { id: text() }),
         E::InvalidDeviceName(_) => E::InvalidDeviceName(InvalidDeviceName { name: text() }),
@@ -222,6 +248,22 @@ fn every_nested_variant() {
             S::Ended => S::Ended,
         ]),
     );
+    {
+        use NoticeReason as N;
+        add(
+            "noticeReason",
+            serde_json::to_value(every_variant![
+                N::ThisMachineOnly => N::ThisMachineOnly,
+                N::NotSent => N::NotSent,
+                N::UnusableAddress => N::UnusableAddress,
+                N::NoUsableId => N::NoUsableId,
+                N::RepeatedId => N::RepeatedId,
+                N::Protected => N::Protected,
+                N::ReadOnly => N::ReadOnly,
+                N::NotFetched => N::NotFetched,
+            ]),
+        );
+    }
     add(
         "ratingSource",
         serde_json::to_value(every_variant![
@@ -345,6 +387,8 @@ fn every_nested_variant() {
 fn full_snapshot() -> Snapshot {
     Snapshot {
         revision: 42,
+        library_revision: 2,
+        account_revision: 1_700_000_000_000,
         playback: PlaybackSnapshot {
             state: PlaybackState::Playing,
             picture: Picture::InWindow,
@@ -467,6 +511,18 @@ fn full_snapshot() -> Snapshot {
             in_effect: Some(addon_id()),
             choices: vec![addon_id()],
         },
+        addon_sync: AddonSyncSnapshot {
+            on: true,
+            choice_owed: true,
+            running: true,
+            failure: Some("Stremio could not be reached.".into()),
+            last_synced: Some(1_700_000_000_000),
+            notices: vec![Notice {
+                id: Some(addon_id()),
+                name: "Example".into(),
+                reason: NoticeReason::NotFetched,
+            }],
+        },
         protection: ProtectionSnapshot {
             backend: SecretBackend::Keyring,
             tmdb_held: true,
@@ -503,6 +559,8 @@ fn full_snapshot() -> Snapshot {
 fn minimal_snapshot() -> Snapshot {
     Snapshot {
         revision: 0,
+        library_revision: 0,
+        account_revision: 0,
         playback: PlaybackSnapshot {
             state: PlaybackState::Idle,
             picture: Picture::Nowhere,
@@ -548,6 +606,7 @@ fn minimal_snapshot() -> Snapshot {
             in_effect: None,
             choices: Vec::new(),
         },
+        addon_sync: AddonSyncSnapshot::default(),
         protection: ProtectionSnapshot {
             backend: SecretBackend::File,
             tmdb_held: false,

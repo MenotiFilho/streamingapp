@@ -243,11 +243,33 @@ clears `temp`. Both send the whole document (`update_library.rs`).
   leaves them out, so §7's first question stays open.
 - *Seen:* items carry `background`, `logo`, `year`, `state.season` and
   `state.episode`, which `stremio-core` does not model. A write must keep them.
-- This Host creates the item of an unsaved Title with `removed: false` and `temp:
-  false` (`sync.rs`, `created_with_id`), which saves it to the Library;
-  `stremio-core` creates it with both `true` (`library_item.rs`).
-- This Host pushes only to a `tt` id (`account.rs`, `account_id_for_title`), so a
-  Title the account holds under `tmdb:` gets a second item.
+- Until #546 this Host created the item of an unsaved Title with `removed: false`
+  and `temp: false`, which saved it to the Library; `stremio-core` creates it with
+  both `true` (`library_item.rs`).
+- Until #546 this Host pushed only to a `tt` id, so a Title the account held under
+  `tmdb:` got a second item.
+
+**A series under `tmdb:`** (#546; read from code at `e0b1862f`, **not seen on a
+live account**).
+
+- `state.video_id` is the id of the stream request, that is the Video's id in the
+  `meta` of whichever Addon was used (`player.rs`, `TimeChanged`). The watched
+  field's anchor is one of the same ids (`watched_bitfield.rs`, `From
+  <WatchedBitField>`); a field with nothing set may be anchored on `undefined`.
+- So the item's `_id` does not fix the spelling: a `tmdb:<id>` item may hold
+  `tmdb:<id>:<s>:<e>` or `tt…:<s>:<e>`.
+- An anchor that is not among the reader's Video ids makes `stremio-core` read
+  the whole field as empty (`construct_with_videos`), so a write must not change
+  the spelling. The Host follows what the item shows, and leaves a `tmdb:` series
+  item alone where it shows nothing, shows two spellings, or shows one that is
+  not an id of the Title.
+- The watched field's bits follow `LibraryItemState::watched_bitfield`
+  (`library_item.rs`): season, then episode, then release, a missing one first,
+  so specials lead. The Host writes and reads the account in that order; its own
+  lists keep specials last.
+- A film's `video_id` is written as the item's own id. `stremio-core` uses
+  `behaviorHints.defaultVideoId` first where the item has one (`library_item.rs`,
+  `video_id`); the Host does not.
 
 **Skip gaps.** Out. `getSkipGaps` refuses an anonymous call, and the official
 client asks only with an active paid plan (`player.rs`, `skip_gaps_update`); its

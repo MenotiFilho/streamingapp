@@ -24,6 +24,12 @@
     "set_tmdb_key",
     "sign_in_stremio",
     "sign_out_stremio",
+    "start_stremio_code",
+    "cancel_stremio_code",
+    "set_addon_sync",
+    "choose_addon_sync",
+    "sync_addons",
+    "addons_opened",
     "pair_device",
     "revoke_device",
     "browse_catalog",
@@ -35,12 +41,15 @@
     "find_streams",
     "preview",
     "library",
+    "stremio_account",
     "play_stream",
     "switch_stream",
     "resume",
     "play_up_next",
     "remove_from_continue_watching",
     "mark_watched",
+    "save_to_library",
+    "remove_from_library",
     "set_paused",
     "seek",
     "set_audio_track",
@@ -70,6 +79,7 @@
     "open_discovered_title",
     "find_streams",
     "preview",
-    "library"
+    "library",
+    "stremio_account"
   ]
 }

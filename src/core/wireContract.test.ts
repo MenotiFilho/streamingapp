@@ -17,6 +17,7 @@ import fullJson from "./testing/wire/snapshot-full.json";
 import minimalJson from "./testing/wire/snapshot-minimal.json";
 import variantsJson from "./testing/wire/variants.json";
 import type {
+  AddonNoticeReason,
   AddonStreams,
   Aspect,
   AutoplaySnapshot,
@@ -246,6 +247,14 @@ const FULL: Complete<Snapshot> = {
   ],
   featuredCatalog: { addon: ADDON, catalog: { type: "movie", id: "top" } },
   metadataSource: { chosen: ADDON, inEffect: ADDON, choices: [ADDON] },
+  addonSync: {
+    on: true,
+    choiceOwed: true,
+    running: true,
+    failure: "Stremio could not be reached.",
+    lastSynced: 1_700_000_000_000,
+    notices: [{ id: ADDON, name: "Example", reason: "not_fetched" }],
+  },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: true },
   continueWatching: [
     {
@@ -276,6 +285,8 @@ const FULL: Complete<Snapshot> = {
   firewallCommand: "sudo ufw allow 8090/tcp",
   onWindows: true,
   hostVersion: "0.1.0",
+  libraryRevision: 2,
+  accountRevision: 1_700_000_000_000,
 };
 
 const MINIMAL: Snapshot = {
@@ -321,6 +332,14 @@ const MINIMAL: Snapshot = {
   addons: [],
   featuredCatalog: null,
   metadataSource: { chosen: null, inEffect: null, choices: [] },
+  addonSync: {
+    on: false,
+    choiceOwed: false,
+    running: false,
+    failure: null,
+    lastSynced: null,
+    notices: [],
+  },
   protection: { backend: "file", tmdbHeld: false, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -371,9 +390,26 @@ const ANSWERS: (Answer | { streams_so_far: StreamsSoFar })[] = [
           position: 61.5,
           duration: 2700,
           continueWatching: true,
+          aliases: ["tmdb:1396"],
         },
       ],
       failure: { kind: "library", detail: "the session expired" },
+    },
+  },
+  {
+    stremio_account: {
+      name: null,
+      email: "someone@example.org",
+      avatar: "https://example.com/avatar.png",
+      additionalProfile: true,
+    },
+  },
+  { stremio_code: { code: "AB12", link: "https://link.example.com/AB12", waitSeconds: 300 } },
+  {
+    addon_sync_preview: {
+      comingIn: [{ id: ADDON, name: "Example" }],
+      goingOut: [{ id: ADDON, name: "Example" }],
+      onlyHere: [{ id: ADDON, name: "Example" }],
     },
   },
   { paired: { device: DEVICE } },
@@ -441,6 +477,7 @@ const REFUSALS: ActionError[] = [
   { kind: "sync_unavailable" },
   { kind: "sync", detail: text },
   { kind: "library", detail: text },
+  { kind: "unsaveable_title", title: { type: text, id: text } },
   { kind: "invalid_pairing_code", code: text },
   { kind: "invalid_device_id", id: text },
   { kind: "invalid_device_name", name: text },
@@ -532,7 +569,18 @@ describe("what the Host writes is what the client's types say", () => {
       upNextPlayback: [...variantsJson.upNextPlayback].sort(),
       control: [...variantsJson.control].sort(),
       ratingSource: [...variantsJson.ratingSource].sort(),
+      noticeReason: [...variantsJson.noticeReason].sort(),
     }).toStrictEqual({
+      noticeReason: names<AddonNoticeReason>({
+        this_machine_only: true,
+        not_sent: true,
+        unusable_address: true,
+        no_usable_id: true,
+        repeated_id: true,
+        protected: true,
+        read_only: true,
+        not_fetched: true,
+      }),
       playbackState: names<PlaybackState>({
         idle: true,
         opening: true,

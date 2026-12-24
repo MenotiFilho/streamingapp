@@ -103,6 +103,15 @@ export type Snapshot = {
   /** The Metadata source (ADR-0054): what is chosen, in effect and on offer. */
   metadataSource: MetadataSource;
   protection: Protection;
+  /** Keeping the Addons in step with the Stremio account (ADR-0060). */
+  addonSync: AddonSync;
+  /**
+   * Moves when the Host saves a Title to the Library or removes one; absent
+   * until the first time. What was drawn of the Library is then asked again.
+   */
+  libraryRevision?: number;
+  /** Moves when the Stremio account is signed in or out of. */
+  accountRevision?: number;
   /**
    * Continue watching: one entry per Title the Host has Watch progress in, the
    * Title's card — the Video it played last, or that Video's Up next once it is
@@ -155,6 +164,42 @@ export type Snapshot = {
   hostVersion?: string;
 };
 
+/** Why one Addon has something to say after a sync. Mirrors `NoticeReason`. */
+export type AddonNoticeReason =
+  | "this_machine_only"
+  | "not_sent"
+  | "unusable_address"
+  | "no_usable_id"
+  | "repeated_id"
+  | "protected"
+  | "read_only"
+  | "not_fetched";
+
+/** Something to tell the owner about one Addon, never its address. */
+export type AddonNotice = { id: string | null; name: string; reason: AddonNoticeReason };
+
+/** Where keeping in step stands. Mirrors `AddonSyncSnapshot` in `host-core`. */
+export type AddonSync = {
+  /** The permission to send Addon addresses to the account. */
+  on: boolean;
+  /** A first sync waits for Join or Use the account's. */
+  choiceOwed: boolean;
+  running: boolean;
+  /** Why the last one did not finish, in the Host's words. */
+  failure: string | null;
+  /** When one last succeeded in this run, in milliseconds since the epoch. */
+  lastSynced: number | null;
+  notices: AddonNotice[];
+};
+
+/** What a first sync would move, by name. Mirrors `Preview` in `host-core`. */
+export type AddonSyncPreview = {
+  comingIn: { id: string; name: string }[];
+  goingOut: { id: string; name: string }[];
+  /** The Host's Addons the account lacks: Use the account's removes them. */
+  onlyHere: { id: string; name: string }[];
+};
+
 /**
  * A device the Host has paired. Mirrors `DeviceSummary` in `host-core`: the id a
  * revoke names, the name it was paired under, its dates — never the token it
@@ -189,6 +234,8 @@ export type LibraryEntry = {
   duration: number | null;
   /** Whether the room draws the Continue mark: `timeOffset > 0`. */
   continueWatching: boolean;
+  /** The other ids the Title is known by; absent where there are none. */
+  aliases?: string[];
 };
 
 /**
@@ -198,6 +245,20 @@ export type LibraryEntry = {
 export type Library = {
   entries: LibraryEntry[];
   failure: ActionError | null;
+};
+
+/**
+ * The answer to `Action::StremioAccount` (ADR-0059 §4). Never in a Snapshot,
+ * and kept no longer than the screen that asked.
+ */
+export type StremioAccount = {
+  /** The name of the profile signed in; Stremio's account has no other. */
+  name: string | null;
+  /** Only where there is no name. */
+  email: string | null;
+  /** An `https` address. */
+  avatar: string | null;
+  additionalProfile: boolean;
 };
 
 /**
@@ -796,6 +857,13 @@ export type StreamsSoFar = {
   waiting: string[];
 };
 
+/** A code to approve on Stremio's page, and how long the Host waits for it. */
+export type StremioCode = {
+  code: string;
+  link: string;
+  waitSeconds: number;
+};
+
 /**
  * What taking an Action produced. Mirrors `Response` in `host-core`: the
  * Snapshots every client is owed, and the answer only the client that asked gets.
@@ -820,6 +888,12 @@ export type Response = {
     // core sees the Device and no credential.
     | { paired: { device: DeviceSummary } }
     | { library: Library }
+    | { stremio_account: StremioAccount }
+    // The code to sign in to Stremio with (ADR-0059). A secret while it lives:
+    // it is drawn and never kept.
+    | { stremio_code: StremioCode }
+    // What a first sync of the Addons would move (ADR-0060 §2).
+    | { addon_sync_preview: AddonSyncPreview }
     // The same Title answered again, after a background refresh (ADR-0038 §2).
     // It never rides a Response: it reaches the client after the Reply that
     // opened the Title, on its own event or frame, and is marked here so both
@@ -891,6 +965,17 @@ export type Action =
   // credential travels back in a Snapshot.
   | { type: "sign_in_stremio"; email: string; password: string }
   | { type: "sign_out_stremio" }
+  // Sign in by code (ADR-0059): the answer carries the code, and `stremioHeld`
+  // in a later Snapshot says it was approved. Nothing says it was not.
+  | { type: "start_stremio_code" }
+  | { type: "cancel_stremio_code" }
+  // Keeping the Addons in step (ADR-0060). Turning it on is answered with
+  // `addon_sync_preview` while there is a choice to make; sent again, it answers
+  // that again. `shown` is the preview's `onlyHere` ids.
+  | { type: "set_addon_sync"; enabled: boolean }
+  | { type: "choose_addon_sync"; choice: "join" | "use_account"; shown: string[] }
+  | { type: "sync_addons" }
+  | { type: "addons_opened" }
   | {
       type: "browse_catalog";
       addon: string;
@@ -933,6 +1018,7 @@ export type Action =
   // The owner's Stremio account Library, read for the room (#165, ADR-0029).
   // A question: it publishes no Snapshot and puts no library item in one.
   | { type: "library" }
+  | { type: "stremio_account" }
   | {
       type: "play_stream";
       video: { type: string; id: string };
@@ -961,6 +1047,10 @@ export type Action =
   // is played again, or mark the Video on its card watched.
   | { type: "remove_from_continue_watching"; title: { type: string; id: string } }
   | { type: "mark_watched"; title: { type: string; id: string } }
+  // Save a Title to the account's Library, or take it off (#552). The card's
+  // name and poster are what a new item carries.
+  | { type: "save_to_library"; title: TitleStub }
+  | { type: "remove_from_library"; title: { type: string; id: string } }
   | { type: "set_paused"; paused: boolean }
   | { type: "seek"; target: SeekTarget }
   | { type: "stop_playback" }

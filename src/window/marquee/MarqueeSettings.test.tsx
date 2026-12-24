@@ -107,6 +107,14 @@ const BASE_SNAPSHOT: Snapshot = {
   addons: [CINEMETA],
   featuredCatalog: { addon: "cinemeta", catalog: { type: "movie", id: "top" } },
   metadataSource: { chosen: null, inEffect: null, choices: [] },
+  addonSync: {
+    on: false,
+    choiceOwed: false,
+    running: false,
+    failure: null,
+    lastSynced: null,
+    notices: [],
+  },
   protection: { backend: "keyring", tmdbHeld: true, stremioHeld: false },
   continueWatching: [],
   watchProgress: [],
@@ -403,6 +411,131 @@ const railSettings = () =>
     name: "Settings",
   });
 const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+describe("Signing in by code with a D-pad (#548)", () => {
+  beforeEach(layOutSettings);
+
+  const codeAsk = vi.fn(async (action: Action): Promise<ActionOutcome> =>
+    ok(
+      action.type === "start_stremio_code"
+        ? {
+            snapshots: [],
+            answer: {
+              stremio_code: { code: "AB12", link: "https://example.org/c", waitSeconds: 300 },
+            },
+          }
+        : null,
+    ),
+  );
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  async function openCredentials() {
+    codeAsk.mockClear();
+    render(<SettingsFrameHarness ask={codeAsk} />);
+    fireEvent.click(category("Credentials"));
+    await screen.findByRole("button", { name: "Sign in with a code" });
+  }
+
+  test("focus stays on the one button, and Back closes the code before anything else", async () => {
+    await openCredentials();
+    const start = button("Sign in with a code");
+    act(() => start.focus());
+
+    await act(async () => {
+      fireEvent.click(start);
+    });
+
+    expect(document.activeElement).toBe(button("Cancel"));
+    await screen.findByRole("img", { name: "Stremio code A B 1 2" });
+
+    press("Escape");
+
+    expect(codeAsk.mock.calls.map(([action]) => action.type)).toEqual([
+      "start_stremio_code",
+      "cancel_stremio_code",
+    ]);
+    expect(document.activeElement).toBe(button("Sign in with a code"));
+    expect(screen.queryByTestId("home-base")).not.toBeInTheDocument();
+
+    press("Escape");
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("the password form takes focus, and Back closes it onto the code", async () => {
+    await openCredentials();
+    act(() => button("Use email and password").focus());
+
+    await act(async () => {
+      fireEvent.click(button("Use email and password"));
+    });
+    expect(document.activeElement).toBe(screen.getByLabelText("Stremio email"));
+
+    press("Escape");
+
+    expect(screen.queryByLabelText("Stremio email")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(button("Sign in with a code"));
+  });
+
+  const HELD: Snapshot = {
+    ...BASE_SNAPSHOT,
+    protection: { ...BASE_SNAPSHOT.protection, stremioHeld: true },
+  };
+
+  async function openThenApprove(act_: () => Promise<void> | void) {
+    codeAsk.mockClear();
+    const view = render(<SettingsFrameHarness ask={codeAsk} />);
+    fireEvent.click(category("Credentials"));
+    await screen.findByRole("button", { name: "Sign in with a code" });
+    await act_();
+    view.rerender(<SettingsFrameHarness ask={codeAsk} snapshot={HELD} />);
+    await screen.findByTestId("stremio-signed-in");
+    await act(async () => {});
+  }
+
+  test("an approved code leaves focus on the Credentials section, not on Sign out", async () => {
+    await openThenApprove(async () => {
+      act(() => button("Sign in with a code").focus());
+      await act(async () => {
+        fireEvent.click(button("Sign in with a code"));
+      });
+    });
+
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("so does the password form going away, though its button had dropped focus", async () => {
+    await openThenApprove(async () => {
+      await act(async () => {
+        fireEvent.click(button("Use email and password"));
+      });
+      // A browser drops focus from the Sign in button it disables while it asks.
+      act(() => (document.activeElement as HTMLElement).blur());
+    });
+
+    expect(document.activeElement).toBe(category("Credentials"));
+  });
+
+  test("focus that was elsewhere is left alone", async () => {
+    const key = () => screen.getByLabelText("TMDB API key or read-access token");
+    await openThenApprove(() => {
+      act(() => button("Sign in with a code").focus());
+      act(() => key().focus());
+    });
+
+    expect(document.activeElement).toBe(key());
+  });
+
+  test("leaving the section cancels the code", async () => {
+    await openCredentials();
+    await act(async () => {
+      fireEvent.click(button("Sign in with a code"));
+    });
+
+    fireEvent.click(category("About/Credits"));
+
+    expect(codeAsk).toHaveBeenLastCalledWith({ type: "cancel_stremio_code" });
+  });
+});
 
 describe("Settings focus and Back (#448)", () => {
   beforeEach(layOutSettings);
@@ -903,6 +1036,7 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     expect(tmdbInput).toHaveValue("bad-key");
 
     // Signed-out Stremio form signs in; refused login shows inline error.
+    fireEvent.click(screen.getByRole("button", { name: "Use email and password" }));
     ask.mockImplementationOnce(async () =>
       refusal({ kind: "invalid_stremio_login", detail: "wrong password" }),
     );
@@ -942,6 +1076,33 @@ describe("Marquee Credentials, Remote devices, and About/Credits (20 – 22, 27)
     await waitFor(() =>
       expect(actions(signedIn.ask)).toContainEqual({ type: "sign_out_stremio" }),
     );
+  });
+
+  test("the account is asked when Credentials opens and when it changes, and Sign out stays", async () => {
+    const signedIn: Snapshot = {
+      ...BASE_SNAPSHOT,
+      protection: { ...BASE_SNAPSHOT.protection, stremioHeld: true },
+      accountRevision: 1,
+    };
+    const { value, ask, pushed } = harness(signedIn);
+    ask.mockResolvedValue(refusal({ kind: "sync", detail: "Stremio could not be reached" }));
+    const asked = () => actions(ask).filter((action) => action.type === "stremio_account");
+
+    const view = render(withShell(value, <MarqueeSettings />));
+    expect(asked()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Credentials" }));
+    await act(async () => {});
+    view.rerender(withShell({ ...value, snapshot: { ...signedIn, revision: 9 } }, <MarqueeSettings />));
+    expect(asked()).toHaveLength(1);
+
+    view.rerender(
+      withShell({ ...value, snapshot: { ...signedIn, accountRevision: 2 } }, <MarqueeSettings />),
+    );
+    await act(async () => {});
+    expect(asked()).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(pushed).toHaveLength(1);
   });
 
   test("Remote devices says how to open the firewall only where there is one", () => {

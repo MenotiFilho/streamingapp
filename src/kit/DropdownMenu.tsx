@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef } from "react";
 
 import { useReducedMotion } from "../core/react/useReducedMotion";
 import { cx } from "./cx";
+import "./wait.css";
 import { formsPanel } from "./formsMotion";
 import { Icon } from "./icons";
 import { fade } from "./motion";
@@ -10,6 +11,8 @@ import { fade } from "./motion";
 export type DropdownOption = {
   id: string;
   label: string;
+  /** What it asked is on its way: busy, and it takes no press. */
+  pending?: boolean;
 };
 
 export type DropdownMenuProps = {
@@ -88,8 +91,11 @@ export function DropdownMenu({
             className="mq-c7-menu-option"
             data-focusable
             data-focused={option.id === focusedId || undefined}
-            onClick={() => onSelect(option.id)}
+            aria-busy={option.pending || undefined}
+            aria-disabled={option.pending || undefined}
+            onClick={option.pending ? undefined : () => onSelect(option.id)}
           >
+            {option.pending ? <span className="mq-wait" aria-hidden="true" /> : null}
             <span className="mq-c7-ellipsis">{option.label}</span>
             {chosen ? (
               <Icon

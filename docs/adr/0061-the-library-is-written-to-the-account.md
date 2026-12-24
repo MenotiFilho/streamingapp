@@ -15,6 +15,11 @@ own and no queue of pending writes. Offline, the control fails and says why.
 - Saving clears `removed` and `temp`. Removing sets `removed` and clears `temp`,
   and leaves the position and the watched episodes.
 - A Title the account holds twice is removed from both.
+- A Snapshot carries a count, `libraryRevision`, that moves with each save and
+  removal, so that every client reads the Library again. No item travels in it
+  ([ADR-0029](0029-the-library-is-the-stremio-account-collection.md) §2).
+- Where the Host's position is newer than the item, the write carries it. The
+  write moves the item's time, and the older position would then look newest.
 
 ## 2. The account's item is used under the id it has
 
@@ -46,6 +51,23 @@ Watch progress is pulled at start and on signing in. With a TV and a computer th
 shows an old position, so it is also pulled when a Title is opened and when the app
 comes back to the front, in the background and at most once a minute for each. A
 Title is drawn at once and corrected if something newer arrives.
+
+The minute is counted from when a pull begins, a failed one too. A whole pull
+stands for every Title's in its minute, and signing in or out forgets what was
+pulled. Start and signing in always pull. Coming back reads the whole Library,
+not the index: the Library's cache has no account check on what it keeps, and
+the once-a-minute limit bounds the cost. A Resume starts where it was pressed
+even if a pull moves that Video while its Stream is being found.
+
+A Title begun on another device, with no Watch progress here, is taken in too: what
+Stremio shows in its own Continue watching, at most its newest hundred, dated as the
+account dates it. This replaces
+[ADR-0029](0029-the-library-is-the-stremio-account-collection.md) §5: with a TV and a
+computer, a film begun on one has to be found on the other. There is still one row and
+one record, the Host's. An item is taken once, and from then on it is Watch progress
+like any other, merged by time: removing it from the row removes it from the account's,
+and it stays after signing out. A film the account has watched through is taken as
+watched, so it does not join the row while it is watched again.
 
 ## Rejected, with reasons
 

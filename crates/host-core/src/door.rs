@@ -25,9 +25,9 @@ use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
-use crate::background::RevisionSink;
+use crate::background::{BackgroundQueue, RevisionSink};
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, Drained, Host, Planned};
+use crate::host::{account, addon_sync, library_write, Drained, Host, Planned};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
@@ -61,9 +61,13 @@ pub struct HostDoor {
     host: Arc<Mutex<Host>>,
     /// Held across one push, so two never write the account out of order.
     pushing: Arc<Mutex<()>>,
+    /// Held across one Addon sync, so two never write the account at once.
+    keeping: Mutex<()>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
-    /// What the Host's clock is opening on its own.
+    /// The Host's queue, reached without `host`.
+    background: Arc<Mutex<BackgroundQueue>>,
+    /// What the Host's clock is opening, or reading, on its own.
     openings: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -72,8 +76,10 @@ impl HostDoor {
     pub fn new(host: Host) -> Self {
         Self {
             paired: host.paired_devices(),
+            background: host.background_queue(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
+            keeping: Mutex::default(),
             openings: Mutex::default(),
         }
     }
@@ -167,6 +173,15 @@ impl HostDoor {
                 Planned::Resolve(job) => {
                     let resolved = job.resolve();
                     self.host.lock().expect(POISONED).finish(resolved)
+                }
+                Planned::Code(job) => {
+                    let created = job.create();
+                    self.host.lock().expect(POISONED).finish_code(created)
+                }
+                Planned::Library(job) => library_write::run(&*self.host, *job),
+                Planned::AddonPreview(job) => {
+                    let read = job.read();
+                    Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
                 }
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
@@ -267,22 +282,40 @@ impl HostDoor {
     /// opened — Autoplay's next episode, a restarted engine's Stream — is found
     /// on a thread of its own, so the clock never waits for an Addon, and a
     /// later tick publishes it (ADR-0052).
+    ///
+    /// A read of a sign-in code that is due runs the same way (ADR-0059).
     pub fn sample(&self) -> Option<Snapshot> {
-        let (snapshot, job) = self.host.lock().expect(POISONED).sample_step();
+        let ((snapshot, job), poll) = {
+            let mut host = self.host.lock().expect(POISONED);
+            (host.sample_step(), host.due_code_read())
+        };
         if let Some(job) = job {
-            let host = self.host.clone();
-            let opening = thread::spawn(move || {
+            self.on_its_own_thread(move |host| {
                 let resolved = job.resolve();
                 let mut host = host.lock().expect(POISONED);
                 if host.finish_on_the_clock(resolved).is_some() {
                     host.owe_snapshot();
                 }
             });
-            let mut openings = self.openings.lock().expect(POISONED);
-            openings.retain(|held| !held.is_finished());
-            openings.push(opening);
+        }
+        if let Some(poll) = poll {
+            self.on_its_own_thread(move |host| {
+                let polled = poll.read();
+                let mut host = host.lock().expect(POISONED);
+                if host.finish_code_read(polled).is_some() {
+                    host.owe_snapshot();
+                }
+            });
         }
         snapshot
+    }
+
+    fn on_its_own_thread(&self, work: impl FnOnce(&Mutex<Host>) + Send + 'static) {
+        let host = self.host.clone();
+        let spawned = thread::spawn(move || work(&host));
+        let mut openings = self.openings.lock().expect(POISONED);
+        openings.retain(|held| !held.is_finished());
+        openings.push(spawned);
     }
 
     /// Wait for what the clock is opening, for a test.
@@ -307,6 +340,11 @@ impl HostDoor {
             let job = self.host.lock().expect(POISONED).take_pull();
             job.map(|job| account::run(&*self.host, job))
         });
+        let moved = moved.or_else(|| {
+            let _keeping = self.keeping.lock().expect(POISONED);
+            let job = self.host.lock().expect(POISONED).take_addon_sync();
+            job.map(|job| addon_sync::run(&*self.host, job))
+        });
         match moved {
             None => Drained::nothing(),
             Some(moved) => Drained {
@@ -314,6 +352,15 @@ impl HostDoor {
                 snapshot: moved.then(|| self.snapshot()),
             },
         }
+    }
+
+    /// The app is in front again (#554). Not under the change lock: the shell
+    /// says so on the window's own thread.
+    pub fn came_back(&self) {
+        self.background
+            .lock()
+            .expect("the background queue is not poisoned")
+            .came_back();
     }
 
     /// Merge newer remote Watch progress from the Stremio account (#30): queue

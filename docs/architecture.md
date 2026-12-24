@@ -197,11 +197,27 @@ carried one.
   and bridges ids so a Discovered Title can ask every Addon for its Streams.
   (ADR-0020)
 - **Stremio account** (`stremio.rs`, `sync.rs`, `library.rs`): optional. Signing
-  in exchanges email and password once for an `authKey`, which goes to the
-  secret store. The Library room is a read-only projection of the account's
-  `libraryItem` collection. Account sync merges Watch progress both ways,
-  newest timestamp wins, and per-episode watched bitfields are merged. With no
-  sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029)
+  in is by a code approved on Stremio's page, or by email and password exchanged
+  once; either way the `authKey` goes to the secret store. Both calls about a
+  code run outside the change lock, and the Host's clock drives the asking
+  (`host/code_sign_in.rs`, ADR-0059). The Library room reads the account's
+  `libraryItem` collection. Saving and removing a Title write that item back
+  whole (`host/library_write.rs`), outside the change lock and one write at a
+  time, and move the Snapshot's `libraryRevision`; no item travels in a
+  Snapshot. Who the account is, for Settings, is a question answered from
+  `getUser` each time (`account.rs`); none of it is kept or in a Snapshot, which
+  only moves `accountRevision` when the account changes, so a client asks again.
+  Account sync merges Watch progress both ways,
+  newest timestamp wins, and per-episode watched bitfields are merged.
+  Everything is pulled at start, on signing in and when the window comes back to
+  the front; one Title's items when it is opened, behind the answer
+  (`host/pull.rs`). What was begun on another device becomes Watch
+  progress here. With no sign-in, the Host makes zero calls to Stremio. (ADR-0016, ADR-0029, ADR-0061)
+- **Addons with the account** (`addon_sync.rs`, the merge; `host/addon_sync.rs`,
+  the flow): off until allowed. It runs off the change lock, one at a time, and
+  applies the Host's side as one change before writing the account. The account's
+  list is kept once, before the first write, in the data directory
+  (`account_copy.rs`). (ADR-0060)
 
 ### 3.4 Caches and the background queue
 
@@ -463,6 +479,7 @@ Host's record flips at once, and both screens show it in the next Snapshot.
 |---|---|
 | `%APPDATA%\dev.streamingapp.host\host.sqlite3` (+ `-wal`, `-shm`) | Addons (manifest URLs included), preferences, Devices (token digests), Watch progress, Title cache |
 | `…\host.log` | JSON-lines logs |
+| `…\account-addons-<id>.json` | the account's Addon list as it was before the Host first wrote to it (addresses included); owner-only |
 | `…\secrets.json` | only if no OS keyring answered; owner-only |
 | `%LOCALAPPDATA%\dev.streamingapp.host\torrents\` | per-torrent piece cache directory, wiped on stop, let-go, and startup |
 | Windows Credential Manager (`dev.streamingapp.host`) | TMDB key, Stremio `authKey` |

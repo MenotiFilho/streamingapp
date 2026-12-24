@@ -35,8 +35,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod account;
+mod account_copy;
 mod action;
 mod addon;
+mod addon_sync;
 mod arm;
 mod autoplay;
 mod background;
@@ -86,11 +89,17 @@ mod wire;
 #[cfg(test)]
 mod wire_fixtures;
 
+pub use account::StremioAccount;
+pub use account_copy::{AccountCopies, InMemoryAccountCopies};
 pub use action::{Action, ActionError, ValidatedAction, ACTION_VERSION};
 pub use addon::{
     Addon, AddonId, BehaviorHints, Catalog, ExtraProp, InvalidAddonId, InvalidManifestUrl,
     Manifest, ManifestError, ManifestUrl, Resource, MAX_ITEMS, MAX_MANIFEST_BYTES, MAX_STRING_LEN,
     MAX_URL_LEN,
+};
+pub use addon_sync::{
+    merge_addons, AccountAccess, AccountEntry, AccountList, AddonMerge, FirstSync, Named, NewEntry,
+    NoAccountList, Notice, NoticeReason, Plan, Preview, Step, SyncInput, Synced, SyncedList,
 };
 pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
@@ -143,19 +152,21 @@ pub use request::{
     ResourceRequest, TitleRef, VideoRef, CATALOG, MAX_EXTRAS, META, SEARCH, SKIP, STREAM,
     SUBTITLES,
 };
-pub use response::{Answer, Response, StreamsSoFar};
+pub use response::{Answer, Response, StreamsSoFar, StremioCode};
 pub use search::SearchRow;
 pub use secret::{
     CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
     TmdbKey,
 };
 pub use snapshot::{
-    AddonSnapshot, MetadataSourceSnapshot, PreferencesSnapshot, ProtectionSnapshot, Serving,
-    Snapshot,
+    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
+    ProtectionSnapshot, Serving, Snapshot,
 };
 pub use store::{InMemoryStore, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
-pub use stremio::{FixtureStremio, LibraryMeta, StremioApi, SyncError};
+pub use stremio::{
+    AccountUser, CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError,
+};
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};
 pub use title_cache::{

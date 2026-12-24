@@ -10,6 +10,7 @@ import { searchFeedKey, searchReads, SEARCH_KINDS } from "./search";
 import { SearchTyping } from "./searchTyping";
 import { ShownStore } from "./shownStore";
 import { InFlight } from "./inFlight";
+import { LibraryStore } from "./libraryStore";
 import type { HostLink, LinkState } from "./link";
 import { MoreLikeThisStore } from "./moreLikeThis";
 import {
@@ -128,11 +129,15 @@ export class Session {
   /** Each query's *Best match* cards, kept for Back. */
   readonly searchBest = new BestMatchStore();
 
+  /** The account Library, asked once for the whole client. */
+  readonly library: LibraryStore;
+
   constructor(
     private readonly link: HostLink,
     private readonly now: () => number = () => performance.now(),
   ) {
     this.home = new HomeStore(this.ask);
+    this.library = new LibraryStore(this.ask);
     this.heroSynopses = new HeroSynopsisStore(this.ask);
     this.moreLikeThis = new MoreLikeThisStore(this.ask);
     this.feeds = new FeedStore(this.ask);
@@ -325,6 +330,7 @@ export class Session {
       return;
     }
     this.publish({ ...this.current, snapshot, receivedAt: this.now() });
+    this.library.sync(snapshot);
   }
 
   /** One revised Title, on its way to whatever screen is showing it. */

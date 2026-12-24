@@ -4,17 +4,24 @@
 //! This implements [`host_core::StremioApi`] using `ureq`, with the same
 //! native TLS and platform certificates as [`crate::HttpFetcher`].
 
-use host_core::{LibraryMeta, StremioApi, SyncError};
+use host_core::{AccountUser, CodeRead, LibraryMeta, SignInCode, StremioApi, SyncError};
 use serde_json::Value;
 
 use crate::{default_agent, MAX_BODY_BYTES};
 
 const DEFAULT_ENDPOINT: &str = "https://api.strem.io/api";
 
+/// Where a sign-in code is created and read (ADR-0059 §1).
+const DEFAULT_LINK_ENDPOINT: &str = "https://link.stremio.com/api/v2";
+
+/// What the read of a code answers until it is approved, and once it is dead.
+const NOT_APPROVED: i64 = 101;
+
 /// The real Stremio account client, over HTTP.
 pub struct HttpStremio {
     agent: ureq::Agent,
     endpoint: String,
+    link_endpoint: String,
 }
 
 impl HttpStremio {
@@ -22,6 +29,7 @@ impl HttpStremio {
         Self {
             agent: default_agent(),
             endpoint: DEFAULT_ENDPOINT.to_owned(),
+            link_endpoint: DEFAULT_LINK_ENDPOINT.to_owned(),
         }
     }
 
@@ -29,6 +37,39 @@ impl HttpStremio {
     pub fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = endpoint.into();
         self
+    }
+
+    /// Point sign-in by code elsewhere, for tests.
+    pub fn with_link_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.link_endpoint = endpoint.into();
+        self
+    }
+
+    /// A GET on the link service. A code travels in the query, so no error here
+    /// quotes the transport's own words, which may carry the URL.
+    fn get_link(&self, path_and_query: &str) -> Result<Value, SyncError> {
+        let url = format!(
+            "{}/{path_and_query}",
+            self.link_endpoint.trim_end_matches('/')
+        );
+        let response = self.agent.get(&url).call().map_err(|error| match error {
+            ureq::Error::StatusCode(code) => SyncError::Refused {
+                detail: format!("Stremio answered with status {code}"),
+            },
+            _ => SyncError::Unreachable {
+                detail: "the sign-in service did not answer".to_owned(),
+            },
+        })?;
+        let unreadable = || SyncError::Malformed {
+            detail: "the sign-in service's answer could not be read".to_owned(),
+        };
+        let text = response
+            .into_body()
+            .into_with_config()
+            .limit(MAX_BODY_BYTES)
+            .read_to_string()
+            .map_err(|_| unreadable())?;
+        serde_json::from_str(&text).map_err(|_| unreadable())
     }
 
     fn post(&self, action: &str, body: &Value) -> Result<Value, SyncError> {
@@ -85,6 +126,46 @@ impl Default for HttpStremio {
     }
 }
 
+/// Read `create`'s answer. Its QR image is not used: a client draws its own.
+fn sign_in_code_from(value: &Value) -> Result<SignInCode, SyncError> {
+    let field = |name: &str| {
+        value
+            .get("result")
+            .and_then(|result| result.get(name))
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| SyncError::Malformed {
+                detail: format!("the sign-in service's answer carries no {name}"),
+            })
+    };
+    Ok(SignInCode {
+        code: field("code")?,
+        link: field("link")?,
+    })
+}
+
+/// Read `read`'s answer.
+fn code_read_from(value: &Value) -> Result<CodeRead, SyncError> {
+    if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+        return match error.get("code").and_then(Value::as_i64) {
+            Some(NOT_APPROVED) => Ok(CodeRead::NotYet),
+            _ => Err(SyncError::Refused {
+                detail: "the sign-in service refused the read".to_owned(),
+            }),
+        };
+    }
+    value
+        .get("result")
+        .and_then(|result| result.get("authKey"))
+        .and_then(Value::as_str)
+        .filter(|key| !key.is_empty())
+        .map(|key| CodeRead::Approved(key.to_owned()))
+        .ok_or_else(|| SyncError::Malformed {
+            detail: "the sign-in service's answer carries no authKey".to_owned(),
+        })
+}
+
 /// Read `datastoreMeta`'s `[[id, mtime], …]` answer.
 fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
     let result = value.get("result").ok_or_else(|| SyncError::Malformed {
@@ -119,6 +200,77 @@ fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
             })
         })
         .collect()
+}
+
+/// What Stremio calls a main profile nobody has named.
+const UNNAMED_PROFILE: &str = "Master Profile";
+
+/// Read `getUser`'s answer: the `_id`, and
+/// `premiumPrefs.userProfiles[<_id>].canManageAddons`, true when absent, as
+/// stremio-core reads it. Anything of another shape is no answer.
+fn user_from(value: &Value) -> Result<AccountUser, SyncError> {
+    let unreadable = || SyncError::Malformed {
+        detail: "getUser answered something unreadable".to_owned(),
+    };
+    // `null` and absent are the same to the account; any other non-object is not.
+    fn within<'a>(value: &'a Value, key: &str) -> Result<Option<&'a Value>, ()> {
+        match value.as_object().ok_or(())?.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(inner) => Ok(Some(inner)),
+        }
+    }
+    let user = &value["result"];
+    let id = user["_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(unreadable)?;
+    let flag = within(user, "premiumPrefs")
+        .and_then(|prefs| prefs.map_or(Ok(None), |prefs| within(prefs, "userProfiles")))
+        .and_then(|profiles| profiles.map_or(Ok(None), |profiles| within(profiles, id)))
+        .and_then(|profile| profile.map_or(Ok(None), |profile| within(profile, "canManageAddons")))
+        .map_err(|()| unreadable())?;
+    let can_manage_addons = match flag {
+        None => true,
+        Some(flag) => flag.as_bool().ok_or_else(unreadable)?,
+    };
+    // Shown in Settings only: anything odd is absent, so that it never stops the
+    // Addon sync, which needs the two above.
+    let own = &user["premiumPrefs"]["userProfiles"][id];
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(AccountUser {
+        id: id.to_owned(),
+        can_manage_addons,
+        email: text(&user["email"]),
+        avatar: text(&user["avatar"]).or_else(|| text(&own["gravatar"])),
+        profile_name: text(&own["name"]).filter(|name| name != UNNAMED_PROFILE),
+        additional_profile: text(&user["parent_id"]).is_some(),
+    })
+}
+
+/// Read `addonCollectionGet`'s `{addons, lastModified}` answer. An answer with no
+/// list is not an empty one.
+fn addons_from(value: &Value) -> Result<Vec<Value>, SyncError> {
+    value["result"]["addons"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| SyncError::Malformed {
+            detail: "addonCollectionGet response carries no list".to_owned(),
+        })
+}
+
+/// Stremio's message may quote what was sent, and the list holds addresses.
+fn without_addresses(error: SyncError) -> SyncError {
+    match error {
+        SyncError::Refused { detail } if detail.contains("://") => SyncError::Refused {
+            detail: "Stremio refused the Addon list".to_owned(),
+        },
+        other => other,
+    }
 }
 
 impl StremioApi for HttpStremio {
@@ -190,6 +342,57 @@ impl StremioApi for HttpStremio {
         let _ = self.post("datastorePut", &body)?;
         Ok(())
     }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        sign_in_code_from(&self.get_link("create?type=Create")?)
+    }
+
+    fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
+        // A code is letters and digits; anything else would rewrite the query.
+        if !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(SyncError::Malformed {
+                detail: "that is not a sign-in code".to_owned(),
+            });
+        }
+        code_read_from(&self.get_link(&format!("read?type=Read&code={code}"))?)
+    }
+
+    fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError> {
+        let body = serde_json::json!({ "type": "GetUser", "authKey": auth_key });
+        user_from(&self.post("getUser", &body)?)
+    }
+
+    fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
+        let body = serde_json::json!({
+            "type": "AddonCollectionGet",
+            "authKey": auth_key,
+            "update": true,
+        });
+
+        let value = self
+            .post("addonCollectionGet", &body)
+            .map_err(without_addresses)?;
+        addons_from(&value)
+    }
+
+    fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        let body = serde_json::json!({
+            "type": "AddonCollectionSet",
+            "authKey": auth_key,
+            "addons": entries,
+        });
+
+        let value = self
+            .post("addonCollectionSet", &body)
+            .map_err(without_addresses)?;
+        // Only a plain yes: a list taken for written would be remembered as synced.
+        if value["result"]["success"].as_bool() != Some(true) {
+            return Err(SyncError::Malformed {
+                detail: "addonCollectionSet did not say it succeeded".to_owned(),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -232,5 +435,239 @@ mod tests {
             library_meta_from(&serde_json::json!({})),
             Err(SyncError::Malformed { .. })
         ));
+    }
+
+    #[test]
+    fn a_created_code_is_read_and_the_image_is_left() {
+        let value = serde_json::json!({"result": {
+            "code": "AB12",
+            "link": "https://link.example.org/AB12",
+            "qrcode": "https://link.example.org/AB12.png"
+        }});
+
+        let code = sign_in_code_from(&value).expect("a code");
+        assert_eq!(code.code, "AB12");
+        assert_eq!(code.link, "https://link.example.org/AB12");
+        assert!(matches!(
+            sign_in_code_from(&serde_json::json!({"result": {"code": "AB12"}})),
+            Err(SyncError::Malformed { .. })
+        ));
+    }
+
+    #[test]
+    fn an_approved_read_carries_the_key_and_the_dead_code_answer_is_not_yet() {
+        assert_eq!(
+            code_read_from(&serde_json::json!({"result": {"authKey": "KEY", "user": {}}})),
+            Ok(CodeRead::Approved("KEY".to_owned()))
+        );
+        assert_eq!(
+            code_read_from(&serde_json::json!({
+                "error": {"message": "Invalid or expired token", "code": 101}
+            })),
+            Ok(CodeRead::NotYet)
+        );
+        assert!(matches!(
+            code_read_from(&serde_json::json!({"error": {"message": "other", "code": 1}})),
+            Err(SyncError::Refused { .. })
+        ));
+        assert!(matches!(
+            code_read_from(&serde_json::json!({"result": {}})),
+            Err(SyncError::Malformed { .. })
+        ));
+    }
+
+    /// A server on this machine that answers one request and says what it was.
+    fn answering(body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let endpoint = format!("http://{}", listener.local_addr().expect("an address"));
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a request");
+            let mut request = [0; 1024];
+            let read = stream.read(&mut request).expect("readable");
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .expect("writable");
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+        (endpoint, served)
+    }
+
+    #[test]
+    fn a_code_is_created_and_read_over_get() {
+        let (endpoint, served) =
+            answering(r#"{"result":{"code":"AB12","link":"https://link.example.org/AB12"}}"#);
+        let code = HttpStremio::new()
+            .with_link_endpoint(endpoint)
+            .create_code()
+            .expect("a code");
+        assert_eq!(code.code, "AB12");
+        let request = served.join().expect("served");
+        assert!(request.starts_with("GET /create?type=Create "), "{request}");
+
+        let (endpoint, served) = answering(r#"{"result":{"authKey":"KEY"}}"#);
+        let read = HttpStremio::new()
+            .with_link_endpoint(endpoint)
+            .read_code("AB12");
+        assert_eq!(read, Ok(CodeRead::Approved("KEY".to_owned())));
+        let request = served.join().expect("served");
+        assert!(
+            request.starts_with("GET /read?type=Read&code=AB12 "),
+            "{request}"
+        );
+    }
+
+    #[test]
+    fn a_read_that_cannot_be_made_does_not_quote_the_code() {
+        // Nothing listens on the port a dropped listener leaves behind.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a port")
+            .port();
+        let error = HttpStremio::new()
+            .with_link_endpoint(format!("http://127.0.0.1:{port}"))
+            .read_code("SECRETCODE")
+            .expect_err("nothing listens");
+
+        assert!(matches!(error, SyncError::Unreachable { .. }));
+        assert!(!format!("{error:?} {error}").contains("SECRETCODE"));
+    }
+
+    #[test]
+    fn a_user_may_change_addons_unless_their_profile_says_not() {
+        let user = |prefs: Value| {
+            user_from(&serde_json::json!({"result": {"_id": "u1", "premiumPrefs": prefs}}))
+                .map(|user| user.can_manage_addons)
+        };
+        assert_eq!(user(Value::Null), Ok(true));
+        assert_eq!(user(serde_json::json!({})), Ok(true));
+        assert_eq!(
+            user(serde_json::json!({"userProfiles": {"other": {"canManageAddons": false}}})),
+            Ok(true)
+        );
+        assert_eq!(
+            user(serde_json::json!({"userProfiles": {"u1": {"canManageAddons": false}}})),
+            Ok(false)
+        );
+        for unreadable in [
+            serde_json::json!("x"),
+            serde_json::json!({"userProfiles": []}),
+            serde_json::json!({"userProfiles": {"u1": {"canManageAddons": "no"}}}),
+        ] {
+            assert!(user(unreadable).is_err());
+        }
+        assert!(user_from(&serde_json::json!({"result": {}})).is_err());
+    }
+
+    #[test]
+    fn what_settings_shows_is_read_from_the_user() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "email": "a@example.org",
+            "avatar": "https://images.example.org/a.png",
+            "parent_id": "u0",
+            "premiumPrefs": {"userProfiles": {
+                "u0": {"name": "Other"},
+                "u1": {"name": "Ada", "gravatar": "https://images.example.org/g.png"}
+            }}
+        }}))
+        .expect("a user");
+
+        assert_eq!(user.email.as_deref(), Some("a@example.org"));
+        assert_eq!(
+            user.avatar.as_deref(),
+            Some("https://images.example.org/a.png")
+        );
+        assert_eq!(user.profile_name.as_deref(), Some("Ada"));
+        assert!(user.additional_profile);
+    }
+
+    #[test]
+    fn the_profile_picture_stands_in_for_an_account_with_none() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "avatar": "",
+            "parent_id": null,
+            "premiumPrefs": {"userProfiles": {
+                "u1": {"gravatar": "https://images.example.org/g.png"}
+            }}
+        }}))
+        .expect("a user");
+
+        assert_eq!(
+            user.avatar.as_deref(),
+            Some("https://images.example.org/g.png")
+        );
+        assert!(!user.additional_profile);
+    }
+
+    #[test]
+    fn the_name_stremio_gives_every_main_profile_is_no_name() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "premiumPrefs": {"userProfiles": {"u1": {"name": "Master Profile"}}}
+        }}))
+        .expect("a user");
+
+        assert_eq!(user.profile_name, None);
+    }
+
+    #[test]
+    fn a_missing_or_odd_word_about_the_person_never_fails_the_read() {
+        let user = user_from(&serde_json::json!({"result": {
+            "_id": "u1",
+            "email": 7,
+            "avatar": {"url": "x"},
+            "parent_id": [],
+            "premiumPrefs": {"userProfiles": {"u1": {"name": 3, "gravatar": false}}}
+        }}))
+        .expect("a user");
+
+        assert_eq!(
+            (user.email, user.avatar, user.profile_name),
+            (None, None, None)
+        );
+        assert!(!user.additional_profile);
+    }
+
+    #[test]
+    fn the_addon_list_is_read_as_it_came() {
+        let entry =
+            serde_json::json!({"transportUrl": "https://a.example.org/manifest.json", "odd": 1});
+        assert_eq!(
+            addons_from(&serde_json::json!({"result": {"addons": [entry], "lastModified": "x"}})),
+            Ok(vec![entry.clone()])
+        );
+    }
+
+    #[test]
+    fn an_answer_with_no_addon_list_is_malformed_not_empty() {
+        for answer in [
+            serde_json::json!({}),
+            serde_json::json!({"result": null}),
+            serde_json::json!({"result": {}}),
+            serde_json::json!({"result": {"addons": null}}),
+        ] {
+            assert!(
+                matches!(addons_from(&answer), Err(SyncError::Malformed { .. })),
+                "{answer}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_the_list_never_repeats_an_address() {
+        let echoed = SyncError::Refused {
+            detail: "bad addon https://secret.example.org/manifest.json".to_owned(),
+        };
+        assert!(!without_addresses(echoed).to_string().contains("secret"));
+        let session = SyncError::Refused {
+            detail: "Session does not exist".to_owned(),
+        };
+        assert_eq!(without_addresses(session.clone()), session);
     }
 }

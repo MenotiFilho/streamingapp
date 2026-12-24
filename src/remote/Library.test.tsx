@@ -12,6 +12,7 @@ import type {
   Snapshot,
 } from "../core/wire";
 import { Library as LibraryScreen } from "./Library";
+import { OPEN_STREMIO, USE_PASSWORD } from "../core/stremioCode";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING } from "./fakeSocket.testing";
 import { titleLevel, type RemotePayload } from "./levels";
@@ -115,6 +116,7 @@ describe("the Library with no Stremio account", () => {
     expect(gate).toBeInTheDocument();
     expect(host.actions).toEqual([]);
 
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     fireEvent.change(screen.getByLabelText(STREMIO_EMAIL_LABEL), {
       target: { value: "viewer@example.com" },
     });
@@ -216,6 +218,7 @@ describe("the Library with an account", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(explain(expired));
     expect(screen.queryByTestId("remote-library-empty")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: LIBRARY_RETRY_CONTROL })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     expect(screen.getByLabelText(STREMIO_EMAIL_LABEL)).toBeInTheDocument();
     expect(host.asked("library")).toHaveLength(1);
   });
@@ -258,5 +261,38 @@ describe("the Library with an account", () => {
     );
     expect(screen.getByRole("button", { name: LIBRARY_RETRY_CONTROL })).toBeInTheDocument();
     expect(host.asked("library")).toHaveLength(1);
+  });
+});
+
+describe("signing in by code from the phone", () => {
+  const coded = (link: string): Response => ({
+    snapshots: [],
+    answer: { stremio_code: { code: "AB12", link, waitSeconds: 300 } },
+  });
+  const start = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a code" }));
+
+  test("opens Stremio's page in a new tab that cannot reach back", async () => {
+    const link = "https://example.org/login?code=AB12";
+    const { host } = mount({ snapshot: WITHOUT_ACCOUNT, respond: () => coded(link) });
+    await start();
+
+    const open = await screen.findByRole("link", { name: OPEN_STREMIO });
+
+    expect(open).toHaveAttribute("href", link);
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", "noopener noreferrer");
+    expect(host.asked("start_stremio_code")).toHaveLength(1);
+  });
+
+  test("draws no link and no QR code for a page that is not https", async () => {
+    mount({ snapshot: WITHOUT_ACCOUNT, respond: () => coded("javascript:alert(1)") });
+    await start();
+
+    await screen.findByRole("img", { name: "Stremio code A B 1 2" });
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /QR code/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

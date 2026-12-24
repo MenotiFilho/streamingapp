@@ -72,11 +72,12 @@ function layOut() {
     "title-synopsis-more": 300,
     "title-main": 500,
     "title-choose-stream": 500,
+    "title-library": 500,
   };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const id = this.getAttribute("data-testid") ?? "";
     const top = tops[id] ?? (this.getAttribute("aria-label") === "Back" ? 40 : 0);
-    const left = id === "title-choose-stream" ? 400 : 72;
+    const left = id === "title-library" ? 700 : id === "title-choose-stream" ? 400 : 72;
     return new DOMRect(left, top, 200, 60);
   });
 }

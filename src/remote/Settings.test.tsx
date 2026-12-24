@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
@@ -21,6 +21,7 @@ import {
 } from "../core/settingsRegister";
 import type { AddonManifest, DeviceSummary, Snapshot } from "../core/wire";
 import { TMDB_REPLACE_KEY } from "../core/tmdbGate";
+import { USE_PASSWORD } from "../core/stremioCode";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { NOTHING, PAIRING_CODE, PHONE } from "./fakeSocket.testing";
 import { RemoteApp } from "./RemoteApp";
@@ -166,6 +167,7 @@ describe("Credentials leaf (P14)", () => {
       ]),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     const email = within(leaf).getByLabelText(STREMIO_EMAIL_LABEL);
     const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
     fireEvent.change(email, { target: { value: "user@example.com" } });
@@ -192,6 +194,7 @@ describe("Credentials leaf (P14)", () => {
     const key = within(leaf).getByLabelText(TMDB_FIELD_LABEL);
     fireEvent.change(key, { target: { value: "the-key" } });
     fireEvent.click(within(leaf).getByRole("button", { name: TMDB_REPLACE_KEY }));
+    fireEvent.click(screen.getByRole("button", { name: USE_PASSWORD }));
     const password = within(leaf).getByLabelText(STREMIO_PASSWORD_LABEL);
     fireEvent.change(within(leaf).getByLabelText(STREMIO_EMAIL_LABEL), {
       target: { value: "user@example.com" },
@@ -261,6 +264,33 @@ describe("Credentials leaf (P14)", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: STREMIO_SIGN_OUT }));
     await waitFor(() => expect(host.asked("sign_out_stremio")).toHaveLength(1));
+  });
+});
+
+describe("The account on the Credentials leaf (#555)", () => {
+  test("is asked once, shown, and asked again when the account changes", async () => {
+    let name = "Ada Lovelace";
+    const { host } = mount({
+      snapshot: { ...WITH_ACCOUNT, accountRevision: 1 },
+      respond: (action) => ({
+        snapshots: [],
+        answer:
+          action.type === "stremio_account"
+            ? { stremio_account: { name, email: null, avatar: null, additionalProfile: false } }
+            : null,
+      }),
+    });
+    await openSettings();
+    const leaf = await openCategory(CREDENTIALS);
+    expect(await within(leaf).findByText("Ada Lovelace")).toBeInTheDocument();
+    expect(host.asked("stremio_account")).toHaveLength(1);
+
+    name = "Grace Hopper";
+    act(() => host.publish({ ...WITH_ACCOUNT, revision: 4, accountRevision: 2 }));
+
+    expect(await within(leaf).findByText("Grace Hopper")).toBeInTheDocument();
+    expect(within(leaf).queryByText("Ada Lovelace")).toBeNull();
+    expect(host.asked("stremio_account")).toHaveLength(2);
   });
 });
 

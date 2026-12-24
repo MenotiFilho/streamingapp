@@ -13,10 +13,10 @@ use host_core::{
     Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
     FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, NextEpisode,
     Preferences, Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor,
-    SubtitleScale, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest,
-    TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
+    SubtitleScale, SyncedList, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub,
+    TokenDigest, TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
 };
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 pub use migrations::{latest_version, migrate, schema_version, Migration, MIGRATIONS};
 
@@ -51,6 +51,9 @@ const SHOW_ADDON_TEXT: &str = "show_addon_text";
 /// The keys the Title page's two row preferences are stored under.
 const SHOW_CAST: &str = "show_cast";
 const SHOW_MORE_LIKE_THIS: &str = "show_more_like_this";
+
+/// The key the permission to keep Addons in step is stored under (ADR-0060).
+const ADDON_SYNC: &str = "addon_sync";
 
 /// The key the Featured catalog preference is stored under.
 const FEATURED_CATALOG: &str = "featured_catalog";
@@ -191,6 +194,8 @@ fn put_preferences(
     put_preference(transaction, SHOW_CAST, Some(&show_cast))?;
     let show_more_like_this = preferences.show_more_like_this().to_string();
     put_preference(transaction, SHOW_MORE_LIKE_THIS, Some(&show_more_like_this))?;
+    let addon_sync = preferences.addon_sync().to_string();
+    put_preference(transaction, ADDON_SYNC, Some(&addon_sync))?;
     // The whole pair as one document: an id is only half of what an Addon's
     // Catalog is, and two rows could disagree.
     let featured = match preferences.featured_catalog() {
@@ -334,6 +339,7 @@ impl Store for SqliteStore {
         let mut show_addon_text = false;
         let mut show_cast = true;
         let mut show_more_like_this = true;
+        let mut addon_sync = false;
         let mut featured_catalog = None;
         let mut metadata_source = None;
         let mut metadata_source_changed_at = None;
@@ -455,6 +461,11 @@ impl Store for SqliteStore {
                             ),
                         })?;
                 }
+                ADDON_SYNC => {
+                    addon_sync = value.parse::<bool>().map_err(|error| StoreError::Read {
+                        detail: format!("the stored Addon sync preference is unusable: {error}"),
+                    })?;
+                }
                 // A preference written by a newer Host than this one: leaving it
                 // alone keeps it for the Host that understands it.
                 _ => continue,
@@ -478,6 +489,7 @@ impl Store for SqliteStore {
             metadata_source,
         );
         preferences.set_metadata_source_changed_at(metadata_source_changed_at);
+        preferences.set_addon_sync(addon_sync);
         Ok(preferences)
     }
 
@@ -1001,5 +1013,39 @@ impl Store for SqliteStore {
             .map_err(StoreError::write)?;
 
         Ok(())
+    }
+
+    fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError> {
+        let connection = self.locked()?;
+        let row = connection
+            .query_row("SELECT account, list FROM addon_sync", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .optional()
+            .map_err(StoreError::read)?;
+        // What serde says of a bad row is dropped: it quotes the address.
+        row.map(|(account, list)| {
+            let list = serde_json::from_str(&list).map_err(|_| StoreError::Read {
+                detail: "the stored Addon sync list is unusable".to_owned(),
+            })?;
+            Ok(SyncedList { account, list })
+        })
+        .transpose()
+    }
+
+    fn write_synced_addons(&self, synced: Option<&SyncedList>) -> Result<(), StoreError> {
+        let connection = self.locked()?;
+        let written = match synced {
+            Some(synced) => {
+                let list = serde_json::to_string(&synced.list).map_err(StoreError::write)?;
+                connection.execute(
+                    "INSERT INTO addon_sync (id, account, list) VALUES (0, ?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET account = excluded.account, list = excluded.list",
+                    params![synced.account, list],
+                )
+            }
+            None => connection.execute("DELETE FROM addon_sync", []),
+        };
+        written.map(|_| ()).map_err(StoreError::write)
     }
 }

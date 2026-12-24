@@ -39,6 +39,7 @@ import { Carousel } from "../carousel/Carousel";
 import { PLAYER_LEVEL } from "../navigation";
 import { focusAndReveal } from "../reveal";
 import { MarqueeCast } from "./MarqueeCast";
+import { MarqueeLibraryButton } from "./MarqueeLibraryButton";
 import { MarqueeMoreLikeThis } from "./MarqueeMoreLikeThis";
 import { MarqueeStreamsLoader } from "./MarqueeStreams";
 import { MarqueeSynopsis } from "./MarqueeSynopsis";
@@ -286,45 +287,45 @@ export function MarqueeTitleScreen({
           </div>
         ) : null}
 
-        {main || chooseStream ? (
-          <div
-            className="mq-title-actions"
-            data-region="title-actions"
-            data-kind="row"
-            data-label="Title actions"
-          >
-            {main ? (
-              <Button
-                ref={mainButton}
-                kind="primary"
-                size="lg"
-                icon="play"
-                data-testid="title-main"
-                autoFocus={initialFocus === "main"}
-                aria-busy={waiting || undefined}
-                disabled={waiting}
-                onClick={() => void takeMain()}
-              >
-                {waiting ? `${main.label}…` : main.label}
-              </Button>
-            ) : null}
+        <div
+          className="mq-title-actions"
+          data-region="title-actions"
+          data-kind="row"
+          data-label="Title actions"
+        >
+          {main ? (
+            <Button
+              ref={mainButton}
+              kind="primary"
+              size="lg"
+              icon="play"
+              data-testid="title-main"
+              autoFocus={initialFocus === "main"}
+              aria-busy={waiting || undefined}
+              disabled={waiting}
+              onClick={() => void takeMain()}
+            >
+              {waiting ? `${main.label}…` : main.label}
+            </Button>
+          ) : null}
 
-            {chooseStream ? (
-              <Button
-                kind={chooseStream.primary ? "primary" : "secondary"}
-                size="lg"
-                icon="list-video"
-                data-testid="title-choose-stream"
-                autoFocus={initialFocus === "choose-stream"}
-                onClick={() => openStreams(chooseStream.video)}
-              >
-                {chooseStream.episode
-                  ? `Choose stream · ${chooseStream.episode}`
-                  : "Choose stream"}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+          {chooseStream ? (
+            <Button
+              kind={chooseStream.primary ? "primary" : "secondary"}
+              size="lg"
+              icon="list-video"
+              data-testid="title-choose-stream"
+              autoFocus={initialFocus === "choose-stream"}
+              onClick={() => openStreams(chooseStream.video)}
+            >
+              {chooseStream.episode
+                ? `Choose stream · ${chooseStream.episode}`
+                : "Choose stream"}
+            </Button>
+          ) : null}
+
+          <MarqueeLibraryButton title={title} preview={preview} />
+        </div>
 
         {side.kind === "series" ? (
           <section className="mq-title-series" aria-label="Seasons and episodes">

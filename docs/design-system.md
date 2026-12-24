@@ -338,6 +338,31 @@ measurements below are its own.
 - **TMDB key gate**: the brand mark, the key field and Save, then a ghost Button M,
   *Import a Data file*, which opens the same dialog and card. Back cancels the
   card. A file with no key leaves the gate up and says the rest was imported.
+- **Sign-in choice** (#548, ADR-0059), wherever the Stremio account is signed
+  out (Settings, the Library) or its session expired (the Library): a line, then
+  a primary Button M, *Sign in with a code*, beside *Use email and password*.
+  Nothing is asked before the press. With a code, the **Sign-in code card** sits
+  above the buttons, in the Pairing card's dress: a cell per character, the QR
+  code of Stremio's page, its address and *Time left*. One button stays through
+  the states and changes its words (*Cancel*, *Get a new code*, *Try again*), so
+  focus does not move. Choosing the form puts it under the button and focuses
+  its first field. Back closes the code or the form before anything else. A line
+  over the card says each change of state, politely; the time is not announced.
+  Only an `https` address is a link or a QR code. The Remote stacks the same, and
+  adds *Open Stremio's page*, which opens it in a new tab.
+  Signing in takes the panel away: focus that was in it goes, in Settings, to
+  the section in the list (never *Sign out*), and in the Library where arriving
+  puts it, with the rail shut.
+- **Signed-in account** (#555, ADR-0059 §4), where Settings holds the account
+  (Credentials in the window, the account section on the Remote): a round picture
+  of 64 units beside the name, a line about the read, and, in the window, the line
+  about syncing, with *Sign out* at the trailing edge. The name is the signed-in
+  profile's, on one line with an ellipsis; with none, the e-mail; with neither,
+  *Signed in*. The second line is *Signed in*, *· additional profile* after it for
+  one, *Reading the account…*, *Could not read the account* or *Session ended: sign
+  out, then sign in*, in the muted text, never a refusal. Its place is held from
+  the start, so nothing moves when the answer comes. With no picture, or one that
+  does not load, the initials of the name or e-mail. *Sign out* is always there.
 - **Screen title**: the destination's name (44/800), with an optional subtitle
   that says where its Titles come from (*From TMDB*, *From your Stremio account*).
 - **Row header**: the row's name (28/700) and, optionally, the Addon it comes from
@@ -464,6 +489,20 @@ cast, and *More like this*. What a Title does not carry takes no room. The backd
   the bottom sheet. After Remove or Mark, focus goes to the next card, else the
   previous one, else the row above.
 
+- **Library control** (#553, ADR-0061): on the Title page it is a secondary
+  Button after the actions (a full-width button on the Remote), *Save to Library*
+  with an outline bookmark or *Remove from Library* with a filled one, and it
+  tells a screen reader *In your Library* or *Not in your Library*. Not knowing,
+  it offers Save. While the Host writes it shows a ring, *Saving…* or
+  *Removing…*, is busy and takes no press, and keeps the focus. It keeps the room
+  of its longest words, so nothing beside it moves. A refusal returns it to what
+  it was, with the reason in a line beside it (under it on the Remote). After an
+  expired session, or with no account, a press offers the sign-in over the page,
+  which leaves by itself once signed in. A card's menu has the same choice: the
+  menu stays up through the wait and a refusal, and closes once it is done.
+  Library cards have the menu too (*Remove from Library*, *Details*); once the
+  last card leaves the grid, focus goes to the chosen filter.
+
 ### Controls
 
 - **Button**: primary (lavender), secondary (glass), ghost and danger (red), in L
@@ -543,6 +582,18 @@ reveal moves the least it can (§6) and the Tab key as the browser does.
   there is none or it does not load; the phone's row does the same. It shows no origin and no reachability (ADR-0044 §1). Focused, it adds
   details, move up, move down and remove. In its moving state it is lavender with
   a drag handle and the hint *Up and down to move · OK to place*.
+- **Addon sync** (#551, ADR-0060), on the Addons screen between the install form
+  and the list, in both clients: a switch row, off, and under it what turning it
+  on sends. The press asks for a second one, on *Send addresses and turn on*,
+  with focus on **Cancel**. A first sync with Addons on both sides shows three
+  lists by name (in, out, removed) under *Join both* (focused), *Use the
+  account's (removes N)* in red, *Not now* and *Turn off*; Back is *Not now*.
+  Once on: what it is doing, *Sync now*, and *Worth knowing*, one sentence per
+  Addon with something to say, in plain text and never a warning dress. Names
+  only, never an address. Signed out it is the Sign-in choice alone. Long lists
+  are focusable row by row, so a D-pad reads them to the end. A disabled row
+  says it stays in the account. A Host with no Addons is also offered it under
+  the Stremio account in Settings.
 - **Ranked row**: the position in a lavender disc, the language, and up, down and
   remove.
 - **Panels**: the side panel (936×1032, radius 28) for Streams; the floating panel

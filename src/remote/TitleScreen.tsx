@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { actionKey } from "../core/actionKey";
 import { answeredTitle } from "../core/answers";
@@ -10,7 +10,9 @@ import {
   titleActionsModel,
   titleBackdropCandidates,
 } from "../core/marqueeTitle";
+import { LIBRARY_LABELS, titleStub } from "../core/libraryMembership";
 import type { NewLevel } from "../core/navigation";
+import { useLibraryControl } from "../core/react/useLibrary";
 import { useRevisedTitle } from "../core/react/useRevisedTitle";
 import type { Session, SessionState } from "../core/session";
 import {
@@ -34,10 +36,16 @@ import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
 import { GroupLabel } from "../kit/GroupLabel";
 import { useLogoArt } from "../kit/logoArt";
+import { SwapLabel } from "../kit/SwapLabel";
 import { PhoneEpisodeRow } from "../kit/phone/PhoneEpisodeRow";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
 import { PhoneButton, PhoneIconButton } from "../kit/phone/controls";
-import { titleLevelOf, type RemotePayload, type RemoteTitle } from "./levels";
+import {
+  stremioSignInLevel,
+  titleLevelOf,
+  type RemotePayload,
+  type RemoteTitle,
+} from "./levels";
 import { playerLevel } from "./playerScreen";
 import {
   FIND_STREAMS,
@@ -272,6 +280,9 @@ function AnsweredTitleView({
     press.kind !== "picker" &&
     state.pending.has(actionKey(press.action));
 
+  const library = useLibraryControl(session, snapshot, title, { opened: true });
+  const librarySaid = useId();
+
   const [playError, setPlayError] = useState<ActionError | null>(null);
   const [compactHeader, setCompactHeader] = useState(false);
 
@@ -429,7 +440,30 @@ function AnsweredTitleView({
               {chooseStream.episode ? ` · ${chooseStream.episode}` : null}
             </PhoneButton>
           ) : null}
+
+          <PhoneButton
+            kind="secondary"
+            icon="bookmark"
+            filled={library.control.saved}
+            pending={library.control.pending}
+            aria-describedby={librarySaid}
+            data-testid="title-library"
+            onClick={() =>
+              void library.press(titleStub(title, card.name), () => push(stremioSignInLevel()))
+            }
+          >
+            <SwapLabel labels={LIBRARY_LABELS} current={library.control.label} />
+          </PhoneButton>
+          <span id={librarySaid} className="mq-said" role="status">
+            {library.control.state}
+          </span>
         </div>
+
+        {library.control.line ? (
+          <p role="alert" className="mq-remote-inline-error">
+            {library.control.line}
+          </p>
+        ) : null}
 
         {playError ? (
           <p role="alert" className="mq-remote-inline-error">

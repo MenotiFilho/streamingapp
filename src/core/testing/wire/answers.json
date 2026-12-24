@@ -315,13 +315,53 @@
           "videoId": "tt0903747:1:1",
           "position": 61.5,
           "duration": 2700.0,
-          "continueWatching": true
+          "continueWatching": true,
+          "aliases": [
+            "tmdb:1396"
+          ]
         }
       ],
       "failure": {
         "kind": "library",
         "detail": "the session expired"
       }
+    }
+  },
+  {
+    "stremio_account": {
+      "name": null,
+      "email": "someone@example.org",
+      "avatar": "https://example.com/avatar.png",
+      "additionalProfile": true
+    }
+  },
+  {
+    "stremio_code": {
+      "code": "AB12",
+      "link": "https://link.example.com/AB12",
+      "waitSeconds": 300
+    }
+  },
+  {
+    "addon_sync_preview": {
+      "comingIn": [
+        {
+          "id": "org.example.addon",
+          "name": "Example"
+        }
+      ],
+      "goingOut": [
+        {
+          "id": "org.example.addon",
+          "name": "Example"
+        }
+      ],
+      "onlyHere": [
+        {
+          "id": "org.example.addon",
+          "name": "Example"
+        }
+      ]
     }
   },
   {

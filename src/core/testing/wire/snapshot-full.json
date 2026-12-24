@@ -1,5 +1,7 @@
 {
   "revision": 42,
+  "libraryRevision": 2,
+  "accountRevision": 1700000000000,
   "playback": {
     "state": "playing",
     "picture": "in_window",
@@ -185,6 +187,20 @@
     "backend": "keyring",
     "tmdbHeld": true,
     "stremioHeld": true
+  },
+  "addonSync": {
+    "on": true,
+    "choiceOwed": true,
+    "running": true,
+    "failure": "Stremio could not be reached.",
+    "lastSynced": 1700000000000,
+    "notices": [
+      {
+        "id": "org.example.addon",
+        "name": "Example",
+        "reason": "not_fetched"
+      }
+    ]
   },
   "continueWatching": [
     {

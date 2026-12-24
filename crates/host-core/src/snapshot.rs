@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::addon::{Addon, AddonId, BehaviorHints, Catalog, Manifest, Resource};
+use crate::addon_sync::Notice;
 use crate::autoplay::AutoplaySnapshot;
 use crate::device::DeviceSummary;
 use crate::pairing::PairingCode;
@@ -32,6 +33,16 @@ pub struct Snapshot {
     /// Moves forward by one with every Action that changes state, so a client can
     /// tell a newer Snapshot from an older one and ignore the older.
     pub revision: u64,
+    /// Moves when this Host saves a Title to the Library or removes one, and
+    /// when the account does: what a
+    /// client drew of the Library is then read again. No item travels here
+    /// (ADR-0029 §2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub library_revision: u64,
+    /// Moves when the Stremio account is signed in or out of: what a client was
+    /// answered about it is then stale. Nothing of the account travels here.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub account_revision: u64,
     /// What is playing, where it is, and how the last open went — the one
     /// genuinely shared state the spec names, which is why it is a Snapshot and
     /// not an answer.
@@ -56,6 +67,9 @@ pub struct Snapshot {
     /// thing about credentials that is not itself one, and is what the interface
     /// shows when it says how exposed they are.
     pub protection: ProtectionSnapshot,
+    /// Keeping the Addons in step with the Stremio account (ADR-0060). Never
+    /// an address.
+    pub addon_sync: AddonSyncSnapshot,
     /// Continue watching: one entry per Title the Host has Watch progress in,
     /// the Title's card — the Video it played last, or that Video's Up next once
     /// it is finished — most recently played first, the row every client draws.
@@ -103,6 +117,10 @@ pub struct Snapshot {
     /// Absent where nothing told the Host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_version: Option<String>,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// Where a Host answers remote clients, as the shell that bound it found out.
@@ -177,6 +195,24 @@ pub struct MetadataSourceSnapshot {
     /// The configured Addons that may be chosen, in configured order, disabled
     /// ones included.
     pub choices: Vec<AddonId>,
+}
+
+/// Where keeping the Addons in step with the account stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddonSyncSnapshot {
+    /// The permission.
+    pub on: bool,
+    /// A first sync waits for **Join** or **Use the account's**.
+    pub choice_owed: bool,
+    /// A sync is queued or running.
+    pub running: bool,
+    /// Why the last one did not finish, in the Host's words.
+    pub failure: Option<String>,
+    /// When one last succeeded in this run, in milliseconds since the epoch.
+    pub last_synced: Option<i64>,
+    /// What the last one has to say about single Addons.
+    pub notices: Vec<Notice>,
 }
 
 /// The preference fields a client may see.
@@ -262,6 +298,7 @@ impl Snapshot {
         serving: Option<&Serving>,
         autoplay: Option<AutoplaySnapshot>,
         host_version: Option<&str>,
+        addon_sync: AddonSyncSnapshot,
     ) -> Self {
         let mut playback = state.playback().snapshot(picture);
         playback.autoplay = autoplay;
@@ -278,7 +315,7 @@ impl Snapshot {
             .map(|progress| {
                 let mut entry = progress.resume_entry();
                 // The player's opening draws from these.
-                crate::progress::fill_logo(&mut entry.title, cached);
+                crate::progress::fill_art(&mut entry.title, cached);
                 entry.aliases = known_aliases(entry.title.r#type(), entry.title.id(), links);
                 entry
             })
@@ -286,6 +323,8 @@ impl Snapshot {
 
         Self {
             revision,
+            library_revision: 0,
+            account_revision: 0,
             playback,
             preferences: PreferencesSnapshot {
                 subtitle_languages: state.preferences().subtitle_languages().to_vec(),
@@ -329,6 +368,7 @@ impl Snapshot {
                 tmdb_held: state.protection().tmdb_held,
                 stremio_held: state.protection().stremio_held,
             },
+            addon_sync,
             continue_watching,
             watch_progress,
             devices: state

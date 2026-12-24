@@ -3,6 +3,7 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 import { defaultIconWeight } from "./controlIcons";
 import { forcedFocus } from "./controlsFocus";
 import { cx } from "./cx";
+import "./wait.css";
 import { Icon, type IconName, type IconWeight } from "./icons";
 
 export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
@@ -19,6 +20,11 @@ export type ButtonProps = Omit<ComponentPropsWithRef<"button">, "children"> & {
   iconWeight?: IconWeight;
   /** Draw the focus treatment whatever the input modality says. */
   focused?: boolean;
+  /**
+   * What it asked is on its way: busy, and it takes no press. It stays focusable,
+   * so that focus does not leave it.
+   */
+  pending?: boolean;
   children: ReactNode;
 };
 
@@ -33,6 +39,8 @@ export function Button({
   icon,
   iconWeight,
   focused,
+  pending = false,
+  onClick,
   className,
   children,
   type = "button",
@@ -47,8 +55,13 @@ export function Button({
       data-focused={forcedFocus({ focused, disabled: button.disabled })}
       data-kind={kind}
       data-size={size}
+      aria-busy={pending || button["aria-busy"]}
+      aria-disabled={pending || undefined}
+      onClick={pending ? undefined : onClick}
     >
-      {icon ? (
+      {pending ? (
+        <span className="mq-wait" aria-hidden="true" />
+      ) : icon ? (
         <Icon
           name={icon}
           weight={iconWeight ?? defaultIconWeight(icon)}

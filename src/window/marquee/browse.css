@@ -240,6 +240,9 @@
   gap: calc(var(--mq-u) * 12);
   width: 100%;
   max-width: calc(var(--mq-u) * 880);
+}
+
+.mq-library-gate .mq-signin-choice {
   margin-top: calc(var(--mq-u) * 28);
 }
 

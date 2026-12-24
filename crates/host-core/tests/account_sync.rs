@@ -10,9 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use host_core::{
-    Action, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, FixtureStremio, Host,
-    HostDoor, InMemorySecretStore, InMemoryStore, LibraryMeta, Observation, Playback,
-    SecretBackend, Store, Stream, StremioApi, SyncError, ACTION_VERSION,
+    Action, CodeRead, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, FixtureStremio,
+    Host, HostDoor, InMemorySecretStore, InMemoryStore, LibraryMeta, Observation, Playback,
+    SecretBackend, SignInCode, Store, Stream, StremioApi, SyncError, ACTION_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -91,6 +91,26 @@ impl StremioApi for Account {
     fn put_library(&self, key: &str, items: &[Value]) -> Result<(), SyncError> {
         self.put.pass();
         self.inner.put_library(key, items)
+    }
+
+    fn create_code(&self) -> Result<SignInCode, SyncError> {
+        unimplemented!("no test here signs in by code")
+    }
+
+    fn read_code(&self, _code: &str) -> Result<CodeRead, SyncError> {
+        unimplemented!("no test here signs in by code")
+    }
+
+    fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
+        unimplemented!("not used here")
+    }
+
+    fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
+        self.inner.addon_collection(key)
+    }
+
+    fn set_addon_collection(&self, key: &str, entries: &[Value]) -> Result<(), SyncError> {
+        self.inner.set_addon_collection(key, entries)
     }
 }
 

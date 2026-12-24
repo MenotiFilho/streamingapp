@@ -1,27 +1,66 @@
 /**
- * The menu of a Continue watching card (#457): what it offers, which Action
- * each choice takes, and where focus goes once the card has left its place.
- * Both clients draw it from here.
+ * The menu of a card (#457, #553): what it offers, which Action each choice
+ * takes, and where focus goes once the card has left its place. Both clients
+ * draw it from here.
  */
 
-import type { Action } from "./wire";
+import { titleStub, type TitleRef } from "./libraryMembership";
+import type { Action, ContinueEntry, LibraryEntry, TitleStub } from "./wire";
 
-export type CardMenuChoice = "remove" | "watched" | "details";
+export type CardMenuChoice = "remove" | "watched" | "library" | "details";
 
-export const CARD_MENU: ReadonlyArray<{ id: CardMenuChoice; label: string }> = [
-  { id: "remove", label: "Remove from Continue watching" },
-  { id: "watched", label: "Mark as watched" },
-  { id: "details", label: "Details" },
-];
+/** The card a menu is about: a Continue watching one, or one of the Library room. */
+export type CardSubject =
+  | { kind: "continue"; title: TitleRef; name: string; stub: TitleStub; entry: ContinueEntry }
+  | { kind: "library"; title: TitleRef; name: string; stub: TitleStub; entry: LibraryEntry };
+
+export function continueSubject(entry: ContinueEntry): CardSubject {
+  const { type, id, name } = entry.title;
+  return {
+    kind: "continue",
+    title: { type, id },
+    name,
+    stub: titleStub(entry.title, id),
+    entry,
+  };
+}
+
+export function librarySubject(entry: LibraryEntry): CardSubject {
+  const { type, id, name, poster } = entry;
+  return {
+    kind: "library",
+    title: { type, id },
+    name,
+    stub: titleStub({ addon: null, type, id, name, poster }, id),
+    entry,
+  };
+}
+
+/** The choices, in order. The Library one is worded by what it would do. */
+export function cardMenuOptions(
+  kind: CardSubject["kind"],
+  libraryLabel: string,
+): ReadonlyArray<{ id: CardMenuChoice; label: string }> {
+  const library = { id: "library" as const, label: libraryLabel };
+  const details = { id: "details" as const, label: "Details" };
+  return kind === "library"
+    ? [library, details]
+    : [
+        { id: "remove", label: "Remove from Continue watching" },
+        { id: "watched", label: "Mark as watched" },
+        library,
+        details,
+      ];
+}
 
 /** The card a Title stands on, whichever Video it shows. */
 export function cardKey(title: { type: string; id: string }): string {
   return `${title.type}/${title.id}`;
 }
 
-/** The Action a choice takes; `details` opens the Title and takes none. */
+/** The Action a choice takes; `library` is the Library's own, `details` takes none. */
 export function cardMenuAction(
-  choice: Exclude<CardMenuChoice, "details">,
+  choice: "remove" | "watched",
   title: { type: string; id: string },
 ): Action {
   return {

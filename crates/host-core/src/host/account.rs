@@ -6,21 +6,26 @@
 //! account is judged again there, so a result for one that was signed out of
 //! meanwhile is dropped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use super::Host;
+use super::pull::run_title_pull;
+use super::{addon_sync, Host};
 use crate::background::{Push, SyncJob};
-use crate::progress::{TitleStub, WatchProgress};
-use crate::request::{ResourceRequest, TitleRef, META};
+use crate::progress::{finished, TitleCard, TitleStub, WatchProgress};
+use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::snapshot::Snapshot;
 use crate::stremio::StremioApi;
-use crate::sync::{is_account_safe, merge_for_account, respell_order, Merged, RemoteItem};
+use crate::sync::{
+    account_order, is_account_safe, merge_for_account, respell_order, spelling_of, to_local_video,
+    Merged, RemoteItem,
+};
 use crate::title_link::TitleLinks;
 use crate::tmdb;
 use crate::view::HostView;
+use crate::watch_migrate;
 
 /// How a piece of sync reaches the Host: through the door's lock, or directly
 /// where the caller already owns it.
@@ -45,19 +50,28 @@ pub(crate) fn run(mut host: impl Reach, job: SyncJob) -> bool {
     match job {
         SyncJob::Push(push) => run_push(&mut host, &push),
         SyncJob::Pull { epoch } => run_pull(&mut host, epoch),
+        SyncJob::TitlePull { epoch, title } => run_title_pull(&mut host, epoch, &title),
     }
 }
 
 /// What a piece of sync carries off the lock.
-struct Start {
-    stremio: Arc<dyn StremioApi>,
-    key: String,
+pub(super) struct Start {
+    pub(super) stremio: Arc<dyn StremioApi>,
+    pub(super) key: String,
+    /// [`Host::account_writes`].
+    writes: Arc<Mutex<()>>,
     /// Watch progress and the time as the sync began: what tells an entry that
     /// moved while it ran.
     watch: Vec<WatchProgress>,
     at: i64,
-    view: HostView,
+    pub(super) view: HostView,
     links: Arc<Mutex<TitleLinks>>,
+}
+
+impl Start {
+    pub(super) fn writes(&self) -> Arc<Mutex<()>> {
+        self.writes.clone()
+    }
 }
 
 fn run_push(host: &mut impl Reach, push: &Push) -> bool {
@@ -65,17 +79,43 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
         return false;
     };
     let (r#type, title) = (push.r#type.as_str(), push.title.as_str());
-    let Some(account_id) = account_id_for_title(&start, r#type, title) else {
+    let ids = account_ids(&start, r#type, title);
+    if ids.is_empty() {
         return false;
-    };
-    let ids = [account_id.clone()];
+    }
+    let writing = start.writes();
+    let _writing = writing.lock().expect("nothing panics while writing");
     let Ok(items) = start.stremio.library(&start.key, Some(&ids)) else {
         return false;
     };
-    let remote = items
-        .into_iter()
-        .filter_map(|raw| RemoteItem::parse(raw).ok())
-        .find(|item| item.id() == account_id && item.r#type().is_none_or(|held| held == r#type));
+    let held: Vec<RemoteItem> = items
+        .iter()
+        .filter_map(|raw| RemoteItem::parse(raw.clone()).ok())
+        .filter(|item| is_of_title(item, r#type, &ids))
+        .collect();
+    let (account_id, remote) = if held.is_empty() {
+        // Only an IMDb id is ever created under (ADR-0061 §2).
+        let Some(imdb) = ids.into_iter().find(|id| tmdb::is_imdb_id(id)) else {
+            return false;
+        };
+        // A write replaces the whole document: an item already under that id,
+        // though not this Title's, would be lost.
+        if items.iter().any(|raw| raw["_id"] == imdb.as_str()) {
+            return false;
+        }
+        (imdb, None)
+    } else {
+        // The one touched last of those that can be written to; a tie goes to
+        // the IMDb one. Where none can, nothing is written and none is created.
+        let written = held
+            .into_iter()
+            .filter_map(|item| Some((account_spelling(&item, &ids)?, item)))
+            .max_by_key(|(_, item)| (item.mtime(), tmdb::is_imdb_id(item.id())));
+        let Some((spelling, item)) = written else {
+            return false;
+        };
+        (spelling, Some(item))
+    };
     let order = order_for(&start, &push.watch, &account_id, remote.as_ref());
 
     let merged = host.reach(|host| {
@@ -109,7 +149,7 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
     };
     // A refused write is a sync that did not happen: the Host's own progress is
     // already kept.
-    if let Some(item) = item.filter(is_account_safe) {
+    if let Some(item) = item.filter(|item| is_account_safe(item, remote.as_ref())) {
         let _ = start.stremio.put_library(&start.key, &[item.into_value()]);
     }
     moved
@@ -139,25 +179,32 @@ fn run_pull(host: &mut impl Reach, epoch: u64) -> bool {
         .iter()
         .filter_map(|raw| RemoteItem::parse(raw.clone()).ok())
         .collect();
-    let mut orders: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
-    for item in &parsed {
-        let local_id = {
+    let orders = orders_for(&start, &parsed);
+
+    host.reach(|host| host.commit_pull(epoch, &start, &items, &parsed, &orders))
+}
+
+/// The episode order each pulled item's merge needs, read off the lock.
+pub(super) fn orders_for(start: &Start, parsed: &[RemoteItem]) -> HashMap<String, Vec<String>> {
+    // By the item's id: two items of one Title may spell their Videos apart.
+    let mut orders: HashMap<String, Vec<String>> = HashMap::new();
+    for item in parsed {
+        let pulled = {
             let links = start
                 .links
                 .lock()
                 .expect("the title links are not poisoned");
-            local_title_for_remote(&links, &start.watch, item)
+            pulled_title(&links, &start.watch, item)
         };
-        let Some(local_id) = local_id else {
+        let Some((local_id, account_id)) = pulled else {
             continue;
         };
         let held = entries_of(&start.watch, item.r#type(), &local_id);
-        if let Some(order) = order_for(&start, &held, item.id(), Some(item)) {
-            orders.insert((item.r#type().map(str::to_owned), local_id), order);
+        if let Some(order) = order_for(start, &held, &account_id, Some(item)) {
+            orders.insert(item.id().to_owned(), order);
         }
     }
-
-    host.reach(|host| host.commit_pull(epoch, &start, &items, &parsed, &orders))
+    orders
 }
 
 impl Host {
@@ -180,6 +227,7 @@ impl Host {
     }
 
     pub(crate) fn queue_pull(&mut self) {
+        self.queue_addon_sync();
         self.background
             .lock()
             .expect("the background queue is not poisoned")
@@ -194,13 +242,6 @@ impl Host {
             .map(SyncJob::Push)
     }
 
-    pub(crate) fn take_pull(&mut self) -> Option<SyncJob> {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .take_pull()
-    }
-
     /// Run the account sync waiting, inline, and answer a Snapshot where it
     /// moved something. The windowed Host runs this through
     /// [`crate::HostDoor::sync`], off the change lock; this form is for tests
@@ -208,8 +249,14 @@ impl Host {
     pub fn sync(&mut self) -> Option<Snapshot> {
         let mut moved = false;
         // Pushes first: they are short, and a pull downloads the whole Library.
-        while let Some(job) = self.take_push().or_else(|| self.take_pull()) {
-            moved |= run(&mut *self, job);
+        loop {
+            if let Some(job) = self.take_push().or_else(|| self.take_pull()) {
+                moved |= run(&mut *self, job);
+            } else if let Some(job) = self.take_addon_sync() {
+                moved |= addon_sync::run(&mut *self, job);
+            } else {
+                break;
+            }
         }
         moved.then(|| self.snapshot())
     }
@@ -245,6 +292,7 @@ impl Host {
     pub(crate) fn begin_shutdown(&mut self) -> bool {
         // Nothing still being found may open in a Host that is leaving.
         self.cancel_plays();
+        self.end_code_wait();
         self.stream += 1;
         let now = self.clock.now_millis();
         if let Some(entry) = self.state.refresh_watch(now, true) {
@@ -261,7 +309,7 @@ impl Host {
         account
     }
 
-    fn begin_sync(&mut self, epoch: u64) -> Option<Start> {
+    pub(super) fn begin_sync(&mut self, epoch: u64) -> Option<Start> {
         if self.account_epoch != epoch {
             return None;
         }
@@ -269,6 +317,7 @@ impl Host {
         Some(Start {
             stremio,
             key,
+            writes: self.account_writes.clone(),
             watch: self.state.watch().to_vec(),
             at: self.clock.now_millis(),
             view: self.view(),
@@ -282,34 +331,13 @@ impl Host {
         start: &Start,
         items: &[Value],
         parsed: &[RemoteItem],
-        orders: &HashMap<(Option<String>, String), Vec<String>>,
+        orders: &HashMap<String, Vec<String>>,
     ) -> bool {
         if self.account_epoch != epoch {
             return false;
         }
         let now = self.clock.now_millis();
-        let mut moved = false;
-        for item in parsed {
-            let local_id = {
-                let links = self
-                    .title_links
-                    .lock()
-                    .expect("the title links are not poisoned");
-                local_title_for_remote(&links, self.state.watch(), item)
-            };
-            let Some(local_id) = local_id else {
-                continue;
-            };
-            let order = orders.get(&(item.r#type().map(str::to_owned), local_id.clone()));
-            let merged = self.merged_title(
-                item.r#type(),
-                &local_id,
-                item.id(),
-                Some(item),
-                order.map(Vec::as_slice),
-            );
-            moved |= self.adopt_synced(merged.local, start);
-        }
+        let mut moved = self.merge_pulled(start, parsed, orders);
 
         // The Library is read after the Title cache, so this is the one moment
         // the bound can tell a Library-only Title from a cache entry nobody
@@ -329,6 +357,64 @@ impl Host {
             self.revision += 1;
         }
         moved
+    }
+
+    /// Merge each pulled item into the local Title it belongs to. One the Host
+    /// has no Watch progress in is taken where the account's own row shows it.
+    pub(super) fn merge_pulled(
+        &mut self,
+        start: &Start,
+        parsed: &[RemoteItem],
+        orders: &HashMap<String, Vec<String>>,
+    ) -> bool {
+        let row = account_row(parsed);
+        let mut moved = false;
+        for item in parsed {
+            let pulled = {
+                let links = self
+                    .title_links
+                    .lock()
+                    .expect("the title links are not poisoned");
+                pulled_title(&links, self.state.watch(), item)
+            };
+            let Some((local_id, account_id)) = pulled else {
+                if row.contains(item.id()) {
+                    moved |= self.take_started_elsewhere(item);
+                }
+                continue;
+            };
+            let order = orders.get(item.id());
+            let merged = self.merged_title(
+                item.r#type(),
+                &local_id,
+                &account_id,
+                Some(item),
+                order.map(Vec::as_slice),
+            );
+            moved |= self.adopt_synced(merged.local, start);
+        }
+        moved
+    }
+
+    /// Keep a Title begun on another device as this Host's own Watch progress
+    /// (ADR-0061 §4).
+    fn take_started_elsewhere(&mut self, item: &RemoteItem) -> bool {
+        let entry = {
+            let links = self
+                .title_links
+                .lock()
+                .expect("the title links are not poisoned");
+            started_elsewhere(&links, item)
+        };
+        // A Video just opened here has a position of its own coming.
+        let Some(entry) = entry.filter(|entry| !self.is_loaded(&entry.video)) else {
+            return false;
+        };
+        let _ = self.store.write_watch_progress(&entry);
+        self.state.merge_watch(entry);
+        // It may be under an outside id: linked to TMDB's like any other.
+        self.watch_migration_pending |= watch_migrate::has_candidates(self.state.watch());
+        true
     }
 
     /// What merging a Title's entries, as they are now, with the account's item
@@ -453,30 +539,142 @@ fn local_title_for_remote(
         }
     }
 
-    watch
-        .iter()
-        .any(|entry| {
-            entry.title.id() == item_id
+    let held = |title: &str| {
+        watch.iter().any(|entry| {
+            entry.title.id() == title
                 && item_type.is_none_or(|r#type| entry.title.r#type() == r#type)
         })
-        .then(|| item_id.to_owned())
+    };
+    if held(item_id) {
+        return Some(item_id.to_owned());
+    }
+    // A Title the Host knows by IMDb id, held by the account under TMDB's.
+    let tmdb_id = item_id
+        .strip_prefix("tmdb:")
+        .and_then(tmdb::TmdbId::parse)?;
+    links
+        .imdb_for_tmdb(item_type?, tmdb_id)
+        .filter(|imdb| held(imdb))
 }
 
-/// The IMDb (`tt...`) id under which a local Title is held in Stremio, or
-/// `None` if it has no `tt` id.
-fn account_id_for_title(start: &Start, title_type: &str, title: &str) -> Option<String> {
-    if tmdb::is_imdb_id(title) {
-        return Some(title.to_owned());
+/// The local Title a pulled item is merged into, and what the item spells that
+/// Title's Videos under. `None` where there is none, or the item is not to be
+/// trusted or read.
+fn pulled_title(
+    links: &TitleLinks,
+    watch: &[WatchProgress],
+    item: &RemoteItem,
+) -> Option<(String, String)> {
+    if item.id().starts_with("tmdb:") && item.r#type().is_none() {
+        return None;
     }
-    let tmdb_id = title.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse)?;
-    let kind = tmdb::Kind::parse(title_type)?;
-    start.view.tmdb_imdb(kind, tmdb_id)
+    let local_id = local_title_for_remote(links, watch, item)?;
+    let account_id = account_id_for(links, item, &local_id)?;
+    Some((local_id, account_id))
+}
+
+/// What the item spells the Videos of the local Title `local_id` under.
+fn account_id_for(links: &TitleLinks, item: &RemoteItem, local_id: &str) -> Option<String> {
+    let mut ids = vec![local_id.to_owned()];
+    if let Some(r#type) = item.r#type() {
+        let tmdb_id = local_id.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse);
+        ids.extend(match tmdb_id {
+            Some(id) => links.imdb_for_tmdb(r#type, id),
+            None => links
+                .tmdb_for(r#type, local_id)
+                .map(|id| tmdb::video_spelling(id, None)),
+        });
+    }
+    account_spelling(item, &ids)
+}
+
+/// How many Titles begun elsewhere the account's row holds: as many as
+/// Stremio's own does.
+const ACCOUNT_ROW: usize = 100;
+
+/// The ids in the account's own Continue watching, the newest of them.
+fn account_row(items: &[RemoteItem]) -> HashSet<String> {
+    let mut row: Vec<(i64, &str)> = items
+        .iter()
+        .filter(|item| item.in_continue_watching())
+        .filter_map(|item| Some((item.mtime()?, item.id())))
+        .collect();
+    row.sort_unstable_by(|one, other| other.cmp(one));
+    row.truncate(ACCOUNT_ROW);
+    row.into_iter().map(|(_, id)| id.to_owned()).collect()
+}
+
+/// The Watch progress an account's item stands for in a Title the Host has
+/// none in, written when the account's was. A film the account has watched
+/// through is watched, as the merge has it.
+fn started_elsewhere(links: &TitleLinks, item: &RemoteItem) -> Option<WatchProgress> {
+    let r#type = item.r#type()?;
+    let movie = tmdb::Kind::parse(r#type)? == tmdb::Kind::Movie;
+    let local_id = links
+        .tmdb_for(r#type, item.id())
+        .map_or_else(|| item.id().to_owned(), |id| tmdb::video_spelling(id, None));
+    let account_id = account_id_for(links, item, &local_id)?;
+    let video = to_local_video(&local_id, &account_id, item.video_id()?, movie)?;
+    let title = TitleStub::parse(&TitleCard {
+        addon: None,
+        id: local_id,
+        r#type: r#type.to_owned(),
+        name: item.name().unwrap_or_default().to_owned(),
+        poster: item.poster().map(str::to_owned),
+        background: None,
+        logo: None,
+    })
+    .ok()?;
+    let video = VideoRef::parse(r#type, &video).ok()?;
+    let position = item.offset_seconds();
+    let mut entry = WatchProgress::starting(video, title, position, item.mtime()?);
+    entry.duration = item.duration_seconds();
+    entry.watched = (movie && item.times_watched() > 0)
+        || position
+            .zip(entry.duration)
+            .is_some_and(|(at, of)| finished(at, of, &[]));
+    Some(entry)
+}
+
+/// What an item spells a Title's Videos under. An item of TMDB's has to show
+/// it; any other falls back to its own id, as a saved series never played shows
+/// nothing.
+pub(super) fn account_spelling(item: &RemoteItem, title_ids: &[String]) -> Option<String> {
+    spelling_of(item, title_ids)
+        .or_else(|| (!item.id().starts_with("tmdb:")).then(|| item.id().to_owned()))
+}
+
+/// Whether an item the account answered with is the Title's. A film and a series
+/// can share a TMDB number, so a TMDB item has to say it is the same type.
+pub(super) fn is_of_title(item: &RemoteItem, r#type: &str, ids: &[String]) -> bool {
+    ids.iter().any(|id| id == item.id())
+        && match item.r#type() {
+            Some(held) => held == r#type,
+            None => !item.id().starts_with("tmdb:"),
+        }
+}
+
+/// The ids the account may hold a local Title under: IMDb's, then TMDB's. Empty
+/// for a Title with neither.
+pub(super) fn account_ids(start: &Start, title_type: &str, title: &str) -> Vec<String> {
+    let kind = tmdb::Kind::parse(title_type);
+    if tmdb::is_imdb_id(title) {
+        let tmdb_id = kind.and_then(|kind| start.view.imdb_tmdb(kind, title));
+        let tmdb_id = tmdb_id.map(|id| tmdb::video_spelling(id, None));
+        return std::iter::once(title.to_owned()).chain(tmdb_id).collect();
+    }
+    let tmdb_id = title.strip_prefix("tmdb:").and_then(tmdb::TmdbId::parse);
+    let (Some(tmdb_id), Some(kind)) = (tmdb_id, kind) else {
+        return Vec::new();
+    };
+    let imdb = start.view.tmdb_imdb(kind, tmdb_id);
+    imdb.into_iter().chain([title.to_owned()]).collect()
 }
 
 /// The Title's Videos, where the merge can need them: they are read only when
 /// an episode is watched on one side or the other, so a merge of plain
 /// positions is not a fetch per Title.
-fn order_for(
+pub(super) fn order_for(
     start: &Start,
     local: &[WatchProgress],
     account_id: &str,
@@ -490,8 +688,8 @@ fn order_for(
         .flatten()
 }
 
-/// The ids of a Title's Videos in the account's spelling (`tt...:s:e`) — what
-/// places an episode in Stremio's watched bitfield.
+/// The ids of a Title's Videos in the account's spelling (`account_id:s:e`) —
+/// what places an episode in Stremio's watched bitfield.
 ///
 /// For a TMDB Title, reads the TMDB Title cache (falling back to
 /// [`HostView::read_discovered`]) and respells from each Video's
@@ -533,5 +731,9 @@ fn videos_of(start: &Start, stub: &TitleStub, account_id: &str) -> Option<Vec<St
     let asked = TitleRef::parse(stub.r#type(), stub.id()).ok()?;
     let title = start.view.fetch_title(addon, &asked, &requested).ok()?;
 
-    Some(title.videos.iter().map(|video| video.id.clone()).collect())
+    if account_id != stub.id() {
+        return Some(respell_order(account_id, &title.videos));
+    }
+    let ordered = account_order(&title.videos);
+    Some(ordered.into_iter().map(|video| video.id.clone()).collect())
 }

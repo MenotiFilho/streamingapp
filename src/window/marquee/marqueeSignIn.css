@@ -1,0 +1,49 @@
+/* The ways into the Stremio account: the state line and card, the two choices,
+   and the form behind the second. Settings and the Library draw the same. */
+.mq-signin-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mq-u) * 14);
+  width: 100%;
+  max-width: calc(var(--mq-u) * 880);
+}
+
+.mq-signin-intro {
+  margin: 0;
+  color: var(--mq-text-faint);
+  font-size: var(--mq-text-caption-sm);
+  font-weight: var(--mq-weight-medium);
+  line-height: calc(var(--mq-u) * 21);
+}
+
+.mq-signin-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mq-u) * 12);
+}
+
+.mq-signin-password {
+  width: 100%;
+}
+
+/* The sign-in offered over a page that needs the account (#553). */
+.mq-signin-level {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mq-u) * 20);
+  min-height: 100%;
+  width: 100%;
+  padding: calc(var(--mq-u) * 40) var(--mq-margin-full);
+  background: var(--mq-canvas);
+  color: var(--mq-text);
+  font-family: var(--mq-font);
+}
+
+.mq-signin-level-title {
+  margin: 0;
+  font-size: var(--mq-text-screen-title);
+  line-height: var(--mq-leading);
+}

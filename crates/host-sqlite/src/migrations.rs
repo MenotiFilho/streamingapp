@@ -223,6 +223,17 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 16,
         sql: "ALTER TABLE devices ADD COLUMN last_connected_at INTEGER;",
     },
+    Migration {
+        // The Addon list as of the last sync with the account (ADR-0060 §3),
+        // one JSON document in one row: no row is "never synced", which an
+        // empty list is not. A table of its own, which an older Host reads past.
+        version: 17,
+        sql: "CREATE TABLE addon_sync (
+                 id   INTEGER PRIMARY KEY CHECK (id = 0),
+                 account TEXT NOT NULL,
+                 list TEXT NOT NULL
+             );",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.

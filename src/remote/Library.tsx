@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 
 import {
+  answeredAccount,
   libraryAddon,
   libraryExpired,
   libraryFailure,
   libraryPreview,
 } from "../core/accountLibrary";
-import { answeredLibrary } from "../core/answers";
-import { explain, type ActionError } from "../core/errors";
+import { explain } from "../core/errors";
+import { cardKey } from "../core/cardMenu";
+import { useLibrary } from "../core/react/useLibrary";
 import {
   LIBRARY_FILTERS,
   LIBRARY_SIGNED_OUT_BODY,
@@ -20,22 +22,13 @@ import {
 } from "../core/marqueeLibrary";
 import type { NewLevel } from "../core/navigation";
 import type { Session, SessionState } from "../core/session";
-import type { Library as AccountLibrary } from "../core/wire";
 import { Chip } from "../kit/Chip";
 import { EmptyState } from "../kit/EmptyState";
-import { TextField } from "../kit/TextField";
 import { PhoneAddonNotice } from "../kit/phone/PhoneAddonNotice";
 import { PhonePoster } from "../kit/phone/PhonePoster";
-import { PhoneButton } from "../kit/phone/controls";
-import { titleLevelOf, type RemotePayload } from "./levels";
-import {
-  STREMIO_EMAIL_LABEL,
-  STREMIO_EMAIL_PLACEHOLDER,
-  STREMIO_PASSWORD_LABEL,
-  STREMIO_PASSWORD_PLACEHOLDER,
-  STREMIO_SIGN_IN,
-  signInRequest,
-} from "./settingsScreen";
+import { libraryCardMenuLevel, titleLevelOf, type RemotePayload } from "./levels";
+import { StremioSignIn } from "./StremioSignIn";
+import { StremioSignInForm } from "./StremioSignInForm";
 
 export type LibraryProps = {
   session: Session;
@@ -70,7 +63,9 @@ export function Library({ session, state, push }: LibraryProps) {
         <div className="mq-remote-gate" data-testid="remote-library-gate">
           <h2 className="mq-remote-gate-title">Sign in to Stremio</h2>
           <p className="mq-remote-gate-body">{LIBRARY_SIGNED_OUT_BODY}</p>
-          <StremioSignInForm session={session} />
+          <StremioSignIn session={session} state={state}>
+            <StremioSignInForm session={session} />
+          </StremioSignIn>
         </div>
       )}
     </section>
@@ -87,37 +82,31 @@ function LibraryRoom({
   push: (level: NewLevel<RemotePayload>) => string;
 }) {
   const snapshot = state.snapshot;
-  const [library, setLibrary] = useState<AccountLibrary | null>(null);
-  const [error, setError] = useState<ActionError | null>(null);
-  const [reading, setReading] = useState(true);
   const [filter, setFilter] = useState<LibraryFilter>("all");
+  const { store, state: held } = useLibrary(session, snapshot);
+  const library = held.answer;
+  const error = held.refused;
+  const reading = held.reading;
 
-  const load = useCallback(async () => {
-    setReading(true);
-    setError(null);
-    const outcome = await session.ask({ type: "library" });
-    setReading(false);
-    if (outcome.error) {
-      setError(outcome.error);
-      setLibrary(null);
-      return;
-    }
-    setLibrary(answeredLibrary(outcome.response));
-  }, [session]);
-
+  // Each visit asks again: the account is written by other clients too.
   useEffect(() => {
-    void load();
-  }, [load]);
+    void store.read();
+  }, [store]);
+
+  // An approval of a Sign-in code shows only in the account answering again.
+  // Read aside, so a refusal leaves the code on the screen.
+  const readAgain = async () => answeredAccount(await store.read(true)) !== null;
+  const load = () => void store.read();
 
   const failure = libraryFailure(library, error);
   const expired = libraryExpired(failure);
-  const entries = library?.entries ?? [];
+  const entries = store.entries();
   const addons = snapshot?.addons ?? [];
   const watchProgress = snapshot?.watchProgress ?? [];
   const filtered = filterLibraryEntries(entries, filter);
   const emptyCopy = libraryEmptyCopy(filter);
 
-  if (reading && library === null && !failure) {
+  if (library === null && !failure) {
     return (
       <p className="mq-remote-waiting" role="status" data-testid="library-loading">
         Reading your Library…
@@ -146,7 +135,9 @@ function LibraryRoom({
           <p className="mq-remote-gate-body" role="alert">
             {failure ? explain(failure) : "Your Stremio session has expired."}
           </p>
-          <StremioSignInForm session={session} onSignedIn={() => void load()} />
+          <StremioSignIn session={session} state={state} checkSignedIn={readAgain}>
+            <StremioSignInForm session={session} onSignedIn={load} />
+          </StremioSignIn>
         </div>
       ) : (
         <>
@@ -156,13 +147,13 @@ function LibraryRoom({
                 title="Stremio Library"
                 reason={explain(failure)}
                 disabled={reading}
-                onRetry={() => void load()}
+                onRetry={load}
               />
             </div>
           ) : null}
 
           {filtered.length > 0 ? (
-            <div className="mq-remote-grid" data-testid="library-grid">
+            <div className="mq-remote-grid" data-testid="library-grid" data-card-list>
               {filtered.map((entry) => {
                 const addon = libraryAddon(addons, entry);
                 const watched = libraryEntryWatched(entry, watchProgress);
@@ -179,6 +170,10 @@ function LibraryRoom({
                       poster={entry.poster}
                       progress={progress}
                       testId={`library-card-${entry.id}`}
+                      cardKey={cardKey(entry)}
+                      onMenu={(card) =>
+                        push(libraryCardMenuLevel(entry, card, addon?.id ?? null))
+                      }
                       onPress={() => {
                         if (!addon) {
                           return;
@@ -211,71 +206,5 @@ function LibraryRoom({
         </>
       )}
     </>
-  );
-}
-
-function StremioSignInForm({
-  session,
-  onSignedIn,
-}: {
-  session: Session;
-  onSignedIn?: () => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<ActionError | null>(null);
-  const [pending, setPending] = useState(false);
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const action = signInRequest(email, password);
-    if (!action || pending) {
-      return;
-    }
-    setError(null);
-    setPending(true);
-    const outcome = await session.ask(action);
-    setPending(false);
-    if (outcome.interrupted) {
-      return;
-    }
-    if (outcome.error) {
-      setError(outcome.error);
-      return;
-    }
-    setEmail("");
-    setPassword("");
-    onSignedIn?.();
-  };
-
-  return (
-    <form className="mq-remote-settings-group" onSubmit={submit}>
-      <TextField
-        label={STREMIO_EMAIL_LABEL}
-        type="email"
-        autoComplete="email"
-        placeholder={STREMIO_EMAIL_PLACEHOLDER}
-        value={email}
-        onChange={setEmail}
-        disabled={pending}
-      />
-      <TextField
-        label={STREMIO_PASSWORD_LABEL}
-        type="password"
-        autoComplete="current-password"
-        placeholder={STREMIO_PASSWORD_PLACEHOLDER}
-        value={password}
-        onChange={setPassword}
-        disabled={pending}
-      />
-      {error ? (
-        <p role="alert" className="mq-remote-inline-error">
-          {explain(error)}
-        </p>
-      ) : null}
-      <PhoneButton type="submit" kind="primary" disabled={pending}>
-        {pending ? "Signing in…" : STREMIO_SIGN_IN}
-      </PhoneButton>
-    </form>
   );
 }

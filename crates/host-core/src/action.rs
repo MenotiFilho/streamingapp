@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::addon::{
     AddonId, InvalidAddonId, InvalidManifestUrl, ManifestUrl, MAX_ITEMS, MAX_STRING_LEN,
 };
+use crate::addon_sync::FirstSync;
 use crate::catalog::MetaPreview;
 use crate::device::{DeviceId, DeviceName, InvalidDeviceId, InvalidDeviceName};
 use crate::meta::TitleKey;
@@ -160,9 +161,33 @@ pub enum Action {
     /// answers with goes to the secret store and only the fact that one is held
     /// travels outward; the password is sent once and not kept.
     SignInStremio { email: String, password: Password },
+    /// Ask Stremio for a code the owner approves on their own phone, and wait for
+    /// the key (ADR-0059). The code goes to the client that asked and to nobody
+    /// else; `stremio_held` in a later Snapshot is how it is known to have
+    /// worked. A second one replaces the wait before it.
+    StartStremioCode,
+    /// Give that wait up. With none running it changes nothing.
+    CancelStremioCode,
     /// Forget the account: the `authKey` is taken out, and nothing talks to
     /// Stremio afterwards. Watch progress already merged stays where it is.
     SignOutStremio,
+    /// Keep the Addons in step with the Stremio account, or stop (ADR-0060).
+    /// Turning it on needs an account, and is answered with what a first sync
+    /// would move where there is a choice to make; sent again, it answers that
+    /// again. Turning it off forgets the last sync.
+    SetAddonSync { enabled: bool },
+    /// The choice a first sync owes. `shown` is the `onlyHere` ids of the
+    /// preview the client drew: nothing else is removed from this Host. With no
+    /// choice owed it changes nothing.
+    ChooseAddonSync {
+        choice: FirstSync,
+        #[serde(default)]
+        shown: Vec<String>,
+    },
+    /// Sync the Addons now.
+    SyncAddons,
+    /// A client opened Addons in Settings: sync, at most once a minute.
+    AddonsOpened,
     /// Redeem the pairing code the Host is showing for a token of this device's
     /// own, under `name` (#31).
     ///
@@ -298,6 +323,9 @@ pub enum Action {
     /// carries the rows and, when the account could not be read, the reason —
     /// an expired session is a failure, never an empty Library (ADR-0029).
     Library,
+    /// Read the Stremio account's name, avatar and profile for Settings (#555,
+    /// ADR-0059 §4). A question: none of it is Host state or in a Snapshot.
+    StremioAccount,
     /// Play a Stream a client chose.
     ///
     /// The candidate a client sends back is one the Host answered it with, and
@@ -358,6 +386,11 @@ pub enum Action {
     RemoveFromContinueWatching { title: TitleRef },
     /// Mark the Video on a Title's Continue watching card as watched.
     MarkWatched { title: TitleRef },
+    /// Save a Title to the account's Library (#552, ADR-0061). The name and
+    /// poster are what a new item carries.
+    SaveToLibrary { title: TitleCard },
+    /// Take a Title off the account's Library, under every id it holds it by.
+    RemoveFromLibrary { title: TitleRef },
     /// Hold the picture where it is, or let it run.
     SetPaused { paused: bool },
     /// Move within the Stream being played.
@@ -498,6 +531,12 @@ action_spellings! {
     Action::SetTmdbKey { .. } => "set_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
+    Action::SetAddonSync { .. } => "set_addon_sync",
+    Action::ChooseAddonSync { .. } => "choose_addon_sync",
+    Action::SyncAddons => "sync_addons",
+    Action::AddonsOpened => "addons_opened",
+    Action::StartStremioCode => "start_stremio_code",
+    Action::CancelStremioCode => "cancel_stremio_code",
     Action::PairDevice { .. } => "pair_device",
     Action::RevokeDevice { .. } => "revoke_device",
     Action::BrowseCatalog { .. } => "browse_catalog",
@@ -509,12 +548,15 @@ action_spellings! {
     Action::FindStreams { .. } => "find_streams",
     Action::Preview { .. } => "preview",
     Action::Library => "library",
+    Action::StremioAccount => "stremio_account",
     Action::PlayStream { .. } => "play_stream",
     Action::SwitchStream { .. } => "switch_stream",
     Action::Resume { .. } => "resume",
     Action::PlayUpNext { .. } => "play_up_next",
     Action::RemoveFromContinueWatching { .. } => "remove_from_continue_watching",
     Action::MarkWatched { .. } => "mark_watched",
+    Action::SaveToLibrary { .. } => "save_to_library",
+    Action::RemoveFromLibrary { .. } => "remove_from_library",
     Action::SetPaused { .. } => "set_paused",
     Action::Seek { .. } => "seek",
     Action::SetAudioTrack { .. } => "set_audio_track",
@@ -587,7 +629,8 @@ impl Action {
             | Self::OpenDiscoveredTitle { .. }
             | Self::FindStreams { .. }
             | Self::Preview { .. }
-            | Self::Library => true,
+            | Self::Library
+            | Self::StremioAccount => true,
             Self::SetSubtitleLanguages { .. }
             | Self::SetAudioLanguages { .. }
             | Self::SetSubtitleColor { .. }
@@ -611,6 +654,12 @@ impl Action {
             | Self::SetTmdbKey { .. }
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
+            | Self::SetAddonSync { .. }
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice { .. }
             | Self::PlayStream { .. }
@@ -619,6 +668,8 @@ impl Action {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -712,6 +763,25 @@ impl Action {
                 StremioLogin::parse(&email, password.expose())?,
             )),
             Action::SignOutStremio => Ok(ValidatedAction::SignOutStremio),
+            Action::SetAddonSync { enabled } => Ok(ValidatedAction::SetAddonSync(enabled)),
+            Action::ChooseAddonSync { choice, shown } => {
+                if shown.len() > MAX_ITEMS {
+                    return Err(ActionError::Malformed {
+                        detail: "that is more Addons than a preview holds".to_owned(),
+                    });
+                }
+                Ok(ValidatedAction::ChooseAddonSync {
+                    choice,
+                    shown: shown
+                        .iter()
+                        .map(|id| AddonId::parse(id))
+                        .collect::<Result<_, _>>()?,
+                })
+            }
+            Action::SyncAddons => Ok(ValidatedAction::SyncAddons),
+            Action::AddonsOpened => Ok(ValidatedAction::AddonsOpened),
+            Action::StartStremioCode => Ok(ValidatedAction::StartStremioCode),
+            Action::CancelStremioCode => Ok(ValidatedAction::CancelStremioCode),
             Action::PairDevice { code, name } => Ok(ValidatedAction::PairDevice {
                 code: PairingCode::parse(&code)?,
                 name: DeviceName::parse(&name)?,
@@ -800,6 +870,7 @@ impl Action {
             // A moment of a Stream is a finite number of seconds from its start,
             // judged here so a worker is never asked about a `NaN` (ADR-0028).
             Action::Library => Ok(ValidatedAction::Library),
+            Action::StremioAccount => Ok(ValidatedAction::StremioAccount),
             Action::Preview { at } => Ok(ValidatedAction::Preview {
                 at: checked_preview_at(at)?,
             }),
@@ -840,6 +911,13 @@ impl Action {
             Action::MarkWatched { title } => {
                 let title = TitleRef::parse(&title.r#type, &title.id)?;
                 Ok(ValidatedAction::MarkWatched { title })
+            }
+            Action::SaveToLibrary { title } => {
+                Ok(ValidatedAction::SaveToLibrary(TitleStub::parse(&title)?))
+            }
+            Action::RemoveFromLibrary { title } => {
+                let title = TitleRef::parse(&title.r#type, &title.id)?;
+                Ok(ValidatedAction::RemoveFromLibrary(title))
             }
             // A seek that is not a number of seconds is refused before a Player
             // hears of it, the way a Video that is not one is refused before an
@@ -1035,6 +1113,15 @@ pub enum ValidatedAction {
     SetTmdbKey(TmdbKey),
     SignInStremio(StremioLogin),
     SignOutStremio,
+    SetAddonSync(bool),
+    ChooseAddonSync {
+        choice: FirstSync,
+        shown: Vec<AddonId>,
+    },
+    SyncAddons,
+    AddonsOpened,
+    StartStremioCode,
+    CancelStremioCode,
     /// A redeemed pairing code and the name to pair the device under, both judged
     /// before anything is minted.
     PairDevice {
@@ -1083,6 +1170,7 @@ pub enum ValidatedAction {
     /// ADR-0029). It has no payload to judge; whether the account can answer is
     /// the view's question.
     Library,
+    StremioAccount,
     /// A candidate judged: the URL a Player will be given, the words that will
     /// be published about it, and the Title the Video is of — which is what
     /// Continue watching records the play against. Boxed because a Stream
@@ -1092,6 +1180,8 @@ pub enum ValidatedAction {
         chosen: Box<ChosenStream>,
         title: TitleStub,
     },
+    SaveToLibrary(TitleStub),
+    RemoveFromLibrary(TitleRef),
     /// A replacement Stream for the active Video, judged ahead of reading the
     /// Host's playback session (ADR-0044 §3).
     SwitchStream {
@@ -1173,7 +1263,7 @@ pub enum ValidatedAction {
 impl ValidatedAction {
     /// Whether this Action asks the Host something rather than changing it.
     ///
-    /// The nine questions are the Actions that resolve from a [`crate::HostView`]
+    /// The ten questions are the Actions that resolve from a [`crate::HostView`]
     /// outside the change lock (ADR-0022). Classification lives here, in the
     /// Host's vocabulary, so that the door, the window and the wire cannot each
     /// have their own list: a capability added to the surface is classified once.
@@ -1187,7 +1277,8 @@ impl ValidatedAction {
             | Self::OpenDiscoveredTitle { .. }
             | Self::FindStreams { .. }
             | Self::Preview { .. }
-            | Self::Library => true,
+            | Self::Library
+            | Self::StremioAccount => true,
             Self::SetSubtitleLanguages(_)
             | Self::SetAudioLanguages(_)
             | Self::SetSubtitleColor(_)
@@ -1211,6 +1302,12 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::SetAddonSync(_)
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice(_)
             | Self::PlayStream { .. }
@@ -1219,6 +1316,8 @@ impl ValidatedAction {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1260,6 +1359,7 @@ impl ValidatedAction {
             | Self::FindStreams { .. }
             | Self::Preview { .. }
             | Self::Library
+            | Self::StremioAccount
             | Self::SetSubtitleLanguages(_)
             | Self::SetAudioLanguages(_)
             | Self::SetSubtitleColor(_)
@@ -1283,6 +1383,12 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::SetAddonSync(_)
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
             | Self::PairDevice { .. }
             | Self::RevokeDevice(_)
             | Self::PlayStream { .. }
@@ -1291,6 +1397,8 @@ impl ValidatedAction {
             | Self::PlayUpNext { .. }
             | Self::RemoveFromContinueWatching { .. }
             | Self::MarkWatched { .. }
+            | Self::SaveToLibrary { .. }
+            | Self::RemoveFromLibrary { .. }
             | Self::SetPaused { .. }
             | Self::Seek { .. }
             | Self::SetAudioTrack { .. }
@@ -1522,6 +1630,10 @@ pub enum ActionError {
     /// A refusal is not an empty Library (ADR-0029).
     #[error("the Stremio Library could not be read: {detail}")]
     Library { detail: String },
+    /// The account has no id this Title can be saved under: no IMDb id and no
+    /// item held, or another type of item under the id (ADR-0061 §2).
+    #[error("the Stremio account has no id to save {title} under")]
+    UnsaveableTitle { title: TitleRef },
     #[error("{0}")]
     InvalidPairingCode(#[from] InvalidPairingCode),
     #[error("{0}")]
@@ -1632,6 +1744,7 @@ impl ActionError {
             Self::SyncUnavailable => "sync_unavailable",
             Self::Sync { .. } => "sync",
             Self::Library { .. } => "library",
+            Self::UnsaveableTitle { .. } => "unsaveable_title",
             Self::InvalidPairingCode(_) => "invalid_pairing_code",
             Self::InvalidDeviceId(_) => "invalid_device_id",
             Self::InvalidDeviceName(_) => "invalid_device_name",
@@ -2766,6 +2879,12 @@ mod tests {
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
         r#"{"type":"sign_out_stremio"}"#,
+        r#"{"type":"start_stremio_code"}"#,
+        r#"{"type":"cancel_stremio_code"}"#,
+        r#"{"type":"set_addon_sync","enabled":true}"#,
+        r#"{"type":"choose_addon_sync","choice":"use_account","shown":["a"]}"#,
+        r#"{"type":"sync_addons"}"#,
+        r#"{"type":"addons_opened"}"#,
         r#"{"type":"pair_device","code":"ABCDEF","name":"Phone"}"#,
         r#"{"type":"revoke_device","id":"4K7Q2M"}"#,
         r#"{"type":"browse_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"},"extra":[]}"#,
@@ -2777,12 +2896,15 @@ mod tests {
         r#"{"type":"find_streams","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"preview","at":42.5}"#,
         r#"{"type":"library"}"#,
+        r#"{"type":"stremio_account"}"#,
         r#"{"type":"play_stream","video":{"type":"movie","id":"tt0133093"},"addon":"community.example","title":{"addon":"community.example","id":"tt0133093","type":"movie","name":"The Matrix","poster":null},"stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
         r#"{"type":"resume","video":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"play_up_next","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"remove_from_continue_watching","title":{"type":"series","id":"tt0903747"}}"#,
         r#"{"type":"mark_watched","title":{"type":"series","id":"tt0903747"}}"#,
+        r#"{"type":"save_to_library","title":{"addon":null,"id":"tt0133093","type":"movie","name":"The Matrix","poster":null}}"#,
+        r#"{"type":"remove_from_library","title":{"type":"movie","id":"tt0133093"}}"#,
         r#"{"type":"set_paused","paused":true}"#,
         r#"{"type":"seek","target":{"kind":"to","seconds":1.0}}"#,
         r#"{"type":"set_audio_track","track":1}"#,
@@ -2862,7 +2984,7 @@ mod tests {
     }
 
     #[test]
-    fn the_nine_questions_are_named_once_and_only_they_escape() {
+    fn the_ten_questions_are_named_once_and_only_they_escape() {
         let questions: Vec<&str> = EVERY_ACTION
             .iter()
             .filter(|body| {
@@ -2894,8 +3016,9 @@ mod tests {
                 "find_streams",
                 "preview",
                 "library",
+                "stremio_account",
             ],
-            "the questions are the nine the door resolves outside the change lock"
+            "the questions are the ten the door resolves outside the change lock"
         );
 
         let browse = Action::parse(&format!(

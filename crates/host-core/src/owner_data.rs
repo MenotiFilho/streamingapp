@@ -170,6 +170,9 @@ impl FiledPreferences {
             metadata_source,
             // This Host's own record of when its kept Titles became stale.
             metadata_source_changed_at: _,
+            // Permission about one account on one Host, not data: a file
+            // carries none, and an import keeps what is held (ADR-0060 §1).
+            addon_sync: _,
         } = preferences;
         let tags = |list: &LanguageList| list.iter().map(ToString::to_string).collect();
 
@@ -261,6 +264,8 @@ struct Written<'a> {
     addons: Vec<FiledAddon>,
     watch_progress: &'a [WatchProgress],
     title_links: Vec<FiledLink>,
+    // The list at the last Addon sync is left out on purpose: it describes this
+    // Host's last sync, and on another one would read as removals (ADR-0060).
     #[serde(skip_serializing_if = "Option::is_none")]
     credentials: Option<FiledCredentials>,
 }

@@ -620,3 +620,21 @@ fn no_address_or_credential_reaches_a_snapshot_a_log_line_or_debug() {
     assert!(lines.contains("addons=2"), "{lines}");
     assert!(!lines.contains(MARKER), "{lines}");
 }
+
+#[test]
+fn the_list_at_the_last_addon_sync_is_not_in_the_file() {
+    let store = full_store();
+    store
+        .write_synced_addons(Some(&host_core::SyncedList {
+            account: "user-1".to_owned(),
+            list: vec![host_core::Synced {
+                id: host_core::AddonId::parse("org.example.synced").unwrap(),
+                url: ManifestUrl::parse("https://synced.example.org/manifest.json").unwrap(),
+            }],
+        }))
+        .unwrap();
+
+    let file = text(fixture(store).host.export_data(true).unwrap().as_bytes());
+
+    assert!(!file.contains("synced.example.org"));
+}

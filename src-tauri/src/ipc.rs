@@ -81,6 +81,11 @@ impl HostHandle {
         self.0.sample()
     }
 
+    /// The window is in front again (#554).
+    pub fn came_back(&self) {
+        self.0.came_back();
+    }
+
     /// Merge newer remote watch progress from the Stremio account into the
     /// library (#30), publishing a Snapshot if anything moved.
     pub fn pull_remote(&self) -> Option<Snapshot> {
