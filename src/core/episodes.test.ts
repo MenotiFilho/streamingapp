@@ -51,6 +51,8 @@ function snapshot(entries: ResumeEntry[]): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [],
     featuredCatalog: null,

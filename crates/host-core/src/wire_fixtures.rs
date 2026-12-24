@@ -427,6 +427,8 @@ fn full_snapshot() -> Snapshot {
             autoplay: true,
             arm_enabled: true,
             show_addon_text: true,
+            show_cast: true,
+            show_more_like_this: true,
         },
         addons: vec![AddonSnapshot {
             id: addon_id(),
@@ -536,6 +538,8 @@ fn minimal_snapshot() -> Snapshot {
             autoplay: false,
             arm_enabled: false,
             show_addon_text: false,
+            show_cast: false,
+            show_more_like_this: false,
         },
         addons: Vec::new(),
         featured_catalog: None,

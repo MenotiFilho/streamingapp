@@ -117,7 +117,9 @@
     "upNextPlayback": "picker",
     "autoplay": true,
     "armEnabled": true,
-    "showAddonText": true
+    "showAddonText": true,
+    "showCast": true,
+    "showMoreLikeThis": true
   },
   "addons": [
     {

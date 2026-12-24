@@ -1035,3 +1035,20 @@ fn an_imports_replacement_that_fails_midway_changes_nothing() {
     assert_eq!(store.read_addons().unwrap(), vec![old]);
     assert_eq!(store.read_preferences().unwrap(), Preferences::new());
 }
+
+#[test]
+fn the_title_row_preferences_round_trip_and_default_to_on() {
+    let (_directory, path) = store_on_disk();
+    let store = SqliteStore::open(&path).expect("the store opens");
+    let fresh = store.read_preferences().expect("reads");
+    assert!(fresh.show_cast() && fresh.show_more_like_this());
+
+    let mut written = Preferences::new();
+    written.set_show_cast(false);
+    store.write_preferences(&written).expect("writes");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).expect("reopens");
+    let read = reopened.read_preferences().expect("reads");
+    assert!(!read.show_cast() && read.show_more_like_this());
+}

@@ -4,6 +4,8 @@ import { PhoneSwitchMark } from "./controls";
 export type PhoneListRowProps = {
   icon: IconName;
   label: string;
+  /** A second line under the label. */
+  description?: string;
   disabled?: boolean;
 } & (
   | {
@@ -27,7 +29,7 @@ export type PhoneListRowProps = {
 
 /** A Settings row at hand scale, 60px (sheet `C8`, "List row · phone"). */
 export function PhoneListRow(props: PhoneListRowProps) {
-  const { icon, label, disabled = false } = props;
+  const { icon, label, description, disabled = false } = props;
   const toggles = props.kind === "switch";
 
   return (
@@ -48,7 +50,10 @@ export function PhoneListRow(props: PhoneListRowProps) {
       }}
     >
       <Icon name={icon} size={22} className="mq-ph-list-icon" />
-      <span className="mq-ph-list-label">{label}</span>
+      <span className="mq-ph-list-label">
+        {label}
+        {description ? <span className="mq-ph-list-description">{description}</span> : null}
+      </span>
       {props.kind === "value" ? (
         <span className="mq-ph-list-trailing">
           {props.value ? <span className="mq-ph-list-value">{props.value}</span> : null}

@@ -20,6 +20,8 @@ pub struct Preferences {
     pub(crate) autoplay: bool,
     pub(crate) arm_enabled: bool,
     pub(crate) show_addon_text: bool,
+    pub(crate) show_cast: bool,
+    pub(crate) show_more_like_this: bool,
     pub(crate) featured_catalog: Option<FeaturedCatalog>,
     pub(crate) metadata_source: Option<AddonId>,
     pub(crate) metadata_source_changed_at: Option<i64>,
@@ -38,6 +40,8 @@ impl Default for Preferences {
             autoplay: true,
             arm_enabled: true,
             show_addon_text: false,
+            show_cast: true,
+            show_more_like_this: true,
             featured_catalog: None,
             metadata_source: None,
             metadata_source_changed_at: None,
@@ -161,6 +165,26 @@ impl Preferences {
         self.show_addon_text = show;
     }
 
+    /// Whether the Title page draws its cast row.
+    pub fn show_cast(&self) -> bool {
+        self.show_cast
+    }
+
+    /// Set the Cast row preference.
+    pub fn set_show_cast(&mut self, show: bool) {
+        self.show_cast = show;
+    }
+
+    /// Whether the Title page draws *More like this*, and asks for it.
+    pub fn show_more_like_this(&self) -> bool {
+        self.show_more_like_this
+    }
+
+    /// Set the More like this preference.
+    pub fn set_show_more_like_this(&mut self, show: bool) {
+        self.show_more_like_this = show;
+    }
+
     /// The one Catalog the owner has marked as the Host's featured feed, where
     /// one is marked: what a client's Home hero is drawn from.
     pub fn featured_catalog(&self) -> Option<&FeaturedCatalog> {
@@ -208,6 +232,8 @@ impl Preferences {
         autoplay: bool,
         arm_enabled: bool,
         show_addon_text: bool,
+        show_cast: bool,
+        show_more_like_this: bool,
         featured_catalog: Option<FeaturedCatalog>,
         metadata_source: Option<AddonId>,
     ) -> Self {
@@ -222,6 +248,8 @@ impl Preferences {
             autoplay,
             arm_enabled,
             show_addon_text,
+            show_cast,
+            show_more_like_this,
             featured_catalog,
             metadata_source,
             metadata_source_changed_at: None,
@@ -242,6 +270,8 @@ impl Preferences {
             true,
             true,
             false,
+            true,
+            true,
             None,
             None,
         )

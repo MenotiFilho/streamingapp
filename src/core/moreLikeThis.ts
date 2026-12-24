@@ -5,6 +5,7 @@
 
 import { actionKey } from "./actionKey";
 import { answeredCatalogs } from "./answers";
+import { titleRowsOn } from "./controls";
 import { discoverAddonOf } from "./marqueeDiscover";
 import type { Ask } from "./store";
 import type { Action, AddonCatalog, MetaPreview, Snapshot, Title } from "./wire";
@@ -38,7 +39,7 @@ export function moreLikeThisQuestion(
   snapshot: Snapshot | null,
 ): MoreLikeThisQuestion | null {
   const source = discoverAddonOf(snapshot);
-  if (!source || title.key.kind !== "tmdb") {
+  if (!source || title.key.kind !== "tmdb" || !titleRowsOn(snapshot).moreLikeThis) {
     return null;
   }
   const catalog = source.catalogs.find(

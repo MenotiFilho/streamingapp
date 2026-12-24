@@ -524,6 +524,8 @@ impl HostView {
             | ValidatedAction::SetAutoplay(_)
             | ValidatedAction::SetArmEnabled(_)
             | ValidatedAction::SetShowAddonText(_)
+            | ValidatedAction::SetShowCast(_)
+            | ValidatedAction::SetShowMoreLikeThis(_)
             | ValidatedAction::CancelAutoplay
             | ValidatedAction::SetFeaturedCatalog { .. }
             | ValidatedAction::ClearFeaturedCatalog

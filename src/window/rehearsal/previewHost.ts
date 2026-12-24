@@ -558,6 +558,8 @@ async function buildSnapshot(): Promise<Snapshot> {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [
       {
@@ -1097,6 +1099,14 @@ async function dispatch(action: Action): Promise<Response> {
     case "set_show_addon_text":
       return change((state) => ({
         preferences: { ...state.preferences, showAddonText: action.show },
+      }));
+    case "set_show_cast":
+      return change((state) => ({
+        preferences: { ...state.preferences, showCast: action.show },
+      }));
+    case "set_show_more_like_this":
+      return change((state) => ({
+        preferences: { ...state.preferences, showMoreLikeThis: action.show },
       }));
     case "set_arm_enabled":
       return change((state) => ({

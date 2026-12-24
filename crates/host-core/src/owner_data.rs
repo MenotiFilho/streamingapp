@@ -131,6 +131,8 @@ struct FiledPreferences {
     autoplay: bool,
     arm_enabled: bool,
     show_addon_text: bool,
+    show_cast: bool,
+    show_more_like_this: bool,
     featured_catalog: Option<FeaturedCatalog>,
     metadata_source: Option<AddonId>,
 }
@@ -162,6 +164,8 @@ impl FiledPreferences {
             autoplay,
             arm_enabled,
             show_addon_text,
+            show_cast,
+            show_more_like_this,
             featured_catalog,
             metadata_source,
             // This Host's own record of when its kept Titles became stale.
@@ -183,6 +187,8 @@ impl FiledPreferences {
             autoplay: *autoplay,
             arm_enabled: *arm_enabled,
             show_addon_text: *show_addon_text,
+            show_cast: *show_cast,
+            show_more_like_this: *show_more_like_this,
             featured_catalog: featured_catalog.clone(),
             metadata_source: metadata_source.clone(),
         }
@@ -210,6 +216,8 @@ impl FiledPreferences {
             self.autoplay,
             self.arm_enabled,
             self.show_addon_text,
+            self.show_cast,
+            self.show_more_like_this,
             self.featured_catalog,
             self.metadata_source,
         ))

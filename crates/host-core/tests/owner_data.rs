@@ -45,6 +45,8 @@ fn preferences() -> Preferences {
     preferences.set_autoplay(false);
     preferences.set_arm_enabled(false);
     preferences.set_show_addon_text(true);
+    preferences.set_show_cast(false);
+    preferences.set_show_more_like_this(false);
     preferences.set_featured_catalog(Some(FeaturedCatalog {
         addon: AddonId::parse("org.example.a").unwrap(),
         catalog: CatalogRef::parse("movie", "top").unwrap(),
@@ -197,6 +199,23 @@ fn a_round_trip_over_an_empty_host_gives_the_same_data_without_a_restart() {
         .contains(&Telling::SubtitleLanguages(
             preferences().subtitle_languages().clone()
         )));
+}
+
+#[test]
+fn a_file_written_before_the_title_row_preferences_leaves_both_rows_on() {
+    let file = tampered(|file| {
+        let preferences = file["preferences"].as_object_mut().unwrap();
+        preferences.remove("showCast").expect("the file names it");
+        preferences
+            .remove("showMoreLikeThis")
+            .expect("the file names it");
+    });
+    let mut empty = fixture(InMemoryStore::new());
+
+    let published = import(&mut empty.host, &file).expect("the file is taken");
+
+    assert!(published.preferences.show_cast);
+    assert!(published.preferences.show_more_like_this);
 }
 
 #[test]

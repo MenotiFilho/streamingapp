@@ -274,6 +274,7 @@ function PreferencesPane({
               key={entry.id}
               icon={entry.icon}
               label={entry.label}
+              description={entry.description}
               checked={entry.checked}
               onToggle={(next) => void toggleSwitch(entry.id, next)}
             />

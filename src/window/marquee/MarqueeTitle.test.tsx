@@ -74,6 +74,8 @@ const SNAPSHOT: Snapshot = {
     autoplay: true,
     armEnabled: true,
     showAddonText: false,
+    showCast: true,
+    showMoreLikeThis: true,
   },
   addons: [CINEMETA],
   featuredCatalog: null,
@@ -515,6 +517,28 @@ describe("the cast row", () => {
     expect(card!.hasAttribute("data-focusable")).toBe(true);
     expect(within(row).queryByRole("button")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("title-choose-stream"));
+  });
+});
+
+describe("the cast switch", () => {
+  const cast = [{ name: "Ana Vell", character: "Wren", photo: null, tmdbId: null }];
+  const screenOf = (showCast: boolean) =>
+    withShell(
+      harness({
+        snapshot: { ...SNAPSHOT, preferences: { ...SNAPSHOT.preferences, showCast } },
+      }).value,
+      <MarqueeTitleScreen title={{ ...FILM, cast }} />,
+    );
+
+  it("takes the row off a page already open, and puts it back", () => {
+    const view = render(screenOf(true));
+    expect(screen.queryByRole("list", { name: "Cast" })).not.toBeNull();
+
+    view.rerender(screenOf(false));
+    expect(screen.queryByRole("list", { name: "Cast" })).toBeNull();
+
+    view.rerender(screenOf(true));
+    expect(screen.queryByRole("list", { name: "Cast" })).not.toBeNull();
   });
 });
 

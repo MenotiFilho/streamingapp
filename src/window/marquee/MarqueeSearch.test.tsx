@@ -95,6 +95,8 @@ function snapshotWith(tmdbHeld: boolean): Snapshot {
       autoplay: true,
       armEnabled: true,
       showAddonText: false,
+      showCast: true,
+      showMoreLikeThis: true,
     },
     addons: [CINEMETA],
     featuredCatalog: null,

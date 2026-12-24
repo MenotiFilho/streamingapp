@@ -104,6 +104,10 @@ pub enum Action {
     SetArmEnabled { enabled: bool },
     /// Draw Streams with the Addon's own text rather than standard rows (#438).
     SetShowAddonText { show: bool },
+    /// Draw the cast row of the Title page, or leave it out.
+    SetShowCast { show: bool },
+    /// Draw *More like this* on the Title page, or neither draw nor ask for it.
+    SetShowMoreLikeThis { show: bool },
     /// Stop the countdown Autoplay is running, and nothing else: the preference
     /// stays as it is, and the Host stays on the ended state.
     ///
@@ -481,6 +485,8 @@ action_spellings! {
     Action::SetAutoplay { .. } => "set_autoplay",
     Action::SetArmEnabled { .. } => "set_arm_enabled",
     Action::SetShowAddonText { .. } => "set_show_addon_text",
+    Action::SetShowCast { .. } => "set_show_cast",
+    Action::SetShowMoreLikeThis { .. } => "set_show_more_like_this",
     Action::CancelAutoplay => "cancel_autoplay",
     Action::SetFeaturedCatalog { .. } => "set_featured_catalog",
     Action::ClearFeaturedCatalog => "clear_featured_catalog",
@@ -592,6 +598,8 @@ impl Action {
             | Self::SetAutoplay { .. }
             | Self::SetArmEnabled { .. }
             | Self::SetShowAddonText { .. }
+            | Self::SetShowCast { .. }
+            | Self::SetShowMoreLikeThis { .. }
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -668,6 +676,8 @@ impl Action {
             Action::SetAutoplay { autoplay } => Ok(ValidatedAction::SetAutoplay(autoplay)),
             Action::SetArmEnabled { enabled } => Ok(ValidatedAction::SetArmEnabled(enabled)),
             Action::SetShowAddonText { show } => Ok(ValidatedAction::SetShowAddonText(show)),
+            Action::SetShowCast { show } => Ok(ValidatedAction::SetShowCast(show)),
+            Action::SetShowMoreLikeThis { show } => Ok(ValidatedAction::SetShowMoreLikeThis(show)),
             Action::CancelAutoplay => Ok(ValidatedAction::CancelAutoplay),
             Action::SetFeaturedCatalog { addon, catalog } => {
                 let addon = AddonId::parse(&addon)?;
@@ -995,6 +1005,8 @@ pub enum ValidatedAction {
     /// Whether anime ids may be looked up through ARM (ADR-0049).
     SetArmEnabled(bool),
     SetShowAddonText(bool),
+    SetShowCast(bool),
+    SetShowMoreLikeThis(bool),
     /// Stop the running Autoplay countdown, keeping the preference.
     CancelAutoplay,
     /// A Catalog the owner marked as the featured one, with both halves judged
@@ -1185,6 +1197,8 @@ impl ValidatedAction {
             | Self::SetAutoplay(_)
             | Self::SetArmEnabled(_)
             | Self::SetShowAddonText(_)
+            | Self::SetShowCast(_)
+            | Self::SetShowMoreLikeThis(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -1255,6 +1269,8 @@ impl ValidatedAction {
             | Self::SetAutoplay(_)
             | Self::SetArmEnabled(_)
             | Self::SetShowAddonText(_)
+            | Self::SetShowCast(_)
+            | Self::SetShowMoreLikeThis(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
             | Self::ClearFeaturedCatalog
@@ -2736,6 +2752,8 @@ mod tests {
         r#"{"type":"set_autoplay","autoplay":false}"#,
         r#"{"type":"set_arm_enabled","enabled":false}"#,
         r#"{"type":"set_show_addon_text","show":true}"#,
+        r#"{"type":"set_show_cast","show":false}"#,
+        r#"{"type":"set_show_more_like_this","show":false}"#,
         r#"{"type":"cancel_autoplay"}"#,
         r#"{"type":"set_featured_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"}}"#,
         r#"{"type":"clear_featured_catalog"}"#,
