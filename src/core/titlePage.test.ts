@@ -101,6 +101,23 @@ describe("the Title page's facts", () => {
     expect(titleFacts(sparse)).toEqual([]);
     expect(titleFacts(sparse, card())).toEqual([{ role: "year", text: "1998" }]);
   });
+
+  test("the certification goes before the year, and the badge reads the scores' IMDb where the Title has none", () => {
+    const told = title({
+      certification: " PG-13 ",
+      imdbRating: null,
+      ratings: [{ source: "imdb", value: 84, scale: 100 }],
+      releaseInfo: "2024",
+      runtime: null,
+      genres: [],
+    });
+
+    expect(titleFacts(told)).toEqual([
+      { role: "rating", text: "IMDb 8.4" },
+      { role: "certification", text: "PG-13" },
+      { role: "year", text: "2024" },
+    ]);
+  });
 });
 
 describe("the Unmapped mark", () => {

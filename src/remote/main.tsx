@@ -28,6 +28,10 @@ installPointerPress(document.documentElement, {
   },
 });
 
+// A Title page puts its own scroll back (#535); the browser's restore on Back
+// would land over it.
+window.history.scrollRestoration = "manual";
+
 /**
  * The served Remote's entry (ADR-0035 §3).
  *

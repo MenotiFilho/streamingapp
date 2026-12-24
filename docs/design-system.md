@@ -724,6 +724,14 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   lavender at 80px, +10s, next episode), the volume box, seven menus (Subtitles,
   Picture, Streams, Episodes, Speed, Chapters, Details) that open one bottom sheet,
   and the Autoplay switch.
+- **The Title page** (#535) says what the window's does (§8). The scores have a
+  line of their own under the facts, wrapping to two lines at most; a score that
+  does not fit is left out whole. A film has the tagline, the synopsis and the
+  crew, then the **cast** (96 portraits) and **More like this** as sideways rows.
+  A series keeps its episodes where they were and has both rows under them; the
+  episode list is vertical and long, so its head carries *Cast ↓*, which scrolls
+  to the row. A cast card is not a button. Back from a *More like this* card
+  returns to the season and the scroll that were left.
 - **See all** is in the row head, at the trailing edge: a ghost text control in
   lavender, *See all*, whose target is 44px tall and runs into the gutter so the
   head stays 28px. It is on every Home Catalog row, Continue watching and every
