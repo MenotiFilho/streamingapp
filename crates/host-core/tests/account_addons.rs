@@ -423,6 +423,26 @@ fn a_choice_that_could_not_be_carried_out_is_owed_again() {
 }
 
 #[test]
+fn a_choice_outlives_an_addon_added_while_it_is_carried_out() {
+    let f = Fixture::new(&["a"], &["c"]);
+    f.start();
+    let door = f.door.clone();
+    f.on_read(move |nth| {
+        if nth == 1 {
+            dispatch(&door, json!({ "type": "add_addon", "url": url("d") })).expect("added");
+        }
+    });
+
+    f.choose("join", &["a"]);
+
+    assert!(!f.status().choice_owed && !f.status().running);
+    let mut here = f.here();
+    assert_eq!(f.there(), here);
+    here.sort();
+    assert_eq!(here, ["a", "c", "d"]);
+}
+
+#[test]
 fn use_the_accounts_removes_what_was_shown() {
     let f = Fixture::new(&["a", "b"], &["b", "c"]);
     f.start();

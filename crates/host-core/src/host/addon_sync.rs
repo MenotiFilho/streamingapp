@@ -538,8 +538,9 @@ impl Host {
             return false;
         }
         self.addon_sync.in_flight = false;
-        // A choice made while a sync without one ran is not this one's to take.
-        if job.chosen.is_some() {
+        // A choice made while a sync without one ran is not this one's to take,
+        // and one that runs again is still to be carried out.
+        if job.chosen.is_some() && !matches!(end, End::Again) {
             self.addon_sync.chosen = None;
         }
         match end {
