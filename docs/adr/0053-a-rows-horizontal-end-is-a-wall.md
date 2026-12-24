@@ -1,5 +1,8 @@
 # A row's horizontal end is a wall: the overlap guard returns
 
+(Decided 2026-11-02 as ADR-0036, a number another decision also took. Renumbered
+2026-12-23, #461.)
+
 Ticket #245. ADR-0025 §3 chose to let Right at the end of a short row cross
 diagonally to the closest control in the row below. The owner reverses that for
 horizontal exits from a row: a rail is a line of cards, and Right at its last

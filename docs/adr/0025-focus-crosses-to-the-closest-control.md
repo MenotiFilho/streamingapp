@@ -1,6 +1,6 @@
 # Focus crosses to the closest control on that side: #51's anti-leak walls, reversed
 
-**Superseded in part by ADR-0036** — §3's diagonal row-end crossing is reversed; §1, §2 and §4 stand.
+**Superseded in part by ADR-0053** — §3's diagonal row-end crossing is reversed; §1, §2 and §4 stand.
 
 Ticket #128 changes where a D-pad move goes when nothing inside the focused
 region lies that way. #51 deliberately made a short row stop at its end rather
@@ -122,7 +122,7 @@ Remote page's own `nearest` out of the served template and asserts it matches
 the window's, with an absolute answer for each direction.
 
 The Windows walkthrough is deferred with the rest of the #126/#127/#128 batch.
-`verify.ps1` step 27 asserted the crossing when #128 landed; since ADR-0036 the
+`verify.ps1` step 27 asserted the crossing when #128 landed; since ADR-0053 the
 same step asserts the wall (Right at the end of a short row holds), and the
 crossing this section describes is pinned by `rowExit: "level"` in
 `focus.test.ts`. The step's log also records both rail ends stopping; those are

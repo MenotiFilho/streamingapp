@@ -538,4 +538,4 @@ Check these before adding anything:
 | change a window screen | `src/window/marquee/`, with its decisions in `src/core/` |
 | change the phone UI | `src/remote/`, then `pnpm build:remote` |
 | change colours or type | `src/kit/tokens.css` and `docs/design-system.md` |
-| understand a past decision | `docs/adr/` (0001–0044), then `docs/research/` |
+| understand a past decision | `docs/adr/`, then `docs/research/` |

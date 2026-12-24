@@ -273,7 +273,7 @@ describe("decideMove inside a region", () => {
 describe("crossing between regions", () => {
   test("crosses down to the row below and enters the card under the origin's middle", () => {
     // Vertical moves keep the level-wide search: only a horizontal exit from a
-    // row takes the overlap guard (#245, ADR-0036).
+    // row takes the overlap guard (#245, ADR-0053).
     const rows = [
       { id: "row:top", y: 0, items: cards(0, 2) },
       { id: "row:bottom", y: 120, items: cards(120, 8) },
@@ -295,7 +295,7 @@ describe("crossing between regions", () => {
 
   test("Left from the first card still reaches the full-height rail that overlaps the row", () => {
     // The row-exit guard asks only for overlap on the cross axis: the rail
-    // spans the row's height, so Left is still an exit (#245, ADR-0036).
+    // spans the row's height, so Left is still an exit (#245, ADR-0053).
     const rows = [{ id: "row:one", y: 0, items: cards(0, 3) }];
     const decision = decideMove(
       shell(rows),
@@ -333,7 +333,7 @@ describe("crossing between regions", () => {
   test("Left reaches the spine from a row below the rail's own items", () => {
     // The rail is a column, not a row: its items do not have to overlap the
     // row's y for the row's Left to reach the spine. The overlap guard walls
-    // the rows from each other, never the rail (#245, ADR-0036).
+    // the rows from each other, never the rail (#245, ADR-0053).
     const rows = [{ id: "row:low", y: 900, items: cards(900, 3) }];
     const decision = decideMove(
       shell(rows),
@@ -349,7 +349,7 @@ describe("crossing between regions", () => {
     // Continue watching has three cards; the row beneath has eight, and sits
     // lower. The row below does not overlap the short row vertically, so
     // Right at the row's end is a wall instead of a diagonal step into the
-    // next rail (#245, ADR-0036).
+    // next rail (#245, ADR-0053).
     const rows = [
       { id: "row:short", y: 0, items: cards(0, 3) },
       { id: "row:wide", y: 120, items: cards(120, 8) },
@@ -410,7 +410,7 @@ describe("crossing between regions", () => {
     // Under #128's rejected model the sibling the overlap guard used to reject
     // is the closest control on that side, so it is entered. The wide row's box
     // and cards are both pushed right of the source control. The default
-    // `rowExit: "overlap"` is what walls this move now (#245, ADR-0036).
+    // `rowExit: "overlap"` is what walls this move now (#245, ADR-0053).
     const rows = [
       { id: "row:short", y: 0, items: cards(0, 3) },
       { id: "row:wide", y: 120, items: cards(120, 8) },
