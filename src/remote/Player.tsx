@@ -10,6 +10,7 @@ import { chapterName } from "../core/playerPanels";
 import type { NewLevel } from "../core/navigation";
 import { marqueeTopBarFacts } from "../core/osd";
 import { formatTime, watching } from "../core/playback";
+import { hasControl } from "../core/playerControls";
 import type { PlaybackView } from "../core/playbackView";
 import { usePlaybackView } from "../core/react/usePlaybackView";
 import { usePreview } from "../core/react/usePreview";
@@ -266,7 +267,11 @@ export function PlayerCard({
         </>
       ) : (
         <>
-          <Timeline view={view} session={session} />
+          <Timeline
+            view={view}
+            session={session}
+            stills={hasControl(playback, "seek_preview")}
+          />
 
           <PhoneTransport
             playing={view.state !== "paused"}
@@ -284,14 +289,16 @@ export function PlayerCard({
             }}
           />
 
-          <VolumeBox
-            level={view.volume.level}
-            muted={view.volume.muted}
-            disabled={!view.controllable}
-            mutePending={view.pending.has(actionKey(mute))}
-            onCommit={(level) => take(setVolume(level))}
-            onMute={(muted) => take(setMuted(muted))}
-          />
+          {hasControl(playback, "volume") ? (
+            <VolumeBox
+              level={view.volume.level}
+              muted={view.volume.muted}
+              disabled={!view.controllable}
+              mutePending={view.pending.has(actionKey(mute))}
+              onCommit={(level) => take(setVolume(level))}
+              onMute={(muted) => take(setMuted(muted))}
+            />
+          ) : null}
         </>
       )}
 
@@ -341,9 +348,18 @@ function Subject({ playing }: { playing: PlayingTitle }) {
  * answer is drawn above the bar with the time and the chapter, and an answer for
  * another Stream is dropped by the hook itself.
  */
-function Timeline({ view, session }: { view: PlaybackView; session: Session }) {
+function Timeline({
+  view,
+  session,
+  stills,
+}: {
+  view: PlaybackView;
+  session: Session;
+  /** Whether the Player has a Seek preview; without one none is asked for. */
+  stills: boolean;
+}) {
   const [point, setPoint] = useState<{ at: number; fraction: number } | null>(null);
-  const preview = usePreview(view.streamKey, session.ask);
+  const preview = usePreview(stills ? view.streamKey : null, session.ask);
   const chapter = point ? view.chapterAt(point.at) : null;
 
   const pointed = (event: ReactPointerEvent<HTMLDivElement>) => {

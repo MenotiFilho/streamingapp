@@ -4,6 +4,7 @@ import { actionKey } from "../core/actionKey";
 import { episodesOf } from "../core/episodes";
 import { explain, type ActionError } from "../core/errors";
 import { addonLabel } from "../core/home";
+import { hasControl } from "../core/playerControls";
 import {
   isPlayingStream,
   mergeRetryOutcome,
@@ -195,11 +196,15 @@ function SubtitlesSheet(props: SheetProps) {
         take={take}
         pending={pending}
       />
-      <GroupLabel>Sync</GroupLabel>
-      <SyncControl
-        seconds={playback.subtitleDelay ?? 0}
-        onChange={(seconds) => take({ type: "set_subtitle_delay", seconds })}
-      />
+      {hasControl(playback, "subtitle_delay") ? (
+        <>
+          <GroupLabel>Sync</GroupLabel>
+          <SyncControl
+            seconds={playback.subtitleDelay ?? 0}
+            onChange={(seconds) => take({ type: "set_subtitle_delay", seconds })}
+          />
+        </>
+      ) : null}
       <GroupLabel>Size</GroupLabel>
       <SizeStepper
         scale={scale}
@@ -251,20 +256,32 @@ function PictureSheet({ playback, take, pending }: SheetProps) {
 
   return (
     <>
-      <GroupLabel>Aspect</GroupLabel>
-      <Chips label="Aspect" options={picture.aspect} take={take} pending={pending} />
-      <GroupLabel>Crop</GroupLabel>
-      <Chips label="Crop" options={picture.crop} take={take} pending={pending} />
-      <PhoneButton
-        kind="secondary"
-        icon="maximize"
-        className="mq-remote-sheet-button"
-        {...controlState({ pending: pending(autocrop) })}
-        onClick={() => take(autocrop)}
-      >
-        {picture.autocropLabel}
-      </PhoneButton>
-      <p className="mq-remote-sheet-note">{picture.autocropNote}</p>
+      {hasControl(playback, "aspect") ? (
+        <>
+          <GroupLabel>Aspect</GroupLabel>
+          <Chips label="Aspect" options={picture.aspect} take={take} pending={pending} />
+        </>
+      ) : null}
+      {hasControl(playback, "crop") ? (
+        <>
+          <GroupLabel>Crop</GroupLabel>
+          <Chips label="Crop" options={picture.crop} take={take} pending={pending} />
+        </>
+      ) : null}
+      {hasControl(playback, "autocrop") ? (
+        <>
+          <PhoneButton
+            kind="secondary"
+            icon="maximize"
+            className="mq-remote-sheet-button"
+            {...controlState({ pending: pending(autocrop) })}
+            onClick={() => take(autocrop)}
+          >
+            {picture.autocropLabel}
+          </PhoneButton>
+          <p className="mq-remote-sheet-note">{picture.autocropNote}</p>
+        </>
+      ) : null}
     </>
   );
 }
