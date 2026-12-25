@@ -209,6 +209,7 @@ fn every_refusal() {
         E::Subtitles { .. } => E::Subtitles { detail: text() },
         E::Unplayable(_) => E::Unplayable(Unplayable { detail: text() }),
         E::NothingPlaying { .. } => E::NothingPlaying { control: Control::Pause },
+        E::MissingControl { .. } => E::MissingControl { control: PlayerControl::Autocrop },
         E::Playback { .. } => E::Playback { detail: text() },
         E::Store { .. } => E::Store { detail: text() },
         E::Secret { .. } => E::Secret { detail: text() },
@@ -313,6 +314,19 @@ fn every_nested_variant() {
         serde_json::to_value(every_variant![
             UpNextPlayback::Direct => UpNextPlayback::Direct,
             UpNextPlayback::Picker => UpNextPlayback::Picker,
+        ]),
+    );
+    add(
+        "playerControl",
+        serde_json::to_value(every_variant![
+            PlayerControl::Crop => PlayerControl::Crop,
+            PlayerControl::Autocrop => PlayerControl::Autocrop,
+            PlayerControl::Aspect => PlayerControl::Aspect,
+            PlayerControl::SubtitleDelay => PlayerControl::SubtitleDelay,
+            PlayerControl::Speed => PlayerControl::Speed,
+            PlayerControl::Volume => PlayerControl::Volume,
+            PlayerControl::Chapters => PlayerControl::Chapters,
+            PlayerControl::SeekPreview => PlayerControl::SeekPreview,
         ]),
     );
     add(
@@ -460,6 +474,9 @@ fn full_snapshot() -> Snapshot {
                 remaining: 7.5,
                 duration: 10.0,
             })),
+            // What a computer's Player never says, filled so that the full
+            // twin covers the field.
+            lacks: vec![PlayerControl::Autocrop, PlayerControl::SeekPreview],
         },
         preferences: PreferencesSnapshot {
             subtitle_languages: vec![language("pt-BR")],
@@ -586,6 +603,7 @@ fn minimal_snapshot() -> Snapshot {
             resolution: None,
             statistics: None,
             autoplay: None,
+            lacks: Vec::new(),
         },
         preferences: PreferencesSnapshot {
             subtitle_languages: Vec::new(),

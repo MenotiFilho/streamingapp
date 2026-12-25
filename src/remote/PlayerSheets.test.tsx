@@ -827,3 +827,24 @@ describe("a sheet over the Remote", () => {
     expect(host.asked("switch_stream")).toHaveLength(1);
   });
 });
+
+describe("a Player that lacks controls", () => {
+  test("has no Crop, Aspect or Autocrop to press where only Aspect is left", async () => {
+    const { sheet } = await mountSheet("picture", {
+      playback: { ...PLAYBACK, lacks: ["autocrop", "crop"] },
+    });
+
+    expect(within(sheet).getByRole("group", { name: "Aspect" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("group", { name: "Crop" })).toBeNull();
+    expect(within(sheet).queryByRole("button", { name: "Autocrop" })).toBeNull();
+  });
+
+  test("has no subtitle sync", async () => {
+    const { sheet } = await mountSheet("subtitles", {
+      playback: { ...PLAYBACK, lacks: ["subtitle_delay"] },
+    });
+
+    expect(within(sheet).queryByText("Sync")).toBeNull();
+    expect(within(sheet).getByText("Size")).toBeInTheDocument();
+  });
+});

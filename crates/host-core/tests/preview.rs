@@ -11,7 +11,8 @@ use std::sync::Arc;
 use host_core::{
     Action, ActionError, AddonProvider, FixtureClock, FixtureFetcher, FixturePlayer,
     FixturePreviewer, Host, InMemorySecretStore, InMemoryStore, Observation, PlaybackState,
-    Previewer, SecretBackend, Statistics, Store, ACTION_VERSION, PREVIEW_BITRATE_GRACE_MS,
+    PlayerControl, Previewer, SecretBackend, Statistics, Store, ACTION_VERSION,
+    PREVIEW_BITRATE_GRACE_MS,
 };
 
 /// The URL a recorded debrid answer would carry, with a session in it: the one
@@ -34,7 +35,11 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_over(previewer: Arc<FixturePreviewer>) -> Fixture {
-    let player = Arc::new(FixturePlayer::new());
+    fixture_with(previewer, FixturePlayer::new())
+}
+
+fn fixture_with(previewer: Arc<FixturePreviewer>, player: FixturePlayer) -> Fixture {
+    let player = Arc::new(player);
     let fetcher = Arc::new(FixtureFetcher::new());
     let provider = Arc::new(AddonProvider::new(fetcher.clone()));
     let clock = Arc::new(FixtureClock::new());
@@ -407,4 +412,27 @@ fn a_host_with_no_previewer_answers_with_nothing_rather_than_failing() {
 
     assert_eq!(response.preview(), Some((42.0, None)));
     assert!(response.snapshots.is_empty());
+}
+
+#[test]
+fn a_player_without_the_seek_preview_is_never_armed_and_refuses_the_ask() {
+    let previewer = Arc::new(FixturePreviewer::new());
+    let player = FixturePlayer::new().lacking(&[PlayerControl::SeekPreview]);
+    let mut fixture = fixture_with(previewer, player);
+    fixture
+        .host
+        .dispatch(action(&a_chosen_stream()))
+        .expect("a playable candidate opens");
+    fixture.player.now_reporting(report(Some(1_000_000)));
+    fixture.host.sample().expect("the report is a change");
+
+    assert_eq!(fixture.previewer.armed(), None);
+    assert_eq!(
+        fixture.host.dispatch(action(
+            &serde_json::json!({ "type": "preview", "at": 30.0 })
+        )),
+        Err(ActionError::MissingControl {
+            control: PlayerControl::SeekPreview
+        }),
+    );
 }

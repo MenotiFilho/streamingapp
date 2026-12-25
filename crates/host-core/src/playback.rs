@@ -367,6 +367,12 @@ pub trait Player: Send + Sync + 'static {
     /// Action changes it.
     fn picture(&self) -> Picture;
 
+    /// The controls this Player does not have, a fact about it that no Action
+    /// changes. None unless a Player says otherwise (ADR-0057 §2).
+    fn lacks(&self) -> &[PlayerControl] {
+        &[]
+    }
+
     /// Open a Stream, replacing whatever was playing.
     ///
     /// Agreeing is not playing: a URL that cannot be reached is found out
@@ -737,6 +743,36 @@ pub enum Telling {
     },
 }
 
+impl Telling {
+    /// The control this telling is, where it is one a Player may lack. No
+    /// wildcard: a new telling says here whether every Player honours it
+    /// (ADR-0057).
+    pub(crate) fn control(&self) -> Option<PlayerControl> {
+        match self {
+            Telling::SubtitleDelay { .. } => Some(PlayerControl::SubtitleDelay),
+            Telling::Speed { .. } => Some(PlayerControl::Speed),
+            Telling::Volume { .. } | Telling::Muted(_) => Some(PlayerControl::Volume),
+            Telling::Chapter(_) => Some(PlayerControl::Chapters),
+            Telling::Crop(_) => Some(PlayerControl::Crop),
+            Telling::Autocrop => Some(PlayerControl::Autocrop),
+            Telling::Aspect(_) => Some(PlayerControl::Aspect),
+            // Every Player's. The preferences among them are the Host's to keep
+            // whatever a Player makes of them.
+            Telling::Pause(_)
+            | Telling::Seek(_)
+            | Telling::AudioTrack(_)
+            | Telling::SubtitleTrack(_)
+            | Telling::PictureCovered { .. }
+            | Telling::SubtitleLanguages(_)
+            | Telling::AudioLanguages(_)
+            | Telling::SubtitleColor(_)
+            | Telling::SubtitleScale(_)
+            | Telling::StreamBuffer(_)
+            | Telling::AddSubtitle { .. } => None,
+        }
+    }
+}
+
 /// A speed that is not one this Host will set: a finite number from a twentieth
 /// to a hundred.
 #[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
@@ -839,6 +875,39 @@ pub(crate) fn checked_aspect(aspect: &Aspect) -> Result<(), InvalidAspect> {
         Aspect::Ratio { value } => Err(InvalidAspect {
             value: value.to_string(),
         }),
+    }
+}
+
+/// A control a Player may not have (ADR-0057 §2). Pause, seek, stop and the
+/// Tracks are every Player's; what is listed here is what a Snapshot says this
+/// Player lacks, so that no client draws it. A computer's Player lacks none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerControl {
+    Crop,
+    Autocrop,
+    Aspect,
+    SubtitleDelay,
+    Speed,
+    /// The level and the mute.
+    Volume,
+    Chapters,
+    /// The still above the timeline. Not a [`Telling`]: it is the previewer's.
+    SeekPreview,
+}
+
+impl std::fmt::Display for PlayerControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PlayerControl::Crop => "crop",
+            PlayerControl::Autocrop => "autocrop",
+            PlayerControl::Aspect => "picture shape",
+            PlayerControl::SubtitleDelay => "subtitle delay",
+            PlayerControl::Speed => "playback speed",
+            PlayerControl::Volume => "volume control",
+            PlayerControl::Chapters => "chapters",
+            PlayerControl::SeekPreview => "seek preview",
+        })
     }
 }
 
@@ -1214,6 +1283,8 @@ impl PlaybackSession {
             // The countdown is the Host's own record, not the session's: the
             // Snapshot that carries it is built where the clock is read.
             autoplay: None,
+            // Likewise the Player's, not the session's.
+            lacks: Vec::new(),
         }
     }
 
@@ -1660,6 +1731,11 @@ pub struct PlaybackSnapshot {
     /// and the countdown to it, with the time left as of this Snapshot. Null
     /// whenever nothing is pending, which is nearly always (ADR-0040).
     pub autoplay: Option<AutoplaySnapshot>,
+    /// The controls this Player lacks, which no client draws (ADR-0057 §2).
+    /// Left out when it lacks none, so a computer's bytes are what they were
+    /// and a client of an older Host draws everything.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacks: Vec<PlayerControl>,
 }
 
 /// A [`Player`] a test drives by hand: it records every telling, and reports
@@ -1685,6 +1761,8 @@ pub struct FixturePlayer {
     picture: Picture,
     /// Set when the Player refuses everything, for the paths where it is gone.
     refusing: Mutex<Option<PlaybackError>>,
+    /// The controls it says it does not have.
+    lacking: Vec<PlayerControl>,
 }
 
 /// One Stream the Host asked the fixture to open, and where it was to start.
@@ -1703,6 +1781,7 @@ impl FixturePlayer {
             observing: Mutex::new(Observation::idle()),
             picture: Picture::InWindow,
             refusing: Mutex::new(None),
+            lacking: Vec::new(),
         }
     }
 
@@ -1711,6 +1790,12 @@ impl FixturePlayer {
         self.picture = picture;
         self
     }
+    /// Say which controls this Player does not have.
+    pub fn lacking(mut self, controls: &[PlayerControl]) -> Self {
+        self.lacking = controls.to_vec();
+        self
+    }
+
     /// Report this from now on, until a test says otherwise.
     pub fn reporting(self, observation: Observation) -> Self {
         *self
@@ -1839,6 +1924,10 @@ impl Default for FixturePlayer {
 }
 
 impl Player for FixturePlayer {
+    fn lacks(&self) -> &[PlayerControl] {
+        &self.lacking
+    }
+
     fn picture(&self) -> Picture {
         self.picture
     }
@@ -2361,6 +2450,7 @@ mod tests {
                 resolution: None,
                 statistics: None,
                 autoplay: None,
+                lacks: Vec::new(),
             },
             "the client that pressed play is told which candidate did not open"
         );

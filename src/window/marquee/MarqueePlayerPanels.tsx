@@ -22,6 +22,7 @@ import {
   marqueeSpeedOptions,
   marqueeSubtitleOptions,
 } from "../../core/playerPanels";
+import { hasControl } from "../../core/playerControls";
 import { useDrawnStreams } from "../../core/react/useDrawnStreams";
 import { useFoundStreams } from "../../core/react/useFoundStreams";
 import { waitingLine } from "../../core/streamsArriving";
@@ -253,18 +254,22 @@ function AudioSubtitlesPanel({
             </div>
           </div>
 
-          <p className="mq-panel-subhead">Sync</p>
-          <div
-            className="mq-panel-control-row"
-            data-region="panel-sync"
-            data-kind="row"
-            data-label="Subtitle sync"
-          >
-            <SyncControl
-              seconds={playback.subtitleDelay ?? 0}
-              onChange={(seconds) => void take({ type: "set_subtitle_delay", seconds })}
-            />
-          </div>
+          {hasControl(playback, "subtitle_delay") ? (
+            <>
+              <p className="mq-panel-subhead">Sync</p>
+              <div
+                className="mq-panel-control-row"
+                data-region="panel-sync"
+                data-kind="row"
+                data-label="Subtitle sync"
+              >
+                <SyncControl
+                  seconds={playback.subtitleDelay ?? 0}
+                  onChange={(seconds) => void take({ type: "set_subtitle_delay", seconds })}
+                />
+              </div>
+            </>
+          ) : null}
 
           <p className="mq-panel-subhead">Size</p>
           <div
@@ -315,57 +320,65 @@ function PicturePanel({
 
   return (
     <Panel placement="floating" split aria-label="Picture">
-      <PanelColumn title="Aspect">
-        <div
-          className="mq-panel-col-region"
-          data-region="panel-aspect"
-          data-kind="branch"
-          data-label="Aspect"
-        >
-          {aspect.map((option) => (
-            <TrackOption
-              key={option.key}
-              title={option.title}
-              detail={option.detail}
-              selected={option.selected}
-              onSelect={() => void take(option.action)}
-            />
-          ))}
-        </div>
-      </PanelColumn>
-
-      <PanelColumn title="Crop">
-        <div
-          className="mq-panel-col-region"
-          data-region="panel-crop"
-          data-kind="branch"
-          data-label="Crop"
-        >
-          {crop.map((option) => (
-            <TrackOption
-              key={option.key}
-              title={option.title}
-              detail={option.detail}
-              selected={option.selected}
-              onSelect={() => void take(option.action)}
-            />
-          ))}
-          <div className="mq-panel-autocrop">
-            <Button
-              kind="secondary"
-              size="md"
-              icon="maximize"
-              data-testid="autocrop"
-              onClick={() => void take({ type: "autocrop" })}
-            >
-              {autocropLabel}
-            </Button>
-            <p className="mq-panel-caption" data-testid="osd-crop-readout">
-              {autocropNote}
-            </p>
+      {hasControl(playback, "aspect") ? (
+        <PanelColumn title="Aspect">
+          <div
+            className="mq-panel-col-region"
+            data-region="panel-aspect"
+            data-kind="branch"
+            data-label="Aspect"
+          >
+            {aspect.map((option) => (
+              <TrackOption
+                key={option.key}
+                title={option.title}
+                detail={option.detail}
+                selected={option.selected}
+                onSelect={() => void take(option.action)}
+              />
+            ))}
           </div>
-        </div>
-      </PanelColumn>
+        </PanelColumn>
+      ) : null}
+
+      {hasControl(playback, "crop") || hasControl(playback, "autocrop") ? (
+        <PanelColumn title="Crop">
+          <div
+            className="mq-panel-col-region"
+            data-region="panel-crop"
+            data-kind="branch"
+            data-label="Crop"
+          >
+            {hasControl(playback, "crop")
+              ? crop.map((option) => (
+                  <TrackOption
+                    key={option.key}
+                    title={option.title}
+                    detail={option.detail}
+                    selected={option.selected}
+                    onSelect={() => void take(option.action)}
+                  />
+                ))
+              : null}
+            {hasControl(playback, "autocrop") ? (
+              <div className="mq-panel-autocrop">
+                <Button
+                  kind="secondary"
+                  size="md"
+                  icon="maximize"
+                  data-testid="autocrop"
+                  onClick={() => void take({ type: "autocrop" })}
+                >
+                  {autocropLabel}
+                </Button>
+                <p className="mq-panel-caption" data-testid="osd-crop-readout">
+                  {autocropNote}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </PanelColumn>
+      ) : null}
     </Panel>
   );
 }

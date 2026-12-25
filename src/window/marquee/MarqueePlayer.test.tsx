@@ -14,6 +14,7 @@ import type {
   StreamsSoFar,
   AutoplaySnapshot,
   PlaybackSnapshot,
+  PlayerControl,
   Response,
   ResumeEntry,
   Snapshot,
@@ -3295,5 +3296,62 @@ describe("Marquee Player — subtitles rise above the controls", () => {
 
     expect(covered(host.invocations).at(-1)).toBe(0);
     expect(covered(host.invocations)).toEqual([0]);
+  });
+});
+
+describe("Marquee Player — a Player that lacks controls", () => {
+  const LACKS: PlayerControl[] = [
+    "crop",
+    "autocrop",
+    "aspect",
+    "speed",
+    "chapters",
+    "volume",
+    "subtitle_delay",
+    "seek_preview",
+  ];
+
+  test("offers only the menus and controls that are left", async () => {
+    await renderMarqueePlayer({ lacks: LACKS });
+
+    for (const name of ["Picture", "Speed", "Chapters", "Mute"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("slider", { name: "Volume" })).not.toBeInTheDocument();
+    expect(button("Details")).toBeInTheDocument();
+
+    fireEvent.click(button("Audio & Subtitles"));
+    const dialog = await screen.findByRole("dialog", { name: "Audio & Subtitles" });
+    expect(within(dialog).queryByRole("group", { name: "Subtitle sync" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Sync")).not.toBeInTheDocument();
+  });
+
+  test("keeps the Picture menu for what is left of it", async () => {
+    await renderMarqueePlayer({ lacks: ["autocrop", "crop"] });
+
+    fireEvent.click(button("Picture"));
+    const dialog = await screen.findByRole("dialog", { name: "Picture" });
+    expect(within(dialog).getByRole("group", { name: "Aspect" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "Crop" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Autocrop" })).not.toBeInTheDocument();
+  });
+
+  test("asks for no Seek preview", async () => {
+    const host = await renderMarqueePlayer({ lacks: ["seek_preview"] });
+    const track = screen.getByTestId("mq-seek-track");
+    vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 32));
+
+    fireEvent.pointerMove(track, { clientX: 500 });
+
+    expect(await screen.findByTestId("mq-seek-preview")).not.toHaveAttribute("data-still");
+    expect(actions(host.invocations).map((action) => action.type)).not.toContain("preview");
+  });
+
+  test("the dock draws no volume", async () => {
+    await renderDock("own_window", { lacks: ["volume"] });
+
+    expect(screen.queryByTestId("dock-volume")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dock-mute")).not.toBeInTheDocument();
+    expect(screen.getByTestId("dock-stop")).toBeInTheDocument();
   });
 });

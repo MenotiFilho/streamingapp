@@ -673,6 +673,9 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
   is, after 3 s following the pointer and 5 s following a key or a pad. An open
   menu, the Autoplay countdown and **Still watching?** hold it up, and so does an
   ended Stream while its **Next episode** is in it.
+  *(Amended 2026-12-25, #559.)* A control the Player lacks is not drawn, on the
+  window or the Remote, and a menu left with none is not offered. A computer's
+  Player lacks none (ADR-0057 §2).
 - **Names and hover**: every icon-only control of the player, the top bar's
   included, shows its accessible name in a small chip (ink at 80%) while it has
   focus or is under the pointer: above the controls, below the top bar, and never

@@ -225,6 +225,10 @@
     "control": "pause"
   },
   {
+    "kind": "missing_control",
+    "control": "autocrop"
+  },
+  {
     "kind": "playback",
     "detail": "text"
   },

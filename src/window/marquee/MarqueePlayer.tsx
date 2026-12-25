@@ -24,6 +24,7 @@ import {
   previewBucket,
   type MarqueePlayerStop,
 } from "../../core/osd";
+import { hasControl, menuOffered } from "../../core/playerControls";
 import { useMissingStream } from "../../core/react/useMissingStream";
 import { usePlaybackView } from "../../core/react/usePlaybackView";
 import { usePreview } from "../../core/react/usePreview";
@@ -242,7 +243,10 @@ export function MarqueePlayer() {
 
   const view = usePlaybackView(session, visible || counting);
   const stallUp = useStallShown(playback?.stalled ?? false);
-  const preview = usePreview(view?.streamKey ?? null, ask);
+  // No stream to key stills by is no still asked for.
+  const stills = playback && hasControl(playback, "seek_preview");
+  const preview = usePreview(stills ? (view?.streamKey ?? null) : null, ask);
+  const volumeOffered = playback !== null && hasControl(playback, "volume");
 
   useEffect(
     () =>
@@ -441,7 +445,7 @@ export function MarqueePlayer() {
   const handleIntent = (intent: Intent, repeats = 0): boolean => {
     if (intent === "volume_up" || intent === "volume_down") {
       wake("key");
-      if (!canControl) {
+      if (!canControl || !volumeOffered) {
         return false;
       }
       nudgeVolume(intent === "volume_up" ? VOLUME_STEP : -VOLUME_STEP);
@@ -614,6 +618,7 @@ export function MarqueePlayer() {
     "details",
     ...(fullscreenSupported ? (["fullscreen"] as const) : []),
   ];
+  const offeredMenus = availableMenus.filter((menu) => menuOffered(playback, menu));
 
   const pendingControls: PlayerControlId[] = [
     ...(rewind.pending ? (["rewind"] as const) : []),
@@ -628,7 +633,7 @@ export function MarqueePlayer() {
   const pointedChapterName = pointedChapter ? chapterName(pointedChapter) : null;
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
-    if (!canControl || event.deltaY === 0) {
+    if (!canControl || !volumeOffered || event.deltaY === 0) {
       return;
     }
     nudgeVolume(event.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP);
@@ -843,6 +848,7 @@ export function MarqueePlayer() {
                   <PlayerControls
                     playing={view.state === "playing"}
                     volume={wheelVolume ?? view.volume.level}
+                    volumeShown={volumeOffered}
                     muted={view.volume.muted}
                     disabled={!canTransport}
                     onPlayPause={() => takeAction(playPauseControl.action)}
@@ -857,7 +863,7 @@ export function MarqueePlayer() {
                       offersNextEpisode(view) ? () => void stepNextEpisode() : undefined
                     }
                     nextEpisodeDisabled={nextEpisode.disabled || stepping}
-                    menus={availableMenus}
+                    menus={offeredMenus}
                     openMenu={openMenu}
                     fullscreen={fullscreen}
                     pending={pendingControls}

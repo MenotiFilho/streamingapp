@@ -11,7 +11,8 @@ use crate::pairing::{InvalidPairingCode, PairingCode};
 use crate::playback::{
     checked_aspect, checked_crop, checked_speed, checked_subtitle_delay, checked_volume, Aspect,
     ChosenStream, Control, Crop, InvalidAspect, InvalidCrop, InvalidSeekTarget, InvalidSpeed,
-    InvalidSubtitleDelay, InvalidVolume, SeekTarget, SwitchedStream, TrackId, Unplayable,
+    InvalidSubtitleDelay, InvalidVolume, PlayerControl, SeekTarget, SwitchedStream, TrackId,
+    Unplayable,
 };
 use crate::preferences::{
     DuplicateLanguage, InvalidLanguage, InvalidLanguageList, InvalidStreamBuffer,
@@ -1608,6 +1609,10 @@ pub enum ActionError {
     /// still the position the neighbouring episode is read from (#68).
     #[error("nothing is playing, so the Host cannot {control}")]
     NothingPlaying { control: Control },
+    /// This Host's Player does not have the control the Action is for
+    /// (ADR-0057 §2). No client draws it; one that asks anyway is told why.
+    #[error("the Player on this Host has no {control}")]
+    MissingControl { control: PlayerControl },
     /// The Player is the Host's own limb and its refusal is not the client's
     /// fault: it says what it could not do, in the Player's own words.
     #[error("{detail}")]
@@ -1737,6 +1742,7 @@ impl ActionError {
             Self::Subtitles { .. } => "subtitles",
             Self::Unplayable(_) => "unplayable",
             Self::NothingPlaying { .. } => "nothing_playing",
+            Self::MissingControl { .. } => "missing_control",
             Self::Playback { .. } => "playback",
             Self::Store { .. } => "store",
             Self::Secret { .. } => "secret",
@@ -3189,6 +3195,9 @@ mod tests {
             }),
             ActionError::NothingPlaying {
                 control: Control::Pause,
+            },
+            ActionError::MissingControl {
+                control: PlayerControl::Autocrop,
             },
             ActionError::Playback {
                 detail: "the Player refused".to_owned(),

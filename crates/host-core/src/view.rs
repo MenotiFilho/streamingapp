@@ -34,6 +34,7 @@ use crate::fetcher::{FetchError, Fetcher};
 use crate::library::{Library, LibraryCache, LibraryEntry};
 use crate::log::millis;
 use crate::meta::{self, Title, TitleKey, Video, MAX_VIDEOS};
+use crate::playback::PlayerControl;
 use crate::preview::{PreviewCeiling, Previewer};
 use crate::progress::WatchProgress;
 use crate::provider::Provider;
@@ -78,6 +79,8 @@ pub(crate) struct HostViewShared {
     pub(crate) arm_misses: Arc<Mutex<ArmMisses>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     pub(crate) arm_enabled: bool,
+    /// Whether the Player has a Seek preview at all.
+    pub(crate) seek_preview: bool,
     /// The chosen Metadata source, frozen with this view.
     pub(crate) metadata_source: Option<AddonId>,
     /// The work waiting to run outside the change lock. Shared so that a stale
@@ -108,6 +111,8 @@ pub struct HostView {
     /// with the rest of the view, so a still is never asked for on a Stream whose
     /// ceiling has not been settled — or has been settled against it.
     preview_gate: PreviewCeiling,
+    /// Whether the Player has a Seek preview at all, or the ask is refused.
+    seek_preview: bool,
     /// The pages Addons have already answered, shared with the Host and every
     /// other view. Its lock is taken for `fresh`, `when_stale` and `keep` and is
     /// never held across a fetch: two questions asking for different pages do not
@@ -237,6 +242,7 @@ impl HostView {
             secrets,
             previewer,
             preview_gate,
+            seek_preview: shared.seek_preview,
             cache: shared.cache,
             library_cache: shared.library_cache,
             stremio: shared.stremio,
@@ -501,6 +507,11 @@ impl HostView {
             // whose ceiling is not settled yet, or is settled against it, is
             // never asked about: the gate is what keeps the second connection
             // from being opened for a question that is already answered.
+            ValidatedAction::Preview { .. } if !self.seek_preview => {
+                return Err(ActionError::MissingControl {
+                    control: PlayerControl::SeekPreview,
+                })
+            }
             ValidatedAction::Preview { at } => Answer::Preview {
                 at: *at,
                 image: self

@@ -98,7 +98,11 @@
       "phase": "countdown",
       "remaining": 7.5,
       "duration": 10.0
-    }
+    },
+    "lacks": [
+      "autocrop",
+      "seek_preview"
+    ]
   },
   "preferences": {
     "subtitleLanguages": [
