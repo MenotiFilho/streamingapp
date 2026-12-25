@@ -1,14 +1,12 @@
 package dev.streamingapp.tv.host
 
+import dev.streamingapp.tv.start.FULL
 import dev.streamingapp.tv.start.RECEIVER
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * The modes this app has (ADR-0056 §2). With one, nothing is asked and no
- * client offers a choice; Full mode joins the list when it exists (#569).
- */
-val MODES = listOf(RECEIVER)
+/** The modes this app has (ADR-0056 §2). */
+val MODES = listOf(FULL, RECEIVER)
 
 /** What `HostBridge.start` is given. */
 fun hostConfig(

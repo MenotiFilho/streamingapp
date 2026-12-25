@@ -34,6 +34,9 @@ object HostProcess {
 
         /** What the Player reports, four times a second while something is open. */
         fun player(signal: Signal) = Unit
+
+        /** A revised Answer, or what has been found so far, to the client's Question. */
+        fun revised(answer: String) = Unit
     }
 
     var up = false
@@ -64,8 +67,9 @@ object HostProcess {
             main.post { tell { it.published() } }
         }
 
-        // Nothing on this TV asks the Host a Question yet.
-        override fun revised(answer: String) = Unit
+        override fun revised(answer: String) {
+            main.post { tell { it.revised(answer) } }
+        }
     }
 
     fun start(context: Context) {

@@ -35,6 +35,7 @@ export function dataFilesOver(transport: Transport): DataFiles {
   };
 }
 
-export const DataFilesContext = createContext<DataFiles>(dataFilesOver(tauriTransport));
+/** `null` where there are no file dialogs to ask: the Data file is not offered. */
+export const DataFilesContext = createContext<DataFiles | null>(dataFilesOver(tauriTransport));
 
 export const useDataFiles = () => useContext(DataFilesContext);

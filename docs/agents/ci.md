@@ -25,11 +25,14 @@ for each, into `android/app/src/main/jniLibs/<abi>/libstreamingapp_torrent.so`,
 with cgo through the NDK (ADR-0058 §5); Go's caches are the `streamingapp-go`
 volume the development image uses. `.github/scripts/android-scope.sh` decides,
 by naming what Android does *not* use (documents, the desktop shell and its
-Player, the window's sources, the other systems' packaging), so a new crate is
+Player, the Remote's sources, the other systems' packaging), so a new crate is
 built for Android until someone lists it; `android-scope.test.sh` holds the rule.
+The window's sources are the app's too: its built client is packed into the APK.
 
 Once `android/` is there, the same image then runs
-`gradle -p android testDebugUnitTest assembleDebug`. Gradle's home and Android's
+`gradle -p android testDebugUnitTest assembleDebug`. Gradle takes the window's
+client from `dist/`, which `pnpm build` made earlier in the same worktree (the
+Android image has no Node), and builds no APK without it. Gradle's home and Android's
 (the debug signing key) are the volumes `streamingapp-gradle` and
 `streamingapp-android-home`, so a second run downloads no dependency.
 

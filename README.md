@@ -69,6 +69,12 @@ Stick wants that one. Take `arm64-v8a.apk` only if your device refuses it.
 To update, install the newer file over the old one. Your data stays; uninstalling
 removes it.
 
+On its first start the TV asks how it is used. In **Full mode** you browse and
+play on the TV with its own remote; it needs a WebView from 2023 or later
+(Chrome 111). In **Receiver mode** the TV only plays and you do everything else
+from your phone; it is the one to use on a stick with 1 GB of memory. Either can
+be changed later, under **Settings → Preferences → Mode** or from the phone.
+
 It needs Android 7.1 or later and an ARM processor. It does not run on the Fire TV
 Stick 2nd generation (Android 5.1), or on Vega OS sticks (the Fire TV Stick 4K
 Select and newer ones, except the 4K Plus), which take no Android apps.

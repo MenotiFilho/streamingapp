@@ -27,6 +27,7 @@ import { Button } from "../../kit/Button";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { useDataFiles } from "../dataFiles";
+import { useDevice } from "../device";
 import { focusAndReveal } from "../reveal";
 import { toggleFullscreen, useFullscreen } from "../useFullscreen";
 import { useSpatialFocus } from "../useSpatialFocus";
@@ -69,6 +70,7 @@ export function MarqueeKeyGate() {
   }, [fullscreenSupported]);
 
   const files = useDataFiles();
+  const { leave } = useDevice();
   const questionRef = useRef<HTMLDivElement | null>(null);
   const [asked, setAsked] = useState<DataSummary | null>(null);
   const [importSaid, setImportSaid] = useState<{ ok: boolean; words: string } | null>(null);
@@ -77,7 +79,7 @@ export function MarqueeKeyGate() {
   useSpatialFocus({
     root: () => questionRef.current ?? rootRef.current,
     levelKey: asked ? "tmdb-key-gate-import" : "tmdb-key-gate",
-    onBack: () => setAsked(null),
+    onBack: () => (asked ? setAsked(null) : leave?.()),
   });
 
   const chooseFile = async () => {
@@ -87,7 +89,7 @@ export function MarqueeKeyGate() {
     choosing.current = true;
     setImportSaid(null);
     try {
-      setAsked(await files.choose());
+      setAsked((await files?.choose()) ?? null);
     } catch (caught: unknown) {
       setImportSaid({ ok: false, words: explainDataFile(asDataFileError(caught)) });
     }
@@ -178,14 +180,16 @@ export function MarqueeKeyGate() {
             </Button>
           </form>
 
-          <Button
-            kind="secondary"
-            size="md"
-            className="mq-key-gate-import"
-            onClick={() => void chooseFile()}
-          >
-            {DATA_GATE_IMPORT}
-          </Button>
+          {files ? (
+            <Button
+              kind="secondary"
+              size="md"
+              className="mq-key-gate-import"
+              onClick={() => void chooseFile()}
+            >
+              {DATA_GATE_IMPORT}
+            </Button>
+          ) : null}
           {importSaid ? (
             <p
               className={importSaid.ok ? "mq-inline-status mq-data-words" : "mq-inline-refusal"}

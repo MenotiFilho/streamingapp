@@ -1,5 +1,6 @@
 package dev.streamingapp.tv.idle
 
+import dev.streamingapp.tv.start.FULL
 import dev.streamingapp.tv.start.asksMode
 
 /** What the screen says while nothing plays. */
@@ -15,6 +16,8 @@ fun idleContent(failure: String?, up: Boolean, words: IdleWords?, name: String):
     if (failure != null) return IdleContent.Failed(failure)
     if (!up || words == null) return IdleContent.Starting
     if (asksMode(words.offered, words.chosen)) return IdleContent.ChooseMode(words.offered)
+    // The client is on its way, and says how to pair in its own Settings.
+    if (words.chosen == FULL) return IdleContent.Starting
     val address = words.address
     val code = words.pairingCode
     if (address == null || code == null) return IdleContent.NotServing(name)

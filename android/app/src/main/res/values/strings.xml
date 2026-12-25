@@ -14,4 +14,9 @@
     <string name="suggested">SUGGESTED FOR THIS TV</string>
     <string name="open_on_tv">open streamingapp on the TV to play this</string>
     <string name="host_channel">Remote access</string>
+    <string name="webview_too_old">This TV\'s WebView is too old for Full mode. Update it with the system, or use Receiver mode and browse from your phone.</string>
+    <string name="webview_missing">This TV has no WebView, which Full mode needs. Use Receiver mode and browse from your phone.</string>
+    <string name="client_died">Full mode stopped. The TV may be short of memory.</string>
+    <string name="try_again">Try again</string>
+    <string name="use_receiver_mode">Use Receiver mode</string>
 </resources>
