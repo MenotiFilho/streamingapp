@@ -1,5 +1,6 @@
 package dev.streamingapp.tv.controls
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -29,6 +30,15 @@ class WordsTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun `a three-letter code names what its two letters do`() {
+        fun name(language: String) = trackNames(listOf(TvTrack(1, true, language = language))).single().title
+        for (two in Locale.getISOLanguages()) {
+            assertEquals(two, name(two), name(Locale.forLanguageTag(two).isO3Language))
+        }
+        assertEquals(listOf("Français", "Deutsch"), listOf(name("fre"), name("ger")))
     }
 
     @Test

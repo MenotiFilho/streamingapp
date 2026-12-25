@@ -1,6 +1,8 @@
 package dev.streamingapp.tv.controls
 
 import java.util.Locale
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /** As the window writes it (`src/core/playback.ts`). */
@@ -67,18 +69,40 @@ private val ALIASES = mapOf(
     "nno" to "no",
 )
 
-/** The three-letter codes a container writes, the bibliographic ones too. */
+/**
+ * The three-letter codes a container writes, each with its two letters; the
+ * bibliographic ones last. Written out because asking Android for each
+ * language's code takes a stick up to two seconds.
+ */
 private val THREE_LETTERS: Map<String, String> by lazy {
-    Locale.getISOLanguages().associateBy { Locale.forLanguageTag(it).isO3Language } + mapOf(
-        "fre" to "fr", "ger" to "de", "dut" to "nl", "cze" to "cs", "gre" to "el", "chi" to "zh",
-        "per" to "fa", "rum" to "ro", "slo" to "sk", "ice" to "is", "may" to "ms", "alb" to "sq",
-        "arm" to "hy", "baq" to "eu", "bur" to "my", "geo" to "ka", "mac" to "mk", "wel" to "cy",
-    )
+    CODES.trim().split(Regex("""\s+""")).associate { it.take(3) to it.drop(3) }
 }
 
+private const val CODES = """
+    aaraa abkab aveae afraf akaak amham argan araar asmas avaav aymay azeaz bakba belbe bulbg bihbh
+    bisbi bambm benbn bodbo brebr bosbs catca chece chach cosco crecr cescs chucu chvcv cymcy danda
+    deude divdv dzodz eweee ellel engen epoeo spaes estet euseu fasfa fulff finfi fijfj faofo frafr
+    fryfy glega glagd glggl grngn gujgu glvgv hauha hebhe hinhi hmoho hrvhr hatht hunhu hyehy herhz
+    inaia indid ileie iboig iiiii ipkik idoio islis itait ikuiu jpnja javjv katka konkg kikki kuakj
+    kazkk kalkl khmkm kankn korko kaukr kasks kurku komkv corkw kirky latla ltzlb luglg limli linln
+    laolo litlt lublu lavlv mlgmg mahmh mrimi mkdmk malml monmn molmo marmr msams mltmt myamy nauna
+    nobnb ndend nepne ndong nldnl nnonn norno nblnr navnv nyany ocioc ojioj ormom orior ossos panpa
+    plipi polpl pusps porpt quequ rohrm runrn ronro rusru kinrw sansa srdsc sndsd smese sagsg sinsi
+    slksk slvsl smosm snasn somso sqisq srpsr sswss sotst sunsu swesv swasw tamta telte tgktg thath
+    tirti tuktk tgltl tsntn tonto turtr tsots tattt twitw tahty uigug ukruk urdur uzbuz venve vievi
+    volvo wlnwa wolwo xhoxh yidyi yoryo zhaza zhozh zulzu frefr gerde dutnl czecs greel chizh perfa
+    rumro slosk iceis mayms albsq armhy baqeu burmy geoka macmk welcy tibbo maomi
+"""
+
+/** A name is asked for again at every step of the focus, and is slow to find. */
+private val languages = ConcurrentHashMap<String, Optional<Language>>()
+
+private fun language(tag: String?): Language? =
+    languages.computeIfAbsent(tag.orEmpty()) { Optional.ofNullable(findLanguage(it)) }.orElse(null)
+
 /** Null where the file named no one language. */
-private fun language(tag: String?): Language? {
-    val written = tag?.trim()?.replace('_', '-').orEmpty()
+private fun findLanguage(tag: String): Language? {
+    val written = tag.trim().replace('_', '-')
     val lower = written.lowercase()
     if (lower.isEmpty() || lower in setOf("und", "mul", "mis", "zxx")) return null
     val parts = (ALIASES[lower] ?: lower).split("-", limit = 2)

@@ -63,7 +63,17 @@ data class Playing(
     val bufferedEnd: Double? = null,
     val tracks: List<TvTrack> = emptyList(),
     val autoplay: Autoplay? = null,
-)
+) {
+    // Named here, where a Snapshot is read, and not on the screen's thread as the
+    // panel opens: a stick takes long to find its first languages' names.
+    val audio = tracks.offered(subtitle = false)
+    val audioNames = trackNames(audio)
+    val subtitles = tracks.offered(subtitle = true)
+    val subtitleNames = trackNames(subtitles)
+}
+
+/** The file's own first. */
+private fun List<TvTrack>.offered(subtitle: Boolean) = filter { it.subtitle == subtitle }.sortedBy { !it.embedded }
 
 /** Null before the Host has a Snapshot. */
 fun playing(snapshot: String): Playing? = try {

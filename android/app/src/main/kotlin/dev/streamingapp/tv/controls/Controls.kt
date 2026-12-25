@@ -316,7 +316,7 @@ class Controls(private val send: (TvAction) -> Unit) {
     }
 
     private fun tracks(subtitle: Boolean): List<TvTrack> =
-        playing.tracks.filter { it.subtitle == subtitle }.sortedBy { !it.embedded }
+        if (subtitle) playing.subtitles else playing.audio
 
     private fun audioIds() = tracks(false).map { it.id }
 
@@ -357,14 +357,14 @@ class Controls(private val send: (TvAction) -> Unit) {
         return Panel(
             audio = column(
                 "Audio",
-                trackNames(audio),
+                playing.audioNames,
                 audio.map { it.selected },
                 focus.audio.resolved(audioIds()).index,
                 !onSubtitles,
             ),
             subtitles = column(
                 "Subtitles",
-                listOf(TrackName("Off", null)) + trackNames(subtitles),
+                listOf(TrackName("Off", null)) + playing.subtitleNames,
                 listOf(subtitles.none { it.selected }) + subtitles.map { it.selected },
                 focus.subtitle.resolved(subtitleIds()).index,
                 onSubtitles,
