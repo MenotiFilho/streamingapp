@@ -8,17 +8,24 @@ import org.junit.Test
 class HostConfigTest {
     @Test
     fun `the Host is told where to keep things and what the device has`() {
-        val json = JSONObject(hostConfig("/d", "/l", "1.2.3", "Living room", 1_000_000_000))
+        val json = JSONObject(hostConfig("/d", "/l", "1.2.3", "Living room", 1_000_000_000, "/n/engine.so"))
         assertEquals("/d", json.getString("dataDir"))
         assertEquals("/l", json.getString("localDataDir"))
         assertEquals("1.2.3", json.getString("version"))
         assertEquals("Living room", json.getString("deviceName"))
         assertEquals(1_000_000_000L, json.getLong("memoryBytes"))
+        assertEquals("/n/engine.so", json.getString("torrentEngine"))
     }
 
     @Test
     fun `a device with no name says null`() {
-        val json = JSONObject(hostConfig("/d", "/l", "1", null, 1))
+        val json = JSONObject(hostConfig("/d", "/l", "1", null, 1, null))
         assertTrue(json.has("deviceName") && json.isNull("deviceName"))
+    }
+
+    @Test
+    fun `an app with no Torrent engine says null`() {
+        val json = JSONObject(hostConfig("/d", "/l", "1", null, 1, null))
+        assertTrue(json.has("torrentEngine") && json.isNull("torrentEngine"))
     }
 }

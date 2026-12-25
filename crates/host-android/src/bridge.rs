@@ -185,8 +185,7 @@ fn bring_up(config: Config, callbacks: Arc<dyn Callbacks>) -> Result<Up, String>
         player: player.clone(),
         // A second decoder is more than a stick has.
         previewer: Arc::new(NoPreviewer),
-        // Torrents come with #564.
-        torrent_engine: None,
+        torrent_engine: config.torrent_engine,
         limits: Some(config.limits),
     };
     let host = HostHandle::open(parts, App(callbacks.clone()))

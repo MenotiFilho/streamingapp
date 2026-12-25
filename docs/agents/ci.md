@@ -18,7 +18,10 @@ development container uses:
 
 A pull request that touches what the Android app uses also builds the Host for
 `armeabi-v7a` and `arm64-v8a` at API 25, with `scripts/android/build.sh` in the
-image of `docker/android.Dockerfile`. `.github/scripts/android-scope.sh` decides,
+image of `docker/android.Dockerfile`. The script also builds the Torrent engine
+for each, into `android/app/src/main/jniLibs/<abi>/libstreamingapp_torrent.so`,
+with cgo through the NDK (ADR-0058 §5); Go's caches are the `streamingapp-go`
+volume the development image uses. `.github/scripts/android-scope.sh` decides,
 by naming what Android does *not* use (documents, the desktop shell and its
 Player, the window's sources, the other systems' packaging), so a new crate is
 built for Android until someone lists it; `android-scope.test.sh` holds the rule.
@@ -28,8 +31,9 @@ Once `android/` is there, the same image then runs
 (the debug signing key) are the volumes `streamingapp-gradle` and
 `streamingapp-android-home`, so a second run downloads no dependency.
 
-The image holds the SDK, the NDK, Gradle and Media3's FFmpeg audio decoders
-(`docker/media3-ffmpeg.sh`, ADR-0057 §1), about 1 GB of downloads the first time.
+The image holds the SDK, the NDK, Gradle, Media3's FFmpeg audio decoders
+(`docker/media3-ffmpeg.sh`, ADR-0057 §1) and Go (the development image's
+version, moved together with it), about 1 GB of downloads the first time.
 Gradle adds about 150 MB to it (under 20 s to build) and the decoders 3 MB (about
 75 s, at four compile jobs). Its layers are kept like the development image's, so
 later runs download nothing until the Dockerfile changes. Building it accepts the

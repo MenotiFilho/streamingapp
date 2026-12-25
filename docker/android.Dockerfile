@@ -1,6 +1,6 @@
 # The Android build image, apart from the everyday one (ADR-0058): the SDK, the
-# NDK and Rust with both architectures' standard libraries, Gradle, and Media3's
-# FFmpeg audio decoders. It builds what `scripts/android/build.sh` and then
+# NDK and Rust with both architectures' standard libraries, Gradle, Media3's
+# FFmpeg audio decoders, and Go for the Torrent engine. It builds what `scripts/android/build.sh` and then
 # `gradle -p android` ask for:
 #
 #   docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker
@@ -68,5 +68,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 # Gradle asks for it and would download it on every run. Google serves only its
 # latest, so there is no version to pin.
 RUN "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" >/dev/null
+
+# Go, for the Torrent engine (ADR-0058 §5): the version of dev.Dockerfile, moved
+# together with it. The NDK is x86_64 only, and so is this. Its caches are under
+# /go, the volume `.github/scripts/dev-run.sh` keeps between runs.
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+RUN curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && echo "${GO_SHA256}  /tmp/go.tgz" | sha256sum -c - \
+ && tar -C /usr/local -xzf /tmp/go.tgz \
+ && rm /tmp/go.tgz \
+ && mkdir -p /go \
+ && chmod 1777 /go
+ENV GOPATH=/go \
+    GOCACHE=/go/cache \
+    GOFLAGS=-buildvcs=false \
+    GOTOOLCHAIN=local \
+    PATH=/usr/local/go/bin:$PATH
 
 WORKDIR /app

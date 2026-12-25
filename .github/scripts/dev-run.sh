@@ -45,7 +45,8 @@ else
   mounts+=(-v streamingapp-node-modules:/app/node_modules)
 fi
 
-# Go's module and build caches live under /go, for the Torrent engine's suites.
+# Go's module and build caches live under /go, for the Torrent engine's suites
+# and, in the Android image, for its Android builds.
 if [[ -n "${CI_GO_HOME:-}" ]]; then
   mounts+=(-v "${CI_GO_HOME}:/go")
 else

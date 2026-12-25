@@ -26,9 +26,10 @@
   client on disk. `cargo test` needs no built frontend.
 - `docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker`,
   then `IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh
-  scripts/android/build.sh` — builds the Host's crates for Android, both
-  architectures, in an image of its own with the SDK and the NDK (ADR-0058), and
-  puts `libhost_android.so` in `android/app/src/main/jniLibs/`. `TARGETS` and
+  scripts/android/build.sh` — builds the Host's crates and the Torrent engine for
+  Android, both architectures, in an image of its own with the SDK, the NDK and
+  Go (ADR-0058), and puts `libhost_android.so` and `libstreamingapp_torrent.so`
+  (the engine, a program) in `android/app/src/main/jniLibs/`. `TARGETS` and
   `PROFILE=release` choose otherwise. CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
 - `docker compose exec dev cargo run --bin live_check` — read-only conformance
   against real addons; it reports, it does not assert on third-party content.

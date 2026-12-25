@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the Host for the Android app, for the architectures it supports
-# (ADR-0058 §4), and put each `libhost_android.so` where the app packs it from.
+# (ADR-0058 §4), and put each `libhost_android.so`, and the Torrent engine beside
+# it (ADR-0058 §5), where the app packs them from.
 # Runs inside the image of docker/android.Dockerfile, with the repository at
 # /app.
 #
@@ -37,9 +38,9 @@ done
 
 for target in "${targets[@]}"; do
   case "$target" in
-    armv7-linux-androideabi) abi=armeabi-v7a ;;
-    aarch64-linux-android) abi=arm64-v8a ;;
-    i686-linux-android) abi=x86 ;;
+    armv7-linux-androideabi) abi=armeabi-v7a goarch=arm ;;
+    aarch64-linux-android) abi=arm64-v8a goarch=arm64 ;;
+    i686-linux-android) abi=x86 goarch=386 ;;
     *)
       echo "no Android ABI for the target $target" >&2
       exit 1
@@ -59,4 +60,18 @@ for target in "${targets[@]}"; do
   mkdir -p "$jni/$abi"
   "$bin/llvm-strip" --strip-unneeded -o "$jni/$abi/libhost_android.so" \
     "${CARGO_TARGET_DIR:-target}/$target/$profile/libhost_android.so"
+
+  # The Torrent engine: a program, named as a library so that the installer
+  # extracts it. cgo through the NDK, which Go needs to link 32-bit Android and,
+  # on every architecture, for names to resolve: Android has no /etc/resolv.conf,
+  # so only the system's resolver knows the DNS servers. The two tags keep cgo to
+  # that, leaving uTP and piece completion as pure Go, as on the desktop
+  # (`licenses.sh` lists the modules under the same tags). `-checklinkname=0`
+  # is what `wlynxg/anet` asks for on Android: it reaches into `net` to list the
+  # interfaces where SELinux refuses Go's own way, and Go refuses to link that.
+  echo "==> $target Torrent engine"
+  env GOOS=android "GOARCH=$goarch" GOARM=7 CGO_ENABLED=1 "CC=$clang" \
+    go -C crates/host-torrent/engine build -trimpath -tags purego_utp,nosqlite \
+    -ldflags '-checklinkname=0 -s -w -extldflags=-Wl,-z,max-page-size=16384' \
+    -o "$PWD/$jni/$abi/libstreamingapp_torrent.so" .
 done

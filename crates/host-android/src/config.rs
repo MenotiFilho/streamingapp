@@ -13,6 +13,8 @@ pub struct Config {
     pub version: String,
     pub device_name: Option<String>,
     pub limits: DeviceLimits,
+    /// The Torrent engine's program, where the app holds one for this device.
+    pub torrent_engine: Option<PathBuf>,
 }
 
 impl Config {
@@ -33,6 +35,11 @@ impl Config {
                 .map(|name| name.trim().to_owned())
                 .filter(|name| !name.is_empty()),
             limits: DeviceLimits::for_memory(said.memory_bytes),
+            // As on the desktop: no file, no torrents (ADR-0058 §5).
+            torrent_engine: said
+                .torrent_engine
+                .map(PathBuf::from)
+                .filter(|engine| engine.is_file()),
         })
     }
 }
@@ -46,10 +53,13 @@ struct Said {
     version: String,
     device_name: Option<String>,
     memory_bytes: u64,
+    torrent_engine: Option<String>,
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     use super::*;
 
     #[test]
@@ -68,6 +78,7 @@ mod tests {
                 version: "0.1.7".to_owned(),
                 device_name: Some("Living room".to_owned()),
                 limits: DeviceLimits::for_memory(1_000_000_000),
+                torrent_engine: None,
             }
         );
     }
@@ -80,6 +91,29 @@ mod tests {
             );
             assert_eq!(Config::parse(&json).unwrap().device_name, None, "{name}");
         }
+    }
+
+    #[test]
+    fn the_torrent_engine_is_the_file_the_app_names_and_none_where_there_is_no_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let engine = directory.path().join("libstreamingapp_torrent.so");
+        std::fs::write(&engine, b"binary").unwrap();
+        let said = |torrent_engine: Value| {
+            let json = json!({
+                "dataDir": "/a",
+                "localDataDir": "/b",
+                "version": "1",
+                "memoryBytes": 1,
+                "torrentEngine": torrent_engine,
+            });
+            Config::parse(&json.to_string()).unwrap().torrent_engine
+        };
+
+        assert_eq!(said(json!(engine)), Some(engine.clone()));
+        assert_eq!(said(Value::Null), None);
+        assert_eq!(said(json!("")), None);
+        assert_eq!(said(json!(directory.path())), None, "a directory");
+        assert_eq!(said(json!(directory.path().join("absent"))), None);
     }
 
     #[test]

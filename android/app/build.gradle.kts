@@ -16,6 +16,8 @@ val ffmpeg: File = providers.environmentVariable("MEDIA3_FFMPEG").orNull
 abstract class PackLicenses : DefaultTask() {
     @get:InputDirectory abstract val from: DirectoryProperty
 
+    @get:InputFile abstract val torrentEngine: RegularFileProperty
+
     @get:OutputDirectory abstract val into: DirectoryProperty
 
     @get:javax.inject.Inject abstract val files: FileSystemOperations
@@ -24,6 +26,7 @@ abstract class PackLicenses : DefaultTask() {
     fun pack() {
         files.sync {
             from(this@PackLicenses.from)
+            from(this@PackLicenses.torrentEngine) { into("torrent-engine") }
             into(this@PackLicenses.into.dir("licenses"))
         }
     }
@@ -31,6 +34,8 @@ abstract class PackLicenses : DefaultTask() {
 
 val packLicenses = tasks.register<PackLicenses>("packLicenses") {
     from.set(ffmpeg.resolve("licenses"))
+    // Every Go module the Torrent engine links (crates/host-torrent/licenses.sh).
+    torrentEngine.set(layout.projectDirectory.file("../../crates/host-torrent/engine/THIRD-PARTY.md"))
 }
 
 // `-Px86`: a build for the emulator alone.
@@ -71,6 +76,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The Torrent engine is a program, and Android runs one only from a file:
+    // the native libraries are extracted at install (ADR-0058 §5).
+    packaging.jniLibs.useLegacyPackaging = true
 
     sourceSets.getByName("main") {
         java.directories.add(ffmpeg.resolve("java").path)

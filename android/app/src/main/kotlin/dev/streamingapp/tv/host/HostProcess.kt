@@ -85,6 +85,8 @@ object HostProcess {
                     deviceName = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)
                         ?: Build.MODEL,
                     memoryBytes = memory,
+                    // Extracted at install: Android runs a program only from there.
+                    torrentEngine = "${app.applicationInfo.nativeLibraryDir}/libstreamingapp_torrent.so",
                 ),
                 callbacks,
             )

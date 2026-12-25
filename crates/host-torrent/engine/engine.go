@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -128,6 +129,7 @@ func NewEngine(cfg Config, out *Emitter) (*Engine, error) {
 		ClientBaseDir:   cfg.TorrentsDir,
 		PieceCompletion: storage.NewMapPieceCompletion(),
 	})
+	tuneForDevice(runtime.GOOS, cc)
 	cc.Slogger = slog.New(slog.NewTextHandler(cfg.Log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	if cfg.Tweak != nil {
 		cfg.Tweak(cc)
