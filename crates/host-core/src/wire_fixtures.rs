@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::account::StremioAccount;
+use crate::limits::DeviceLimits;
 use crate::secret::InvalidStremioLogin;
 use crate::*;
 
@@ -473,6 +474,7 @@ fn full_snapshot() -> Snapshot {
             show_addon_text: true,
             show_cast: true,
             show_more_like_this: true,
+            ceilings: Some(DeviceLimits::for_memory(2_000_000_000)),
         },
         addons: vec![AddonSnapshot {
             id: addon_id(),
@@ -598,6 +600,7 @@ fn minimal_snapshot() -> Snapshot {
             show_addon_text: false,
             show_cast: false,
             show_more_like_this: false,
+            ceilings: None,
         },
         addons: Vec::new(),
         featured_catalog: None,

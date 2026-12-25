@@ -249,6 +249,15 @@ impl BackgroundQueue {
     pub(crate) fn take(&mut self) -> Vec<Job> {
         std::mem::take(&mut self.jobs)
     }
+
+    /// Take only the jobs a client is owed a revision by; the read-aheads stay.
+    pub(crate) fn take_asked(&mut self) -> Vec<Job> {
+        let (asked, ahead) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|job| !job.askers.is_empty());
+        self.jobs = ahead;
+        asked
+    }
 }
 
 #[cfg(test)]

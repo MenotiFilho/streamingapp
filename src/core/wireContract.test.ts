@@ -223,6 +223,7 @@ const FULL: Complete<Snapshot> = {
     showAddonText: true,
     showCast: true,
     showMoreLikeThis: true,
+    ceilings: { streamBufferMegabytes: 128, torrentCacheMegabytes: 512 },
   },
   addons: [
     {

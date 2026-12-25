@@ -55,6 +55,7 @@ mod handpick;
 mod host;
 mod idle;
 mod library;
+mod limits;
 mod log;
 mod meta;
 mod owner_data;
@@ -115,6 +116,7 @@ pub use door::HostDoor;
 pub use fetcher::{FetchError, Fetcher, FixtureFetcher};
 pub use host::{Drained, Host};
 pub use library::{Library, LibraryEntry};
+pub use limits::DeviceLimits;
 pub use meta::{
     next_video, ordered_videos, previous_video, MetaError, Person, Rating, RatingSource, Score,
     Title, TitleKey, Video, MAX_META_BYTES,

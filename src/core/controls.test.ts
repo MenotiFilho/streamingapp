@@ -13,8 +13,10 @@ import {
   SUBTITLE_SCALE_DEFAULT,
   SUBTITLE_SCALE_MAX,
   SUBTITLE_SCALE_MIN,
+  STREAM_BUFFER_MEGABYTES,
   SUBTITLE_SCALE_STEP,
   bufferAfter,
+  bufferMegabytesChoices,
   bufferRequest,
   heldPreferences,
   subtitleColorRequest,
@@ -23,6 +25,7 @@ import {
   TORRENT_CACHE_MAX_MEGABYTES,
   TORRENT_CACHE_MEGABYTES,
   TORRENT_CACHE_MIN_MEGABYTES,
+  torrentCacheChoices,
   TORRENT_FETCH_NOTE,
   UP_NEXT_PLAYBACK_CHOICES,
   UP_NEXT_PLAYBACK_SETTING_LABEL,
@@ -586,5 +589,25 @@ describe("which rows of the Title page are on", () => {
     const on = { cast: true, moreLikeThis: true };
     expect(titleRowsOn(null)).toEqual(on);
     expect(titleRowsOn({ preferences: {} } as never)).toEqual(on);
+  });
+});
+
+describe("the sizes a device's ceiling leaves", () => {
+  const under = (streamBufferMegabytes: number, torrentCacheMegabytes: number) =>
+    ({ preferences: { ceilings: { streamBufferMegabytes, torrentCacheMegabytes } } }) as never;
+  const sizes = (choices: ReadonlyArray<{ megabytes: number }>) =>
+    choices.map((choice) => choice.megabytes);
+
+  test("no step above the ceiling is offered", () => {
+    expect(sizes(bufferMegabytesChoices(under(128, 512)))).toEqual([128]);
+    expect(sizes(torrentCacheChoices(under(128, 512)))).toEqual([512]);
+    expect(sizes(bufferMegabytesChoices(under(64, 256)))).toEqual([]);
+  });
+
+  test("a Host that names no ceiling offers every step", () => {
+    for (const snapshot of [null, { preferences: {} } as never]) {
+      expect(bufferMegabytesChoices(snapshot)).toEqual(STREAM_BUFFER_MEGABYTES);
+      expect(torrentCacheChoices(snapshot)).toEqual(TORRENT_CACHE_MEGABYTES);
+    }
   });
 });

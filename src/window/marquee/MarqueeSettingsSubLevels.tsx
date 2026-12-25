@@ -2,11 +2,11 @@ import { useState, type ReactNode } from "react";
 
 import {
   AUTOPLAY_SWITCH_LABEL,
-  STREAM_BUFFER_MEGABYTES,
+  bufferMegabytesChoices,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
   TORRENT_CACHE_HEAD,
-  TORRENT_CACHE_MEGABYTES,
+  torrentCacheChoices,
   TORRENT_FETCH_NOTE,
   UP_NEXT_PLAYBACK_CHOICES,
   autoplayOn,
@@ -361,7 +361,7 @@ function StreamBufferSubLevel() {
           data-kind="row"
           data-label="Stream buffer memory"
         >
-          {STREAM_BUFFER_MEGABYTES.map((choice) => (
+          {bufferMegabytesChoices(snapshot).map((choice) => (
             <Chip
               key={choice.megabytes}
               selected={buffer.megabytes === choice.megabytes}
@@ -408,7 +408,7 @@ function StreamBufferSubLevel() {
             data-kind="row"
             data-label="Torrent cache"
           >
-            {TORRENT_CACHE_MEGABYTES.map((choice) => (
+            {torrentCacheChoices(snapshot).map((choice) => (
               <Chip
                 key={choice.megabytes}
                 selected={heldTorrentCache === choice.megabytes}

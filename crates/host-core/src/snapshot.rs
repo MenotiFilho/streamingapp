@@ -4,6 +4,7 @@ use crate::addon::{Addon, AddonId, BehaviorHints, Catalog, Manifest, Resource};
 use crate::addon_sync::Notice;
 use crate::autoplay::AutoplaySnapshot;
 use crate::device::DeviceSummary;
+use crate::limits::DeviceLimits;
 use crate::pairing::PairingCode;
 use crate::playback::{Picture, PlaybackSnapshot};
 use crate::preferences::{
@@ -256,6 +257,11 @@ pub struct PreferencesSnapshot {
     /// by default.
     pub show_cast: bool,
     pub show_more_like_this: bool,
+    /// The most the Stream buffer and the Torrent cache may be on this Host's
+    /// device; absent on a computer, which has no ceiling but each
+    /// preference's own range (ADR-0058 §3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceilings: Option<DeviceLimits>,
 }
 
 /// Where the Host's credentials are held, as the secret store reports itself.
@@ -339,6 +345,7 @@ impl Snapshot {
                 show_addon_text: state.preferences().show_addon_text(),
                 show_cast: state.preferences().show_cast(),
                 show_more_like_this: state.preferences().show_more_like_this(),
+                ceilings: state.limits(),
             },
             addons: state
                 .addons()

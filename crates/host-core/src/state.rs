@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use crate::addon::{metadata_source_in_effect, Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
+use crate::limits::DeviceLimits;
 use crate::pairing::PairingCode;
 use crate::playback::{
     Aspect, ChapterStep, ChosenStream, Crop, PlaybackSession, SeekTarget, TrackId, TrackKind,
@@ -55,6 +56,8 @@ pub(crate) struct State {
     /// "off") while the Title keeps playing (ADR-0041). Never stored and never
     /// published: it is not in any Snapshot, and a restarted Host holds none.
     hand_pick: HandPick,
+    /// What the device can take, where the shell said (ADR-0058 §3).
+    limits: Option<DeviceLimits>,
 }
 
 /// Which credentials the Host is known to hold, and where the store that holds
@@ -93,6 +96,7 @@ impl State {
             devices,
             pairing,
             hand_pick: HandPick::default(),
+            limits: None,
         };
         // A marking the store cannot honour — an Addon that is not configured,
         // or a Catalog the Addon's manifest does not offer — is not one the
@@ -106,6 +110,17 @@ impl State {
 
     pub(crate) fn preferences(&self) -> &Preferences {
         &self.preferences
+    }
+
+    pub(crate) fn limits(&self) -> Option<DeviceLimits> {
+        self.limits
+    }
+
+    /// Hold the preferences under the device's ceilings, the ones held now and
+    /// every one imported later.
+    pub(crate) fn limit(&mut self, limits: DeviceLimits) {
+        limits.fit(&mut self.preferences);
+        self.limits = Some(limits);
     }
 
     pub(crate) fn addons(&self) -> &[Addon] {
@@ -660,6 +675,9 @@ impl State {
         let addon_sync = self.preferences.addon_sync();
         self.preferences = preferences;
         self.preferences.set_addon_sync(addon_sync);
+        if let Some(limits) = self.limits {
+            limits.fit(&mut self.preferences);
+        }
         self.addons = addons;
         let replaced: HashSet<(&str, &str)> = winners
             .iter()
