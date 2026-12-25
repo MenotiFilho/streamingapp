@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { ReactNode } from "react";
 
+import { sizedArt } from "../core/artwork";
 import { useArtChain } from "./cards";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
@@ -28,6 +29,8 @@ export type HeroProps = {
   backdrop?: string | null;
   /** The landscape poster, drawn when no backdrop loads. */
   poster?: string | null;
+  /** The Host's device is too small for a 4K backdrop on a 1080p screen. */
+  smallDevice?: boolean;
   meta?: MetaInput;
   synopsis?: string | null;
   /** Watch now and Details; drawn only while rotating. */
@@ -38,8 +41,18 @@ export type HeroProps = {
 };
 
 /** One title's backdrop. It only fades: the frame around it does the moving. */
-function HeroBackdrop({ backdrop, poster }: Pick<HeroProps, "backdrop" | "poster">) {
-  const [art, fail] = useArtChain([backdrop, poster]);
+function HeroBackdrop({
+  backdrop,
+  poster,
+  smallDevice,
+}: Pick<HeroProps, "backdrop" | "poster" | "smallDevice">) {
+  // The art runs to the window's right edge, so the window's width is what it
+  // is drawn at. The same in both modes: a slide loads nothing.
+  const [art, fail] = useArtChain(
+    [backdrop, poster].map((url) =>
+      sizedArt(url, "backdrop", window.innerWidth, window.devicePixelRatio, smallDevice),
+    ),
+  );
 
   return (
     <motion.div
@@ -68,8 +81,9 @@ function HeroArt({
   artKey,
   backdrop,
   poster,
+  smallDevice,
   calm,
-}: Pick<HeroProps, "mode" | "backdrop" | "poster"> & {
+}: Pick<HeroProps, "mode" | "backdrop" | "poster" | "smallDevice"> & {
   artKey: string;
   calm: boolean;
 }) {
@@ -86,7 +100,12 @@ function HeroArt({
       transition={heroArtTransition(calm)}
     >
       <AnimatePresence initial={false}>
-        <HeroBackdrop key={artKey} backdrop={backdrop} poster={poster} />
+        <HeroBackdrop
+          key={artKey}
+          backdrop={backdrop}
+          poster={poster}
+          smallDevice={smallDevice}
+        />
       </AnimatePresence>
       {/* It rides the backdrop's left edge, so the two never part mid-slide. */}
       <span className="mq-hero-scrim" data-scrim="following-left" />
@@ -163,6 +182,7 @@ export function Hero({
   logoReserve,
   backdrop,
   poster,
+  smallDevice,
   meta,
   synopsis,
   actions,
@@ -186,6 +206,7 @@ export function Hero({
           mode={mode}
           backdrop={backdrop}
           poster={poster}
+          smallDevice={smallDevice}
           calm={calm}
         />
       </AnimatePresence>

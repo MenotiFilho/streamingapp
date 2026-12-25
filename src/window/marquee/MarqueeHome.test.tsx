@@ -21,6 +21,28 @@ import { MarqueeFrame } from "./MarqueeFrame";
 import { MarqueeHome } from "./MarqueeHome";
 import { RehearsalEntry } from "../rehearsal/RehearsalEntry";
 
+/** Every card drawn, by the Title's name: what a focus move cost. */
+const drawn = vi.hoisted(() => [] as string[]);
+
+vi.mock("../../kit/Poster", async (original) => {
+  const actual = await original<typeof import("../../kit/Poster")>();
+  return {
+    Poster: (props: Parameters<typeof actual.Poster>[0]) => {
+      drawn.push(props.name);
+      return <actual.Poster {...props} />;
+    },
+  };
+});
+vi.mock("../../kit/WideCard", async (original) => {
+  const actual = await original<typeof import("../../kit/WideCard")>();
+  return {
+    WideCard: (props: Parameters<typeof actual.WideCard>[0]) => {
+      drawn.push(props.name);
+      return <actual.WideCard {...props} />;
+    },
+  };
+});
+
 const CATALOG = {
   type: "movie",
   id: "top",
@@ -902,6 +924,39 @@ describe("Marquee Home pointer vs navigation hero mode and Up return", () => {
 });
 
 describe("Marquee Home Continue watching, rows, look hints and empty/error states", () => {
+  it("draws no card again when focus moves inside a row or to another", async () => {
+    markNavigation();
+    const other = { ...CATALOG, id: "new", name: "New" };
+    const rowNew = {
+      ...catalogRow([meta("tt6", "Six"), meta("tt7", "Seven")]),
+      id: "new",
+      name: "New",
+    };
+    const ask = vi.fn(async (action: Action) =>
+      action.type === "browse_catalog"
+        ? answer([action.catalog.id === "new" ? rowNew : catalogRow(FIVE)])
+        : { response: null, error: null },
+    );
+    renderHome({
+      ask,
+      snapshot: {
+        ...BASE_SNAPSHOT,
+        addons: [{ ...CINEMETA, catalogs: [CATALOG, other] }],
+        continueWatching: [resumeEntry()],
+      },
+    });
+    await flush();
+    act(() => screen.getByTestId("card-cinemeta-tt1").focus());
+    drawn.length = 0;
+
+    act(() => screen.getByTestId("card-cinemeta-tt2").focus());
+    expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument();
+    act(() => screen.getByTestId("card-cinemeta-tt6").focus());
+    expect(screen.getByRole("heading", { name: "Six" })).toBeInTheDocument();
+
+    expect(drawn).toEqual([]);
+  });
+
   it("draws an entry whose Addon is disabled or removed like any other, and opens it", async () => {
     const { pushed, take } = renderHome({
       snapshot: {

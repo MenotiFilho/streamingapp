@@ -1,6 +1,7 @@
 import { logoReserve } from "../../core/logoReserve";
 import { animate, motion, useMotionValue, type MotionStyle } from "motion/react";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -98,7 +99,7 @@ import {
   navigationRowsShiftFromPage,
   navigationScrollTopFromPage,
   pageScrollTopFromNavigation,
-  rowOpacity,
+  rowFades,
 } from "./frame";
 
 const NO_ENTRIES: ContinueEntry[] = [];
@@ -399,9 +400,10 @@ export function MarqueeHome() {
     // The band is the port's top padding, and only under a hero.
     const band =
       hasHeroStage && !isPageLayout ? parseFloat(getComputedStyle(port).paddingTop) || 0 : 0;
-    for (const node of rowNodes.current.values()) {
-      const opacity = rowOpacity(port.scrollTop - (node.offsetTop - band), band);
-      node.style.opacity = opacity < 1 ? String(opacity) : "";
+    const nodes = [...rowNodes.current.values()];
+    const places = nodes.map((node) => ({ top: node.offsetTop, said: node.style.opacity }));
+    for (const { index, opacity } of rowFades(port.scrollTop, band, places)) {
+      nodes[index]!.style.opacity = opacity;
     }
   }, [hasHeroStage, isPageLayout]);
 
@@ -559,10 +561,9 @@ export function MarqueeHome() {
     event.stopPropagation();
   };
 
-  const watchedFilmKeys = useMemo(
-    () => watchedFilmKeysOf(snapshot?.watchProgress ?? []),
-    [snapshot?.watchProgress],
-  );
+  // Every Snapshot brings new arrays: the set is new only when what it holds is.
+  const watched = [...watchedFilmKeysOf(snapshot?.watchProgress ?? [])].join("\n");
+  const watchedFilmKeys = useMemo(() => new Set(watched.split("\n")), [watched]);
 
   /**
    * Focus arrived on a row's control: under navigation the row comes up and the
@@ -586,28 +587,21 @@ export function MarqueeHome() {
     }
   };
 
-  const cardFocusProps = (
-    rowId: string,
-    target: LookHintTarget,
-    heroTarget: HeroFocusTarget | null,
-  ) => ({
-    onFocus: (event: React.FocusEvent<HTMLElement>) => {
+  const rowActions = useStableHandlers<RowActions>({
+    focusCard: (element, rowId, target, heroTarget) => {
       look.rest("focus", target);
-      focusInRow(event.currentTarget, rowId, heroTarget);
+      focusInRow(element, rowId, heroTarget);
     },
-    onBlur: () => look.left("focus"),
-    onPointerEnter: () => look.rest("pointer", target),
-    onPointerLeave: () => look.left("pointer"),
+    focusControl: focusInRow,
+    rest: (target) => look.rest("pointer", target),
+    left: (source) => look.left(source),
+    openTitle: (addon, meta) => openTitle(addon, meta),
+    openEntry: (entry) => openEntry(entry),
+    openMenu: (entry, event) => cardMenu(entry).onContextMenu(event),
+    openRow: (key, name) => openGrid({ kind: "home", rowKey: key, name }, name),
+    openContinue: () => openGrid({ kind: "continue" }, "Continue watching"),
+    more: (key, press) => home.more(key, press),
   });
-
-  // *See all* and *More* are the row's own controls: the hero keeps to the row's last card.
-  const seeAllFocusProps = (rowId: string, heroTarget: HeroFocusTarget | null) => ({
-    onFocus: (event: React.FocusEvent<HTMLElement>) =>
-      focusInRow(event.currentTarget, rowId, heroTarget),
-  });
-
-  const continueHeroTarget = continueRowHeroTarget(continueWatching);
-  const openContinueGrid = () => openGrid({ kind: "continue" }, "Continue watching");
 
   const rowsShift = currentHeroMode === "rotating" ? 1 : 0;
 
@@ -667,6 +661,7 @@ export function MarqueeHome() {
             logoReserve={display.logoReserve}
             backdrop={display.backdrop}
             poster={display.poster}
+            smallDevice={snapshot?.preferences.ceilings !== undefined}
             meta={display.meta}
             synopsis={display.synopsis}
             actions={
@@ -756,51 +751,11 @@ export function MarqueeHome() {
         }}
       >
         {hasContinue ? (
-          <section
-            ref={attachRow("home-continue")}
-            className="mq-home-row mq-home-row--continue"
-            data-testid="home-continue"
-            data-region="home-continue"
-            data-kind="row"
-            data-label="Continue watching"
-          >
-            <div className="mq-home-row-head">
-              <RowHeader title="Continue watching" />
-              <MarqueeSeeAllLink
-                {...seeAllFocusProps("home-continue", continueHeroTarget)}
-                row="Continue watching"
-                data-testid="see-all-link-continue"
-                onOpen={openContinueGrid}
-              />
-            </div>
-            <Carousel as="ul" className="mq-row-track mq-row-track--wide" data-card-list>
-              {continueWatching.map((entry) => {
-                const hintTarget: LookHintTarget = {
-                  addon: entry.title.addon,
-                  type: entry.title.type,
-                  id: entry.title.id,
-                };
-                return (
-                  <li key={cardKey(entry.title)} className="mq-home-wide-item">
-                    <WideCard
-                      {...cardFocusProps("home-continue", hintTarget, { kind: "continue", entry })}
-                      {...cardMenu(entry)}
-                      name={entry.title.name}
-                      backdrop={entry.title.background ?? null}
-                      still={entry.video.thumbnail ?? null}
-                      logo={entry.title.logo ?? null}
-                      logoReserve={logoReserve(entry.title.id, entry.video.id)}
-                      progress={progressOf(entry)}
-                      upNext={entry.upNext}
-                      data-testid={`resume-${entry.video.id}`}
-                      onClick={() => openEntry(entry)}
-                    />
-                    <CardCaption note={wideCardNote(entry)} />
-                  </li>
-                );
-              })}
-            </Carousel>
-          </section>
+          <HomeContinueRow
+            entries={continueWatching}
+            attachRow={attachRow}
+            actions={rowActions}
+          />
         ) : null}
 
         {empty ? (
@@ -829,12 +784,8 @@ export function MarqueeHome() {
               source={addonLabel(snapshot, row.addon)}
               canPage={pageable(snapshot, row)}
               attachRow={attachRow}
-              cardFocusProps={cardFocusProps}
-              seeAllFocusProps={seeAllFocusProps}
+              actions={rowActions}
               watchedFilmKeys={watchedFilmKeys}
-              openTitle={openTitle}
-              openRow={() => openGrid({ kind: "home", rowKey: key, name: row.name }, row.name)}
-              onMore={(press) => home.more(key, press)}
             />
           );
         })}
@@ -849,6 +800,122 @@ export function MarqueeHome() {
   );
 }
 
+/**
+ * What a row asks of Home. One object for the life of the screen, so that a row
+ * whose data did not change is not drawn again when focus moves.
+ */
+type RowActions = {
+  focusCard: (
+    element: HTMLElement,
+    rowId: string,
+    target: LookHintTarget,
+    heroTarget: HeroFocusTarget | null,
+  ) => void;
+  /** *See all* and *More*: the row's own controls, which rest on no Title. */
+  focusControl: (element: HTMLElement, rowId: string, heroTarget: HeroFocusTarget | null) => void;
+  rest: (target: LookHintTarget) => void;
+  left: (source: "focus" | "pointer") => void;
+  openTitle: ReturnType<typeof useTitleOpener>["openTitle"];
+  openEntry: (entry: ContinueEntry) => void;
+  openMenu: (entry: ContinueEntry, event: ReactMouseEvent<HTMLElement>) => void;
+  openRow: (key: string, name: string) => void;
+  openContinue: () => void;
+  more: (key: string, press: ReturnType<typeof pressMore>) => void;
+};
+
+/** `handlers` behind functions that never change and always reach the latest. */
+function useStableHandlers<T extends { [name in keyof T]: (...args: never[]) => void }>(
+  handlers: T,
+): T {
+  const latest = useRef(handlers);
+  latest.current = handlers;
+  const [stable] = useState(
+    () =>
+      Object.fromEntries(
+        (Object.keys(handlers) as (keyof T)[]).map((name) => [
+          name,
+          (...args: never[]) => latest.current[name](...args),
+        ]),
+      ) as T,
+  );
+  return stable;
+}
+
+function cardFocusProps(
+  actions: RowActions,
+  rowId: string,
+  target: LookHintTarget,
+  heroTarget: HeroFocusTarget | null,
+) {
+  return {
+    onFocus: (event: React.FocusEvent<HTMLElement>) =>
+      actions.focusCard(event.currentTarget, rowId, target, heroTarget),
+    onBlur: () => actions.left("focus"),
+    onPointerEnter: () => actions.rest(target),
+    onPointerLeave: () => actions.left("pointer"),
+  };
+}
+
+const HomeContinueRow = memo(function HomeContinueRow({
+  entries,
+  attachRow,
+  actions,
+}: {
+  entries: readonly ContinueEntry[];
+  attachRow: (id: string) => (node: HTMLElement | null) => void;
+  actions: RowActions;
+}) {
+  const heroTarget = continueRowHeroTarget(entries);
+  return (
+    <section
+      ref={attachRow("home-continue")}
+      className="mq-home-row mq-home-row--continue"
+      data-testid="home-continue"
+      data-region="home-continue"
+      data-kind="row"
+      data-label="Continue watching"
+    >
+      <div className="mq-home-row-head">
+        <RowHeader title="Continue watching" />
+        <MarqueeSeeAllLink
+          onFocus={(event) =>
+            actions.focusControl(event.currentTarget, "home-continue", heroTarget)
+          }
+          row="Continue watching"
+          data-testid="see-all-link-continue"
+          onOpen={actions.openContinue}
+        />
+      </div>
+      <Carousel as="ul" className="mq-row-track mq-row-track--wide" data-card-list>
+        {entries.map((entry) => (
+          <li key={cardKey(entry.title)} className="mq-home-wide-item">
+            <WideCard
+              {...cardFocusProps(
+                actions,
+                "home-continue",
+                { addon: entry.title.addon, type: entry.title.type, id: entry.title.id },
+                { kind: "continue", entry },
+              )}
+              data-card-key={cardKey(entry.title)}
+              onContextMenu={(event) => actions.openMenu(entry, event)}
+              name={entry.title.name}
+              backdrop={entry.title.background ?? null}
+              still={entry.video.thumbnail ?? null}
+              logo={entry.title.logo ?? null}
+              logoReserve={logoReserve(entry.title.id, entry.video.id)}
+              progress={progressOf(entry)}
+              upNext={entry.upNext}
+              data-testid={`resume-${entry.video.id}`}
+              onClick={() => actions.openEntry(entry)}
+            />
+            <CardCaption note={wideCardNote(entry)} />
+          </li>
+        ))}
+      </Carousel>
+    </section>
+  );
+});
+
 type HomeCatalogRowProps = {
   row: Row;
   rowKey: string;
@@ -859,19 +926,8 @@ type HomeCatalogRowProps = {
   source: string;
   canPage: boolean;
   attachRow: (id: string) => (node: HTMLElement | null) => void;
-  cardFocusProps: (
-    rowId: string,
-    target: LookHintTarget,
-    heroTarget: HeroFocusTarget | null,
-  ) => object;
-  seeAllFocusProps: (
-    rowId: string,
-    heroTarget: HeroFocusTarget | null,
-  ) => { onFocus: (event: React.FocusEvent<HTMLElement>) => void };
+  actions: RowActions;
   watchedFilmKeys: ReadonlySet<string>;
-  openTitle: ReturnType<typeof useTitleOpener>["openTitle"];
-  openRow: () => void;
-  onMore: (press: ReturnType<typeof pressMore>) => void;
 };
 
 /**
@@ -880,7 +936,7 @@ type HomeCatalogRowProps = {
  * *See all* card before it; once the first new card takes focus, the hero
  * follows that one.
  */
-function HomeCatalogRow({
+const HomeCatalogRow = memo(function HomeCatalogRow({
   row,
   rowKey,
   answered,
@@ -889,12 +945,8 @@ function HomeCatalogRow({
   source,
   canPage,
   attachRow,
-  cardFocusProps,
-  seeAllFocusProps,
+  actions,
   watchedFilmKeys,
-  openTitle,
-  openRow,
-  onMore,
 }: HomeCatalogRowProps) {
   const reach = {
     held: row.metas.length,
@@ -910,10 +962,14 @@ function HomeCatalogRow({
   const rowRegionId = homeRowRegionId(rowKey);
   const rowTitle = `${row.name} (${source})`;
   const lastItem = items.at(-1);
-  const seeAllProps = seeAllFocusProps(
-    rowRegionId,
-    lastItem ? { kind: "catalog", addon: row.addon, meta: lastItem } : null,
-  );
+  const seeAllProps = {
+    onFocus: (event: React.FocusEvent<HTMLElement>) =>
+      actions.focusControl(
+        event.currentTarget,
+        rowRegionId,
+        lastItem ? { kind: "catalog", addon: row.addon, meta: lastItem } : null,
+      ),
+  };
   return (
     <section
       ref={(node) => {
@@ -933,7 +989,7 @@ function HomeCatalogRow({
             {...seeAllProps}
             row={rowTitle}
             data-testid={`see-all-link-${rowKey}`}
-            onOpen={openRow}
+            onOpen={() => actions.openRow(rowKey, row.name)}
           />
         ) : null}
       </div>
@@ -943,6 +999,7 @@ function HomeCatalogRow({
             <li key={meta.id} className="mq-home-poster-item">
               <Poster
                 {...cardFocusProps(
+                  actions,
                   rowRegionId,
                   { addon: row.addon, type: meta.type, id: meta.id },
                   { kind: "catalog", addon: row.addon, meta },
@@ -952,7 +1009,7 @@ function HomeCatalogRow({
                 logo={meta.logo}
                 watched={watchedFilmKeys.has(`${meta.type}:${meta.id}`)}
                 data-testid={`card-${row.addon}-${meta.id}`}
-                onClick={() => openTitle(row.addon, meta)}
+                onClick={() => actions.openTitle(row.addon, meta)}
               />
             </li>
           ))}
@@ -965,7 +1022,7 @@ function HomeCatalogRow({
                 data-testid={`more-card-${rowKey}`}
                 onPress={() => {
                   pressed(more.visible);
-                  onMore(pressMore(reach));
+                  actions.more(rowKey, pressMore(reach));
                 }}
               />
             </li>
@@ -987,4 +1044,4 @@ function HomeCatalogRow({
       ) : null}
     </section>
   );
-}
+});

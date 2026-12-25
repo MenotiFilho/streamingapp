@@ -28,6 +28,7 @@ import {
   pageScrollTopFromNavigation,
   rootBack,
   rowOpacity,
+  rowFades,
 } from "./frame";
 import { MarqueeFrame } from "./MarqueeFrame";
 import marqueeCss from "./marquee.css?raw";
@@ -162,6 +163,21 @@ describe("Marquee frame decisions (ADR-0032)", () => {
     expect(rowOpacity(408, 128)).toBe(0);
     // No band, no fade.
     expect(rowOpacity(408, 0)).toBe(1);
+  });
+
+  test("the row fade writes only the rows whose opacity changes", () => {
+    const rows = [
+      { top: 0, said: "0" },
+      { top: 408, said: "" },
+      { top: 500, said: "0.5" },
+      { top: 900, said: "" },
+    ];
+    // Scrolled to the second row under a 128px band.
+    expect(rowFades(280, 128, rows)).toEqual([{ index: 2, opacity: "" }]);
+    expect(rowFades(312, 128, rows)).toEqual([
+      { index: 1, opacity: "0.75" },
+      { index: 2, opacity: "" },
+    ]);
   });
 
   test("clamps Home rows scroll against the settled 600u following viewport height", () => {

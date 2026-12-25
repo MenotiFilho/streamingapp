@@ -1,5 +1,8 @@
 import type { ComponentPropsWithRef } from "react";
 
+import { sizedArt } from "../core/artwork";
+import { marqueeUnitPx, POSTER_WIDTH_U } from "../core/marqueeLayout";
+
 import { CardFrame } from "./CardFrame";
 import { CardProgress, WatchedMark } from "./CardMarks";
 import { cardLabel, useArtChain } from "./cards";
@@ -43,7 +46,14 @@ export function Poster({
     onFocus,
     onBlur,
   });
-  const [art, fail] = useArtChain([poster]);
+  const [art, fail] = useArtChain([
+    sizedArt(
+      poster,
+      "poster",
+      POSTER_WIDTH_U * marqueeUnitPx(window.innerWidth, window.innerHeight),
+      window.devicePixelRatio,
+    ),
+  ]);
 
   return (
     <button
