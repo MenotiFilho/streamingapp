@@ -1,6 +1,5 @@
 import type { ComponentPropsWithRef } from "react";
 
-import { sizedArt } from "../core/artwork";
 import { marqueeUnitPx, POSTER_WIDTH_U } from "../core/marqueeLayout";
 
 import { CardFrame } from "./CardFrame";
@@ -9,6 +8,7 @@ import { cardLabel, useArtChain } from "./cards";
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
 import { warmLogo } from "./logoArt";
+import { useSizedArt } from "./sizedArt";
 
 export type PosterProps = Omit<
   ComponentPropsWithRef<"button">,
@@ -25,6 +25,9 @@ export type PosterProps = Omit<
   /** Draw the focus treatment whatever the input modality says. */
   focused?: boolean;
 };
+
+const cardWidth = () =>
+  POSTER_WIDTH_U * marqueeUnitPx(window.innerWidth, window.innerHeight);
 
 /** The 208×312 poster card of a Catalog row (sheet C3). */
 export function Poster({
@@ -46,14 +49,7 @@ export function Poster({
     onFocus,
     onBlur,
   });
-  const [art, fail] = useArtChain([
-    sizedArt(
-      poster,
-      "poster",
-      POSTER_WIDTH_U * marqueeUnitPx(window.innerWidth, window.innerHeight),
-      window.devicePixelRatio,
-    ),
-  ]);
+  const [art, fail] = useArtChain([useSizedArt(poster, "poster", cardWidth)]);
 
   return (
     <button
