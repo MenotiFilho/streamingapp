@@ -52,6 +52,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git fetch --no-tags origin "$BASE_REF"
@@ -68,6 +69,13 @@ jobs:
             esac
           done < <(git diff --no-renames --name-only "FETCH_HEAD...HEAD")
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          android=false
+          # Not a pipe: the rule stops reading at its first yes.
+          if .github/scripts/android-scope.sh \
+              < <(git diff --no-renames --name-only "FETCH_HEAD...HEAD"); then
+            android=true
+          fi
+          echo "android=$android" >> "$GITHUB_OUTPUT"
           if [ "$code" = true ]; then
             echo "Code changed: the suites run."
           else
@@ -200,6 +208,27 @@ jobs:
       - name: Test the Torrent engine
         if: steps.scope.outputs.code == 'true'
         run: .github/scripts/dev-run.sh go -C crates/host-torrent/engine test ./...
+
+      - name: Check the Android scope rule
+        if: steps.scope.outputs.android == 'true'
+        run: .github/scripts/android-scope.test.sh
+
+      # Its layers are cached apart from the development image's, so a run
+      # does not download the SDK and the NDK again.
+      - name: Build the Android image
+        if: steps.scope.outputs.android == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/android.Dockerfile
+          tags: streamingapp-android:ci
+          load: true
+          cache-from: type=gha,scope=android
+          cache-to: type=gha,scope=android,mode=max
+
+      - name: Build the Host for Android
+        if: steps.scope.outputs.android == 'true'
+        run: IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh scripts/android/build.sh
 
       - name: Nothing to build
         if: steps.scope.outputs.code != 'true'

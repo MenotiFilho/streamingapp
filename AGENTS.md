@@ -24,6 +24,11 @@
 - `docker compose exec dev pnpm build` before any release or bundle build: a debug
   build embeds whatever `dist/` holds (or nothing), a bundled one needs the real
   client on disk. `cargo test` needs no built frontend.
+- `docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker`,
+  then `IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh
+  scripts/android/build.sh` — builds the Host's crates for Android, both
+  architectures, in an image of its own with the SDK and the NDK (ADR-0058).
+  CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
 - `docker compose exec dev cargo run --bin live_check` — read-only conformance
   against real addons; it reports, it does not assert on third-party content.
 - Do not leave warnings or errors introduced by the task unresolved.

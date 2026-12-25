@@ -14,6 +14,21 @@ development container uses:
 6. `go vet ./...` and `go test ./...` in `crates/host-torrent/engine` — the
    Torrent engine is a Go module of its own, with Go pinned in the image
 
+## Android
+
+A pull request that touches what the Android app uses also builds the Host for
+`armeabi-v7a` and `arm64-v8a` at API 25, with `scripts/android/build.sh` in the
+image of `docker/android.Dockerfile`. `.github/scripts/android-scope.sh` decides,
+by naming what Android does *not* use (documents, the desktop shell and its
+Player, the window's sources, the other systems' packaging), so a new crate is
+built for Android until someone lists it; `android-scope.test.sh` holds the rule.
+
+The image holds the SDK and the NDK, about 1 GB of downloads the first time. Its
+layers are kept like the development image's, so later runs download nothing
+until the Dockerfile changes. Building it accepts the Android SDK's licence.
+
+## What it checks out
+
 It checks the pull request's head out into a throwaway worktree, so nothing
 uncommitted in your checkout reaches the result, and posts the outcome as a
 commit status named `verify` on the head commit.
