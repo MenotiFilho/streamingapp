@@ -50,7 +50,8 @@ impl<C: Commands> Media3<C> {
     /// Take what the app says it is doing. It waits for no lock but its own.
     ///
     /// A report of another open, or after a stop, is about a Stream nobody is
-    /// playing; and once an open has failed, its words stand until the next.
+    /// playing; and once an open has failed, its words stand until a stop
+    /// or the next.
     pub fn report(&self, report: &str) {
         let Some((open, seen)) = report::parse(report) else {
             return;
@@ -116,11 +117,7 @@ impl<C: Commands> Player for Media3<C> {
 
         let mut now = self.now();
         now.live = false;
-        // A failure's words stay until the next open.
-        now.seen = Observation {
-            failure: now.seen.failure.take(),
-            ..Observation::idle()
-        };
+        now.seen = Observation::idle();
         Ok(())
     }
 
@@ -242,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failures_words_stay_until_the_next_open() {
+    fn a_failures_words_stay_until_a_stop_or_the_next_open() {
         let (player, _) = player();
         player.open(&url(), None).unwrap();
         player.report(r#"{"open":1,"state":"idle","failure":"no decoder"}"#);
@@ -256,11 +253,12 @@ mod tests {
         player.report(&playing(1, 1.0));
         assert_eq!(player.observe(), failed);
 
-        player.stop().unwrap();
-        assert_eq!(player.observe(), failed);
-
         player.open(&url(), None).unwrap();
         assert_eq!(player.observe(), opening());
+
+        player.report(r#"{"open":2,"state":"idle","failure":"no decoder"}"#);
+        player.stop().unwrap();
+        assert_eq!(player.observe(), Observation::idle());
     }
 
     #[test]
