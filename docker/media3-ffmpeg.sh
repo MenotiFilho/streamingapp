@@ -70,7 +70,7 @@ for decoder in "${decoders[@]}"; do
 done
 
 configure_lines=""
-for abi in armeabi-v7a arm64-v8a x86_64; do
+for abi in armeabi-v7a arm64-v8a x86; do
   case "$abi" in
     armeabi-v7a)
       target=armv7a-linux-androideabi
@@ -81,10 +81,11 @@ for abi in armeabi-v7a arm64-v8a x86_64; do
       target=aarch64-linux-android
       arch=(--arch=aarch64 --cpu=armv8-a)
       ;;
-    # Only the emulator runs this one: no assembly, so no assembler to install.
-    x86_64)
-      target=x86_64-linux-android
-      arch=(--arch=x86_64 --cpu=x86-64 --disable-asm)
+    # Only the emulator runs this one, whose Android TV is 32-bit: no assembly,
+    # so no assembler to install.
+    x86)
+      target=i686-linux-android
+      arch=(--arch=x86 --cpu=i686 --disable-asm)
       ;;
   esac
   clang="$tools/$target$api-clang"

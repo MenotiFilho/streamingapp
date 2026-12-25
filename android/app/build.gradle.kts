@@ -33,6 +33,9 @@ val packLicenses = tasks.register<PackLicenses>("packLicenses") {
     from.set(ffmpeg.resolve("licenses"))
 }
 
+// `-Px86`: a build for the emulator alone.
+val emulator = providers.gradleProperty("x86").isPresent
+
 android {
     namespace = "dev.streamingapp.tv"
     compileSdk = 36
@@ -46,10 +49,13 @@ android {
         versionName = providers.gradleProperty("versionName").getOrElse("0.1.0")
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            // For the emulator alone.
-            if (providers.gradleProperty("x86_64").isPresent) abiFilters += "x86_64"
+            if (emulator) abiFilters += "x86"
         }
+        // The emulator has no hardware decoder to refuse a Stream by.
+        buildConfigField("boolean", "SOFTWARE_VIDEO", "$emulator")
     }
+
+    buildFeatures.buildConfig = true
 
     buildTypes {
         release {

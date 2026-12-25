@@ -20,13 +20,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import dev.streamingapp.tv.BuildConfig
 import dev.streamingapp.tv.player.BufferPlan
 
 /** Video is decoded in hardware or not at all: a software decoder plays and stutters (#556). */
 @OptIn(UnstableApi::class)
 private val hardwareVideo = MediaCodecSelector { mime, secure, tunneling ->
     val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-    if (MimeTypes.isVideo(mime)) decoders.filterNot { it.softwareOnly } else decoders
+    if (MimeTypes.isVideo(mime) && !BuildConfig.SOFTWARE_VIDEO) decoders.filterNot { it.softwareOnly } else decoders
 }
 
 @OptIn(UnstableApi::class)

@@ -2,6 +2,7 @@ package dev.streamingapp.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Region
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -43,6 +44,19 @@ class VideoView(
     // Posted: a layout asked for during a layout pass is lost.
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         post { lay() }
+    }
+
+    /**
+     * Android takes the whole of a surface as see-through, what the frame cuts
+     * away too, and would show it there. Only the frame is.
+     */
+    override fun gatherTransparentRegion(region: Region?): Boolean {
+        val opaque = super.gatherTransparentRegion(region)
+        if (region != null) {
+            val at = IntArray(2).also(frame::getLocationInWindow)
+            region.op(at[0], at[1], at[0] + frame.width, at[1] + frame.height, Region.Op.INTERSECT)
+        }
+        return opaque
     }
 
     override fun picture(picture: Picture) {

@@ -65,4 +65,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
  && apt-get purge -y --auto-remove git \
  && rm -rf /var/lib/apt/lists/* /tmp/media3-ffmpeg.sh
 
+# Gradle asks for it and would download it on every run. Google serves only its
+# latest, so there is no version to pin.
+RUN "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" >/dev/null
+
 WORKDIR /app

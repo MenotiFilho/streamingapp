@@ -5,7 +5,8 @@
 # /app.
 #
 #   TARGETS  the Rust targets, apart from each other by spaces
-#            (x86_64-linux-android is for the emulator)
+#            (i686-linux-android is for the emulator, whose Android TV
+#            is 32-bit; the image does not hold it, so `rustup target add` first)
 #   PROFILE  debug or release
 set -euo pipefail
 
@@ -38,7 +39,7 @@ for target in "${targets[@]}"; do
   case "$target" in
     armv7-linux-androideabi) abi=armeabi-v7a ;;
     aarch64-linux-android) abi=arm64-v8a ;;
-    x86_64-linux-android) abi=x86_64 ;;
+    i686-linux-android) abi=x86 ;;
     *)
       echo "no Android ABI for the target $target" >&2
       exit 1
