@@ -83,6 +83,7 @@ Cargo.toml              Rust workspace (crates/* + src-tauri)
 crates/
   host-core/            the Host's domain: state, Actions, Snapshots, every seam
   host-shell/           what every shell shares: assembly, clocks, sync, wire start-up
+  host-android/         the Android app's JNI bridge to the Host; Media3 as its Player
   host-addon/           the real Fetcher (blocking HTTPS) and Stremio API client
   host-mpv/             the real Player (+ the silent Previewer for seek stills)
   host-wayland/         the proxy that puts mpv's picture in the Host's window (Linux)
@@ -96,6 +97,7 @@ crates/
     engine/             the engine itself: a Go module over anacrolix/torrent
     build.sh            builds it (Windows .exe + native); licenses.sh writes THIRD-PARTY.md
 src-tauri/              the desktop's thin app shell: wiring, window, IPC; no rules
+android/                the Kotlin app for Android TV and Fire OS
 src/                    the React/TypeScript client (one tree, two entries)
   core/                 client decisions shared by window and remote (pure, tested)
   core/react/           React bindings of the core (hooks, motion presets)
@@ -373,6 +375,10 @@ own interface (`Shell`, which may also name a firewall command). From those it:
 
 `HostHandle::publish` is the one place a Snapshot goes out: to the shell's
 interface and to every paired remote.
+
+**`host-android`** and **`android/`** are the other shell (ADR-0057 §1,
+ADR-0058 §1): Actions cross JNI as JSON, and the Player is Media3, told in
+commands and observed from the app's last report.
 
 **`src-tauri/`** is the desktop's shell. `main.rs` is wiring, and it is meant to
 stay that way:
