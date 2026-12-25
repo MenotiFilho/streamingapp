@@ -130,7 +130,6 @@ export function MarqueePlayer() {
   const [pointSeconds, setPointSeconds] = useState<number | null>(null);
 
   const root = useRef<HTMLElement | null>(null);
-  const chrome = useRef<HTMLDivElement | null>(null);
   const cardWrap = useRef<HTMLElement | null>(null);
   const pictureButton = useRef<HTMLButtonElement | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
@@ -233,9 +232,10 @@ export function MarqueePlayer() {
     },
   );
 
-  const { visible, cursorVisible, wake } = useOsdVisibility({
+  const { visible, cursorVisible, wake, putAway } = useOsdVisibility({
     pinned: osdPinned({ popoverOpen: popover !== null, autoplay: pendingAutoplay }),
-    chrome,
+    // The ended Stream's Next episode is drawn in the OSD and nowhere else.
+    holdsUp: () => endedActions.current !== null,
     // Parking the focus is nobody's keyboard move: it rings nothing.
     onHide: () => focusAndReveal(pictureButton.current, { ring: false }),
   });
@@ -479,8 +479,12 @@ export function MarqueePlayer() {
     }
 
     const here: MarqueePlayerStop = visible ? stopOf(document.activeElement) : "picture";
-    const next = nextPlayerStop(here, intent, { canSeek });
+    const next = nextPlayerStop(here, intent, { canSeek, held: repeats > 0 });
     if (!next) {
+      return true;
+    }
+    if (next === "picture") {
+      putAway();
       return true;
     }
     if (!visible) {
@@ -767,7 +771,7 @@ export function MarqueePlayer() {
       ) : null}
 
       {visible ? (
-        <div className="mq-player-osd" data-testid="shell-osd" ref={chrome}>
+        <div className="mq-player-osd" data-testid="shell-osd">
           <div className="mq-player-bottom-scrim" aria-hidden="true" />
 
           <div

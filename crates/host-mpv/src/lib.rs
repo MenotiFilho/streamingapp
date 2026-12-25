@@ -466,15 +466,13 @@ impl Player for MpvPlayer {
             .expect("nothing panics while holding the Player's memory");
         self.drain(&mut memory);
 
-        // mpv's `pause` belongs to the player and not to the file: a Stream that
-        // was stopped while the picture was held would be followed by one that
-        // opens held too, and a client that asked to play would be shown a
-        // Stream sitting at 0:00 offering Play. Opening a Stream means playing
-        // it, whatever the last one was left doing — except a resume, which is
-        // held until its picture is configured so the room does not start with
-        // sound over a poster.
+        // A resume is held until its picture is configured so the room does
+        // not start with sound over a poster; said before the load so that not
+        // one frame plays first.
         let starting = start.is_some();
-        self.send(&Telling::Pause(starting))?;
+        if starting {
+            self.send(&Telling::Pause(true))?;
+        }
 
         // Where a resume begins, set before the file is loaded because that is
         // when mpv reads it: a seek sent afterwards would move a Stream that has
@@ -488,20 +486,25 @@ impl Player for MpvPlayer {
 
         // An open that mpv will not even take is the one failure this call can
         // report: whether the *Stream* opens is found out later, in `observe`.
-        let result = telling::opening(url)
+        telling::opening(url)
             .into_iter()
             .try_for_each(|command| self.run(command))
             .map_err(|error| match error {
                 PlaybackError::Command { detail } => PlaybackError::Open { detail },
                 other => other,
-            });
-        if result.is_ok() {
-            *memory = Memory::asking();
-            if starting {
-                memory.begin_start();
-            }
+            })?;
+
+        // mpv's `pause` belongs to the player and not to the file, and opening a
+        // Stream means playing it, whatever the last one was left doing. Said
+        // only once the load is taken: `keep-open` pauses mpv at the end of a
+        // file, and does so again over an unpause said while still sitting
+        // there, which is how the episode Autoplay opened started paused.
+        self.send(&Telling::Pause(starting))?;
+        *memory = Memory::asking();
+        if starting {
+            memory.begin_start();
         }
-        result
+        Ok(())
     }
 
     fn tell(&self, telling: Telling) -> Result<(), PlaybackError> {
@@ -1104,6 +1107,7 @@ fn code_of(error: &libmpv2::Error) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use host_core::SeekTarget;
 
     fn option<'a>(options: &'a [(&'static str, String)], name: &str) -> Option<&'a str> {
         options
@@ -1314,8 +1318,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_resume_told_to_stay_paused_is_not_unpaused_when_vo_is_configured() {
+    /// `controls.mkv` served over HTTP, so a test opens it the way a Stream is.
+    fn served_fixture() -> StreamUrl {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
         use std::thread;
@@ -1347,9 +1351,89 @@ mod tests {
             }
         });
 
+        StreamUrl::parse(&format!("http://127.0.0.1:{port}/controls.mkv")).expect("valid URL")
+    }
+
+    /// Observe until `wanted` holds, or give up with the last reading.
+    fn observe_until(player: &MpvPlayer, wanted: impl Fn(&Observation) -> bool) -> Observation {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let observation = player.observe();
+            if wanted(&observation) || Instant::now() >= deadline {
+                return observation;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// A headless Player sitting where `keep-open` leaves a file that ended.
+    fn player_at_the_end(url: &StreamUrl) -> MpvPlayer {
         let player = MpvPlayer::start(Placement::Headless).expect("headless mpv starts");
-        let url =
-            StreamUrl::parse(&format!("http://127.0.0.1:{port}/controls.mkv")).expect("valid URL");
+        player.open(url, None).expect("mpv takes the Stream");
+        let playing = observe_until(&player, |seen| seen.state == PlaybackState::Playing);
+        let duration = playing.duration.expect("the fixture says how long it is");
+        player
+            .tell(Telling::Seek(SeekTarget::To {
+                seconds: duration - 0.5,
+            }))
+            .expect("mpv seeks");
+        let ended = observe_until(&player, |seen| seen.state == PlaybackState::Ended);
+        assert_eq!(ended.state, PlaybackState::Ended);
+        // `keep-open` pauses at the end a moment after it is reached.
+        std::thread::sleep(Duration::from_millis(200));
+        player
+    }
+
+    fn assert_plays_past(player: &MpvPlayer, from: f64) {
+        let seen = observe_until(player, |seen| {
+            seen.state == PlaybackState::Playing && seen.position.is_some_and(|at| at > from + 0.5)
+        });
+        assert_eq!(seen.state, PlaybackState::Playing);
+        assert!(
+            seen.position.is_some_and(|at| at > from + 0.5),
+            "the position advances: {:?}",
+            seen.position
+        );
+    }
+
+    #[test]
+    fn a_stream_opened_after_one_reached_its_end_plays() {
+        let url = served_fixture();
+        let player = player_at_the_end(&url);
+
+        player.open(&url, None).expect("mpv takes the next Stream");
+
+        assert_plays_past(&player, 0.0);
+    }
+
+    #[test]
+    fn a_resume_opened_after_an_ending_plays_once_it_has_a_picture() {
+        let url = served_fixture();
+        let player = player_at_the_end(&url);
+
+        player.open(&url, Some(2.0)).expect("mpv takes the resume");
+
+        assert_plays_past(&player, 2.0);
+    }
+
+    #[test]
+    fn a_paused_stream_that_is_replaced_opens_playing() {
+        let url = served_fixture();
+        let player = MpvPlayer::start(Placement::Headless).expect("headless mpv starts");
+        player.open(&url, None).expect("mpv takes the Stream");
+        observe_until(&player, |seen| seen.state == PlaybackState::Playing);
+        player.tell(Telling::Pause(true)).expect("mpv pauses");
+        observe_until(&player, |seen| seen.state == PlaybackState::Paused);
+
+        player.open(&url, None).expect("mpv takes the next Stream");
+
+        assert_plays_past(&player, 0.0);
+    }
+
+    #[test]
+    fn a_resume_told_to_stay_paused_is_not_unpaused_when_vo_is_configured() {
+        let player = MpvPlayer::start(Placement::Headless).expect("headless mpv starts");
+        let url = served_fixture();
         player
             .open(&url, Some(2.0))
             .expect("mpv takes the Stream at a resume point");
@@ -1369,7 +1453,7 @@ mod tests {
                 settled = Some(observation);
                 break;
             }
-            thread::sleep(Duration::from_millis(25));
+            std::thread::sleep(Duration::from_millis(25));
         }
 
         let first = settled.expect("vo-configured should become true and leave Opening");
@@ -1377,7 +1461,7 @@ mod tests {
 
         // Observe again after a brief pause so any erroneous `Pause(false)` sent
         // on the `vo-configured` tick has taken effect in mpv.
-        thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
         let later = player.observe();
         assert_eq!(
             later.state,

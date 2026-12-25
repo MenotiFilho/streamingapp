@@ -22,18 +22,25 @@ import type {
 import { formatTime } from "./playback";
 import { badgeLines } from "./stream";
 
-/** How long the OSD stays up with nothing happening. */
+/** How long the OSD stays up with nothing happening after a pointer. */
 export const OSD_IDLE_MS = 3000;
+
+/** Longer after a key or a pad press: what is focused is read before it is pressed. */
+export const OSD_KEY_IDLE_MS = 5000;
 
 /** The kind of input that moved last: a pointer's, or a key's or a pad's. */
 export type OsdInput = "pointer" | "key";
+
+export function osdIdleMs(input: OsdInput): number {
+  return input === "key" ? OSD_KEY_IDLE_MS : OSD_IDLE_MS;
+}
 
 /**
  * What the player level shows of itself: the OSD, the mouse cursor over the
  * Picture, and which kind of input moved last. The OSD and the cursor share one
  * idle clock but not one fate — a key or pad press summons the OSD without
- * un-hiding a stationary cursor, and keyboard focus inside the chrome keeps the
- * OSD up while the pointer, idle for the same three seconds, still goes away.
+ * un-hiding a stationary cursor, and an ended Stream's actions keep the OSD up
+ * while the cursor still goes away.
  */
 export type OsdState = {
   visible: boolean;
@@ -73,20 +80,19 @@ export function osdPinned({
 }
 
 /**
- * Three idle seconds passed. An open popover (`pinned`) keeps everything as it
- * is. Otherwise the cursor goes, and the OSD goes with it unless a keyboard or
- * pad user still holds focus inside the chrome — a mouse click leaves focus
- * behind too, but it does not pin the OSD.
+ * The idle window passed. An open popover (`pinned`) keeps everything as it
+ * is. Otherwise the cursor goes, and the OSD with it wherever focus is — a pad
+ * has no other way to put it away — unless it holds the only actions on screen
+ * (`holdsUp`).
  */
 export function idleOsd(
   state: OsdState,
-  { pinned, focusedInside }: { pinned: boolean; focusedInside: boolean },
+  { pinned, holdsUp }: { pinned: boolean; holdsUp: boolean },
 ): OsdState {
   if (pinned) {
     return state;
   }
-  const held = state.lastInput === "key" && focusedInside;
-  return { ...state, visible: held, cursorVisible: false };
+  return { ...state, visible: holdsUp, cursorVisible: false };
 }
 
 /**
@@ -384,16 +390,16 @@ export type MarqueePlayerStop = "top" | "seek" | "strip" | "picture";
 
 /**
  * Next vertical stop in Marquee's player ladder, skipping `seek` when the
- * timeline cannot be scrubbed. The controls are the last row: Down from them is
- * a wall, because the picture draws no focus and a move there would lose it.
- * From the picture, where focus rests while the OSD is hidden, both directions
- * enter the controls.
+ * timeline cannot be scrubbed. The controls are the last row: Down from them
+ * puts the OSD away, and focus rests on the picture. Only a fresh press does —
+ * a direction still `held` from above stops at the controls. From the picture,
+ * where focus rests while the OSD is hidden, both directions enter the controls.
  */
 export function nextPlayerStop(
   current: MarqueePlayerStop,
   direction: "up" | "down",
-  options: { canSeek: boolean },
-): Exclude<MarqueePlayerStop, "picture"> | null {
+  options: { canSeek: boolean; held?: boolean },
+): MarqueePlayerStop | null {
   if (direction === "up") {
     switch (current) {
       case "picture":
@@ -413,6 +419,6 @@ export function nextPlayerStop(
     case "picture":
       return "strip";
     case "strip":
-      return null;
+      return options.held ? null : "picture";
   }
 }
