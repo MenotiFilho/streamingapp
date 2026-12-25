@@ -33,5 +33,6 @@ expect no README.md docs/agents/ci.md crates/host-torrent/engine/THIRD-PARTY.md
 expect no src/window/App.tsx package.json
 expect no src-tauri/src/main.rs crates/host-mpv/src/lib.rs
 expect no scripts/windows/build.ps1 docker/flatpak.Dockerfile
+expect no scripts/release-lib.sh scripts/cd.sh
 
 exit "$failed"

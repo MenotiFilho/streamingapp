@@ -74,6 +74,11 @@ if [[ -n "${CI_PNPM_STORE:-}" ]]; then
   mounts+=(-v "${CI_PNPM_STORE}:/pnpm-store")
 fi
 
+# The APKs' signing key, for the one command of `scripts/cd.sh` that signs.
+if [[ -n "${CI_ANDROID_SIGNING:-}" ]]; then
+  mounts+=(-v "${CI_ANDROID_SIGNING}:/signing:ro")
+fi
+
 # Pass the few cargo settings the workflow asks for into the container; docker
 # does not inherit the runner's environment.
 for name in CARGO_INCREMENTAL CARGO_TERM_COLOR RUST_BACKTRACE; do

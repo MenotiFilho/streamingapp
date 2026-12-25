@@ -144,6 +144,10 @@ jobs:
             echo "CI_GO_HOME=$RUNNER_TEMP/go-home"
           } >> "$GITHUB_ENV"
 
+      - name: Check the release rules
+        if: steps.scope.outputs.code == 'true'
+        run: .github/scripts/dev-run.sh .github/scripts/release-lib.test.sh
+
       - name: Install the window's dependencies
         if: steps.scope.outputs.code == 'true'
         run: .github/scripts/dev-run.sh pnpm install --frozen-lockfile --store-dir=/pnpm-store

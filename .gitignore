@@ -28,3 +28,9 @@
 /android/app/build
 /android/local.properties
 /android/app/src/main/jniLibs
+
+# The APKs' signing key lives outside the repository; in case one lands here.
+*.p12
+*.jks
+*.keystore
+android-signing/

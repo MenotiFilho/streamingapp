@@ -41,6 +41,35 @@ val packLicenses = tasks.register<PackLicenses>("packLicenses") {
 // `-Px86`: a build for the emulator alone.
 val emulator = providers.gradleProperty("x86").isPresent
 
+// An ABI goes into an APK only with all of its libraries. With one missing, the
+// others still put it there, and a device that prefers it would find no Host.
+val libraries = listOf("libhost_android.so", "libstreamingapp_torrent.so", "libffmpegJNI.so")
+fun missing(abi: String): List<String> = libraries.filterNot { library ->
+    listOf(layout.projectDirectory.dir("src/main/jniLibs").asFile, ffmpeg.resolve("jniLibs"))
+        .any { it.resolve("$abi/$library").isFile }
+}
+
+// `-Pabis=a,b` names them, and each must be complete. Unnamed, those that are go in.
+val namedAbis = providers.gradleProperty("abis").orNull?.split(",")
+val candidateAbis = namedAbis ?: (listOf("armeabi-v7a", "arm64-v8a") + if (emulator) listOf("x86") else emptyList())
+val abis = candidateAbis.filter { missing(it).isEmpty() }
+val refusedAbis = (candidateAbis - abis.toSet()).map { "$it lacks ${missing(it).joinToString()}" }
+
+val checkAbis = tasks.register("checkAbis") {
+    val refused = refusedAbis
+    val none = abis.isEmpty()
+    val named = namedAbis != null
+    doLast {
+        if (none || named && refused.isNotEmpty()) {
+            throw GradleException("No APK: ${refused.joinToString("; ")}. Run scripts/android/build.sh.")
+        }
+        refused.forEach { logger.warn("Left out of the APK: $it.") }
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(checkAbis)
+}
+
 android {
     namespace = "dev.streamingapp.tv"
     compileSdk = 36
@@ -53,8 +82,7 @@ android {
         versionCode = providers.gradleProperty("versionCode").getOrElse("1").toInt()
         versionName = providers.gradleProperty("versionName").getOrElse("0.1.0")
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            if (emulator) abiFilters += "x86"
+            abiFilters += abis
         }
         // The emulator has no hardware decoder to refuse a Stream by.
         buildConfigField("boolean", "SOFTWARE_VIDEO", "$emulator")
@@ -67,7 +95,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
-            // The key of its own is #567.
+            // So that a local release build installs. What is published is signed
+            // again, with a key Gradle never sees (scripts/android/sign.sh).
             signingConfig = signingConfigs.getByName("debug")
         }
     }

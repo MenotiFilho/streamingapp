@@ -13,7 +13,7 @@ while IFS= read -r file; do
     # Host compiles in, lives under crates/host-wire/.
     src/* | package.json | pnpm-lock.yaml | tsconfig*.json | vite*.ts | index.html | remote.html) ;;
     # The other systems' packaging.
-    packaging/* | scripts/linux/* | scripts/windows/* | scripts/cd.sh) ;;
+    packaging/* | scripts/linux/* | scripts/windows/* | scripts/cd.sh | scripts/release-lib.sh) ;;
     docker/windows.Dockerfile | docker/flatpak.Dockerfile) ;;
     *) exit 0 ;;
   esac

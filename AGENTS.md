@@ -31,6 +31,8 @@
   Go (ADR-0058), and puts `libhost_android.so` and `libstreamingapp_torrent.so`
   (the engine, a program) in `android/app/src/main/jniLibs/`. `TARGETS` and
   `PROFILE=release` choose otherwise. CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
+  `scripts/cd.sh` signs the release APKs with a key kept outside the repository,
+  which the owner makes once (`scripts/android/make-signing-key.sh`).
 - `docker compose exec dev cargo run --bin live_check` — read-only conformance
   against real addons; it reports, it does not assert on third-party content.
 - Do not leave warnings or errors introduced by the task unresolved.

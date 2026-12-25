@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the Host's installers on this machine for a commit and publish them as a
-# GitHub Release: the Windows NSIS installer and the Linux Flatpak bundle.
+# GitHub Release: the Windows NSIS installer, the Linux Flatpak bundle and the
+# Android APKs.
 #
 #   scripts/cd.sh                    build and publish origin/main
 #   scripts/cd.sh <ref>              build and publish <ref>
@@ -22,6 +23,11 @@
 # Either way the installer carries `libmpv-2.dll` and the Torrent engine
 # (`streamingapp-torrent.exe`) beside `streamingapp.exe`, and every file is
 # uploaded with a `.sha256` beside it.
+#
+# The APKs (ADR-0058 §4) are built in the Android image and signed with the key of
+# `scripts/android/make-signing-key.sh`. With no key they are left out. If their
+# build fails, the other installers are published all the same, the release says
+# so, and the script exits 3.
 set -euo pipefail
 
 ref="origin/main"
@@ -42,6 +48,8 @@ for arg in "$@"; do
 done
 
 root="$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/release-lib.sh
+source "$root/scripts/release-lib.sh"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 image="streamingapp-dev:ci"
 powershell="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -182,33 +190,80 @@ step "Build the Host for Linux ($version)" \
 step "Bundle the Flatpak ($version)" \
   "$work/scripts/linux/flatpak.sh" "$release/stage" "$version" "$bundle"
 
+# The APKs come last, so nothing of theirs can take the other installers with them.
+android_release() {
+  local android_image="streamingapp-android:ci" abi
+  step "Build the Android image" \
+    docker build --quiet -t "$android_image" -f "$work/docker/android.Dockerfile" "$work/docker"
+  mkdir -p "$release/android"
+  run_image="$android_image" step "Build the Android APKs ($version)" \
+    run scripts/android/release.sh "$version" release-out/android
+  # The one container that sees the signing key, read-only.
+  CI_ANDROID_SIGNING="$signing" run_image="$android_image" step "Sign and check the APKs" \
+    run scripts/android/sign.sh "$version" release-out/android
+  for abi in "${release_abis[@]}"; do
+    cp "$release/android/$(apk_name "$version" "$abi")" "$release/"
+  done
+}
+
+signing="$(signing_dir)"
+android=skipped
+android_said=""
+if [[ ! -f "$work/scripts/android/release.sh" ]]; then
+  android_said="no Android APKs: $tag has no Android release to build."
+elif [[ ! -f "$signing/release.p12" ]]; then
+  android_said="no Android APKs: no signing key in $signing (scripts/android/make-signing-key.sh makes it once)."
+else
+  # A process of its own, outside any `if`, where `set -e` still stops it.
+  set +e
+  (
+    set -e
+    android_release
+  )
+  android_status=$?
+  set -e
+  if [[ "$android_status" == 0 ]]; then
+    android=built
+  else
+    android=failed
+    android_said="THE ANDROID BUILD FAILED (see above): $tag has no APKs. The next release builds them again."
+  fi
+fi
+if [[ -n "$android_said" ]]; then
+  echo "cd: $android_said" >&2
+fi
+
 files=()
-for file in "$installer" "$bundle"; do
+while IFS= read -r name; do
+  file="$release/$name"
   if [[ ! -s "$file" ]]; then
-    echo "cd: $(basename "$file") was not built." >&2
+    echo "cd: $name was not built." >&2
     exit 1
   fi
-  (cd "$release" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
+  (cd "$release" && sha256sum "$name" >"$name.sha256")
   echo "cd: $(cat "$file.sha256")"
   files+=("$file" "$file.sha256")
-done
+done < <(release_assets "$version" "$android")
+
+# Said again at the end, and a failure is in the exit status.
+finish() {
+  if [[ -n "$android_said" ]]; then
+    echo "cd: $android_said" >&2
+  fi
+  if [[ "$android" == failed ]]; then
+    exit 3
+  fi
+  exit 0
+}
 
 if [[ "$dry_run" == true ]]; then
   mkdir -p "$root/release-out"
   cp "${files[@]}" "$root/release-out/"
   echo "cd: --dry-run set; left in $root/release-out, no GitHub Release for $tag."
-  exit 0
+  finish
 fi
 
-notes="**Linux**, any distribution with [Flatpak](https://flatpak.org/setup/): download the \`.flatpak\` file and run \`flatpak install --user ./$(basename "$bundle")\`.
-
-**Windows**: download and run \`$(basename "$installer")\`."
-if [[ "$on_wsl" == false ]]; then
-  notes+="
-
-> [!NOTE]
-> This Windows installer was cross-compiled on Linux and has not been tried on Windows yet."
-fi
+notes="$(release_notes "$version" "$on_wsl" "$android" "$repo")"
 
 step "Publish GitHub Release $tag" \
   gh release create "$tag" \
@@ -224,3 +279,4 @@ git -C "$root" -c credential.helper= -c 'credential.helper=!gh auth git-credenti
   fetch --quiet --tags "https://github.com/$repo.git"
 
 echo "cd: published $tag for $target_sha."
+finish

@@ -7,6 +7,8 @@ development container uses:
 
 1. `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`,
    `pnpm build:remote`, `pnpm test`
+   and, before them, `.github/scripts/release-lib.test.sh`, what a release
+   decides
 2. the committed Remote artifact is current, and stays out of `dist/`
 3. `cargo fmt --check`
 4. `cargo clippy --all-targets -- -D warnings`
@@ -96,7 +98,7 @@ posts `verify` green. Any other change runs the full list.
 
 Every code-changing pull request that merges through `scripts/ci.sh` continues
 into `scripts/cd.sh` on this machine (docs-only merges skip it). It publishes a
-Windows NSIS installer and a Linux Flatpak bundle, and can be run on its own when
+Windows NSIS installer, a Linux Flatpak bundle and the Android APKs, and can be run on its own when
 a release needs to be published or retried:
 
 ```sh
@@ -131,9 +133,25 @@ What `scripts/cd.sh` does:
    (`scripts/linux/flatpak.sh`, `packaging/flatpak/`), in a privileged container,
    because flatpak-builder makes sandboxes itself. The runtime and the compiled
    libmpv stay in named volumes, so only the first run is long.
-5. Writes a `.sha256` beside each file and publishes them all to GitHub Releases
+5. Builds one signed APK for `armeabi-v7a` and one for `arm64-v8a`
+   (`streamingapp_<version>_<abi>.apk`, ADR-0058 §4) in the Android image:
+   `scripts/android/release.sh` builds them, with the release's version as
+   `versionName` and `<N>` as `versionCode`, and `scripts/android/sign.sh`, the
+   only container that sees the key, signs them and checks the signer, the ABI
+   and its libraries, the version and that they are not debuggable.
+6. Writes a `.sha256` beside each file and publishes them all to GitHub Releases
    as the latest release with `--generate-notes`. Nothing is published unless
-   both were built.
+   both desktop installers were built.
+
+### The APKs' signing key
+
+The owner makes it once, with `scripts/android/make-signing-key.sh`, into
+`~/.config/streamingapp/android-signing/` (or
+`STREAMINGAPP_ANDROID_SIGNING_DIR`), and backs that folder up: an update installs
+only over the same key. With no key there, `cd.sh` says so and publishes without
+APKs. If the Android build fails, it publishes the rest, says so in the release's
+notes and exits 3; the next release builds the APKs again, for `cd.sh` does not
+add files to a published one.
 
 ## What this is not
 

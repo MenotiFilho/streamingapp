@@ -132,6 +132,7 @@ if [[ "$code" == true ]]; then
   step "Build the development image" \
     docker build --quiet -t "$image" -f "$work/docker/dev.Dockerfile" "$work"
   step "Install the window's dependencies" run pnpm install --frozen-lockfile --store-dir=/pnpm-store
+  step "Check the release rules" run .github/scripts/release-lib.test.sh
   step "Typecheck the window" run pnpm typecheck
   step "Build the window" run pnpm build
   step "Build the Remote" run pnpm build:remote
@@ -173,10 +174,16 @@ echo "verify: passed for $head_sha."
 if [[ "$merge" == true && ",$labels," == *",automerge,"* ]]; then
   gh pr merge "$pr" --merge --match-head-commit "$head_sha"
   if [[ "$code" == true && "$base_ref" == "main" ]]; then
-    "$root/scripts/cd.sh" "origin/$base_ref" || {
+    released=0
+    "$root/scripts/cd.sh" "origin/$base_ref" || released=$?
+    # 3: published, without the Android APKs, and `cd.sh` has said so.
+    if [[ "$released" == 3 ]]; then
+      echo "ci: PR #$pr merged and released, without the Android APKs." >&2
+      exit 3
+    elif [[ "$released" != 0 ]]; then
       echo "ci: PR #$pr merged, but the release build failed; re-run 'scripts/cd.sh' to publish it." >&2
       exit 1
-    }
+    fi
   elif [[ "$code" == true ]]; then
     echo "Base branch is '$base_ref' (not main): skipping release build."
   else
