@@ -8,6 +8,8 @@ import android.os.Looper
 import android.provider.Settings
 import dev.streamingapp.tv.HostBridge
 import dev.streamingapp.tv.HostCallbacks
+import dev.streamingapp.tv.controls.Signal
+import dev.streamingapp.tv.controls.signal
 import dev.streamingapp.tv.media3.Media3Player
 import java.util.concurrent.Executors
 
@@ -21,6 +23,9 @@ object HostProcess {
         fun hostChanged()
 
         fun published()
+
+        /** What the Player reports, four times a second while something is open. */
+        fun player(signal: Signal) = Unit
     }
 
     var up = false
@@ -34,17 +39,21 @@ object HostProcess {
         private set
 
     private var started = false
-    private var watcher: Watcher? = null
+    private val watchers = mutableSetOf<Watcher>()
+    private var last: Signal? = null
     private val main = Handler(Looper.getMainLooper())
 
-    /** For the calls into the Host that may block. */
-    val worker = Executors.newSingleThreadExecutor()
+    /**
+     * For the calls into the Host that may block. More than one thread: an
+     * episode step blocks while Streams are found, and a Stop must still go.
+     */
+    val worker = Executors.newFixedThreadPool(3)
 
     private val callbacks = object : HostCallbacks {
         override fun command(json: String) = player.command(json)
 
         override fun published(revision: Long) {
-            main.post { watcher?.published() }
+            main.post { tell { it.published() } }
         }
 
         // Nothing on this TV asks the Host a Question yet.
@@ -59,12 +68,29 @@ object HostProcess {
             app.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
         }.totalMem
         // Before `start`: the Host tells the Player its preferences from inside it.
-        player = Media3Player(app, memory, HostBridge::report)
+        player = Media3Player(app, memory, ::reported)
         Thread({ bringUp(app, memory) }, "host-start").start()
     }
 
-    fun watch(watcher: Watcher?) {
-        this.watcher = watcher
+    fun watch(watcher: Watcher) {
+        watchers += watcher
+        last?.let(watcher::player)
+    }
+
+    fun unwatch(watcher: Watcher) {
+        watchers -= watcher
+    }
+
+    private fun tell(what: (Watcher) -> Unit) = watchers.toList().forEach(what)
+
+    /** Called on the Player's thread, where reading a report holds no screen. */
+    private fun reported(report: String) {
+        HostBridge.report(report)
+        val read = signal(report) ?: return
+        main.post {
+            last = read
+            tell { it.player(read) }
+        }
     }
 
     fun cameBack() {
@@ -96,7 +122,7 @@ object HostProcess {
         main.post {
             up = why.isEmpty()
             failure = why.ifEmpty { null }
-            watcher?.hostChanged()
+            tell { it.hostChanged() }
         }
     }
 }
