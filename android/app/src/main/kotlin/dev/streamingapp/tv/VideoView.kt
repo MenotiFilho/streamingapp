@@ -3,6 +3,7 @@ package dev.streamingapp.tv
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Region
+import android.util.TypedValue
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -14,8 +15,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import dev.streamingapp.tv.media3.Media3Player
 import dev.streamingapp.tv.media3.Picture
+import dev.streamingapp.tv.media3.placed
+import dev.streamingapp.tv.media3.subtitleStyle
+import dev.streamingapp.tv.player.BOTTOM_MARGIN
 import dev.streamingapp.tv.player.Box
 import dev.streamingapp.tv.player.layPicture
+import dev.streamingapp.tv.player.liftInFrame
+import dev.streamingapp.tv.player.textPixels
 
 /**
  * The video's surface, cut by a frame where the picture goes, and the subtitles
@@ -32,6 +38,10 @@ class VideoView(
     private val frame = FrameLayout(activity)
     private val subtitles = SubtitleView(activity)
     private var shown = Picture()
+    private var said = emptyList<Cue>()
+
+    /** How much of the subtitles' frame they move up by. */
+    private var lift = 0f
 
     init {
         setBackgroundColor(0xff000000.toInt())
@@ -70,7 +80,10 @@ class VideoView(
         lay()
     }
 
-    override fun cues(cues: List<Cue>) = subtitles.setCues(cues)
+    override fun cues(cues: List<Cue>) {
+        said = cues
+        subtitles.setCues(cues.map { placed(it, lift, shown.look.scale) })
+    }
 
     override fun surfaceCreated(holder: SurfaceHolder) = player.surface(holder.surface)
 
@@ -87,6 +100,16 @@ class VideoView(
         place(frame, layout?.frame ?: whole)
         place(subtitles, layout?.frame ?: whole)
         place(surface, layout?.surface ?: whole)
+        dress(layout?.frame ?: Box(0, 0, width, height))
+    }
+
+    private fun dress(frame: Box) {
+        val look = shown.look
+        lift = liftInFrame(look.covered, height, frame.y, frame.height)
+        subtitles.setStyle(subtitleStyle(look.color))
+        subtitles.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, textPixels(height, look.scale))
+        subtitles.setBottomPaddingFraction(BOTTOM_MARGIN + lift)
+        cues(said)
     }
 
     private fun place(view: View, box: Box) {

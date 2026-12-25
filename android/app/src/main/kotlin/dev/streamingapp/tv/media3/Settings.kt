@@ -1,5 +1,6 @@
 package dev.streamingapp.tv.media3
 
+import dev.streamingapp.tv.player.Look
 import dev.streamingapp.tv.player.Rectangle
 import dev.streamingapp.tv.player.Sound
 
@@ -8,6 +9,7 @@ class Settings {
     var speed = 1.0
     var sound = Sound()
     var aspect: Double? = null
+    var look = Look()
     var subtitleLanguages = emptyList<String>()
     var audioLanguages = emptyList<String>()
     var megabytes: Int? = null

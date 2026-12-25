@@ -1,5 +1,6 @@
 package dev.streamingapp.tv.media3
 
+import dev.streamingapp.tv.player.Look
 import dev.streamingapp.tv.player.Rectangle
 
 data class VideoShape(val width: Int, val height: Int, val pixelRatio: Float)
@@ -13,4 +14,5 @@ data class Picture(
     val video: VideoShape? = null,
     val aspect: Double? = null,
     val crop: Rectangle? = null,
+    val look: Look = Look(),
 )

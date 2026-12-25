@@ -13,6 +13,7 @@ import dev.streamingapp.tv.player.PlayState
 import dev.streamingapp.tv.player.Report
 import dev.streamingapp.tv.player.bufferPlan
 import dev.streamingapp.tv.player.parseCommand
+import dev.streamingapp.tv.player.subtitleColor
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -64,6 +65,7 @@ class Media3Player(
             this.screen = screen
             val picture = shown
             main.post { screen?.picture(picture) }
+            stream?.redraw()
         }
     }
 
@@ -98,6 +100,10 @@ class Media3Player(
             is Command.Muted -> settings.sound = settings.sound.copy(muted = command.on)
             is Command.Crop -> settings.crop = command.rectangle
             is Command.Aspect -> settings.aspect = command.ratio
+            is Command.SubtitleColor ->
+                subtitleColor(command.color)?.let { settings.look = settings.look.copy(color = it) }
+            is Command.SubtitleScale -> settings.look = settings.look.copy(scale = command.scale)
+            is Command.PictureCovered -> settings.look = settings.look.copy(covered = command.bottom)
             is Command.SubtitleLanguages -> settings.subtitleLanguages = command.languages
             is Command.AudioLanguages -> settings.audioLanguages = command.languages
             // Takes effect with the next open: Media3 fixes it when it is made.
@@ -106,7 +112,7 @@ class Media3Player(
                 settings.seconds = command.seconds
             }
             is Command.Pause, is Command.SeekTo, is Command.SeekBy, is Command.Chapter,
-            is Command.AudioTrack, is Command.SubtitleTrack, Command.ForLater,
+            is Command.AudioTrack, is Command.SubtitleTrack, is Command.AddSubtitle,
             -> Unit
         }
         stream?.let {

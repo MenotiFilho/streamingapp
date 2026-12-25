@@ -63,7 +63,7 @@ private fun track(told: HostTrack): JSONObject = told.track.let {
         "language" to it.language,
         "title" to it.title,
         "codec" to it.codec,
-        "embedded" to true,
+        "embedded" to it.embedded,
         "selected" to it.selected,
         "default" to it.default,
         "forced" to it.forced,
