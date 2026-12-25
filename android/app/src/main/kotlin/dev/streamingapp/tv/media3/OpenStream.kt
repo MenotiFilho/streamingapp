@@ -1,6 +1,7 @@
 package dev.streamingapp.tv.media3
 
 import android.content.Context
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
@@ -20,10 +21,13 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import dev.streamingapp.tv.player.AddedSubtitles
 import dev.streamingapp.tv.player.BufferPlan
 import dev.streamingapp.tv.player.ChapterMark
+import dev.streamingapp.tv.player.Choice
 import dev.streamingapp.tv.player.Command
 import dev.streamingapp.tv.player.FirstFrameWatch
+import dev.streamingapp.tv.player.HostTrack
 import dev.streamingapp.tv.player.PlayState
 import dev.streamingapp.tv.player.Report
 import dev.streamingapp.tv.player.Size
@@ -36,7 +40,12 @@ import dev.streamingapp.tv.player.landing
 import dev.streamingapp.tv.player.noPictureWords
 import dev.streamingapp.tv.player.playState
 import dev.streamingapp.tv.player.videoRefusal
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
+
+private const val TEXT = C.TRACK_TYPE_TEXT
+private const val SOONEST_MS = 10L
+private const val LOOK_MS = 100L
 
 /** One open of a Stream, with a player of Media3's to itself. */
 @OptIn(UnstableApi::class)
@@ -67,6 +76,17 @@ class OpenStream(
     private var dropped = 0L
     private var decoder: String? = null
     private var videoBitrate: Long? = null
+    private val handler = Handler(looper)
+    private val added = AddedSubtitles<Cue>()
+
+    // Read by the fetching thread.
+    @Volatile
+    private var released = false
+
+    /** Whether the file's subtitles were on when an added one took their place. */
+    private var textWasOn = true
+    private var drawnAdded: List<Cue> = emptyList()
+    private val draw = Runnable { drawAdded(false) }
 
     init {
         player.addListener(Listener())
@@ -75,6 +95,7 @@ class OpenStream(
 
     fun start() {
         apply()
+        preferLanguages()
         val item = MediaItem.fromUri(command.url)
         val at = command.start?.let { (it * 1000).toLong() } ?: C.TIME_UNSET
         player.setMediaItem(item, at)
@@ -82,7 +103,14 @@ class OpenStream(
         player.prepare()
     }
 
-    fun release() = player.release()
+    fun release() {
+        released = true
+        handler.removeCallbacks(draw)
+        player.release()
+    }
+
+    /** The screen is new, or what it shows of an added Track may have moved. */
+    fun redraw() = drawAdded(true)
 
     fun surface(surface: Surface?) {
         hasSurface = surface != null
@@ -100,9 +128,85 @@ class OpenStream(
                 chapterAfter(command.to, chapterAt(chapters, player.currentPosition / 1000.0), chapters.size)
                     ?.let { seek(chapters[it].time) }
             is Command.AudioTrack -> choose(TrackKind.AUDIO, command.id)
-            is Command.SubtitleTrack -> choose(TrackKind.SUBTITLE, command.id)
+            is Command.SubtitleTrack -> chooseSubtitle(command.id)
+            is Command.AddSubtitle -> {
+                added.add(
+                    book.reserve(), command.url, command.title, command.language,
+                    SystemClock.elapsedRealtime(),
+                )
+                fetchNext()
+            }
             else -> Unit
         }
+        drawAdded(false)
+    }
+
+    /** One file at a time, on a thread of its own: a stick has little to spare. */
+    private fun fetchNext() {
+        val fetch = added.next() ?: return
+        thread(name = "subtitle") {
+            val read = fetchSubtitle(fetch) { released }
+            handler.post {
+                if (released) return@post
+                val had = added.chosen
+                if (added.read(fetch.id, read, SystemClock.elapsedRealtime())) showText(textWasOn)
+                if (had == fetch.id) drawAdded(false)
+                fetchNext()
+                events.moved()
+            }
+        }
+    }
+
+    private fun chooseSubtitle(id: Int?) {
+        val had = added.chosen
+        val wasOn = TEXT !in player.trackSelectionParameters.disabledTrackTypes
+        when (added.choose(id)) {
+            Choice.TAKEN -> {
+                if (had == null) textWasOn = wasOn
+                showText(false)
+                // Media3's line would stay up while the file is still being read.
+                drawAdded(true)
+                fetchNext()
+            }
+            Choice.NOT_ADDED -> {
+                if (had != null) {
+                    drawnAdded = emptyList()
+                    events.cues(emptyList())
+                }
+                choose(TrackKind.SUBTITLE, id)
+            }
+            Choice.REFUSED -> Unit
+        }
+    }
+
+    private fun showText(on: Boolean) {
+        player.trackSelectionParameters =
+            player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(TEXT, !on).build()
+    }
+
+    /**
+     * The added Track's lines at this moment, the delay applied. Told when they
+     * change, and looked at again at the next change or soon, for a seek.
+     */
+    private fun drawAdded(anew: Boolean) {
+        handler.removeCallbacks(draw)
+        if (released) return
+        if (added.chosen == null) {
+            // The one drawn is gone: nothing of it stays.
+            if (drawnAdded.isNotEmpty()) events.cues(emptyList())
+            drawnAdded = emptyList()
+            return
+        }
+        val timeline = added.lines()
+        val at = player.currentPosition * 1000 - (settings.subtitleDelay * 1_000_000).toLong()
+        val cues = timeline?.at(at).orEmpty()
+        if (anew || cues != drawnAdded) {
+            drawnAdded = cues
+            events.cues(stacked(cues))
+        }
+        if (timeline == null) return
+        val until = timeline.nextChange(at)?.let { ((it - at) / 1000 / settings.speed).toLong() }
+        handler.postDelayed(draw, (until ?: LOOK_MS).coerceIn(SOONEST_MS, LOOK_MS))
     }
 
     /** A decoder that never draws is silent: found by waiting. */
@@ -140,7 +244,7 @@ class OpenStream(
             duration = player.duration.takeIf { loaded && it != C.TIME_UNSET }?.let { it / 1000.0 },
             bufferedEnd = player.bufferedPosition.takeIf { loaded }?.let { it / 1000.0 },
             stalled = loaded && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING,
-            tracks = if (loaded) book.told(playerTracks(player.currentTracks)) else null,
+            tracks = if (loaded) tracks() else null,
             chapters = chapters,
             chapter = position?.let { chapterAt(chapters, it) },
             speed = (player.playbackParameters.speed * 1000).roundToInt() / 1000.0,
@@ -155,6 +259,20 @@ class OpenStream(
         )
     }
 
+    private fun tracks(): List<HostTrack> {
+        added.tidy(SystemClock.elapsedRealtime())
+        val own = book.told(playerTracks(player.currentTracks))
+        // Media3 lets its own go a moment after it is told to.
+        val told = if (added.chosen == null) {
+            own
+        } else {
+            own.map {
+                if (it.track.kind == TrackKind.SUBTITLE) it.copy(track = it.track.copy(selected = false)) else it
+            }
+        }
+        return told + added.tracks()
+    }
+
     fun picture(): Picture {
         val size = player.videoSize
         val state = state()
@@ -165,12 +283,20 @@ class OpenStream(
                 .takeIf { size.width > 0 && size.height > 0 },
             aspect = settings.aspect,
             crop = settings.crop,
+            look = settings.look,
         )
     }
 
     private fun apply() {
         player.setPlaybackSpeed(settings.speed.toFloat())
         player.volume = settings.sound.playerVolume
+    }
+
+    /**
+     * Media3's first guess, at the open alone. The Host chooses and tells where
+     * it differs, and a list changed mid-Stream moves no Track (ADR-0041).
+     */
+    private fun preferLanguages() {
         val wanted = player.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguages(*settings.audioLanguages.toTypedArray())
             .setPreferredTextLanguages(*settings.subtitleLanguages.toTypedArray())
@@ -235,9 +361,15 @@ class OpenStream(
             old: Player.PositionInfo,
             new: Player.PositionInfo,
             reason: Int,
-        ) = events.moved()
+        ) {
+            drawAdded(false)
+            events.moved()
+        }
 
-        override fun onCues(cues: CueGroup) = events.cues(cues.cues)
+        // While an added Track is drawn, Media3's own say nothing.
+        override fun onCues(cues: CueGroup) {
+            if (added.chosen == null) events.cues(cues.cues)
+        }
     }
 
     private inner class Analytics : AnalyticsListener {

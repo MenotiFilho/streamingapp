@@ -36,4 +36,15 @@ class TracksTest {
         book.told(listOf(subtitle("2")))
         assertNull(book.ref(TrackKind.AUDIO, 1))
     }
+
+    @Test
+    fun `an added Track's id is never one of the file's`() {
+        val book = TrackBook()
+        book.told(listOf(audio("1")))
+        val added = book.reserve()
+        val told = book.told(listOf(audio("1"), subtitle("2")))
+        assertEquals(2, added)
+        assertEquals(listOf(1, 3), told.map { it.id })
+        assertNull(book.ref(TrackKind.SUBTITLE, added))
+    }
 }

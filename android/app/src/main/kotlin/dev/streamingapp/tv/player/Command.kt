@@ -45,8 +45,18 @@ sealed interface Command {
 
     data class StreamBuffer(val megabytes: Int?, val seconds: Int?) : Command
 
-    /** Addon subtitles and how subtitles are drawn: #563. */
-    data object ForLater : Command
+    /** `#RRGGBB`. */
+    data class SubtitleColor(val color: String) : Command
+
+    data class SubtitleScale(val scale: Double) : Command
+
+    /** How much of the picture's bottom is covered, as a share of it. */
+    data class PictureCovered(val bottom: Double) : Command
+
+    /** An Addon's subtitle file, to join the open Stream. */
+    data class AddSubtitle(val url: String, val title: String?, val language: String?) : Command {
+        override fun toString() = "AddSubtitle(title=$title, language=$language)"
+    }
 }
 
 /** Null for a command this Player does not know or cannot read. */
@@ -79,7 +89,14 @@ private fun read(command: JSONObject): Command? = when (command.getString("do"))
     "subtitle_languages" -> Command.SubtitleLanguages(command.getJSONArray("languages").strings())
     "audio_languages" -> Command.AudioLanguages(command.getJSONArray("languages").strings())
     "stream_buffer" -> Command.StreamBuffer(command.intOrNull("megabytes"), command.intOrNull("seconds"))
-    "subtitle_color", "subtitle_scale", "picture_covered", "add_subtitle" -> Command.ForLater
+    "subtitle_color" -> Command.SubtitleColor(command.getString("color"))
+    "subtitle_scale" -> Command.SubtitleScale(command.getDouble("scale"))
+    "picture_covered" -> Command.PictureCovered(command.getDouble("bottom"))
+    "add_subtitle" -> Command.AddSubtitle(
+        command.getString("url"),
+        command.stringOrNull("title"),
+        command.stringOrNull("language"),
+    )
     else -> null
 }
 
@@ -91,6 +108,8 @@ private fun chapterStep(to: JSONObject): ChapterStep? = when (to.getString("kind
 }
 
 private fun JSONObject.doubleOrNull(name: String) = if (isNull(name)) null else getDouble(name)
+
+private fun JSONObject.stringOrNull(name: String) = if (isNull(name)) null else getString(name)
 
 private fun JSONObject.intOrNull(name: String) = if (isNull(name)) null else getInt(name)
 

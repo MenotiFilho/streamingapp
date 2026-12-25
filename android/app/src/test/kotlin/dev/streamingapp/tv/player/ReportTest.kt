@@ -59,6 +59,13 @@ class ReportTest {
     }
 
     @Test
+    fun `an added Track is told as not embedded`() {
+        val track = PlayerTrack(TrackRef("", 4), TrackKind.SUBTITLE, true, embedded = false)
+        val json = read(Report(open = 1, state = PlayState.PLAYING, tracks = listOf(HostTrack(4, track))))
+        assertEquals(false, json.getJSONArray("tracks").getJSONObject(0).getBoolean("embedded"))
+    }
+
+    @Test
     fun `a failure is told in its words`() {
         val json = read(Report(open = 2, state = PlayState.IDLE, failure = "no"))
         assertEquals("idle", json.getString("state"))

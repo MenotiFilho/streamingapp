@@ -65,10 +65,23 @@ class CommandTest {
     }
 
     @Test
-    fun `what waits for a later ticket is accepted`() {
-        listOf("subtitle_color", "subtitle_scale", "picture_covered", "add_subtitle").forEach {
-            assertEquals(it, Command.ForLater, read("""{"do":"$it"}"""))
-        }
+    fun `how subtitles are drawn`() {
+        assertEquals(Command.SubtitleColor("#FFCC00"), read("""{"do":"subtitle_color","color":"#FFCC00"}"""))
+        assertEquals(Command.SubtitleScale(1.25), read("""{"do":"subtitle_scale","scale":1.25}"""))
+        assertEquals(Command.PictureCovered(0.2), read("""{"do":"picture_covered","bottom":0.2}"""))
+    }
+
+    @Test
+    fun `an added subtitle carries its address, title and language`() {
+        assertEquals(
+            Command.AddSubtitle("http://host/a.srt", "id-1", "pob"),
+            read("""{"do":"add_subtitle","url":"http://host/a.srt","title":"id-1","language":"pob"}"""),
+        )
+        assertEquals(
+            Command.AddSubtitle("http://host/a.srt", null, null),
+            read("""{"do":"add_subtitle","url":"http://host/a.srt","title":null,"language":null}"""),
+        )
+        assertFalse(Command.AddSubtitle("http://secret/x", null, null).toString().contains("secret"))
     }
 
     @Test
