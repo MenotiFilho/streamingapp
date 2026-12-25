@@ -263,13 +263,24 @@ body.picture-behind .mq-nav-slot {
   display: none;
 }
 
+/* Only the port reads it: its descendants, some thousands, are not restyled on
+   every frame of the shift. */
+@property --mq-rows-shift {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 .mq-home[data-home-layout="navigation"][data-has-hero="true"] .mq-home-rows {
   --mq-rows-shift: 1;
   /* The band above the row at rest, which a leaving row fades out in (#492).
      The frame time of a row change grows with it: it paints over the hero. */
   --mq-rows-fade: var(--mq-space-8);
   position: absolute;
-  top: calc(var(--mq-u) * (480 + 156 * var(--mq-rows-shift, 1)) - var(--mq-rows-fade));
+  top: calc(var(--mq-u) * 480 - var(--mq-rows-fade));
+  /* The shift moves the port and never resizes it: no layout on its way. */
+  transform: translateY(calc(var(--mq-u) * 156 * var(--mq-rows-shift, 1)));
+  will-change: transform;
   right: 0;
   bottom: 0;
   left: 0;

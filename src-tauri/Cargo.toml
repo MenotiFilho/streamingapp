@@ -32,14 +32,12 @@ tauri-build = { version = "2", features = [] }
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
-host-addon = { workspace = true }
 host-core = { workspace = true }
 host-logging = { workspace = true }
 host-mpv = { workspace = true }
 host-secret = { workspace = true }
-host-sqlite = { workspace = true }
+host-shell = { workspace = true }
 host-torrent = { workspace = true }
-host-wire = { workspace = true }
 
 serde = { workspace = true }
 serde_json = { workspace = true }

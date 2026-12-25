@@ -10,12 +10,6 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, Manager};
 
-/// The Host's database, inside the data directory.
-pub const DATABASE_FILE: &str = "host.sqlite3";
-
-/// The ports the wire server has answered on, inside the data directory.
-pub const PORT_FILE: &str = "remote-ports";
-
 /// The directory the Host owns: the database, the logs, and later the library.
 pub fn data_dir(app: &AppHandle) -> Result<PathBuf, PathError> {
     ensure(app.path().app_data_dir().map_err(PathError::resolve)?)

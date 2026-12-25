@@ -1,4 +1,4 @@
-import { ACTION_VERSION } from "./wire";
+import { ACTION_VERSION, type PlayerControl } from "./wire";
 import { MAX_LANGUAGES } from "./languageList";
 
 /**
@@ -48,6 +48,7 @@ export const HOST_ERROR_KINDS = [
   "subtitles",
   "unplayable",
   "nothing_playing",
+  "missing_control",
   "no_next_episode",
   "no_previous_episode",
   "no_up_next",
@@ -144,7 +145,7 @@ export type ActionError = {
   /** How many questions may wait on one connection, on a refused question. */
   limit?: number;
   /** The control a refusal is about, where the refusal is about one. */
-  control?: Control;
+  control?: Control | PlayerControl;
   /** The pairing code a refusal names, where the refusal is about one. */
   code?: string;
   /** The device name a refusal names, where the refusal is about one. */
@@ -294,7 +295,9 @@ export function explain(error: ActionError): string {
     case "unplayable":
       return `The Host will not play that Stream: ${error.detail ?? "it is not one it can open"}`;
     case "nothing_playing":
-      return `Nothing is playing, so the Host cannot ${controlWords(error.control)}.`;
+      return `Nothing is playing, so the Host cannot ${controlWords(error.control as Control)}.`;
+    case "missing_control":
+      return `The Player on this Host has no ${missingWords(error.control as PlayerControl)}.`;
     case "no_next_episode":
       return `The Host could not move to the next episode${error.detail ? `: ${error.detail}` : ""}.`;
     case "no_previous_episode":
@@ -356,6 +359,28 @@ export function explain(error: ActionError): string {
       return "The connection dropped before the Host answered.";
     case "answer":
       return `The Host answered without the page that was asked for${error.detail ? `: ${error.detail}` : ""}.`;
+  }
+}
+
+/** The words for a control the Player lacks, as the Host's own message has them. */
+function missingWords(control: PlayerControl): string {
+  switch (control) {
+    case "crop":
+    case "autocrop":
+    case "chapters":
+      return control;
+    case "aspect":
+      return "picture shape";
+    case "subtitle_delay":
+      return "subtitle delay";
+    case "speed":
+      return "playback speed";
+    case "volume":
+      return "volume control";
+    case "seek_preview":
+      return "seek preview";
+    default:
+      return "control for that";
   }
 }
 

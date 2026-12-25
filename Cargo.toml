@@ -22,6 +22,7 @@ members = [
     "crates/host-live",
     "crates/host-torrent",
     "crates/host-wayland",
+    "crates/host-shell",
     "src-tauri",
 ]
 
@@ -43,6 +44,7 @@ host-wire = { path = "crates/host-wire" }
 host-live = { path = "crates/host-live" }
 host-torrent = { path = "crates/host-torrent" }
 host-wayland = { path = "crates/host-wayland" }
+host-shell = { path = "crates/host-shell" }
 
 base64 = "0.22"
 flate2 = "1"
@@ -64,7 +66,7 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tungstenite = { version = "0.30", default-features = false }
-ureq = { version = "3", default-features = false, features = ["gzip", "native-tls"] }
+ureq = { version = "3", default-features = false, features = ["gzip"] }
 url = "2"
 
 [workspace.lints.rust]

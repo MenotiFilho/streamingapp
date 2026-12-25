@@ -1,0 +1,25 @@
+[package]
+name = "host-shell"
+description = "What every shell over the Host needs: its assembly, its clock, its background work and the wire's start-up"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# No UI toolkit and nothing only a desktop has: the Android shell compiles this
+# too (ADR-0058 §2).
+[dependencies]
+host-addon = { workspace = true }
+host-core = { workspace = true }
+host-sqlite = { workspace = true }
+host-torrent = { workspace = true }
+host-wire = { workspace = true }
+
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

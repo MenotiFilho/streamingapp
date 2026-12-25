@@ -666,8 +666,16 @@ radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide wit
 - **Controls**: volume, the transport (−10s, play/pause, +10s), next episode, and
   the menus: picture, subtitles & audio, streams, episodes, speed, chapters,
   details and full screen. The open menu's button is white. A film has no next
-  episode control; an episode keeps it. Down from the controls stays put, and Up
-  or Down from the picture enters them.
+  episode control; an episode keeps it. Down from the controls puts the OSD
+  away at once and focus rests on the picture; a held Down stops at the controls,
+  and only a fresh press puts them away. Up or Down from the picture enters them.
+  *(Amended 2026-12-25, #573.)* The OSD also goes away by itself wherever focus
+  is, after 3 s following the pointer and 5 s following a key or a pad. An open
+  menu, the Autoplay countdown and **Still watching?** hold it up, and so does an
+  ended Stream while its **Next episode** is in it.
+  *(Amended 2026-12-25, #559.)* A control the Player lacks is not drawn, on the
+  window or the Remote, and a menu left with none is not offered. A computer's
+  Player lacks none (ADR-0057 §2).
 - **Names and hover**: every icon-only control of the player, the top bar's
   included, shows its accessible name in a small chip (ink at 80%) while it has
   focus or is under the pointer: above the controls, below the top bar, and never
@@ -710,6 +718,12 @@ hero's backdrop, anchored 10% from its top: heads sit near the top and the foot 
 under a scrim, so a frame wider than the art crops mostly from below. A scrim is
 canvas fading to clear: from the left at 94% for text over art, and from the bottom
 at 100% where rows start.
+
+*(Amended 2026-12-25, #573.)* Where the address says a size (TMDB), a poster card
+and the Home hero's backdrop ask for the one near the pixels they are drawn on,
+never more than the address gave. On a device whose Host says it is small
+(ADR-0058 §3) the backdrop is 1280 on a 1080p screen, instead of the 4K original.
+Any other address is used as it is.
 
 Marks:
 

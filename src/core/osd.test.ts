@@ -15,6 +15,7 @@ import {
   OSD_START,
   spacedChapterMarks,
   OSD_IDLE_MS,
+  osdIdleMs,
   PREVIEW_BUCKET_SECONDS,
   previewBucket,
   qualityBadge,
@@ -341,7 +342,7 @@ describe("what pins the OSD: the hold on Still watching?", () => {
 
 describe("the OSD and cursor visibility decision", () => {
   const HIDDEN = { visible: false, cursorVisible: false, lastInput: "pointer" } as const;
-  const IDLE = { pinned: false, focusedInside: false };
+  const IDLE = { pinned: false, holdsUp: false };
 
   test("it starts with the OSD and the cursor both showing, last moved by the pointer", () => {
     expect(OSD_START).toEqual({ visible: true, cursorVisible: true, lastInput: "pointer" });
@@ -356,35 +357,30 @@ describe("the OSD and cursor visibility decision", () => {
   });
 
   test("an idle tick with a popover open keeps the OSD and leaves the cursor as it was", () => {
-    const pinned = { pinned: true, focusedInside: false };
+    const pinned = { pinned: true, holdsUp: false };
 
     expect(idleOsd(OSD_START, pinned)).toEqual(OSD_START);
     const hidCursor = { ...OSD_START, cursorVisible: false };
     expect(idleOsd(hidCursor, pinned)).toEqual(hidCursor);
   });
 
-  test("an idle tick with keyboard focus inside the chrome keeps the OSD but hides the cursor", () => {
-    const keyed = { ...OSD_START, lastInput: "key" } as const;
-
-    expect(idleOsd(keyed, { pinned: false, focusedInside: true })).toEqual({
-      visible: true,
-      cursorVisible: false,
-      lastInput: "key",
-    });
+  test("a key or a pad waits longer than a pointer before the same idle tick", () => {
+    expect(osdIdleMs("pointer")).toBe(3000);
+    expect(osdIdleMs("key")).toBe(5000);
   });
 
-  test("focus inside the chrome after a pointer input pins nothing", () => {
-    expect(idleOsd(OSD_START, { pinned: false, focusedInside: true })).toEqual({
-      visible: false,
-      cursorVisible: false,
-      lastInput: "pointer",
-    });
-  });
-
-  test("keyboard input outside the chrome lets both go", () => {
+  test("an idle tick after a key puts the OSD away too, wherever focus is", () => {
     const keyed = { ...OSD_START, lastInput: "key" } as const;
 
     expect(idleOsd(keyed, IDLE)).toEqual({ visible: false, cursorVisible: false, lastInput: "key" });
+  });
+
+  test("where the OSD holds the only actions it stays, and the cursor still goes", () => {
+    expect(idleOsd(OSD_START, { pinned: false, holdsUp: true })).toEqual({
+      visible: true,
+      cursorVisible: false,
+      lastInput: "pointer",
+    });
   });
 
   test("a pointer wake brings the OSD and the cursor back from anywhere", () => {
@@ -463,12 +459,14 @@ describe("Marquee OSD decisions", () => {
     expect(nextPlayerStop("top", "up", live)).toBeNull();
     expect(nextPlayerStop("top", "down", live)).toBe("seek");
     expect(nextPlayerStop("seek", "down", live)).toBe("strip");
-    expect(nextPlayerStop("strip", "down", live)).toBeNull();
+    expect(nextPlayerStop("strip", "down", live)).toBe("picture");
+    // A held press stops at the controls: only a fresh one puts them away.
+    expect(nextPlayerStop("strip", "down", { ...live, held: true })).toBeNull();
     expect(nextPlayerStop("picture", "down", live)).toBe("strip");
 
     const opening = { canSeek: false };
     expect(nextPlayerStop("strip", "up", opening)).toBe("top");
     expect(nextPlayerStop("top", "down", opening)).toBe("strip");
-    expect(nextPlayerStop("strip", "down", opening)).toBeNull();
+    expect(nextPlayerStop("strip", "down", opening)).toBe("picture");
   });
 });

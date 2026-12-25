@@ -12,6 +12,7 @@
 import { episodeAirNote } from "../core/marqueeTitle";
 import type { NewLevel } from "../core/navigation";
 import { marqueeEpisodeRow } from "../core/playerPanels";
+import { menuOffered } from "../core/playerControls";
 import { labelOf } from "../core/title";
 import type { PlaybackSnapshot, ResumeEntry, Title, Video } from "../core/wire";
 import { REMOTE_MENUS, type RemoteMenu } from "../kit/phone/RemoteMenus";
@@ -56,11 +57,12 @@ export const SHEET_TITLES: Record<PlayerSheetName, string> = {
  * another Stream remain (ADR-0044 §3).
  */
 export function remoteMenus(
-  playback: Pick<PlaybackSnapshot, "episode">,
+  playback: Pick<PlaybackSnapshot, "episode" | "lacks">,
   failed: boolean,
 ): RemoteMenu[] {
   return REMOTE_MENUS.map((menu) => menu.id).filter(
     (id) =>
+      menuOffered(playback, id) &&
       (id !== "episodes" || playback.episode !== null) &&
       (!failed || id === "streams" || id === "episodes"),
   );
@@ -73,7 +75,7 @@ export function remoteMenus(
  */
 export function sheetLevelStale(
   payload: RemotePayload,
-  playback: Pick<PlaybackSnapshot, "episode"> | null,
+  playback: Pick<PlaybackSnapshot, "episode" | "lacks"> | null,
   failed: boolean,
 ): boolean {
   return (

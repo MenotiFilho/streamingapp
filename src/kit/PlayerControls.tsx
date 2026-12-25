@@ -33,6 +33,8 @@ export type PlayerControlsProps = {
   /** Whether the Stream is playing: the middle button then offers Pause. */
   playing: boolean;
   volume: number;
+  /** A Player with no volume control draws neither the mute nor the level. */
+  volumeShown?: boolean;
   volumeMax?: number;
   /** One Page Up or Page Down press on the level. */
   volumeStep?: number;
@@ -63,6 +65,7 @@ export type PlayerControlsProps = {
 export function PlayerControls({
   playing,
   volume,
+  volumeShown = true,
   volumeMax = VOLUME_MAX,
   volumeStep = 5,
   muted = false,
@@ -85,23 +88,27 @@ export function PlayerControls({
   return (
     <div className="mq-pp mq-pp-controls" role="group" aria-label="Player controls">
       <div className="mq-pp-controls-volume">
-        <PpIconButton
-          kind="ghost"
-          icon={muted ? "mute" : "volume-2"}
-          label={muted ? "Unmute" : "Mute"}
-          aria-pressed={muted}
-          focused={focused === "mute"}
-          pending={waits("mute")}
-          onClick={onToggleMute}
-        />
-        <VolumeLevel
-          volume={volume}
-          max={volumeMax}
-          step={volumeStep}
-          muted={muted}
-          focused={focused === "volume"}
-          onVolume={onVolume}
-        />
+        {volumeShown ? (
+          <>
+            <PpIconButton
+              kind="ghost"
+              icon={muted ? "mute" : "volume-2"}
+              label={muted ? "Unmute" : "Mute"}
+              aria-pressed={muted}
+              focused={focused === "mute"}
+              pending={waits("mute")}
+              onClick={onToggleMute}
+            />
+            <VolumeLevel
+              volume={volume}
+              max={volumeMax}
+              step={volumeStep}
+              muted={muted}
+              focused={focused === "volume"}
+              onVolume={onVolume}
+            />
+          </>
+        ) : null}
       </div>
 
       <div className="mq-pp-controls-transport">

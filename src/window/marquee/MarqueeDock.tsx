@@ -3,6 +3,7 @@ import { useState } from "react";
 import { VOLUME_MAX, formatVolume, volumeFraction } from "../../core/controls";
 import { remainingTime, timelineFraction } from "../../core/osd";
 import { formatTime, watching } from "../../core/playback";
+import { hasControl } from "../../core/playerControls";
 import { episodeLine } from "../../core/playbackView";
 import { usePlaybackView } from "../../core/react/usePlaybackView";
 import { transportControls } from "../../core/transportControls";
@@ -37,7 +38,7 @@ export function dockedTransport(state: PlaybackState, picture: Picture): boolean
  * below becoming reachable.
  */
 export function MarqueeDock() {
-  const { session, take } = useShell();
+  const { session, snapshot, take } = useShell();
   const view = usePlaybackView(session, true);
   const [scrub, setScrub] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
@@ -185,55 +186,57 @@ export function MarqueeDock() {
             Keep watching
           </Button>
         ) : null}
-        <div className="mq-dock-volume" role="group" aria-label="Volume">
-          <span className="mq-dock-clock mq-dock-level" data-testid="dock-volume-level">
-            {formatVolume(shownLevel)}
-          </span>
-          <span className="mq-dock-track mq-dock-fader">
-            <span className="mq-dock-rail" aria-hidden="true">
+        {snapshot && hasControl(snapshot.playback, "volume") ? (
+          <div className="mq-dock-volume" role="group" aria-label="Volume">
+            <span className="mq-dock-clock mq-dock-level" data-testid="dock-volume-level">
+              {formatVolume(shownLevel)}
+            </span>
+            <span className="mq-dock-track mq-dock-fader">
+              <span className="mq-dock-rail" aria-hidden="true">
+                <span
+                  className="mq-dock-fill"
+                  style={{ width: `${volumeFraction(shownLevel) * 100}%` }}
+                />
+              </span>
               <span
-                className="mq-dock-fill"
-                style={{ width: `${volumeFraction(shownLevel) * 100}%` }}
+                className="mq-dock-playhead"
+                aria-hidden="true"
+                style={{ left: `${volumeFraction(shownLevel) * 100}%` }}
+              />
+              <input
+                type="range"
+                className="mq-dock-range"
+                aria-label="Volume"
+                data-testid="dock-volume"
+                min={0}
+                max={VOLUME_MAX}
+                step={1}
+                value={shownLevel}
+                aria-valuetext={formatVolume(shownLevel)}
+                disabled={!view.controllable}
+                onChange={(event) => {
+                  if (view.controllable) {
+                    setVolume(Number(event.target.value));
+                  }
+                }}
+                onPointerUp={commitVolume}
+                onKeyUp={commitVolume}
+                onBlur={commitVolume}
+                data-focusable
               />
             </span>
-            <span
-              className="mq-dock-playhead"
-              aria-hidden="true"
-              style={{ left: `${volumeFraction(shownLevel) * 100}%` }}
-            />
-            <input
-              type="range"
-              className="mq-dock-range"
-              aria-label="Volume"
-              data-testid="dock-volume"
-              min={0}
-              max={VOLUME_MAX}
-              step={1}
-              value={shownLevel}
-              aria-valuetext={formatVolume(shownLevel)}
+            <IconButton
+              icon={view.volume.muted ? "mute" : "volume-2"}
+              label={view.volume.muted ? "Unmute" : "Mute"}
+              kind="ghost"
+              size="sm"
+              data-testid="dock-mute"
+              aria-pressed={view.volume.muted}
               disabled={!view.controllable}
-              onChange={(event) => {
-                if (view.controllable) {
-                  setVolume(Number(event.target.value));
-                }
-              }}
-              onPointerUp={commitVolume}
-              onKeyUp={commitVolume}
-              onBlur={commitVolume}
-              data-focusable
+              onClick={() => void take({ type: "set_muted", muted: !view.volume.muted })}
             />
-          </span>
-          <IconButton
-            icon={view.volume.muted ? "mute" : "volume-2"}
-            label={view.volume.muted ? "Unmute" : "Mute"}
-            kind="ghost"
-            size="sm"
-            data-testid="dock-mute"
-            aria-pressed={view.volume.muted}
-            disabled={!view.controllable}
-            onClick={() => void take({ type: "set_muted", muted: !view.volume.muted })}
-          />
-        </div>
+          </div>
+        ) : null}
 
         <IconButton
           icon={stop.pending ? "notch" : "stop"}

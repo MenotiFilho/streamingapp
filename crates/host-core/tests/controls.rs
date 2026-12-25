@@ -9,9 +9,9 @@ use std::sync::Arc;
 use host_core::{
     Action, ActionError, AddonProvider, Aspect, Chapter, ChapterStep, Control, Crop, CropRectangle,
     FixtureClock, FixtureFetcher, FixturePlayer, Host, InMemorySecretStore, InMemoryStore,
-    LanguageList, Observation, PlaybackError, PlaybackState, Preferences, SecretBackend, Snapshot,
-    Statistics, Store, StreamBuffer, SubtitleColor, SubtitleScale, Telling, Track, TrackId,
-    TrackKind, VideoSize, ACTION_VERSION,
+    LanguageList, Observation, PlaybackError, PlaybackState, PlayerControl, Preferences,
+    SecretBackend, Snapshot, Statistics, Store, StreamBuffer, SubtitleColor, SubtitleScale,
+    Telling, Track, TrackId, TrackKind, VideoSize, ACTION_VERSION,
 };
 
 /// The URL a recorded debrid answer would carry, with a session in it.
@@ -863,4 +863,118 @@ fn a_stream_that_fails_uncovers_the_picture() {
     fixture.host.sample().expect("the failure is a change");
 
     assert_eq!(covers(&fixture.player), vec![0.2, 0.0]);
+}
+
+/// What Media3 lacks (ADR-0057 §2), and a few more a Player might.
+const MISSING: [PlayerControl; 6] = [
+    PlayerControl::Crop,
+    PlayerControl::Autocrop,
+    PlayerControl::Aspect,
+    PlayerControl::SubtitleDelay,
+    PlayerControl::Speed,
+    PlayerControl::Chapters,
+];
+
+/// A live Stream over a Player that lacks those controls.
+fn playing_without(missing: &[PlayerControl]) -> Fixture {
+    let player = Arc::new(FixturePlayer::new().lacking(missing));
+    let mut host = host_over(player.clone());
+    host.dispatch(action(&a_chosen_stream()))
+        .expect("choosing a playable candidate should work");
+    player.now_reporting(report());
+    host.sample().expect("the Player's full report is a change");
+    player.forget();
+    Fixture { host, player }
+}
+
+#[test]
+fn a_snapshot_says_which_controls_the_player_lacks() {
+    assert_eq!(
+        playing_without(&MISSING).host.snapshot().playback.lacks,
+        MISSING
+    );
+    assert!(playing().host.snapshot().playback.lacks.is_empty());
+}
+
+#[test]
+fn a_control_the_player_lacks_is_refused_before_the_player_is_told() {
+    for (body, control) in [
+        (
+            serde_json::json!({ "type": "set_crop", "crop": { "kind": "off" } }),
+            PlayerControl::Crop,
+        ),
+        (
+            serde_json::json!({ "type": "autocrop" }),
+            PlayerControl::Autocrop,
+        ),
+        (
+            serde_json::json!({ "type": "set_aspect", "aspect": { "kind": "source" } }),
+            PlayerControl::Aspect,
+        ),
+        (
+            serde_json::json!({ "type": "set_subtitle_delay", "seconds": 0.25 }),
+            PlayerControl::SubtitleDelay,
+        ),
+        (
+            serde_json::json!({ "type": "set_speed", "rate": 2.0 }),
+            PlayerControl::Speed,
+        ),
+        (
+            serde_json::json!({ "type": "next_chapter" }),
+            PlayerControl::Chapters,
+        ),
+        (
+            serde_json::json!({ "type": "previous_chapter" }),
+            PlayerControl::Chapters,
+        ),
+        // Past the list too: what is missing is said before what is not there.
+        (
+            serde_json::json!({ "type": "set_chapter", "index": 9 }),
+            PlayerControl::Chapters,
+        ),
+    ] {
+        let mut fixture = playing_without(&MISSING);
+        let before = fixture.host.snapshot();
+
+        assert_eq!(
+            fixture.host.dispatch(action(&body)),
+            Err(ActionError::MissingControl { control }),
+            "{body}"
+        );
+        assert!(controls(&fixture.player).is_empty(), "{body}");
+        assert_eq!(fixture.host.snapshot(), before, "{body}");
+    }
+}
+
+#[test]
+fn the_mute_is_part_of_the_volume_control() {
+    let mut fixture = playing_without(&[PlayerControl::Volume]);
+    for body in [
+        serde_json::json!({ "type": "set_volume", "level": 50.0 }),
+        serde_json::json!({ "type": "set_muted", "muted": true }),
+    ] {
+        assert_eq!(
+            fixture.host.dispatch(action(&body)),
+            Err(ActionError::MissingControl {
+                control: PlayerControl::Volume
+            }),
+        );
+    }
+}
+
+#[test]
+fn what_every_player_has_is_still_taken() {
+    let mut fixture = playing_without(&MISSING);
+    for body in [
+        serde_json::json!({ "type": "set_paused", "paused": true }),
+        serde_json::json!({ "type": "seek", "target": { "kind": "by", "seconds": 5.0 } }),
+        serde_json::json!({ "type": "set_audio_track", "track": 3 }),
+        serde_json::json!({ "type": "set_volume", "level": 50.0 }),
+        serde_json::json!({ "type": "stop_playback" }),
+    ] {
+        fixture
+            .host
+            .dispatch(action(&body))
+            .unwrap_or_else(|error| panic!("{body}: {error}"));
+    }
 }

@@ -18,8 +18,8 @@ use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::meta::Video;
 use crate::playback::{
-    ChapterStep, ChosenStream, Control, NowPlaying, PlaybackState, Source, StreamUrl, Telling,
-    TrackKind, Unplayable,
+    ChapterStep, ChosenStream, Control, NowPlaying, PlaybackState, PlayerControl, Source,
+    StreamUrl, Telling, TrackKind, Unplayable,
 };
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META, STREAM};
@@ -252,6 +252,16 @@ impl Host {
         // the unattended count starts again, whatever becomes of the Action.
         if crate::autoplay::attends(&validated) {
             self.unattended = 0;
+        }
+        // Before the chapter list is consulted: a released torrent's chapter is
+        // reopened without the Player being told of it.
+        if matches!(
+            validated,
+            ValidatedAction::NextChapter
+                | ValidatedAction::PreviousChapter
+                | ValidatedAction::SetChapter { .. }
+        ) {
+            self.honoured(PlayerControl::Chapters)?;
         }
         let (find, then) = match validated {
             ValidatedAction::PlayStream { chosen, title } => {

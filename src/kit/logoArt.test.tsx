@@ -35,7 +35,8 @@ const tell = (src: string, event: "load" | "error") =>
 const drawn = (container: HTMLElement, src: string) => container.querySelector(`img[src="${src}"]`);
 
 describe("a logo on its way", () => {
-  it("is fetched with the poster of its card, once", () => {
+  it("is fetched after the poster of its card, once, when the page is idle", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { container } = render(
       <>
         <Poster name="Dune" poster="https://art.test/p.jpg" logo="https://art.test/warm.png" />
@@ -47,6 +48,9 @@ describe("a logo on its way", () => {
     const posters = [...container.querySelectorAll("img")];
     posters.forEach((art) => fireEvent.load(art));
     posters.forEach((art) => fireEvent.load(art));
+    expect(asked).toEqual([]);
+    act(() => vi.runAllTimers());
+    vi.useRealTimers();
     expect(asked.map(({ src }) => src)).toEqual(["https://art.test/warm.png"]);
   });
 

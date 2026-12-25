@@ -24,6 +24,11 @@
 - `docker compose exec dev pnpm build` before any release or bundle build: a debug
   build embeds whatever `dist/` holds (or nothing), a bundled one needs the real
   client on disk. `cargo test` needs no built frontend.
+- `docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker`,
+  then `IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh
+  scripts/android/build.sh` — builds the Host's crates for Android, both
+  architectures, in an image of its own with the SDK and the NDK (ADR-0058).
+  CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
 - `docker compose exec dev cargo run --bin live_check` — read-only conformance
   against real addons; it reports, it does not assert on third-party content.
 - Do not leave warnings or errors introduced by the task unresolved.
@@ -180,14 +185,20 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   the transport and the player above (ADR-0042 §1). Its tests spawn a scripted
   stand-in (`fake-torrent-engine`), never the Go engine; `build.sh` builds the Go
   one and `licenses.sh` writes the licences that ship with it.
+- `crates/host-shell/` — what every shell over the Host shares, with no UI
+  toolkit: the Host's assembly, publishing, the sampling clock, the background
+  queue, account sync and the wire's start-up. A shell gives it the directories,
+  the Player, the device's name and how a Snapshot reaches its own interface
+  (ADR-0058 §2).
 - `crates/host-logging/` — structured logs: JSON lines in the data directory.
 - `crates/host-live/` — the read-only conformance run against real Addons
   (`live_check`): the Host's addon path composed over the transport and the
   parsers, reporting what each resource answered. Outside `host-core` for the
   same reason as the transport above — it reaches the network (ADR-0009,
   ADR-0019).
-- `src-tauri/` — the app shell: platform directories, logging, the store, the
-  window, single-instance behaviour, and the IPC commands. It holds no rules.
+- `src-tauri/` — the desktop's app shell over `host-shell`: platform directories,
+  logging, the window, single-instance behaviour, the IPC commands and the
+  Player. It holds no rules.
 - `src/` — the React/TypeScript window. It is a client of the Host, not a
   co-owner of state: it takes Actions and renders the Snapshots it is sent.
 - `docker/`, `compose.yaml`, `compose.wslg.yaml` — the development toolchain;

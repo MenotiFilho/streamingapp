@@ -25,6 +25,7 @@ fi
 root="$(git rev-parse --show-toplevel)"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 image="streamingapp-dev:ci"
+android_image="streamingapp-android:ci"
 
 read -r head_ref head_sha base_ref state labels < <(
   gh pr view "$pr" --json headRefName,headRefOid,baseRefName,state,labels \
@@ -69,9 +70,15 @@ git -C "$root" worktree add --quiet --detach "$work" "$head_sha"
 
 # The pnpm store is a named volume, like the cargo and node_modules ones
 # dev-run.sh already keeps, so a second run does not download every package again.
-run() {
-  GITHUB_WORKSPACE="$work" IMAGE="$image" CI_PNPM_STORE=streamingapp-pnpm-store \
+run_in() {
+  local in="$1"
+  shift
+  GITHUB_WORKSPACE="$work" IMAGE="$in" CI_PNPM_STORE=streamingapp-pnpm-store \
     "$root/.github/scripts/dev-run.sh" "$@"
+}
+
+run() {
+  run_in "$image" "$@"
 }
 
 cleanup() {
@@ -111,6 +118,14 @@ while IFS= read -r file; do
   esac
 done < <(git -C "$work" diff --no-renames --name-only "origin/$base_ref...$head_sha")
 
+# Android is built only when the change touches what it uses.
+# Not a pipe: the rule stops reading at its first yes, which would fail one.
+android=false
+if "$root/.github/scripts/android-scope.sh" \
+    < <(git -C "$work" diff --no-renames --name-only "origin/$base_ref...$head_sha"); then
+  android=true
+fi
+
 status pending "running on the owner's machine"
 
 if [[ "$code" == true ]]; then
@@ -135,6 +150,14 @@ if [[ "$code" == true ]]; then
   # workspace and the window's packages; `-C` keeps each step one command.
   step "Vet the Torrent engine" run go -C crates/host-torrent/engine vet ./...
   step "Test the Torrent engine" run go -C crates/host-torrent/engine test ./...
+  if [[ "$android" == true ]]; then
+    # The image's layers stay on this machine, so only a change to it
+    # downloads the SDK and the NDK again.
+    step "Build the Android image" \
+      docker build --quiet -t "$android_image" -f "$work/docker/android.Dockerfile" "$work/docker"
+    step "Check the Android scope rule" run_in "$android_image" .github/scripts/android-scope.test.sh
+    step "Build the Host for Android" run_in "$android_image" scripts/android/build.sh
+  fi
 else
   echo "Docs only: the suites are skipped."
 fi

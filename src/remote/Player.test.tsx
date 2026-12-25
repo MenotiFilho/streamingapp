@@ -875,3 +875,27 @@ describe("the Remote after a failed open", () => {
     );
   });
 });
+
+describe("the Remote over a Player that lacks controls", () => {
+  test("offers no menu, volume box or still the Player has nothing for", async () => {
+    const { host } = mount();
+    await screen.findByLabelText(STRIP_LABEL);
+    act(() =>
+      host.publish(
+        snapshot({ lacks: ["crop", "autocrop", "aspect", "speed", "volume", "seek_preview"] }, 3),
+      ),
+    );
+    const card = await openCard();
+
+    expect(within(card).queryByRole("button", { name: "Picture" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Speed" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Chapters" })).toBeInTheDocument();
+    expect(within(card).queryByRole("slider", { name: "Volume" })).toBeNull();
+
+    const timeline = within(card).getByTestId("remote-player-timeline");
+    setTrack(timeline);
+    fireEvent.pointerMove(timeline, { clientX: 500 });
+    expect(await screen.findByTestId("remote-player-preview")).toHaveTextContent("5:00");
+    expect(host.asked("preview")).toEqual([]);
+  });
+});

@@ -134,6 +134,63 @@ mod file_permissions {
     }
 
     #[test]
+    fn a_write_that_fails_keeps_what_was_there_and_says_so_without_the_secret() {
+        let (store, dir) = open_store();
+        store
+            .write(CredentialKind::TmdbKey, "the first key")
+            .expect("keeping a credential should work");
+        // Where the new record would be staged, something that cannot be a file.
+        std::fs::create_dir(dir.path().join("secrets.json.new")).expect("an obstacle");
+
+        let refused = store
+            .write(CredentialKind::TmdbKey, "the second key")
+            .expect_err("the record cannot be written");
+
+        assert!(matches!(refused, host_core::SecretError::Write { .. }));
+        let said = format!("{refused} {refused:?}");
+        assert!(!said.contains("key nobody") && !said.contains("second key"));
+        assert_eq!(
+            store.read(CredentialKind::TmdbKey),
+            Ok(Some("the first key".to_owned()))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_swaps_in_a_whole_file_the_owner_alone_may_read() {
+        let (store, dir) = open_store();
+        let path = dir.path().join("secrets.json");
+        let before = dir.path().join("before.json");
+        std::fs::hard_link(&path, &before).expect("another name for the old file");
+
+        store
+            .write(CredentialKind::TmdbKey, "the key")
+            .expect("keeping a credential should work");
+
+        assert_eq!(
+            std::fs::read_to_string(&before).expect("the old file"),
+            "{}",
+            "never written over in place: a write cut short loses nothing"
+        );
+        assert_eq!(mode_of(&path), 0o600);
+        assert!(!dir.path().join("secrets.json.new").exists());
+    }
+
+    #[test]
+    fn a_record_cut_short_is_refused_without_repeating_what_it_holds() {
+        let dir = tempfile::tempdir().expect("a directory the test owns");
+        let path = dir.path().join("secrets.json");
+        std::fs::write(&path, r#"{"tmdb_key":"half a secr"#).expect("a file to sabotage");
+        let store = host_secret::FileSecretStore::open(&path).expect("the store opens anyway");
+
+        let refused = store
+            .read(CredentialKind::TmdbKey)
+            .expect_err("not a record");
+
+        assert!(!format!("{refused} {refused:?}").contains("half a secr"));
+    }
+
+    #[test]
     fn only_an_answer_proves_the_keyring() {
         // NoEntry is the keyring saying "answered, none here" — the proof
         // there is one. Everything else is a service that could never have

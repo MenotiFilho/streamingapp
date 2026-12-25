@@ -5,7 +5,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use crate::data_file::write_private;
+use crate::private_file::write_private;
 
 pub struct DirectoryCopies(pub PathBuf);
 

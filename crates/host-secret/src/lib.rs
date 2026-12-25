@@ -2,7 +2,8 @@
 //! is not.
 //!
 //! What lives here is the real [`host_core::SecretStore`], behind the same seam
-//! the Host's in-memory double carries. The choice between the two backends is
+//! the Host's in-memory double carries. Android has no keyring here, so it is
+//! always the file, in the app's private storage (ADR-0058). The choice between the two backends is
 //! made once, at open: the keyring is asked whether it answers at all — an
 //! answer of "nothing stored" is the proof there is one — and where it cannot
 //! answer, everything falls back to a file in the data directory that the
@@ -14,13 +15,18 @@
 //! Snapshot's [`host_core::SecretBackend`] and nothing more.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use host_core::{CredentialKind, SecretBackend, SecretError, SecretStore};
 
 /// The file the fallback holds its secrets in, in the data directory.
 const FALLBACK_FILE: &str = "secrets.json";
 
+/// Added to the file's name for the record being written, beside it.
+const STAGED_SUFFIX: &str = ".new";
+
 /// The service name a keyring entry is filed under — the Host's own.
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "dev.streamingapp.host";
 
 /// Open the Host's credential store.
@@ -29,12 +35,18 @@ const SERVICE: &str = "dev.streamingapp.host";
 /// has proven the keyring exists and answers, and that is the backend. Any
 /// other answer — a platform failure, a service that cannot be reached — is a
 /// keyring that is not available, and the owner-only file takes over.
+///
+/// On Android there is no probe: the file is the store. The shell must give a
+/// `data_dir` in the app's private storage that no system backup copies
+/// (`getNoBackupFilesDir()`, or `secrets.json` and `secrets.json.new` excluded
+/// by the manifest's backup rules), because what is kept here is in the clear.
 pub fn open(data_dir: &Path) -> Result<Box<dyn SecretStore>, SetupError> {
-    match probe_keyring() {
-        Reach::Reachable => Ok(Box::new(KeyringSecretStore)),
-        Reach::Unreachable => FileSecretStore::open(&data_dir.join(FALLBACK_FILE))
-            .map(|store| Box::new(store) as Box<dyn SecretStore>),
+    #[cfg(not(target_os = "android"))]
+    if probe_keyring() == Reach::Reachable {
+        return Ok(Box::new(KeyringSecretStore));
     }
+    FileSecretStore::open(&data_dir.join(FALLBACK_FILE))
+        .map(|store| Box::new(store) as Box<dyn SecretStore>)
 }
 
 /// A setup that could not happen: the file could not be opened where the
@@ -45,6 +57,7 @@ pub struct SetupError {
     pub(crate) detail: String,
 }
 
+#[cfg(not(target_os = "android"))]
 /// Whether the OS keyring answered at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
@@ -54,6 +67,7 @@ pub enum Reach {
     Unreachable,
 }
 
+#[cfg(not(target_os = "android"))]
 /// The keyring is probed by asking it for a credential.
 ///
 /// That is the one question with an unambiguous answer: `NoEntry` means the
@@ -68,6 +82,7 @@ fn probe_keyring() -> Reach {
     classify(entry.get_password().err())
 }
 
+#[cfg(not(target_os = "android"))]
 /// Which kind of keyring answer is which.
 ///
 /// Only "answered, none stored" is proof of a keyring; anything else could be
@@ -80,9 +95,11 @@ pub fn classify(error: Option<keyring::Error>) -> Reach {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// The OS keyring, where it answers.
 pub struct KeyringSecretStore;
 
+#[cfg(not(target_os = "android"))]
 impl SecretStore for KeyringSecretStore {
     fn backend(&self) -> SecretBackend {
         SecretBackend::Keyring
@@ -127,6 +144,7 @@ impl SecretStore for KeyringSecretStore {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// The keyring entry a credential is filed under.
 fn entry(credential: CredentialKind) -> Result<keyring::Entry, SecretError> {
     keyring::Entry::new(SERVICE, credential.id()).map_err(|error| SecretError::Read {
@@ -146,6 +164,8 @@ fn entry(credential: CredentialKind) -> Result<keyring::Entry, SecretError> {
 /// can be set.
 pub struct FileSecretStore {
     path: PathBuf,
+    /// Held across a read and the write back, so that two never cross.
+    writing: Mutex<()>,
 }
 
 impl FileSecretStore {
@@ -158,6 +178,7 @@ impl FileSecretStore {
     pub fn open(path: &Path) -> Result<Self, SetupError> {
         let store = Self {
             path: path.to_owned(),
+            writing: Mutex::new(()),
         };
         store.ensure()?;
         Ok(store)
@@ -166,17 +187,11 @@ impl FileSecretStore {
     /// The file exists, holds an empty record at worst, and is the owner's
     /// alone.
     fn ensure(&self) -> Result<(), SetupError> {
-        use std::io::Write;
-
         if !self.path.exists() {
-            // The mode is set before a byte goes in, so there is no window
-            // where the file exists and another's bytes could land in it.
-            let mut file = open_writable(&self.path).map_err(|error| SetupError {
-                detail: format!("{} could not be opened: {error}", self.path.display()),
-            })?;
-            file.write_all(b"{}\n").map_err(|error| SetupError {
-                detail: format!("{} could not be written: {error}", self.path.display()),
-            })?;
+            self.keep(serde_json::Map::new())
+                .map_err(|error| SetupError {
+                    detail: error.to_string(),
+                })?;
         }
         reserve(&self.path).map_err(|error| SetupError {
             detail: format!(
@@ -216,43 +231,44 @@ impl FileSecretStore {
         }
     }
 
-    /// The record back onto the file, over whatever came before, and the
-    /// permissions kept the owner's.
+    /// The record in the place of whatever came before: written whole beside
+    /// the file and renamed over it, so that a write cut short loses nothing.
     fn keep(
         &self,
         contents: serde_json::Map<String, serde_json::Value>,
     ) -> Result<(), SecretError> {
-        use std::io::Write;
+        let mut staged = self.path.clone().into_os_string();
+        staged.push(STAGED_SUFFIX);
+        let staged = PathBuf::from(staged);
+        let json = serde_json::Value::Object(contents).to_string();
 
-        let mut file = open_writable(&self.path).map_err(|error| SecretError::Write {
-            detail: format!("{} could not be opened: {error}", self.path.display()),
-        })?;
-        let json = serde_json::Value::Object(contents);
-        file.write_all(json.to_string().as_bytes())
-            .and_then(|_| file.flush())
-            .map_err(|error| SecretError::Write {
-                detail: format!("{} could not be written: {error}", self.path.display()),
-            })?;
-        // The mode is the file's, again: the write did not open it up.
-        reserve(&self.path).map_err(|error| SecretError::Write {
-            detail: format!(
-                "{} could not be kept the owner's alone: {error:?}",
-                self.path.display()
-            ),
-        })
+        stage(&staged, json.as_bytes())
+            .and_then(|()| std::fs::rename(&staged, &self.path))
+            .map_err(|error| {
+                // What was staged holds secrets and is of no further use.
+                let _ = std::fs::remove_file(&staged);
+                SecretError::Write {
+                    detail: format!("{} could not be written: {error}", self.path.display()),
+                }
+            })
     }
 }
 
-/// A file open for overwriting — itself created with nothing readable by
-/// anyone but the owner.
-fn open_writable(path: &Path) -> std::io::Result<std::fs::File> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(path)?;
+/// A new file holding `bytes`, on disk, that the owner alone could ever read.
+fn stage(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    // A leftover of an interrupted write goes first: the mode below is applied
+    // only to a file that is created.
+    let _ = std::fs::remove_file(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
     reserve(path)?;
-    Ok(file)
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// The permissions of a file set back to the owner's own, where the platform
@@ -276,6 +292,7 @@ impl SecretStore for FileSecretStore {
     }
 
     fn write(&self, credential: CredentialKind, value: &str) -> Result<(), SecretError> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut contents = self.contents()?;
         contents.insert(
             credential.id().to_owned(),
@@ -293,6 +310,7 @@ impl SecretStore for FileSecretStore {
     }
 
     fn remove(&self, credential: CredentialKind) -> Result<(), SecretError> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut contents = self.contents()?;
         contents.remove(credential.id());
         self.keep(contents)
