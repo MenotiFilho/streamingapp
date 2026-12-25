@@ -105,6 +105,10 @@ internal fun newExoPlayer(context: Context, looper: Looper, plan: BufferPlan, se
         .setBufferDurationsMs(plan.minMs, plan.maxMs, plan.startMs, plan.resumeMs)
         .setTargetBufferBytes(plan.bytes)
         .setPrioritizeTimeOverSizeThresholds(false)
+        // Back to the last keyframe. When the TV drops the sound's output, as it does on a
+        // new refresh rate, Media3 seeks to where it is, and without that frame it would
+        // throw away and fetch again all that lies ahead.
+        .setBackBuffer(0, true)
         .build()
     val selector = DefaultTrackSelector(context)
     // A track above what the device declares is not played: it is a failure.
