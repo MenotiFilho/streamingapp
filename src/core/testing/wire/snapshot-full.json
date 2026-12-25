@@ -131,6 +131,13 @@
       "torrentCacheMegabytes": 512
     }
   },
+  "mode": {
+    "offered": [
+      "full",
+      "receiver"
+    ],
+    "chosen": "receiver"
+  },
   "addons": [
     {
       "id": "org.example.addon",

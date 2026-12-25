@@ -4,6 +4,7 @@ use crate::addon::{metadata_source_in_effect, Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
 use crate::limits::DeviceLimits;
+use crate::mode::Mode;
 use crate::pairing::PairingCode;
 use crate::playback::{
     Aspect, ChapterStep, ChosenStream, Crop, PlaybackSession, SeekTarget, TrackId, TrackKind,
@@ -58,6 +59,8 @@ pub(crate) struct State {
     hand_pick: HandPick,
     /// What the device can take, where the shell said (ADR-0058 §3).
     limits: Option<DeviceLimits>,
+    /// The modes the shell has; none on a computer.
+    modes: Vec<Mode>,
 }
 
 /// Which credentials the Host is known to hold, and where the store that holds
@@ -97,6 +100,7 @@ impl State {
             pairing,
             hand_pick: HandPick::default(),
             limits: None,
+            modes: Vec::new(),
         };
         // A marking the store cannot honour — an Addon that is not configured,
         // or a Catalog the Addon's manifest does not offer — is not one the
@@ -121,6 +125,14 @@ impl State {
     pub(crate) fn limit(&mut self, limits: DeviceLimits) {
         limits.fit(&mut self.preferences);
         self.limits = Some(limits);
+    }
+
+    pub(crate) fn modes(&self) -> &[Mode] {
+        &self.modes
+    }
+
+    pub(crate) fn offer(&mut self, modes: Vec<Mode>) {
+        self.modes = modes;
     }
 
     pub(crate) fn addons(&self) -> &[Addon] {
@@ -306,6 +318,10 @@ impl State {
             }
             Change::SetShowCast(show) => {
                 self.preferences.set_show_cast(show);
+                Persist::Preferences
+            }
+            Change::SetMode(mode) => {
+                self.preferences.set_mode(Some(mode));
                 Persist::Preferences
             }
             Change::SetShowMoreLikeThis(show) => {
@@ -673,8 +689,10 @@ impl State {
         winners: &[WatchProgress],
     ) {
         let addon_sync = self.preferences.addon_sync();
+        let mode = self.preferences.mode();
         self.preferences = preferences;
         self.preferences.set_addon_sync(addon_sync);
+        self.preferences.set_mode(mode);
         if let Some(limits) = self.limits {
             limits.fit(&mut self.preferences);
         }
@@ -742,6 +760,7 @@ pub(crate) enum Change {
     SetArmEnabled(bool),
     SetShowAddonText(bool),
     SetShowCast(bool),
+    SetMode(Mode),
     SetShowMoreLikeThis(bool),
     /// Stop the running Autoplay countdown. A change so that every client is
     /// told the countdown is over, with nothing of its own in [`State`].

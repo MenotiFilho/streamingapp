@@ -642,6 +642,7 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
             },
             "addons": [],
             "featuredCatalog": serde_json::Value::Null,
+            "mode": serde_json::Value::Null,
             "metadataSource": { "chosen": null, "inEffect": null, "choices": [] },
             "addonSync": {
                 "on": false,

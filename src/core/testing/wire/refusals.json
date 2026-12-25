@@ -38,6 +38,10 @@
     "detail": "text"
   },
   {
+    "kind": "invalid_mode",
+    "detail": "text"
+  },
+  {
     "kind": "invalid_manifest_url",
     "url": "text"
   },

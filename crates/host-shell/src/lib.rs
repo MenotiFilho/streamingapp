@@ -18,8 +18,8 @@ use std::time::Duration;
 use host_addon::{HttpFetcher, HttpStremio};
 use host_core::{
     Action, ActionError, AddonProvider, DataFileError, DeviceId, DeviceLimits, DeviceSummary,
-    DeviceToken, Exported, Host, HostDoor, Player, Previewer, Response, RevisionSink, SecretStore,
-    Serving, Snapshot, StoreError, TorrentEngine,
+    DeviceToken, Exported, Host, HostDoor, Mode, Player, Previewer, Response, RevisionSink,
+    SecretStore, Serving, Snapshot, StoreError, TorrentEngine,
 };
 use host_sqlite::SqliteStore;
 use host_wire::{Broadcast, Server};
@@ -63,6 +63,8 @@ pub struct Parts {
     /// What this device can take, on one too small for a computer's defaults
     /// (ADR-0058 §3).
     pub limits: Option<DeviceLimits>,
+    /// The modes the app has (ADR-0056 §2); none on a computer.
+    pub modes: Vec<Mode>,
 }
 
 /// What the shell does that no value says.
@@ -136,6 +138,7 @@ impl HostHandle {
             Some(limits) => host.with_device_limits(limits),
             None => host,
         };
+        let host = host.with_modes(parts.modes);
 
         Ok(Self(Arc::new(Held {
             door: HostDoor::new(host),
@@ -372,6 +375,7 @@ mod tests {
             previewer: Arc::new(NoPreviewer),
             torrent_engine: None,
             limits,
+            modes: Vec::new(),
         };
         HostHandle::open(parts, shell).unwrap()
     }

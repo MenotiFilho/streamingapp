@@ -38,6 +38,8 @@ import {
   metadataSourceAction,
   metadataSourceChoices,
   metadataSourceNotes,
+  modeAction,
+  modeChoices,
   formatDeviceDetail,
   preferenceListEntries,
   preferenceSwitchAction,
@@ -580,7 +582,62 @@ export function PreferenceSubLevel({
       return <UpNextSubLevel session={session} state={state} pop={pop} />;
     case "metadata-source":
       return <MetadataSourceSubLevel session={session} state={state} pop={pop} />;
+    case "mode":
+      return <ModeSubLevel session={session} state={state} pop={pop} />;
   }
+}
+
+function ModeSubLevel({
+  session,
+  state,
+  pop,
+}: {
+  session: Session;
+  state: SessionState;
+  pop: () => void;
+}) {
+  const meta = PREFERENCE_SUB_LEVELS.mode;
+  const [error, setError] = useState<ActionError | null>(null);
+
+  const pick = async (action: Action) => {
+    setError(null);
+    const outcome = await session.ask(action);
+    if (outcome.error) {
+      setError(outcome.error);
+    }
+  };
+
+  return (
+    <section
+      className="mq-remote-screen"
+      aria-label={meta.title}
+      data-testid="settings-sublevel-mode"
+    >
+      <PhoneHeader title={meta.title} subtitle={meta.crumb} onBack={pop} />
+
+      <div className="mq-remote-body">
+        <p className="mq-remote-large-subtitle">{meta.intro}</p>
+
+        <div className="mq-remote-sub-chips">
+          {modeChoices(state.snapshot).map((choice) => (
+            <Chip
+              key={choice.mode}
+              selected={choice.selected}
+              onClick={() => void pick(modeAction(choice.mode))}
+            >
+              {choice.label}
+            </Chip>
+          ))}
+        </div>
+
+        {error ? (
+          <p role="alert" className="mq-remote-inline-error">
+            {explain(error)}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
 }
 
 function LanguagesSubLevel({

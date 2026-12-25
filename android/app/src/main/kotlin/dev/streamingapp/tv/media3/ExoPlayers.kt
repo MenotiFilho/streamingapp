@@ -19,9 +19,12 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import dev.streamingapp.tv.BuildConfig
 import dev.streamingapp.tv.player.BufferPlan
+import java.net.SocketTimeoutException
 
 /** Video is decoded in hardware or not at all: a software decoder plays and stutters (#556). */
 @OptIn(UnstableApi::class)
@@ -79,6 +82,23 @@ private class Renderers(context: Context, private val settings: Settings) : Defa
     }
 }
 
+/**
+ * mpv's `network-timeout` on the desktop: it outlasts the Host's 60 s give-up on
+ * a torrent nobody shares, whose words are then the ones read (ADR-0042 §5).
+ */
+private const val READ_TIMEOUT_MS = 90_000
+
+/** A server that said nothing for that long is not asked again. */
+@OptIn(UnstableApi::class)
+private val retries = object : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if (info.loadDurationMs >= READ_TIMEOUT_MS && info.exception.cause is SocketTimeoutException) {
+            C.TIME_UNSET
+        } else {
+            super.getRetryDelayMsFor(info)
+        }
+}
+
 @OptIn(UnstableApi::class)
 internal fun newExoPlayer(context: Context, looper: Looper, plan: BufferPlan, settings: Settings): ExoPlayer {
     val buffer = DefaultLoadControl.Builder()
@@ -90,12 +110,16 @@ internal fun newExoPlayer(context: Context, looper: Looper, plan: BufferPlan, se
     // A track above what the device declares is not played: it is a failure.
     selector.setParameters(selector.buildUponParameters().setExceedRendererCapabilitiesIfNecessary(false))
     // Debrid addresses often redirect between http and https.
-    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    val http = DefaultHttpDataSource.Factory()
+        .setAllowCrossProtocolRedirects(true)
+        .setReadTimeoutMs(READ_TIMEOUT_MS)
     return ExoPlayer.Builder(context, Renderers(context, settings))
         .setLooper(looper)
         .setLoadControl(buffer)
         .setTrackSelector(selector)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).setLoadErrorHandlingPolicy(retries),
+        )
         // The display's refresh rate is #565.
         .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         .build()

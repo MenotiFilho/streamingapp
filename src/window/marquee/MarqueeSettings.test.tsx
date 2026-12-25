@@ -289,6 +289,22 @@ describe("Marquee Settings categories, sub-level stack, and Back behaviour (ADR-
     );
   });
 
+  test("a TV that offers two modes changes its mode from here", async () => {
+    const { value, ask, pushed } = harness({
+      ...BASE_SNAPSHOT,
+      mode: { offered: ["full", "receiver"], chosen: "full" },
+    });
+    render(withShell(value, <MarqueeSettings />));
+
+    fireEvent.click(screen.getByRole("button", { name: /^Mode/ }));
+    render(withShell(value, pushed.at(-1)!.payload.render()));
+    fireEvent.click(await screen.findByRole("button", { name: "Receiver mode" }));
+
+    await waitFor(() =>
+      expect(actions(ask)).toContainEqual({ type: "set_mode", mode: "receiver" }),
+    );
+  });
+
   test("inline ARM switch in Preferences dispatches set_arm_enabled", async () => {
     const { value, ask } = harness();
     render(withShell(value, <MarqueeSettings />));

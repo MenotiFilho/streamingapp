@@ -309,6 +309,21 @@ describe("Preferences leaf and sub-levels (P12, P15-P18)", () => {
     );
   });
 
+  test("a TV that offers two modes changes its mode from here", async () => {
+    const { host } = mount({
+      snapshot: { ...WITH_SETTINGS, mode: { offered: ["full", "receiver"], chosen: "receiver" } },
+    });
+    await openSettings();
+    await openCategory(PREFERENCES);
+    fireEvent.click(within(screen.getByTestId("pref-row-mode")).getByRole("button"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Full mode" }));
+
+    await waitFor(() =>
+      expect(host.asked("set_mode")).toEqual([{ type: "set_mode", mode: "full" }]),
+    );
+  });
+
   test("inline ARM switch sends set_arm_enabled", async () => {
     const { host } = mount({ snapshot: WITH_SETTINGS });
     await openSettings();

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use host_core::DeviceLimits;
+use host_core::{DeviceLimits, Mode};
 use serde::Deserialize;
 
 /// The values of `host-shell`'s `Parts` that only the app knows.
@@ -15,6 +15,8 @@ pub struct Config {
     pub limits: DeviceLimits,
     /// The Torrent engine's program, where the app holds one for this device.
     pub torrent_engine: Option<PathBuf>,
+    /// The modes the app has (ADR-0056 §2).
+    pub modes: Vec<Mode>,
 }
 
 impl Config {
@@ -40,6 +42,7 @@ impl Config {
                 .torrent_engine
                 .map(PathBuf::from)
                 .filter(|engine| engine.is_file()),
+            modes: said.modes,
         })
     }
 }
@@ -54,6 +57,8 @@ struct Said {
     device_name: Option<String>,
     memory_bytes: u64,
     torrent_engine: Option<String>,
+    #[serde(default)]
+    modes: Vec<Mode>,
 }
 
 #[cfg(test)]
@@ -66,7 +71,8 @@ mod tests {
     fn the_apps_words_become_the_hosts_parts_with_the_devices_limits() {
         let config = Config::parse(
             r#"{"dataDir":"/data/a","localDataDir":"/data/b","version":"0.1.7",
-                "deviceName":"Living room","memoryBytes":1000000000}"#,
+                "deviceName":"Living room","memoryBytes":1000000000,
+                "modes":["receiver"]}"#,
         )
         .unwrap();
 
@@ -79,6 +85,7 @@ mod tests {
                 device_name: Some("Living room".to_owned()),
                 limits: DeviceLimits::for_memory(1_000_000_000),
                 torrent_engine: None,
+                modes: vec![Mode::Receiver],
             }
         );
     }

@@ -173,6 +173,8 @@ impl FiledPreferences {
             // Permission about one account on one Host, not data: a file
             // carries none, and an import keeps what is held (ADR-0060 §1).
             addon_sync: _,
+            // This device's, like its ceilings: an import keeps what is held.
+            mode: _,
         } = preferences;
         let tags = |list: &LanguageList| list.iter().map(ToString::to_string).collect();
 

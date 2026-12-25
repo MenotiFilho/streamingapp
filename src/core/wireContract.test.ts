@@ -227,6 +227,7 @@ const FULL: Complete<Snapshot> = {
     showMoreLikeThis: true,
     ceilings: { streamBufferMegabytes: 128, torrentCacheMegabytes: 512 },
   },
+  mode: { offered: ["full", "receiver"], chosen: "receiver" },
   addons: [
     {
       id: ADDON,
@@ -332,6 +333,7 @@ const MINIMAL: Snapshot = {
     showCast: false,
     showMoreLikeThis: false,
   },
+  mode: null,
   addons: [],
   featuredCatalog: null,
   metadataSource: { chosen: null, inEffect: null, choices: [] },
@@ -430,6 +432,7 @@ const REFUSALS: ActionError[] = [
   { kind: "invalid_subtitle_scale", scale: text },
   { kind: "invalid_stream_buffer", detail: text },
   { kind: "invalid_torrent_cache", detail: text },
+  { kind: "invalid_mode", detail: text },
   { kind: "invalid_manifest_url", url: text },
   { kind: "invalid_addon_id", id: text },
   { kind: "invalid_tmdb_key", detail: text },

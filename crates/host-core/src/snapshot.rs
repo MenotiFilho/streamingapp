@@ -5,6 +5,7 @@ use crate::addon_sync::Notice;
 use crate::autoplay::AutoplaySnapshot;
 use crate::device::DeviceSummary;
 use crate::limits::DeviceLimits;
+use crate::mode::ModeSnapshot;
 use crate::pairing::PairingCode;
 use crate::playback::{Picture, PlaybackSnapshot};
 use crate::preferences::{
@@ -49,6 +50,8 @@ pub struct Snapshot {
     /// not an answer.
     pub playback: PlaybackSnapshot,
     pub preferences: PreferencesSnapshot,
+    /// Full mode or Receiver mode (ADR-0056 §2); `null` on a Host with no modes.
+    pub mode: Option<ModeSnapshot>,
     /// The configured Addons, as what they say they offer and whether each is
     /// enabled. Never where they live: an Addon's manifest URL can carry its
     /// credentials, and a Snapshot reaches every paired client (ADR-0009,
@@ -347,6 +350,7 @@ impl Snapshot {
                 show_more_like_this: state.preferences().show_more_like_this(),
                 ceilings: state.limits(),
             },
+            mode: ModeSnapshot::of(state.modes(), state.preferences().mode()),
             addons: state
                 .addons()
                 .iter()

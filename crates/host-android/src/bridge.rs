@@ -187,6 +187,7 @@ fn bring_up(config: Config, callbacks: Arc<dyn Callbacks>) -> Result<Up, String>
         previewer: Arc::new(NoPreviewer),
         torrent_engine: config.torrent_engine,
         limits: Some(config.limits),
+        modes: config.modes,
     };
     let host = HostHandle::open(parts, App(callbacks.clone()))
         .map_err(|error: StoreError| error.to_string())?;

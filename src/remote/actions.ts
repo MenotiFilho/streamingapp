@@ -28,6 +28,7 @@ export const REMOTE_ACTIONS = [
   "set_show_addon_text",
   "set_show_cast",
   "set_show_more_like_this",
+  "set_mode",
   "cancel_autoplay",
   "set_featured_catalog",
   "clear_featured_catalog",
