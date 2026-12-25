@@ -1,0 +1,101 @@
+package dev.streamingapp.tv.media3
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+import dev.streamingapp.tv.player.BufferPlan
+
+/** Video is decoded in hardware or not at all: a software decoder plays and stutters (#556). */
+@OptIn(UnstableApi::class)
+private val hardwareVideo = MediaCodecSelector { mime, secure, tunneling ->
+    val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+    if (MimeTypes.isVideo(mime)) decoders.filterNot { it.softwareOnly } else decoders
+}
+
+@OptIn(UnstableApi::class)
+private class Renderers(context: Context, private val settings: Settings) : DefaultRenderersFactory(context) {
+    init {
+        // Media3's FFmpeg decoders, for the audio the device cannot decode.
+        setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
+        setMediaCodecSelector(hardwareVideo)
+    }
+
+    // No extension for video, and no falling back to another decoder.
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) = super.buildVideoRenderers(
+        context,
+        EXTENSION_RENDERER_MODE_OFF,
+        mediaCodecSelector,
+        false,
+        eventHandler,
+        eventListener,
+        allowedVideoJoiningTimeMs,
+        out,
+    )
+
+    // Media3 has no subtitle delay: the text renderer is told another time (#556).
+    override fun buildTextRenderers(
+        context: Context,
+        output: TextOutput,
+        outputLooper: Looper,
+        extensionRendererMode: Int,
+        out: ArrayList<Renderer>,
+    ) {
+        val own = ArrayList<Renderer>()
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
+        own.mapTo(out) { renderer ->
+            object : ForwardingRenderer(renderer) {
+                @Throws(ExoPlaybackException::class)
+                override fun render(positionUs: Long, elapsedRealtimeUs: Long) =
+                    super.render(positionUs - (settings.subtitleDelay * 1_000_000).toLong(), elapsedRealtimeUs)
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+internal fun newExoPlayer(context: Context, looper: Looper, plan: BufferPlan, settings: Settings): ExoPlayer {
+    val buffer = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(plan.minMs, plan.maxMs, plan.startMs, plan.resumeMs)
+        .setTargetBufferBytes(plan.bytes)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+    val selector = DefaultTrackSelector(context)
+    // A track above what the device declares is not played: it is a failure.
+    selector.setParameters(selector.buildUponParameters().setExceedRendererCapabilitiesIfNecessary(false))
+    // Debrid addresses often redirect between http and https.
+    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    return ExoPlayer.Builder(context, Renderers(context, settings))
+        .setLooper(looper)
+        .setLoadControl(buffer)
+        .setTrackSelector(selector)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        // The display's refresh rate is #565.
+        .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+        .build()
+}

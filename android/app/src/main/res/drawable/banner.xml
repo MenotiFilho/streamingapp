@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#141414" android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:pathData="M48.4,79.2 L34.0,79.2 L34.0,90.0 L48.4,90.0 L48.4,100.8 L34.0,100.8 M59.2,72.0 L59.2,100.8 L70.0,100.8 M55.6,79.2 L66.4,79.2 M77.2,100.8 L77.2,79.2 L91.6,79.2 L91.6,84.6 M98.8,90.0 L113.2,90.0 L113.2,79.2 L98.8,79.2 L98.8,100.8 L113.2,100.8 M120.4,79.2 L134.8,79.2 L134.8,100.8 L120.4,100.8 L120.4,90.0 L134.8,90.0 M142.0,100.8 L142.0,79.2 L156.4,79.2 L156.4,100.8 M149.2,79.2 L149.2,100.8 M170.8,79.2 L170.8,100.8 M170.8,72.0 L170.8,74.2 M185.2,100.8 L185.2,79.2 L199.6,79.2 L199.6,100.8 M221.2,100.8 L206.8,100.8 L206.8,79.2 L221.2,79.2 L221.2,111.6 L206.8,111.6 M228.4,79.2 L242.8,79.2 L242.8,100.8 L228.4,100.8 L228.4,90.0 L242.8,90.0 M250.0,111.6 L250.0,79.2 L264.4,79.2 L264.4,100.8 L250.0,100.8 M271.6,111.6 L271.6,79.2 L286.0,79.2 L286.0,100.8 L271.6,100.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
+</vector>

@@ -1,0 +1,91 @@
+plugins {
+    id("com.android.application")
+}
+
+// The build image holds Media3's FFmpeg audio decoders (ADR-0057 §1): their Java
+// sources, the libraries and the licences that must ship with them.
+val ffmpeg: File = providers.environmentVariable("MEDIA3_FFMPEG").orNull
+    ?.let { File(it) }
+    ?.takeIf { dir -> listOf("java", "jniLibs", "licenses").all { dir.resolve(it).isDirectory } }
+    ?: throw GradleException(
+        "MEDIA3_FFMPEG must name Media3's FFmpeg decoders (java/, jniLibs/, licenses/). " +
+            "The Android build image sets it; build inside that image.",
+    )
+
+/** Puts the licences under `licenses/` in the APK's assets. */
+abstract class PackLicenses : DefaultTask() {
+    @get:InputDirectory abstract val from: DirectoryProperty
+
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    @get:javax.inject.Inject abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun pack() {
+        files.sync {
+            from(this@PackLicenses.from)
+            into(this@PackLicenses.into.dir("licenses"))
+        }
+    }
+}
+
+val packLicenses = tasks.register<PackLicenses>("packLicenses") {
+    from.set(ffmpeg.resolve("licenses"))
+}
+
+android {
+    namespace = "dev.streamingapp.tv"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "dev.streamingapp.tv"
+        minSdk = 25
+        // What the throwaway on the stick ran with (#556).
+        targetSdk = 34
+        versionCode = providers.gradleProperty("versionCode").getOrElse("1").toInt()
+        versionName = providers.gradleProperty("versionName").getOrElse("0.1.0")
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // For the emulator alone.
+            if (providers.gradleProperty("x86_64").isPresent) abiFilters += "x86_64"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
+            // The key of its own is #567.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets.getByName("main") {
+        java.directories.add(ffmpeg.resolve("java").path)
+        jniLibs.directories.add(ffmpeg.resolve("jniLibs").path)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(packLicenses, PackLicenses::into)
+}
+
+dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-ui:1.11.2")
+    implementation("androidx.media3:media3-decoder:1.11.2")
+    // Annotations Media3's FFmpeg sources name; neither adds code to the APK.
+    compileOnly("androidx.annotation:annotation:1.9.1")
+    compileOnly("org.checkerframework:checker-qual:3.49.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // android.jar's org.json does nothing on the JVM.
+    testImplementation("org.json:json:20250517")
+}

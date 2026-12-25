@@ -19,3 +19,12 @@
 /.agents/
 /.opencode/
 /skills-lock.json
+
+# The Android app: Gradle's output, the machine's SDK path, and the Host's
+# library, which scripts/android/build.sh builds.
+/android/.gradle
+/android/.kotlin
+/android/build
+/android/app/build
+/android/local.properties
+/android/app/src/main/jniLibs
