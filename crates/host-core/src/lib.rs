@@ -130,8 +130,9 @@ pub use playback::{
     Aspect, Buffered, Chapter, ChapterStep, ChosenStream, Control, Crop, CropRectangle, Episode,
     FixturePlayer, InvalidAspect, InvalidCrop, InvalidSeekTarget, InvalidSpeed, InvalidStreamUrl,
     InvalidSubtitleDelay, InvalidVolume, NowPlaying, Observation, Picture, PlaybackError,
-    PlaybackSnapshot, PlaybackState, Player, SeekTarget, Source, Statistics, StreamUrl,
-    SwitchedStream, Telling, TorrentSource, Track, TrackId, TrackKind, Unplayable, VideoSize,
+    PlaybackSnapshot, PlaybackState, Player, PlayerControl, SeekTarget, Source, Statistics,
+    StreamUrl, SwitchedStream, Telling, TorrentSource, Track, TrackId, TrackKind, Unplayable,
+    VideoSize,
 };
 pub use preferences::{
     DuplicateLanguage, FeaturedCatalog, InvalidLanguage, InvalidLanguageList, InvalidStreamBuffer,

@@ -138,6 +138,16 @@
     "paused",
     "ended"
   ],
+  "playerControl": [
+    "crop",
+    "autocrop",
+    "aspect",
+    "subtitle_delay",
+    "speed",
+    "volume",
+    "chapters",
+    "seek_preview"
+  ],
   "ratingSource": [
     "imdb",
     "tomatoes",

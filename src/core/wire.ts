@@ -523,7 +523,23 @@ export type PlaybackSnapshot = {
    * always. Published when it starts and when it ends, not per tick (ADR-0040).
    */
   autoplay: AutoplaySnapshot | null;
+  /**
+   * The controls the Player lacks, which no client draws (ADR-0057 §2). Absent
+   * where it lacks none, as on a computer and from an older Host.
+   */
+  lacks?: PlayerControl[];
 };
+
+/** A control a Player may not have. Mirrors `PlayerControl` in `host-core`. */
+export type PlayerControl =
+  | "crop"
+  | "autocrop"
+  | "aspect"
+  | "subtitle_delay"
+  | "speed"
+  | "volume"
+  | "chapters"
+  | "seek_preview";
 
 /**
  * Where the Host's credentials are actually held, as the secret store reports

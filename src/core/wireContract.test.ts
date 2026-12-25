@@ -37,6 +37,7 @@ import type {
   TorrentPhase,
   TrackKind,
   UpNextPlayback,
+  PlayerControl,
   Video,
 } from "./wire";
 
@@ -208,6 +209,7 @@ const FULL: Complete<Snapshot> = {
     aspect: { kind: "ratio", value: 2.35 },
     resolution: { width: 1920, height: 1080 },
     statistics: { bitrate: 8_000_000, droppedFrames: 3, hardwareDecode: "vaapi" },
+    lacks: ["autocrop", "seek_preview"],
     autoplay: { next: AUTOPLAY_NEXT, phase: "countdown", remaining: 7.5, duration: 10 },
   },
   preferences: {
@@ -471,6 +473,7 @@ const REFUSALS: ActionError[] = [
   { kind: "subtitles", detail: text },
   { kind: "unplayable", detail: text },
   { kind: "nothing_playing", control: "pause" },
+  { kind: "missing_control", control: "autocrop" },
   { kind: "playback", detail: text },
   { kind: "store", detail: text },
   { kind: "secret", detail: text },
@@ -569,6 +572,7 @@ describe("what the Host writes is what the client's types say", () => {
       secretBackend: [...variantsJson.secretBackend].sort(),
       upNextPlayback: [...variantsJson.upNextPlayback].sort(),
       control: [...variantsJson.control].sort(),
+      playerControl: [...variantsJson.playerControl].sort(),
       ratingSource: [...variantsJson.ratingSource].sort(),
       noticeReason: [...variantsJson.noticeReason].sort(),
     }).toStrictEqual({
@@ -605,6 +609,16 @@ describe("what the Host writes is what the client's types say", () => {
       torrentPhase: names<TorrentPhase>({ finding: true, fetching: true }),
       secretBackend: names<SecretBackend>({ keyring: true, file: true }),
       upNextPlayback: names<UpNextPlayback>({ direct: true, picker: true }),
+      playerControl: names<PlayerControl>({
+        crop: true,
+        autocrop: true,
+        aspect: true,
+        subtitle_delay: true,
+        speed: true,
+        volume: true,
+        chapters: true,
+        seek_preview: true,
+      }),
       control: names<Control>({
         pause: true,
         seek: true,

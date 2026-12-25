@@ -19,8 +19,8 @@ use crate::meta::{self, Title, TitleKey, Video};
 use crate::paired_devices::PairedDevices;
 use crate::pairing::PairingCode;
 use crate::playback::{
-    ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, StreamUrl,
-    Telling, Track, TrackId, TrackKind,
+    ChapterStep, ChosenStream, Control, Observation, Picture, PlaybackState, Player, PlayerControl,
+    StreamUrl, Telling, Track, TrackId, TrackKind,
 };
 use crate::preferences::{FeaturedCatalog, Language, Preferences, StreamBuffer, TorrentCache};
 use crate::preview::{
@@ -177,6 +177,8 @@ pub struct Host {
     /// machine rather than about a Stream, and one every Snapshot carries so a
     /// client sharing the Host's window knows where the hole for it goes.
     picture: Picture,
+    /// The controls the Player lacks, asked of it once, like the picture.
+    lacks: Vec<PlayerControl>,
     /// Where this Host answers remote clients on the network, told to it by the
     /// shell once the wire server has bound. A fact about this run rather than
     /// about a client, carried in every Snapshot so the window can read it out.
@@ -407,6 +409,7 @@ impl Host {
         let paired = PairedDevices::default();
         paired.follow(state.devices());
         let picture = player.picture();
+        let lacks = player.lacks().to_vec();
         tell_player(player.as_ref(), state.preferences());
         let watch_migration_pending = watch_migrate::has_candidates(state.watch());
         let mut host = Self {
@@ -438,6 +441,7 @@ impl Host {
             preview_since: None,
             clock,
             picture,
+            lacks,
             serving: None,
             version: None,
             picture_covered: 0.0,
@@ -588,6 +592,7 @@ impl Host {
         );
         snapshot.library_revision = self.library_writes;
         snapshot.account_revision = self.account_epoch;
+        snapshot.playback.lacks = self.lacks.clone();
         snapshot
     }
 
@@ -658,6 +663,7 @@ impl Host {
                 titles: self.titles.clone(),
                 title_links: self.title_links.clone(),
                 arm_misses: self.arm_misses.clone(),
+                seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
                 arm_enabled: self.state.preferences().arm_enabled(),
                 metadata_source: self.state.preferences().metadata_source().cloned(),
                 background: self.background.clone(),
@@ -2362,8 +2368,20 @@ impl Host {
         }
     }
 
+    /// Refuse a control the Player does not have, before it hears of it.
+    fn honoured(&self, control: PlayerControl) -> Result<(), ActionError> {
+        if self.lacks.contains(&control) {
+            return Err(ActionError::MissingControl { control });
+        }
+
+        Ok(())
+    }
+
     /// Tell the Player one thing, in the words a client reads where it refuses.
     fn told(&self, telling: Telling) -> Result<(), ActionError> {
+        if let Some(control) = telling.control() {
+            self.honoured(control)?;
+        }
         self.player
             .tell(telling)
             .map_err(|error| ActionError::Playback {
@@ -2391,6 +2409,11 @@ impl Host {
     /// Arming is free — the worker connects on the first still, not here — and
     /// the URL is held by the previewer and nowhere else (ADR-0028).
     fn arm_preview(&mut self, url: &StreamUrl) {
+        // A Player with no Seek preview has no second connection opened for it.
+        if self.lacks.contains(&PlayerControl::SeekPreview) {
+            self.disarm_preview();
+            return;
+        }
         self.previewer.arm(url);
         self.preview_gate = PreviewCeiling::Waiting;
         self.preview_since = Some(self.clock.now_millis());
