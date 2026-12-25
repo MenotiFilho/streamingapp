@@ -627,6 +627,23 @@ func TestLetGoRemovesTheDirectoryAndStopsServing(t *testing.T) {
 	r.serve(s.hash, nil, nil) // the engine still answers
 }
 
+func TestATorrentLetGoAndServedAgainFindsItsPeersByItself(t *testing.T) {
+	s := seed(t, film())
+	r := startEngine(t)
+	_, url := r.serve(s.hash, nil, nil)
+	r.connect(s)
+	_, first := get(t, url, nil)
+	r.send(map[string]any{"op": "let_go", "infoHash": s.hash})
+	eventually(t, "the torrent to be let go", func() bool { return r.eng.heldFor(s.hash) == nil })
+
+	// Nothing points it at the seeder now, as when its tracker is not to be
+	// asked again yet.
+	_, url = r.serve(s.hash, nil, nil)
+	if _, again := get(t, url, nil); !bytes.Equal(first, again) {
+		t.Fatalf("read %d bytes again, want the same %d", len(again), len(first))
+	}
+}
+
 func TestClosingStdinRemovesEverythingAndExits(t *testing.T) {
 	a, b := seed(t, film()), seed(t, map[string][]byte{"other.mkv": randomBytes(2, 100<<10)})
 	r := startEngine(t)

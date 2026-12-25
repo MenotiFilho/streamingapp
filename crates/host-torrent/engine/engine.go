@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,38 @@ type Engine struct {
 	mu     sync.Mutex
 	held   map[string]*held
 	closed bool
+
+	// met are the peers each torrent was fetched from, let go or not. The swarm
+	// client asks no tracker again before the interval it was told, half an hour
+	// on many, not even for a torrent dropped and joined anew: without these, a
+	// Stream stopped and played again would find nobody there.
+	metMu sync.Mutex
+	met   map[string][]torrent.PeerInfo
+}
+
+// mostMet is how many peers of a torrent are kept, the latest.
+const mostMet = 50
+
+// meet notes a peer that answered. One that came to us is left out: its address
+// is not where it listens.
+func (e *Engine) meet(conn *torrent.PeerConn, hash torrent.InfoHash) {
+	if conn.Discovery == torrent.PeerSourceIncoming {
+		return
+	}
+	peer := torrent.PeerInfo{Addr: conn.RemoteAddr, Source: conn.Discovery}
+	e.metMu.Lock()
+	defer e.metMu.Unlock()
+	met := slices.DeleteFunc(e.met[hash.HexString()], func(p torrent.PeerInfo) bool {
+		return p.Addr.String() == peer.Addr.String()
+	})
+	met = append(met, peer)
+	e.met[hash.HexString()] = met[max(0, len(met)-mostMet):]
+}
+
+func (e *Engine) metBefore(hash string) []torrent.PeerInfo {
+	e.metMu.Lock()
+	defer e.metMu.Unlock()
+	return slices.Clone(e.met[hash])
 }
 
 // held is one torrent the engine is fetching and serving.
@@ -115,6 +148,7 @@ func NewEngine(cfg Config, out *Emitter) (*Engine, error) {
 		log:   log.New(cfg.Log, "engine: ", 0),
 		token: hex.EncodeToString(raw[:]),
 		held:  map[string]*held{},
+		met:   map[string][]torrent.PeerInfo{},
 	}
 
 	cc := torrent.NewDefaultClientConfig()
@@ -129,6 +163,7 @@ func NewEngine(cfg Config, out *Emitter) (*Engine, error) {
 		ClientBaseDir:   cfg.TorrentsDir,
 		PieceCompletion: storage.NewMapPieceCompletion(),
 	})
+	cc.Callbacks.CompletedHandshake = e.meet
 	tuneForDevice(runtime.GOOS, cc)
 	cc.Slogger = slog.New(slog.NewTextHandler(cfg.Log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	if cfg.Tweak != nil {
@@ -316,6 +351,7 @@ func (e *Engine) join(hash string) (*held, error) {
 		Storage:  h.disk,
 	})
 	h.disk.setRecheck(func(piece int) { h.t.Piece(piece).UpdateCompletion() })
+	h.t.AddPeers(e.metBefore(hash))
 	return h, nil
 }
 
