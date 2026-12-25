@@ -1,18 +1,13 @@
-//! The app shell: platform directories, logging, the store, the window, single
-//! instance behaviour, the IPC commands, and the Player — and no rules.
+//! The app shell: platform directories, logging, the window, single instance
+//! behaviour, the IPC commands, and the Player — and no rules.
 //!
 //! Nothing here decides anything: it resolves the platform directories, starts
-//! the logs and the store, hands the Tauri IPC bridge to the Action surface, and
-//! gives the Host a Player. Every mutation goes through `ipc::dispatch`, and
-//! state comes back as Snapshots (ADR-0002).
-//!
-//! The one thing the shell does on its own is look at that Player and publish
-//! where playback has got to: `host-core` holds no threads and no timers, so
-//! the clock that turns "the picture moved on" into a Snapshot is the shell's
-//! (ADR-0013).
+//! the logs, hands the Tauri IPC bridge to the Action surface, and gives the
+//! Host a Player. Every mutation goes through `ipc::dispatch`, and state comes
+//! back as Snapshots (ADR-0002). The Host's assembly, its clock and the wire are
+//! `host-shell`'s, which every shell over the Host shares (ADR-0058 §2).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod account_copy;
 mod data_file;
 mod firewall;
 #[cfg(target_os = "linux")]
@@ -20,60 +15,11 @@ mod gamepad;
 mod ipc;
 mod paths;
 mod player;
-mod wire;
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use host_addon::{HttpFetcher, HttpStremio};
-use host_core::{AddonProvider, Host};
-use host_sqlite::SqliteStore;
+use host_shell::{HostHandle, Parts};
 use tauri::Manager;
-
-/// How often the Host is asked what its Player is doing.
-///
-/// A quarter of a second is finer than a person reads a position and far coarser
-/// than a frame: what moves between two ticks is what a Snapshot is for, and the
-/// picture itself never travels through this.
-const SAMPLE: Duration = Duration::from_millis(250);
-
-/// How often the background queue is looked at: a stale Title's refresh, and
-/// the read-aheads later tickets add. A refresh is not something a person
-/// waits for, so a beat this coarse is enough, and an idle queue costs one
-/// lock and nothing else (ADR-0038 §3).
-const BACKGROUND: Duration = Duration::from_millis(500);
-
-/// The Host's Torrent engine: the real one when its binary is beside the Host's
-/// executable, and one that refuses every torrent with a sentence when it is not,
-/// so a missing file is a Stream that fails and never a Host that does not start.
-///
-/// The torrents directory is wiped first, before anything can hold it.
-fn torrent_engine(local_data_dir: &Path) -> Arc<dyn host_core::TorrentEngine> {
-    let torrents = host_torrent::launch::torrents_dir(local_data_dir);
-    if let Err(error) = host_torrent::launch::wipe(&torrents) {
-        tracing::warn!(%error, torrents = %torrents.display(), "leftover torrents could not be removed");
-    }
-
-    let binary = std::env::current_exe()
-        .ok()
-        .and_then(|executable| host_torrent::launch::locate(&executable, cfg!(debug_assertions)));
-    match binary {
-        Some(binary) => {
-            tracing::info!(engine = %binary.display(), torrents = %torrents.display(), "the Torrent engine is available");
-            Arc::new(host_torrent::ProcessTorrentEngine::new(
-                host_torrent::Launch::new(binary, torrents),
-            ))
-        }
-        None => {
-            tracing::warn!(
-                file = host_torrent::launch::ENGINE_FILE,
-                "the Torrent engine is not beside the Host: torrents will not play"
-            );
-            Arc::new(host_core::NoTorrentEngine)
-        }
-    }
-}
 
 fn main() {
     let prepared = player::prepare();
@@ -96,7 +42,7 @@ fn main() {
         // have moved. How often that is worth asking is the Host's (#554).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Focused(true) = event {
-                if let Some(host) = window.try_state::<ipc::HostHandle>() {
+                if let Some(host) = window.try_state::<HostHandle>() {
                     host.came_back();
                 }
             }
@@ -126,14 +72,6 @@ fn main() {
                 "the Host is starting",
             );
 
-            let database = data_dir.join(paths::DATABASE_FILE);
-            let store = SqliteStore::open(&database)?;
-            tracing::info!(
-                schema_version = store.schema_version()?,
-                database = %database.display(),
-                "the store is ready",
-            );
-
             // Credentials live where the OS keeps them — or, where there is
             // no keyring to ask, in the owner-only file this makes. Which of
             // the two is the one the interface shows; the Host only ever says
@@ -144,12 +82,7 @@ fn main() {
                 "credentials are held through the secret store",
             );
 
-            // The one Provider this Host is built with: the Stremio addon
-            // protocol, over the one Fetcher. Which Addons it asks, and which
-            // of them answers for an id, is the Host's decision above it.
-            let fetcher: Arc<dyn host_core::Fetcher> = Arc::new(HttpFetcher::new());
-
-            // And the one Player: mpv, in this process, with the picture put
+            // The one Player: mpv, in this process, with the picture put
             // where this platform can put it. A machine whose mpv will not start
             // still browses — the window says why nothing can play.
             let player: Arc<dyn host_core::Player> = match app
@@ -176,45 +109,39 @@ fn main() {
             let previewer: Arc<dyn host_core::Previewer> =
                 Arc::new(host_mpv::MpvPreviewer::start());
 
-            // And the Torrent engine, the bundled Go program the Host starts on
-            // the first torrent played (ADR-0042). What a Host killed mid-torrent
-            // left on disk is removed first, whether or not a torrent is ever
-            // played this run: nothing a torrent holds outlives its Stream.
-            let torrent_engine = torrent_engine(&paths::local_data_dir(&handle)?);
+            let torrent_engine = std::env::current_exe().ok().and_then(|executable| {
+                host_torrent::launch::locate(&executable, cfg!(debug_assertions))
+            });
 
-            let stremio = Arc::new(HttpStremio::new());
-            let host = Host::new(
-                Arc::new(store),
-                fetcher.clone(),
-                secrets.into(),
-                Arc::new(AddonProvider::new(fetcher)),
+            let parts = Parts {
+                local_data_dir: paths::local_data_dir(&handle)?,
+                data_dir,
+                // Tauri's version and not the crate's: a release sets only this one.
+                version: app.package_info().version.to_string(),
+                // The machine's own name on Windows, and none elsewhere. There
+                // the machine's `.local` name is already answered for by the
+                // system (Avahi, Bonjour), with every address the machine has, a
+                // container bridge's among them, and that is not one to send a
+                // phone to.
+                device_name: std::env::var("COMPUTERNAME").ok(),
+                secrets: secrets.into(),
                 player,
-                Arc::new(host_core::SystemClock),
-            )?
-            .with_previewer(previewer)
-            .with_torrent_engine(torrent_engine)
-            .with_stremio(stremio)
-            .with_account_copies(Arc::new(account_copy::DirectoryCopies(data_dir.clone())))
-            // Tauri's version and not the crate's: a release sets only this one.
-            .with_version(app.package_info().version.to_string());
+                previewer,
+                torrent_engine,
+            };
+            let host = HostHandle::open(parts, ipc::Desktop::new(handle.clone()))?;
 
             #[cfg(target_os = "linux")]
             gamepad::watch(gamepads);
 
-            app.manage(ipc::HostHandle::new(host));
+            app.manage(host.clone());
             // Held, not read: the guard inside keeps the log writer alive for as
             // long as the Host runs.
             app.manage(Mutex::new(logs));
 
-            // Where remote clients reach the Host (#31): the wire server over the
-            // one Action surface, the Snapshots it pushes, and the mDNS
-            // announcement that saves typing an address. A machine that cannot
-            // bind, or cannot announce itself, still browses — the window says so
-            // and manual `host:port` is the fallback.
-            let broadcast = host_wire::Broadcast::new();
-            app.manage(broadcast.clone());
-            let port_file = data_dir.join(paths::PORT_FILE);
-            match wire::start(&handle, broadcast, &port_file) {
+            // A machine that cannot bind still browses — the window says so and
+            // manual `host:port` is the fallback.
+            match host.serve() {
                 // Held for as long as the Host runs: dropping it stops answering.
                 Ok(server) => {
                     app.manage(server);
@@ -227,72 +154,7 @@ fn main() {
                 }
             }
 
-            // On open, remote progress newer than the local record is merged in
-            // (#30). The same thread then runs the pushes and pulls that
-            // changes queue, so a slow or unreachable Stremio blocks neither
-            // the window nor any other client (#455).
-            let sync_handle = handle.clone();
-            std::thread::spawn(move || {
-                let publish = |snapshot: Option<host_core::Snapshot>| {
-                    if let Some(snapshot) = snapshot {
-                        tracing::info!(
-                            revision = snapshot.revision,
-                            "account sync moved the state"
-                        );
-                        ipc::publish(&sync_handle, &[snapshot]);
-                    }
-                };
-                publish(sync_handle.state::<ipc::HostHandle>().pull_remote());
-                loop {
-                    std::thread::sleep(BACKGROUND);
-                    loop {
-                        let synced = sync_handle.state::<ipc::HostHandle>().sync();
-                        publish(synced.snapshot);
-                        if synced.ran == 0 {
-                            break;
-                        }
-                    }
-                }
-            });
-
-            // The Host's clock. Nothing else calls `sample`: playback moves on
-            // its own, and this is what turns that into Snapshots every client
-            // is sent (ADR-0002's one door, read rather than written).
-            let clock = handle.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(SAMPLE);
-                let sampled = clock.state::<ipc::HostHandle>().sample();
-                if let Some(snapshot) = sampled {
-                    tracing::debug!(revision = snapshot.revision, "playback moved on");
-                    ipc::publish(&clock, &[snapshot]);
-                }
-            });
-
-            // The Host's background queue. A stale Title answers its cached
-            // copy at once and is refreshed here, outside the change lock; a
-            // refresh that changed the Title reaches the client that asked
-            // (ADR-0038 §2). A read-ahead that changed Continue watching
-            // publishes the Snapshot that moves the card on (#277).
-            // `host-core` holds no threads, so the shell drains it, the way it
-            // samples the Player.
-            let background = handle.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(BACKGROUND);
-                loop {
-                    let drained = background.state::<ipc::HostHandle>().drain();
-                    if let Some(snapshot) = drained.snapshot {
-                        tracing::debug!(
-                            revision = snapshot.revision,
-                            "a background read moved Continue watching"
-                        );
-                        ipc::publish(&background, &[snapshot]);
-                    }
-                    if drained.ran == 0 {
-                        break;
-                    }
-                    tracing::debug!(jobs = drained.ran, "the background queue ran");
-                }
-            });
+            host.run();
 
             Ok(())
         })
@@ -303,7 +165,7 @@ fn main() {
                 // What the Host did, not what it hoped: `account` is false with
                 // no Stremio account signed in, or when the pushes owed to it
                 // did not finish in the bounded wait (#455).
-                let account = app.state::<ipc::HostHandle>().shutdown();
+                let account = app.state::<HostHandle>().shutdown();
                 tracing::info!(account, "the Host is exiting; the last position is saved");
             }
         });

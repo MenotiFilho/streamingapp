@@ -22,6 +22,7 @@ members = [
     "crates/host-live",
     "crates/host-torrent",
     "crates/host-wayland",
+    "crates/host-shell",
     "src-tauri",
 ]
 
@@ -43,6 +44,7 @@ host-wire = { path = "crates/host-wire" }
 host-live = { path = "crates/host-live" }
 host-torrent = { path = "crates/host-torrent" }
 host-wayland = { path = "crates/host-wayland" }
+host-shell = { path = "crates/host-shell" }
 
 base64 = "0.22"
 flate2 = "1"

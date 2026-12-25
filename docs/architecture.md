@@ -27,6 +27,7 @@ flowchart LR
 
     subgraph Host["Host process (Rust)"]
         IPC["src-tauri/ipc.rs<br/>Tauri IPC bridge"]
+        SHELL["host-shell<br/>assembly · clocks · wire start-up"]
         WIRE["host-wire<br/>WebSocket + HTTP + mDNS"]
         CORE["host-core<br/>state · one Action surface · Snapshots"]
         ADDON["host-addon<br/>HTTP Fetcher + Stremio API"]
@@ -40,8 +41,8 @@ flowchart LR
 
     W -- "invoke('dispatch', envelope)" --> IPC
     R -- "ws: Hello / Command" --> WIRE
-    IPC --> CORE
-    WIRE --> CORE
+    IPC --> SHELL --> CORE
+    WIRE --> SHELL
     CORE -- "Snapshot (event)" --> IPC --> W
     CORE -- "Snapshot (frame)" --> WIRE --> R
     CORE --> ADDON -->|HTTPS| NET[("Addons · TMDB · Stremio API")]
@@ -81,6 +82,7 @@ them.
 Cargo.toml              Rust workspace (crates/* + src-tauri)
 crates/
   host-core/            the Host's domain: state, Actions, Snapshots, every seam
+  host-shell/           what every shell shares: assembly, clocks, sync, wire start-up
   host-addon/           the real Fetcher (blocking HTTPS) and Stremio API client
   host-mpv/             the real Player (+ the silent Previewer for seek stills)
   host-wayland/         the proxy that puts mpv's picture in the Host's window (Linux)
@@ -93,7 +95,7 @@ crates/
   host-torrent/         the real TorrentEngine: starts the Go engine, speaks its stdio
     engine/             the engine itself: a Go module over anacrolix/torrent
     build.sh            builds it (Windows .exe + native); licenses.sh writes THIRD-PARTY.md
-src-tauri/              the thin app shell: wiring, window, IPC, timers; no rules
+src-tauri/              the desktop's thin app shell: wiring, window, IPC; no rules
 src/                    the React/TypeScript client (one tree, two entries)
   core/                 client decisions shared by window and remote (pure, tested)
   core/react/           React bindings of the core (hooks, motion presets)
@@ -351,32 +353,46 @@ third-party content. (ADR-0019)
 
 ---
 
-## 5. The app shell (`src-tauri/`)
+## 5. The shells (`host-shell`, `src-tauri/`)
 
-`main.rs` is wiring, and it is meant to stay that way:
+**`host-shell`** is what every shell over the Host needs, with no UI toolkit and
+nothing only a desktop has (ADR-0058 §2). A shell gives it what differs: the
+directories, the version, the device's name, the secret store, the Player, the
+Previewer, the Torrent engine's program (`Parts`), and how a Snapshot reaches its
+own interface (`Shell`, which may also name a firewall command). From those it:
+
+1. Opens the Store, removes the `torrents/` directory of the local data dir,
+   builds the Fetcher, the Torrent engine (`NoTorrentEngine` if the shell found
+   no program) and the Stremio client, and assembles the `Host`.
+2. Starts the wire server (`wire.rs`) with the LAN address and the mDNS name, and
+   implements `host_wire::Surface`, so the remote reaches the identical door.
+3. Runs the clocks. **Sampling** asks the Player where playback is every 250 ms
+   and publishes a Snapshot only when something public changed (§3.5). The
+   **background drain** looks at the queue every 500 ms, and account sync has a
+   thread of its own.
+
+`HostHandle::publish` is the one place a Snapshot goes out: to the shell's
+interface and to every paired remote.
+
+**`src-tauri/`** is the desktop's shell. `main.rs` is wiring, and it is meant to
+stay that way:
 
 1. A single-instance plugin comes first, so two Hosts can never share one
    database. A second launch focuses the first.
-2. Resolve the data dir (`%APPDATA%\dev.streamingapp.host\` on Windows), start
-   logging, open the Store, and open the secret store. The local data dir
-   (`%LOCALAPPDATA%\dev.streamingapp.host\`) holds `torrents/`, which is removed
-   here, before the Torrent engine is built.
-3. Build the Fetcher, the Player (`player.rs`: mpv in the window's `HWND` on
-   Windows, or `NoPlayer` with a reason if mpv won't start, in which case the
-   app still browses), the Previewer, the Torrent engine (`host-torrent`, or
-   `NoTorrentEngine` if its binary is not beside the executable), and the Stremio
-   client. Assemble the `Host`.
-4. Register the two IPC commands, `dispatch` and `snapshot` (`ipc.rs`).
-5. Start the wire server (`wire.rs`) with the LAN address and the mDNS name.
-6. Start the shell's two clocks. **Sampling** asks the Player where playback is
-   every 250 ms and publishes a Snapshot only when something public changed
-   (§3.5). The **background drain** looks at the queue every 500 ms.
+2. Resolve the data dir (`%APPDATA%\dev.streamingapp.host\` on Windows) and the
+   local data dir (`%LOCALAPPDATA%\dev.streamingapp.host\`), start logging, and
+   open the secret store.
+3. Build the Player (`player.rs`: mpv in the window's `HWND` on Windows, or
+   `NoPlayer` with a reason if mpv won't start, in which case the app still
+   browses) and the Previewer, find the Torrent engine beside the executable, and
+   hand it all to `host-shell`.
+4. Register the two IPC commands, `dispatch` and `snapshot` (`ipc.rs`), and the
+   Data file's (`data_file.rs`).
 
 `ipc.rs` is a translator and nothing more. It passes the raw JSON envelope to
 `Action::parse_value` (so errors come back in the Host's vocabulary, not
-Tauri's), publishes Snapshots over the `snapshot` event, delivers revised Answers
-on their own event, and implements `host_wire::Surface` so the remote reaches the
-identical door.
+Tauri's), sends Snapshots over the `snapshot` event and delivers revised Answers
+on their own event.
 
 **Windows window details** (`player.rs`, `player/windows.rs`,
 `tauri.windows.conf.json`). mpv's child window is pushed to the bottom of the
@@ -452,7 +468,7 @@ README):
    a row in the Streams picker sends `play_stream`) and marks it **Pending**.
 2. `WebSocketLink` sends `Command { token, envelope }`.
 3. `host-wire` checks the Device token's digest and calls `Surface::dispatch`
-   in `src-tauri/ipc.rs`.
+   in `host-shell` (`wire.rs`).
 4. `Action::parse_value` → `validate` → the door. This is a **Change**, so it
    takes the lock.
 5. `playback.rs` resolves the Stream (for a resume, the release it was last
@@ -461,10 +477,10 @@ README):
    the WebView.
 6. The Store records Watch progress, and a Snapshot with **Now playing** is
    built.
-7. `ipc.rs` publishes it: a Tauri `snapshot` event to the window, which shows
+7. `HostHandle::publish` sends it: a Tauri `snapshot` event to the window, which shows
    the OSD over the picture, and a `Snapshot` frame to every paired phone, which
    drops Pending and shows the strip.
-8. From then on, the shell's 250 ms sampling publishes public changes, such as
+8. From then on, `host-shell`'s 250 ms sampling publishes public changes, such as
    tracks, buffering and state, and each client projects the clock between
    Snapshots.
 

@@ -1,56 +1,102 @@
-//! Where the Host answers remote clients: the wire server's corner of the shell.
+//! Where the Host answers remote clients: the wire server's start-up and its
+//! address.
 //!
 //! The rules live in `host-wire` and the Host; what is here is the facts about
-//! this machine — which port is free, which address the LAN knows this machine
-//! by, and what to call it in an mDNS announcement. None of it decides anything a
-//! client can see beyond the address it publishes.
+//! the machine — which port is free, which address the LAN knows it by, and what
+//! to call it in an mDNS announcement. None of it decides anything a client can
+//! see beyond the address it publishes.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
-use host_core::Serving;
-use host_wire::{lan_addresses, Advertisement, Broadcast, Discovery, Mdns, Server, DEFAULT_PORT};
-use tauri::Manager;
+use host_core::{
+    Action, ActionError, DeviceId, DeviceSummary, DeviceToken, Response, RevisionSink, Serving,
+    Snapshot,
+};
+use host_wire::{lan_addresses, Advertisement, Discovery, Mdns, Server, Surface, DEFAULT_PORT};
 
-use crate::firewall;
-use crate::ipc::{self, HostHandle, WireSurface};
+use crate::{HostHandle, Shell};
 
 /// How often the machine is asked whether its address changed.
 const LOOK: Duration = Duration::from_secs(5);
 
 /// Start the wire server, and tell the Host where it answers. `port_file` is
 /// where the port is kept between runs.
-pub fn start(
-    app: &tauri::AppHandle,
-    broadcast: Broadcast,
-    port_file: &Path,
-) -> Result<Server, std::io::Error> {
-    let surface = WireSurface::new(app.clone());
+pub(crate) fn start(host: &HostHandle, port_file: &Path) -> Result<Server, std::io::Error> {
+    let surface = Arc::new(WireSurface(host.clone()));
 
     // A Host that cannot have the port it wants is not a Host that cannot serve.
     let known = known_ports(port_file);
     let server = bind_first(&ports(&known), |port| {
         let on = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
-        Server::start(surface.clone(), broadcast.clone(), on)
+        Server::start(surface.clone(), host.broadcast(), on)
     })?;
     keep(port_file, &known, server.address().port());
 
-    let mut place = Place::find(lan_addresses(), server.address().port());
-    app.state::<HostHandle>().set_serving(place.serving.clone());
+    let mut place = Place::find(
+        lan_addresses(),
+        server.address().port(),
+        label(host.device_name()),
+        host.shell(),
+    );
+    host.set_serving(place.serving.clone());
 
     // A router hands out addresses for a while, not for good, and a laptop changes
     // networks: what the window reads out follows, rather than going stale.
-    let app = app.clone();
+    let host = host.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(LOOK);
-        if place.look_again(lan_addresses()) {
-            let host = app.state::<HostHandle>();
+        if place.look_again(lan_addresses(), host.shell()) {
             host.set_serving(place.serving.clone());
-            ipc::publish(&app, &[host.snapshot()]);
+            host.publish(&[host.snapshot()]);
         }
     });
     Ok(server)
+}
+
+/// The Action surface, as the wire server reaches it (#31).
+///
+/// The same handle the shell's own client uses, and the same `publish`: a remote
+/// client is the window's equal, and the only thing this adds is that the
+/// Snapshots also go out over the WebSocket.
+pub(crate) struct WireSurface(pub(crate) HostHandle);
+
+impl Surface for WireSurface {
+    fn dispatch(
+        &self,
+        action: Action,
+        revisions: Arc<dyn RevisionSink>,
+    ) -> Result<Response, ActionError> {
+        let response = self.0.dispatch_asking(action, Some(revisions))?;
+        self.0.publish(&response.snapshots);
+        Ok(response)
+    }
+
+    fn device(&self, token: &DeviceToken) -> Option<DeviceSummary> {
+        self.0.device(token)
+    }
+
+    fn device_id(&self, token: &DeviceToken) -> Option<DeviceId> {
+        self.0.device_id(token)
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        self.0.snapshot()
+    }
+
+    fn connected(&self, device: &DeviceId) {
+        if let Some(snapshot) = self.0.connected(device) {
+            self.0.publish(&[snapshot]);
+        }
+    }
+
+    fn new_pairing_code(&self) {
+        if let Some(snapshot) = self.0.new_pairing_code() {
+            self.0.publish(&[snapshot]);
+        }
+    }
 }
 
 /// How many ports are kept. More than a few means none of them is steady.
@@ -124,6 +170,8 @@ struct Place {
     /// The first choice first; `lan_addresses` says how they are chosen.
     ips: Vec<Ipv4Addr>,
     port: u16,
+    /// What this Host is announced as.
+    label: String,
     /// `None` where mDNS could not be spoken — a machine with no multicast, or a
     /// platform that refused. Manual `host:port` is what the owner uses then, and
     /// it must work first (#31).
@@ -133,8 +181,7 @@ struct Place {
 }
 
 impl Place {
-    fn find(ips: Vec<Ipv4Addr>, port: u16) -> Self {
-        let label = label();
+    fn find(ips: Vec<Ipv4Addr>, port: u16, label: String, shell: &dyn Shell) -> Self {
         let announced = ips.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>();
         let advertisement = (!ips.is_empty()).then_some(()).and_then(|()| {
             Mdns.advertise(&label, &announced.join(","), port)
@@ -159,7 +206,7 @@ impl Place {
                 .as_ref()
                 .map(|_| named_address(&host_wire::host_name(&label), port)),
             firewall_command: (!ips.is_empty())
-                .then(|| firewall::command(&ips, port))
+                .then(|| shell.firewall_command(&ips, port))
                 .flatten(),
             on_windows: cfg!(windows),
         };
@@ -173,17 +220,18 @@ impl Place {
         Self {
             ips,
             port,
+            label,
             advertisement,
             serving,
         }
     }
 
     /// Whether what the window reads out has changed since.
-    fn look_again(&mut self, now: Vec<Ipv4Addr>) -> bool {
+    fn look_again(&mut self, now: Vec<Ipv4Addr>, shell: &dyn Shell) -> bool {
         if let Some(ips) = moved(&self.ips, now) {
             // Withdrawn first, or the new announcement finds its name taken.
             self.advertisement = None;
-            *self = Self::find(ips, self.port);
+            *self = Self::find(ips, self.port, std::mem::take(&mut self.label), shell);
             return true;
         }
         let Some(name) = self.advertisement.as_ref().and_then(Advertisement::renamed) else {
@@ -207,13 +255,10 @@ fn named_address(host: &str, port: u16) -> String {
     format!("{}:{port}", host.trim_end_matches('.').to_ascii_lowercase())
 }
 
-/// What this Host calls itself on the network: the machine's own name on Windows,
-/// and the application's elsewhere. There the machine's `.local` name is already
-/// answered for by the system (Avahi, Bonjour), with every address the machine
-/// has, a container bridge's among them, and that is not one to send a phone to.
-fn label() -> String {
-    let raw = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "streamingapp".to_owned());
-    label_of(&raw)
+/// What this Host calls itself on the network: the name the shell has for the
+/// device, and the application's where it has none.
+fn label(device_name: Option<&str>) -> String {
+    label_of(device_name.unwrap_or("streamingapp"))
 }
 
 /// The same, from a name: a DNS-SD instance name is mostly free, but a name that
@@ -402,6 +447,12 @@ mod tests {
             named_address("DESKTOP-4K7Q2M.local.", 8090),
             "desktop-4k7q2m.local:8090"
         );
+    }
+
+    #[test]
+    fn a_shell_with_no_name_for_the_device_is_announced_by_the_applications() {
+        assert_eq!(label(None), "streamingapp");
+        assert_eq!(label(Some("Living room")), "Living-room");
     }
 
     #[test]

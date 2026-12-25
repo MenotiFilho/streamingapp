@@ -1676,6 +1676,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "host-shell"
+version = "0.1.0"
+dependencies = [
+ "host-addon",
+ "host-core",
+ "host-sqlite",
+ "host-torrent",
+ "host-wire",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "host-sqlite"
 version = "0.1.0"
 dependencies = [
@@ -3928,15 +3941,13 @@ name = "streamingapp"
 version = "0.1.0"
 dependencies = [
  "gtk",
- "host-addon",
  "host-core",
  "host-logging",
  "host-mpv",
  "host-secret",
- "host-sqlite",
+ "host-shell",
  "host-torrent",
  "host-wayland",
- "host-wire",
  "libc",
  "serde",
  "serde_json",
