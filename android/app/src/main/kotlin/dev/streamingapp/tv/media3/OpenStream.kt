@@ -27,6 +27,7 @@ import dev.streamingapp.tv.player.ChapterMark
 import dev.streamingapp.tv.player.Choice
 import dev.streamingapp.tv.player.Command
 import dev.streamingapp.tv.player.FirstFrameWatch
+import dev.streamingapp.tv.player.FrameRateMeter
 import dev.streamingapp.tv.player.HostTrack
 import dev.streamingapp.tv.player.PlayState
 import dev.streamingapp.tv.player.Report
@@ -36,9 +37,11 @@ import dev.streamingapp.tv.player.TrackKind
 import dev.streamingapp.tv.player.chapterAfter
 import dev.streamingapp.tv.player.chapterAt
 import dev.streamingapp.tv.player.failureWords
+import dev.streamingapp.tv.player.keepsScreenOn
 import dev.streamingapp.tv.player.landing
 import dev.streamingapp.tv.player.noPictureWords
 import dev.streamingapp.tv.player.playState
+import dev.streamingapp.tv.player.standardRate
 import dev.streamingapp.tv.player.videoRefusal
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
@@ -72,6 +75,20 @@ class OpenStream(
     private var failure: String? = null
     private var loaded = false
     private var drawn = false
+
+    /** No screen is shown, so nothing sounds. */
+    private var away = false
+
+    /** A play asked while away: it waits for the screen. */
+    private var held = false
+    private var endedAt: Long? = null
+
+    /** Null until known, 0 where it is no standard rate. Decided once, so the display switches once. */
+    private var frameRate: Float? = null
+
+    // The playback thread's, both.
+    private val meter = FrameRateMeter()
+    private var measured = false
     private var hasSurface = false
     private var dropped = 0L
     private var decoder: String? = null
@@ -91,15 +108,41 @@ class OpenStream(
     init {
         player.addListener(Listener())
         player.addAnalyticsListener(Analytics())
+        // MKV often names no frame rate: then it is read from the frames' own times.
+        player.setVideoFrameMetadataListener { timeUs, _, format, _ ->
+            if (measured) return@setVideoFrameMetadataListener
+            val rate = if (format.frameRate > 0) standardRate(format.frameRate) else meter.frame(timeUs)
+            if (rate == null) return@setVideoFrameMetadataListener
+            measured = true
+            handler.post {
+                if (released) return@post
+                frameRate = rate
+                events.moved()
+            }
+        }
     }
 
-    fun start() {
+    fun leave() {
+        away = true
+        held = false
+        player.playWhenReady = false
+    }
+
+    fun comeBack() {
+        away = false
+        if (held) player.playWhenReady = true
+        held = false
+    }
+
+    fun start(away: Boolean) {
+        this.away = away
+        held = away
         apply()
         preferLanguages()
         val item = MediaItem.fromUri(command.url)
         val at = command.start?.let { (it * 1000).toLong() } ?: C.TIME_UNSET
         player.setMediaItem(item, at)
-        player.playWhenReady = true
+        player.playWhenReady = !away
         player.prepare()
     }
 
@@ -121,7 +164,10 @@ class OpenStream(
     fun take(command: Command) {
         apply()
         when (command) {
-            is Command.Pause -> player.playWhenReady = !command.on
+            is Command.Pause -> {
+                held = away && !command.on
+                player.playWhenReady = !command.on && !away
+            }
             is Command.SeekTo -> seek(command.seconds)
             is Command.SeekBy -> seek(player.currentPosition / 1000.0 + command.seconds)
             is Command.Chapter ->
@@ -276,9 +322,12 @@ class OpenStream(
     fun picture(): Picture {
         val size = player.videoSize
         val state = state()
+        val now = SystemClock.elapsedRealtime()
+        endedAt = if (state == PlayState.ENDED) endedAt ?: now else null
         return Picture(
             open = failure == null,
-            awake = state == PlayState.OPENING || state == PlayState.PLAYING,
+            awake = keepsScreenOn(state, endedAt?.let { now - it } ?: 0),
+            frameRate = frameRate,
             video = VideoShape(size.width, size.height, size.pixelWidthHeightRatio)
                 .takeIf { size.width > 0 && size.height > 0 },
             aspect = settings.aspect,

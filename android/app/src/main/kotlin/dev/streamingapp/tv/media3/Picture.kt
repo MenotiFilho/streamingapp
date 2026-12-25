@@ -12,6 +12,8 @@ data class Picture(
     /** Something plays, so the screen stays on. */
     val awake: Boolean = false,
     val video: VideoShape? = null,
+    /** The video's, for the display's rate: null until known, 0 where it is no standard one. */
+    val frameRate: Float? = null,
     val aspect: Double? = null,
     val crop: Rectangle? = null,
     val look: Look = Look(),

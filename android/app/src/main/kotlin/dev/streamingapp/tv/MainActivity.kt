@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import dev.streamingapp.tv.controls.ControlsLayer
 import dev.streamingapp.tv.controls.keyOf
 import dev.streamingapp.tv.host.HostProcess
+import dev.streamingapp.tv.host.Keeper
 import dev.streamingapp.tv.idle.IdleScreen
 
 /** The one screen: the video, what stands over it while nothing plays, and the remote's controls. */
@@ -36,9 +37,12 @@ class MainActivity : Activity() {
         controls.watching(true)
         HostProcess.player.attach(video)
         HostProcess.cameBack()
+        Keeper.start(this)
     }
 
+    // Stopped, not merely paused or unfocused, is "left": HOME, another app, the screensaver, sleep.
     override fun onStop() {
+        HostProcess.left()
         HostProcess.player.attach(null)
         HostProcess.unwatch(idle)
         controls.watching(false)

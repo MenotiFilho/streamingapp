@@ -27,6 +27,7 @@ pub struct Media3<C> {
 }
 
 /// The open the app was last asked for, and what it has said of it.
+#[derive(Clone)]
 struct Now {
     /// The number of the last open. Reports name the one they are about.
     open: u64,
@@ -79,23 +80,23 @@ impl<C: Commands> Player for Media3<C> {
     fn open(&self, url: &StreamUrl, start: Option<f64>) -> Result<(), PlaybackError> {
         // Opening from now on, before the app has heard of it: its first report
         // may arrive while the command is still on its way.
-        let open = {
+        let (open, before) = {
             let mut now = self.now();
+            let before = now.clone();
             now.open += 1;
             now.live = true;
             now.seen = Observation {
                 state: PlaybackState::Opening,
                 ..Observation::idle()
             };
-            now.open
+            (now.open, before)
         };
 
         self.commands
             .send(&Command::open(open, url, start))
             .map_err(|detail| {
-                let mut now = self.now();
-                now.live = false;
-                now.seen = Observation::idle();
+                // The app did not take it: what it had open is still there.
+                *self.now() = before;
                 PlaybackError::Open { detail }
             })
     }
@@ -296,6 +297,19 @@ mod tests {
         let opened = player.open(&url(), None).unwrap_err();
         assert!(matches!(opened, PlaybackError::Open { .. }));
         assert!(!format!("{opened:?}{opened}").contains("secret-token"));
-        assert_eq!(player.observe(), Observation::idle());
+    }
+
+    #[test]
+    fn a_refused_open_leaves_what_was_open_as_it_was() {
+        let (player, app) = player();
+        player.open(&url(), None).unwrap();
+        player.report(&playing(1, 5.0));
+        app.vanish();
+
+        player.open(&url(), None).unwrap_err();
+
+        assert_eq!(player.observe().position, Some(5.0));
+        player.report(&playing(1, 6.0));
+        assert_eq!(player.observe().position, Some(6.0));
     }
 }

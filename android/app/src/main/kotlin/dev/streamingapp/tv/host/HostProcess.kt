@@ -2,13 +2,19 @@ package dev.streamingapp.tv.host
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import dev.streamingapp.tv.HostBridge
 import dev.streamingapp.tv.HostCallbacks
+import dev.streamingapp.tv.MainActivity
 import dev.streamingapp.tv.controls.Signal
+import dev.streamingapp.tv.controls.cancellingOnLeave
+import dev.streamingapp.tv.controls.pausingOnLeave
+import dev.streamingapp.tv.controls.playing
 import dev.streamingapp.tv.controls.signal
 import dev.streamingapp.tv.media3.Media3Player
 import java.util.concurrent.Executors
@@ -18,6 +24,8 @@ import java.util.concurrent.Executors
  * starts neither again. Its public members are the main thread's.
  */
 object HostProcess {
+    private const val WAKE_MS = 10_000L
+
     /** What a screen is told while it is shown. */
     interface Watcher {
         fun hostChanged()
@@ -50,7 +58,7 @@ object HostProcess {
     val worker = Executors.newFixedThreadPool(3)
 
     private val callbacks = object : HostCallbacks {
-        override fun command(json: String) = player.command(json)
+        override fun command(json: String): String = player.command(json)
 
         override fun published(revision: Long) {
             main.post { tell { it.published() } }
@@ -68,7 +76,7 @@ object HostProcess {
             app.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
         }.totalMem
         // Before `start`: the Host tells the Player its preferences from inside it.
-        player = Media3Player(app, memory, ::reported)
+        player = Media3Player(app, memory, ::reported) { wake(app) }
         Thread({ bringUp(app, memory) }, "host-start").start()
     }
 
@@ -91,6 +99,29 @@ object HostProcess {
             last = read
             tell { it.player(read) }
         }
+    }
+
+    /** The app is left: playback is held. The Host stays up. */
+    fun left() {
+        if (!up) return
+        val signal = last
+        // A thread of its own: the workers may all be busy, and the system may kill what was left.
+        Thread({
+            pausingOnLeave(signal)?.let { HostBridge.dispatch(it.envelope()) }
+            cancellingOnLeave(playing(HostBridge.snapshot()))?.let { HostBridge.dispatch(it.envelope()) }
+        }, "leaving").start()
+    }
+
+    /** A Remote plays while the app is not shown, where Android still lets it open (#556). */
+    private fun wake(app: Context) {
+        @Suppress("DEPRECATION")
+        app.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "streamingapp:wake")
+            .acquire(WAKE_MS)
+        app.startActivity(
+            Intent(app, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
     }
 
     fun cameBack() {
