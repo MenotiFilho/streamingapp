@@ -1,0 +1,38 @@
+[package]
+name = "host-android"
+description = "The Host inside the Android app: the JNI bridge and Media3 as its Player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+# `libhost_android.so` for the app, and a library so that everything but the JNI
+# is tested on the building machine.
+crate-type = ["cdylib", "rlib"]
+
+# JNI has no safe spelling, so this crate *denies* `unsafe_code` where the
+# workspace forbids it, and `java.rs` alone allows it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+host-core = { workspace = true }
+host-logging = { workspace = true }
+host-secret = { workspace = true }
+host-shell = { workspace = true }
+host-wire = { workspace = true }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
