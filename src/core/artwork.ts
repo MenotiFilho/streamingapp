@@ -19,7 +19,8 @@ const WIDTHS: Record<ArtKind, readonly number[]> = {
  */
 const SMALL_DEVICE_STRETCH = 1.5;
 
-const TMDB = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(original|w\d+)(\/.+)$/;
+/** `w342`, or a size cropped to a shape, `w600_and_h900_bestv2`. */
+const TMDB = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(original|w\d+(?:_and_h\d+\w*)?)(\/.+)$/;
 
 /**
  * `url` at the size for something drawn `width` CSS pixels wide on a screen of
@@ -43,7 +44,7 @@ export function sizedArt<T extends string | null | undefined>(
   const stretch = smallDevice && kind === "backdrop" ? SMALL_DEVICE_STRETCH : 1;
   const fits = WIDTHS[kind].find((size) => size * stretch >= needed);
   const wanted = fits ?? (kind === "backdrop" ? Infinity : WIDTHS.poster.at(-1)!);
-  const held = given === "original" ? Infinity : Number(given!.slice(1));
+  const held = given === "original" ? Infinity : Number.parseInt(given!.slice(1), 10);
   if (wanted >= held) {
     return url;
   }

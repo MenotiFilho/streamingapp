@@ -38,6 +38,11 @@ describe("the artwork address asked for", () => {
     expect(sizedArt(tmdb("original"), "poster", 208, 2, true)).toBe(tmdb("w500"));
   });
 
+  test("a size TMDB crops to is a size like any other", () => {
+    expect(sizedArt(tmdb("w600_and_h900_bestv2"), "poster", 208, 1)).toBe(tmdb("w342"));
+    expect(sizedArt(tmdb("w220_and_h330_face"), "poster", 208, 1)).toBe(tmdb("w220_and_h330_face"));
+  });
+
   test("never asks for more than the address gave", () => {
     expect(sizedArt(tmdb("w342"), "poster", 416, 2)).toBe(tmdb("w342"));
     expect(sizedArt(tmdb("w780"), "backdrop", 1920, 1)).toBe(tmdb("w780"));
