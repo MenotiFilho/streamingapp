@@ -137,6 +137,22 @@ export function rowOpacity(risen: number, band: number): number {
   return band > 0 ? 1 - Math.max(0, Math.min(1, risen / band)) : 1;
 }
 
+/**
+ * The rows whose drawn opacity is not the one asked for, from every row's place
+ * read beforehand, so nothing is written between two reads of the layout.
+ */
+export function rowFades(
+  scrollTop: number,
+  band: number,
+  rows: ReadonlyArray<{ top: number; said: string }>,
+): { index: number; opacity: string }[] {
+  return rows.flatMap(({ top, said }, index) => {
+    const opacity = rowOpacity(scrollTop - (top - band), band);
+    const next = opacity < 1 ? String(opacity) : "";
+    return next === said ? [] : [{ index, opacity: next }];
+  });
+}
+
 /** Clamp the Home rows vertical scroll target to `[0, scrollHeight - viewportHeight]`. */
 export function clampRowsScrollTop(params: {
   focusedRowId: string | null;

@@ -716,6 +716,11 @@ under a scrim, so a frame wider than the art crops mostly from below. A scrim is
 canvas fading to clear: from the left at 94% for text over art, and from the bottom
 at 100% where rows start.
 
+*(Amended 2026-12-25, #573.)* Where the address says a size (TMDB), a poster card
+and the Home hero's backdrop ask for the one near the pixels they are drawn on,
+never more than the address gave. The backdrop takes 1280 up to half as much
+again before the original. Any other address is used as it is.
+
 Marks:
 
 - **IMDb**: the yellow badge and the rating in the meta line, only when the Host

@@ -116,14 +116,24 @@ function hold(logo: string, priority: "low" | "auto"): Held {
   return entry;
 }
 
+/** Run once the page has nothing to do; WebKit has no `requestIdleCallback`. */
+function whenIdle(work: () => void): void {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(work, { timeout: 2000 });
+  } else {
+    setTimeout(work, 200);
+  }
+}
+
 /**
  * Fetch a logo before the screen that draws it. A card shows only its poster,
  * so without this the logo starts to load when the hero or the Title page is
- * already on screen. It goes after the art that is on screen, by priority.
+ * already on screen. It goes after the art that is on screen, by priority, and
+ * when the page is idle: reading its pixels would compete with a row drawing.
  */
 export function warmLogo(logo: string | null | undefined): void {
-  if (logo) {
-    hold(logo, "low");
+  if (logo && !held.has(logo)) {
+    whenIdle(() => hold(logo, "low"));
   }
 }
 

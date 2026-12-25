@@ -936,6 +936,13 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
  * Motion drives `--mq-hero-shift` from 0 (1920×880 at the left edge) to 1
  * (1440×810 at x 480).
  */
+/* The frame and its scrim alone read it: nothing else is restyled on a slide. */
+@property --mq-hero-shift {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .mq-hero-art {
   position: absolute;
   top: 0;
@@ -985,6 +992,7 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
   width: calc(var(--mq-u) * 800);
   height: 100%;
   background: linear-gradient(to right, var(--mq-canvas), transparent);
+  --mq-hero-shift: inherit;
   opacity: var(--mq-hero-shift, 0);
   /* Motion drives the shift; a transition of its own would trail behind it. */
   transition: none;

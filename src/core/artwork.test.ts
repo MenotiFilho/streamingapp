@@ -1,0 +1,50 @@
+import { describe, expect, test } from "vitest";
+
+import { sizedArt } from "./artwork";
+
+const tmdb = (size: string) => `https://image.tmdb.org/t/p/${size}/abc.jpg`;
+
+describe("the artwork address asked for", () => {
+  test.each([
+    [208, 1, "w342"],
+    [104, 1.5, "w185"],
+    [208, 2, "w500"],
+    [416, 1, "w500"],
+    [416, 2, "w780"],
+    [900, 2, "w780"],
+  ] as const)("a poster drawn %s wide at %s asks for %s", (width, ratio, size) => {
+    expect(sizedArt(tmdb("original"), "poster", width, ratio)).toBe(tmdb(size));
+  });
+
+  test.each([
+    [640, 1, "w780"],
+    [1280, 1, "w1280"],
+    // A backdrop is under scrims: half as much again is not worth the 4K file.
+    [1920, 1, "w1280"],
+    [960, 2, "w1280"],
+    [2560, 1, "original"],
+    [1920, 2, "original"],
+  ] as const)("a backdrop drawn %s wide at %s asks for %s", (width, ratio, size) => {
+    expect(sizedArt(tmdb("original"), "backdrop", width, ratio)).toBe(tmdb(size));
+  });
+
+  test("never asks for more than the address gave", () => {
+    expect(sizedArt(tmdb("w342"), "poster", 416, 2)).toBe(tmdb("w342"));
+    expect(sizedArt(tmdb("w780"), "backdrop", 1920, 1)).toBe(tmdb("w780"));
+    expect(sizedArt(tmdb("w500"), "poster", 208, 1)).toBe(tmdb("w342"));
+  });
+
+  test.each([
+    "https://images.test/t/p/original/abc.jpg",
+    "https://image.tmdb.org/t/p/h632/abc.jpg",
+    "https://image.tmdb.org/other/abc.jpg",
+    "not an address",
+  ])("leaves %s as it was", (url) => {
+    expect(sizedArt(url, "poster", 208, 1)).toBe(url);
+  });
+
+  test("keeps nothing as nothing", () => {
+    expect(sizedArt(null, "poster", 208, 1)).toBeNull();
+    expect(sizedArt(undefined, "poster", 208, 1)).toBeUndefined();
+  });
+});
