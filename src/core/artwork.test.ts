@@ -43,9 +43,16 @@ describe("the artwork address asked for", () => {
     expect(sizedArt(tmdb("w220_and_h330_face"), "poster", 208, 1)).toBe(tmdb("w220_and_h330_face"));
   });
 
-  test("never asks for more than the address gave", () => {
+  test.each([
+    [1280, false, "w1280"],
+    [2560, false, "original"],
+    [1920, true, "w1280"],
+  ] as const)("a w780 backdrop drawn %s wide is asked for larger", (width, small, size) => {
+    expect(sizedArt(tmdb("w780"), "backdrop", width, 1, small)).toBe(tmdb(size));
+  });
+
+  test("a poster is never asked for larger than the address gave", () => {
     expect(sizedArt(tmdb("w342"), "poster", 416, 2)).toBe(tmdb("w342"));
-    expect(sizedArt(tmdb("w780"), "backdrop", 1920, 1)).toBe(tmdb("w780"));
     expect(sizedArt(tmdb("w500"), "poster", 208, 1)).toBe(tmdb("w342"));
   });
 
