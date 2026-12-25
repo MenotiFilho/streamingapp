@@ -47,6 +47,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
+	"runtime/debug"
 )
 
 func main() {
@@ -59,6 +61,10 @@ func main() {
 	if *dir == "" || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
+	}
+
+	if limit := memoryLimit(runtime.GOOS, os.Getenv("GOMEMLIMIT")); limit > 0 {
+		debug.SetMemoryLimit(limit)
 	}
 
 	eng, err := NewEngine(Config{TorrentsDir: *dir, Log: os.Stderr}, NewEmitter(os.Stdout))

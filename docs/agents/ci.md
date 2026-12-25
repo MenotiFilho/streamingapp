@@ -7,6 +7,8 @@ development container uses:
 
 1. `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`,
    `pnpm build:remote`, `pnpm test`
+   and, before them, `.github/scripts/release-lib.test.sh`, what a release
+   decides
 2. the committed Remote artifact is current, and stays out of `dist/`
 3. `cargo fmt --check`
 4. `cargo clippy --all-targets -- -D warnings`
@@ -18,14 +20,29 @@ development container uses:
 
 A pull request that touches what the Android app uses also builds the Host for
 `armeabi-v7a` and `arm64-v8a` at API 25, with `scripts/android/build.sh` in the
-image of `docker/android.Dockerfile`. `.github/scripts/android-scope.sh` decides,
+image of `docker/android.Dockerfile`. The script also builds the Torrent engine
+for each, into `android/app/src/main/jniLibs/<abi>/libstreamingapp_torrent.so`,
+with cgo through the NDK (ADR-0058 §5); Go's caches are the `streamingapp-go`
+volume the development image uses. `.github/scripts/android-scope.sh` decides,
 by naming what Android does *not* use (documents, the desktop shell and its
-Player, the window's sources, the other systems' packaging), so a new crate is
+Player, the Remote's sources, the other systems' packaging), so a new crate is
 built for Android until someone lists it; `android-scope.test.sh` holds the rule.
+The window's sources are the app's too: its built client is packed into the APK.
 
-The image holds the SDK and the NDK, about 1 GB of downloads the first time. Its
-layers are kept like the development image's, so later runs download nothing
-until the Dockerfile changes. Building it accepts the Android SDK's licence.
+Once `android/` is there, the same image then runs
+`gradle -p android testDebugUnitTest assembleDebug`. Gradle takes the window's
+client from `dist/`, which `pnpm build` made earlier in the same worktree (the
+Android image has no Node), and builds no APK without it. Gradle's home and Android's
+(the debug signing key) are the volumes `streamingapp-gradle` and
+`streamingapp-android-home`, so a second run downloads no dependency.
+
+The image holds the SDK, the NDK, Gradle, Media3's FFmpeg audio decoders
+(`docker/media3-ffmpeg.sh`, ADR-0057 §1) and Go (the development image's
+version, moved together with it), about 1 GB of downloads the first time.
+Gradle adds about 150 MB to it (under 20 s to build) and the decoders 3 MB (about
+75 s, at four compile jobs). Its layers are kept like the development image's, so
+later runs download nothing until the Dockerfile changes. Building it accepts the
+Android SDK's licence.
 
 ## What it checks out
 
@@ -84,7 +101,7 @@ posts `verify` green. Any other change runs the full list.
 
 Every code-changing pull request that merges through `scripts/ci.sh` continues
 into `scripts/cd.sh` on this machine (docs-only merges skip it). It publishes a
-Windows NSIS installer and a Linux Flatpak bundle, and can be run on its own when
+Windows NSIS installer, a Linux Flatpak bundle and the Android APKs, and can be run on its own when
 a release needs to be published or retried:
 
 ```sh
@@ -119,9 +136,25 @@ What `scripts/cd.sh` does:
    (`scripts/linux/flatpak.sh`, `packaging/flatpak/`), in a privileged container,
    because flatpak-builder makes sandboxes itself. The runtime and the compiled
    libmpv stay in named volumes, so only the first run is long.
-5. Writes a `.sha256` beside each file and publishes them all to GitHub Releases
+5. Builds one signed APK for `armeabi-v7a` and one for `arm64-v8a`
+   (`streamingapp_<version>_<abi>.apk`, ADR-0058 §4) in the Android image:
+   `scripts/android/release.sh` builds them, with the release's version as
+   `versionName` and `<N>` as `versionCode`, and `scripts/android/sign.sh`, the
+   only container that sees the key, signs them and checks the signer, the ABI
+   and its libraries, the version and that they are not debuggable.
+6. Writes a `.sha256` beside each file and publishes them all to GitHub Releases
    as the latest release with `--generate-notes`. Nothing is published unless
-   both were built.
+   both desktop installers were built.
+
+### The APKs' signing key
+
+The owner makes it once, with `scripts/android/make-signing-key.sh`, into
+`~/.config/streamingapp/android-signing/` (or
+`STREAMINGAPP_ANDROID_SIGNING_DIR`), and backs that folder up: an update installs
+only over the same key. With no key there, `cd.sh` says so and publishes without
+APKs. If the Android build fails, it publishes the rest, says so in the release's
+notes and exits 3; the next release builds the APKs again, for `cd.sh` does not
+add files to a published one.
 
 ## What this is not
 

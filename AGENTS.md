@@ -23,12 +23,16 @@
   `pnpm` runs at the repo root, where the frontend package lives.
 - `docker compose exec dev pnpm build` before any release or bundle build: a debug
   build embeds whatever `dist/` holds (or nothing), a bundled one needs the real
-  client on disk. `cargo test` needs no built frontend.
+  client on disk, and so does an APK. `cargo test` needs no built frontend.
 - `docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker`,
   then `IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh
-  scripts/android/build.sh` — builds the Host's crates for Android, both
-  architectures, in an image of its own with the SDK and the NDK (ADR-0058).
-  CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
+  scripts/android/build.sh` — builds the Host's crates and the Torrent engine for
+  Android, both architectures, in an image of its own with the SDK, the NDK and
+  Go (ADR-0058), and puts `libhost_android.so` and `libstreamingapp_torrent.so`
+  (the engine, a program) in `android/app/src/main/jniLibs/`. `TARGETS` and
+  `PROFILE=release` choose otherwise. CI runs it only for a change to what Android uses (`docs/agents/ci.md`).
+  `scripts/cd.sh` signs the release APKs with a key kept outside the repository,
+  which the owner makes once (`scripts/android/make-signing-key.sh`).
 - `docker compose exec dev cargo run --bin live_check` — read-only conformance
   against real addons; it reports, it does not assert on third-party content.
 - Do not leave warnings or errors introduced by the task unresolved.
@@ -190,6 +194,11 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   queue, account sync and the wire's start-up. A shell gives it the directories,
   the Player, the device's name and how a Snapshot reaches its own interface
   (ADR-0058 §2).
+- `crates/host-android/` — the Android app's shell over `host-shell`: the JNI
+  bridge (the one module with `unsafe`) and Media3 as the Player, its commands
+  and reports as JSON (ADR-0057 §1, ADR-0058 §1).
+- `android/` — the Kotlin app for Android TV and Fire OS, which loads that
+  bridge and plays with Media3.
 - `crates/host-logging/` — structured logs: JSON lines in the data directory.
 - `crates/host-live/` — the read-only conformance run against real Addons
   (`live_check`): the Host's addon path composed over the transport and the

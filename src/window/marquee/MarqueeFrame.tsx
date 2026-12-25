@@ -30,6 +30,7 @@ import {
   rootBack,
 } from "./frame";
 import { BackTrapContext, type BackTrap } from "../backTrap";
+import { useDevice } from "../device";
 import { ScreenCovered } from "../context";
 import { MarqueeNav } from "./MarqueeNav";
 
@@ -221,6 +222,7 @@ export function MarqueeFrame({
   const settingsLeaf = isSettingsLeaf(top);
   const navInteractive = levels.length === 0 || settingsLeaf;
   const { supported } = useFullscreen();
+  const { leave } = useDevice();
 
   useEffect(() => {
     if (!supported) {
@@ -291,6 +293,8 @@ export function MarqueeFrame({
     } else if (step === "home") {
       // A press on the rail's own item, so Home is entered as a choice is (#447).
       railItem("home")?.click();
+    } else {
+      leave?.();
     }
   };
 

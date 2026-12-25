@@ -130,6 +130,7 @@ fn main() {
                 torrent_engine,
                 // A computer keeps every default and every bound.
                 limits: None,
+                modes: Vec::new(),
             };
             let host = HostHandle::open(parts, ipc::Desktop::new(handle.clone()))?;
 

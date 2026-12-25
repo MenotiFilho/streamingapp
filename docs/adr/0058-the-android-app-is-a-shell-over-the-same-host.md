@@ -47,8 +47,9 @@ beside the other installers.
 
 It is the same Go program, started by the Host on the first torrent. Android runs
 a second program only from inside the APK, so it ships as a native library file.
-Go links 32-bit Android only through the Android NDK, so that one build is not
-`CGO_ENABLED=0`; this amends
+Go links 32-bit Android only through the Android NDK, and on every architecture
+only the system's resolver knows the DNS servers, for Android has no
+`/etc/resolv.conf`. So the Android builds are not `CGO_ENABLED=0`; this amends
 [ADR-0042](0042-the-torrent-engine-is-a-bundled-go-program-the-host-starts.md) §1.
 
 ## Rejected, with reasons

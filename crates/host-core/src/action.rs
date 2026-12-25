@@ -7,6 +7,7 @@ use crate::addon_sync::FirstSync;
 use crate::catalog::MetaPreview;
 use crate::device::{DeviceId, DeviceName, InvalidDeviceId, InvalidDeviceName};
 use crate::meta::TitleKey;
+use crate::mode::{InvalidMode, Mode};
 use crate::pairing::{InvalidPairingCode, PairingCode};
 use crate::playback::{
     checked_aspect, checked_crop, checked_speed, checked_subtitle_delay, checked_volume, Aspect,
@@ -108,6 +109,8 @@ pub enum Action {
     SetShowAddonText { show: bool },
     /// Draw the cast row of the Title page, or leave it out.
     SetShowCast { show: bool },
+    /// Full mode or Receiver mode, on a TV that offers it (ADR-0056 §2).
+    SetMode { mode: Mode },
     /// Draw *More like this* on the Title page, or neither draw nor ask for it.
     SetShowMoreLikeThis { show: bool },
     /// Stop the countdown Autoplay is running, and nothing else: the preference
@@ -520,6 +523,7 @@ action_spellings! {
     Action::SetArmEnabled { .. } => "set_arm_enabled",
     Action::SetShowAddonText { .. } => "set_show_addon_text",
     Action::SetShowCast { .. } => "set_show_cast",
+    Action::SetMode { .. } => "set_mode",
     Action::SetShowMoreLikeThis { .. } => "set_show_more_like_this",
     Action::CancelAutoplay => "cancel_autoplay",
     Action::SetFeaturedCatalog { .. } => "set_featured_catalog",
@@ -643,6 +647,7 @@ impl Action {
             | Self::SetArmEnabled { .. }
             | Self::SetShowAddonText { .. }
             | Self::SetShowCast { .. }
+            | Self::SetMode { .. }
             | Self::SetShowMoreLikeThis { .. }
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
@@ -729,6 +734,7 @@ impl Action {
             Action::SetArmEnabled { enabled } => Ok(ValidatedAction::SetArmEnabled(enabled)),
             Action::SetShowAddonText { show } => Ok(ValidatedAction::SetShowAddonText(show)),
             Action::SetShowCast { show } => Ok(ValidatedAction::SetShowCast(show)),
+            Action::SetMode { mode } => Ok(ValidatedAction::SetMode(mode)),
             Action::SetShowMoreLikeThis { show } => Ok(ValidatedAction::SetShowMoreLikeThis(show)),
             Action::CancelAutoplay => Ok(ValidatedAction::CancelAutoplay),
             Action::SetFeaturedCatalog { addon, catalog } => {
@@ -1086,6 +1092,7 @@ pub enum ValidatedAction {
     SetArmEnabled(bool),
     SetShowAddonText(bool),
     SetShowCast(bool),
+    SetMode(Mode),
     SetShowMoreLikeThis(bool),
     /// Stop the running Autoplay countdown, keeping the preference.
     CancelAutoplay,
@@ -1291,6 +1298,7 @@ impl ValidatedAction {
             | Self::SetArmEnabled(_)
             | Self::SetShowAddonText(_)
             | Self::SetShowCast(_)
+            | Self::SetMode(_)
             | Self::SetShowMoreLikeThis(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
@@ -1372,6 +1380,7 @@ impl ValidatedAction {
             | Self::SetArmEnabled(_)
             | Self::SetShowAddonText(_)
             | Self::SetShowCast(_)
+            | Self::SetMode(_)
             | Self::SetShowMoreLikeThis(_)
             | Self::CancelAutoplay
             | Self::SetFeaturedCatalog { .. }
@@ -1454,6 +1463,8 @@ pub enum ActionError {
     InvalidStreamBuffer(#[from] InvalidStreamBuffer),
     #[error("{0}")]
     InvalidTorrentCache(#[from] InvalidTorrentCache),
+    #[error("{0}")]
+    InvalidMode(#[from] InvalidMode),
     #[error("{0}")]
     InvalidManifestUrl(#[from] InvalidManifestUrl),
     #[error("{0}")]
@@ -1699,6 +1710,7 @@ impl ActionError {
             Self::InvalidSubtitleScale(_) => "invalid_subtitle_scale",
             Self::InvalidStreamBuffer(_) => "invalid_stream_buffer",
             Self::InvalidTorrentCache(_) => "invalid_torrent_cache",
+            Self::InvalidMode(_) => "invalid_mode",
             Self::InvalidManifestUrl(_) => "invalid_manifest_url",
             Self::InvalidAddonId(_) => "invalid_addon_id",
             Self::InvalidTmdbKey(_) => "invalid_tmdb_key",
@@ -2873,6 +2885,7 @@ mod tests {
         r#"{"type":"set_arm_enabled","enabled":false}"#,
         r#"{"type":"set_show_addon_text","show":true}"#,
         r#"{"type":"set_show_cast","show":false}"#,
+        r#"{"type":"set_mode","mode":"receiver"}"#,
         r#"{"type":"set_show_more_like_this","show":false}"#,
         r#"{"type":"cancel_autoplay"}"#,
         r#"{"type":"set_featured_catalog","addon":"community.example","catalog":{"type":"movie","id":"top"}}"#,

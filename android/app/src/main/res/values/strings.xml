@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">streamingapp</string>
+    <string name="starting">Starting…</string>
+    <string name="pairing_code">PAIRING CODE</string>
+    <string name="ready">Ready to play</string>
+    <string name="scan_or_open">On your phone, scan the code or open</string>
+    <string name="not_serving">This TV is not on the network.</string>
+    <string name="qr_code">QR code for %1$s</string>
+    <string name="mode_question">How will you use this TV?</string>
+    <string name="full_mode">Full mode</string>
+    <string name="full_mode_what">Browse and play on the TV, with its remote.</string>
+    <string name="receiver_mode">Receiver mode</string>
+    <string name="receiver_mode_what">The TV only plays. Everything else is done from your phone.</string>
+    <string name="suggested">SUGGESTED FOR THIS TV</string>
+    <string name="open_on_tv">open streamingapp on the TV to play this</string>
+    <string name="host_channel">Remote access</string>
+    <string name="webview_too_old">This TV\'s WebView is too old for Full mode. Update it with the system, or use Receiver mode and browse from your phone.</string>
+    <string name="webview_missing">This TV has no WebView, which Full mode needs. Use Receiver mode and browse from your phone.</string>
+    <string name="client_died">Full mode stopped. The TV may be short of memory.</string>
+    <string name="try_again">Try again</string>
+    <string name="use_receiver_mode">Use Receiver mode</string>
+</resources>

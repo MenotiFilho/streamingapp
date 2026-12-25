@@ -41,7 +41,13 @@ import { PlayerStrip } from "./Player";
 import { Search } from "./Search";
 import { Settings } from "./Settings";
 import { armSentinel, decideHistory } from "./history";
-import { heldTitle, isSheetPayload, RemoteLevel, type RemotePayload } from "./levels";
+import {
+  heldTitle,
+  isSheetPayload,
+  RemoteLevel,
+  stremioSignInLevel,
+  type RemotePayload,
+} from "./levels";
 import { pageSurface } from "./pageSurface";
 import { failedOpen, playerLevelStale, stripDrawn } from "./playerScreen";
 import { sheetLevelStale } from "./playerSheets";
@@ -80,6 +86,21 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
       setEverPaired(true);
     }
   }, [linkState.kind]);
+
+  // Set-up goes on to the account once this phone has given the key.
+  const gate = linkState.kind === "ready" ? tmdbGate(state.snapshot) : "waiting";
+  const stremioHeld = state.snapshot?.protection.stremioHeld ?? false;
+  const keyAsked = useRef(false);
+  useEffect(() => {
+    if (gate === "gate") {
+      keyAsked.current = true;
+    } else if (gate === "ready" && keyAsked.current) {
+      keyAsked.current = false;
+      if (!stremioHeld) {
+        nav.push(stremioSignInLevel());
+      }
+    }
+  }, [gate, stremioHeld, nav]);
 
   return <div className="mq-root mq-remote-root">{renderLinkState()}</div>;
 

@@ -147,7 +147,7 @@ func TestNormaliseInfoHash(t *testing.T) {
 	if got, ok := NormaliseInfoHash(strings.ToUpper(lower)); !ok || got != lower {
 		t.Fatalf("got %q %v, want %q true", got, ok, lower)
 	}
-	for _, bad := range []string{"", "xyz", lower[:39], lower + "0", strings.Replace(lower, "0", "g", 1)} {
+	for _, bad := range []string{"", "xyz", lower[:39], lower + "0", strings.Replace(lower, "0", "g", 1), strings.Repeat("0", 40)} {
 		if got, ok := NormaliseInfoHash(bad); ok {
 			t.Fatalf("NormaliseInfoHash(%q) = %q, want a refusal", bad, got)
 		}

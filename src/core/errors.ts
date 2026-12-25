@@ -15,6 +15,7 @@ export const HOST_ERROR_KINDS = [
   "invalid_subtitle_scale",
   "invalid_stream_buffer",
   "invalid_torrent_cache",
+  "invalid_mode",
   "invalid_manifest_url",
   "invalid_addon_id",
   "invalid_tmdb_key",
@@ -217,6 +218,8 @@ export function explain(error: ActionError): string {
       return `The Host will not keep that Stream buffer${error.detail ? `: ${error.detail}` : ""}.`;
     case "invalid_torrent_cache":
       return `The Host will not keep that Torrent cache${error.detail ? `: ${error.detail}` : ""}.`;
+    case "invalid_mode":
+      return `The Host will not change to that mode${error.detail ? `: ${error.detail}` : ""}.`;
     case "invalid_manifest_url":
       return `${JSON.stringify(error.url)} is not a manifest URL — paste the address of an Addon's manifest.json, like "https://example.com/manifest.json".`;
     case "invalid_addon_id":

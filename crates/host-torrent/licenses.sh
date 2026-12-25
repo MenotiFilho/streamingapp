@@ -4,12 +4,13 @@
 #
 #   docker compose exec dev crates/host-torrent/licenses.sh
 #
-# The list is read from the build itself — `go list -deps` for the Windows target
-# the installer carries — so it is exactly what is linked in, not everything
-# `go.mod` mentions, and it is sorted so that the file only changes when a
-# dependency does. `build.sh` runs it; the output is committed and ships beside
-# the engine in the installer, because MPL-2.0 §3.3's Larger Work needs the notices
-# to travel with the binary.
+# The list is read from the builds themselves — `go list -deps` for the Windows
+# target the installer carries and for Android's, as `scripts/android/build.sh`
+# builds them — so it is exactly what is linked in, not everything `go.mod`
+# mentions, and it is sorted so that the file only changes when a dependency
+# does. `build.sh` runs it; the output is committed and ships beside the engine
+# in the installer and inside the APK, because MPL-2.0 §3.3's Larger Work needs
+# the notices to travel with the binary.
 #
 # The identifier beside a module is a guess from the text's own wording, to be
 # read as a heading; the text beneath it is the licence.
@@ -20,14 +21,22 @@ engine="$here/engine"
 out="${1:-$engine/THIRD-PARTY.md}"
 
 cd "$engine"
-export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 
 # `GOFLAGS=-mod=readonly` keeps a stale go.sum a failure, not a rewrite.
 # Query `.` (the engine binary itself) rather than `./...` so walkthrough-only
 # helper commands under `cmd/` are not swept into the shipped licence inventory.
-modules="$(GOFLAGS=-mod=readonly go list -deps \
-  -f '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' \
-  . | sort -u)"
+linked() {
+  GOFLAGS=-mod=readonly go list -deps "$@" \
+    -f '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' \
+    .
+}
+android() {
+  GOOS=android GOARCH="$1" CGO_ENABLED=1 linked -tags purego_utp,nosqlite
+}
+modules="$({
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 linked &&
+    android arm && android arm64
+} | sort -u)"
 
 # Identify the licence from its own wording. Fails on any AGPL or unrecognized
 # licence so an incompatible or unknown licence cannot silently enter the build.

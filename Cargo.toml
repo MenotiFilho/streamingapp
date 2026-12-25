@@ -23,6 +23,7 @@ members = [
     "crates/host-torrent",
     "crates/host-wayland",
     "crates/host-shell",
+    "crates/host-android",
     "src-tauri",
 ]
 
@@ -50,6 +51,8 @@ base64 = "0.22"
 flate2 = "1"
 getrandom = "0.3"
 include_dir = "0.7"
+# Already in the tree under Tauri; only `host-android` names it, for Android alone.
+jni = "0.21"
 # Already in the tree under `mdns-sd`; listed here to name this machine's addresses.
 if-addrs = "0.15"
 mdns-sd = "0.21"

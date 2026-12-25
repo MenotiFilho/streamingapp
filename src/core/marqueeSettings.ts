@@ -35,7 +35,7 @@ import {
 } from "./controls";
 import { FOLLOW_THE_FILE, languageName } from "./languages";
 import { SETTINGS_LEVEL_PREFIX } from "./settingsRegister";
-import type { Action, Snapshot, UpNextPlayback, DeviceSummary } from "./wire";
+import type { Action, Mode, Snapshot, UpNextPlayback, DeviceSummary } from "./wire";
 
 export type PreferenceSubLevelId =
   | "subtitle-languages"
@@ -43,7 +43,8 @@ export type PreferenceSubLevelId =
   | "subtitle-appearance"
   | "stream-buffer"
   | "up-next"
-  | "metadata-source";
+  | "metadata-source"
+  | "mode";
 
 export type PreferenceSubLevelMeta = {
   id: PreferenceSubLevelId;
@@ -99,6 +100,14 @@ export const PREFERENCE_SUB_LEVELS: Record<PreferenceSubLevelId, PreferenceSubLe
     crumb: "Preferences",
     title: "Metadata source",
     intro: "Where Discover and Title pages come from. TMDB answers when the Addon cannot.",
+  },
+  mode: {
+    id: "mode",
+    levelId: `${SETTINGS_LEVEL_PREFIX}mode`,
+    crumb: "Preferences",
+    title: "Mode",
+    intro:
+      "How this TV is used. Full mode is browsed on the TV with its remote. Receiver mode only plays, and everything else is done from a phone.",
   },
 };
 
@@ -223,7 +232,7 @@ export type PreferenceListEntry =
   | {
       kind: "sublevel";
       id: string;
-      icon: "captions" | "audio-lines" | "sliders-horizontal" | "play" | "house" | "film" | "gauge" | "disk";
+      icon: "captions" | "audio-lines" | "sliders-horizontal" | "play" | "house" | "film" | "gauge" | "disk" | "device";
       label: string;
       value: string;
       subLevel: PreferenceSubLevelId;
@@ -346,6 +355,45 @@ export function preferenceListEntries(snapshot: Snapshot | null): PreferenceList
       label: MORE_LIKE_THIS_SWITCH_LABEL,
       description: MORE_LIKE_THIS_SWITCH_HELP,
       checked: titleRows.moreLikeThis,
+    },
+    ...modeEntry(snapshot),
+  ];
+}
+
+const MODE_LABELS: Record<Mode, string> = { full: "Full mode", receiver: "Receiver mode" };
+
+export type ModeChoice = { mode: Mode; label: string; selected: boolean };
+
+/** The modes to choose among: none unless the Host offers more than one. */
+export function modeChoices(snapshot: Pick<Snapshot, "mode"> | null): ModeChoice[] {
+  const held = snapshot?.mode ?? null;
+  if (!held || held.offered.length < 2) {
+    return [];
+  }
+  return held.offered.map((mode) => ({
+    mode,
+    label: MODE_LABELS[mode],
+    selected: mode === held.chosen,
+  }));
+}
+
+export function modeAction(mode: Mode): Action {
+  return { type: "set_mode", mode };
+}
+
+function modeEntry(snapshot: Snapshot | null): PreferenceListEntry[] {
+  const choices = modeChoices(snapshot);
+  if (choices.length === 0) {
+    return [];
+  }
+  return [
+    {
+      kind: "sublevel",
+      id: "mode",
+      icon: "device",
+      label: "Mode",
+      value: choices.find((choice) => choice.selected)?.label ?? "Not chosen",
+      subLevel: "mode",
     },
   ];
 }

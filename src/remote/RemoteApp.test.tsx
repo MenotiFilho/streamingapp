@@ -475,6 +475,13 @@ describe("the Remote's app", () => {
       );
       expect(await screen.findByRole("navigation", { name: "Destinations" })).toBeInTheDocument();
       expect(screen.queryByTestId("remote-tmdb-gate")).not.toBeInTheDocument();
+
+      // Set-up goes on to the account, and can be left for later.
+      expect(await screen.findByTestId("remote-stremio-sign-in")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("remote-stremio-sign-in")).not.toBeInTheDocument(),
+      );
     } finally {
       view.unmount();
       release();

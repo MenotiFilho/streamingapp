@@ -17,6 +17,13 @@ export const WINDOW_SETTINGS_CATEGORIES: readonly {
   ...SETTINGS_CATEGORIES.slice(-1),
 ];
 
+/** The sections of a window that has, or has not, file dialogs for Your data. */
+export function windowSettingsCategories(dataFiles: boolean) {
+  return dataFiles
+    ? WINDOW_SETTINGS_CATEGORIES
+    : WINDOW_SETTINGS_CATEGORIES.filter((category) => category.id !== "your-data");
+}
+
 /** What a Data file says it carries, as the shell tells it before writing anything. */
 export type DataSummary = {
   format: number;

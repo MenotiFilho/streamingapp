@@ -144,6 +144,10 @@ jobs:
             echo "CI_GO_HOME=$RUNNER_TEMP/go-home"
           } >> "$GITHUB_ENV"
 
+      - name: Check the release rules
+        if: steps.scope.outputs.code == 'true'
+        run: .github/scripts/dev-run.sh .github/scripts/release-lib.test.sh
+
       - name: Install the window's dependencies
         if: steps.scope.outputs.code == 'true'
         run: .github/scripts/dev-run.sh pnpm install --frozen-lockfile --store-dir=/pnpm-store
@@ -229,6 +233,25 @@ jobs:
       - name: Build the Host for Android
         if: steps.scope.outputs.android == 'true'
         run: IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh scripts/android/build.sh
+
+      - name: Restore Gradle's home
+        if: steps.scope.outputs.android == 'true' && hashFiles('android/settings.gradle*') != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gradle-home
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/**', 'docker/android.Dockerfile') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # After the Host, whose libraries the app packs.
+      - name: Test and build the Android app
+        if: steps.scope.outputs.android == 'true' && hashFiles('android/settings.gradle*') != ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gradle-home"
+          CI_GRADLE_HOME="$RUNNER_TEMP/gradle-home" IMAGE=streamingapp-android:ci \
+            .github/scripts/dev-run.sh \
+            gradle -p android --no-daemon --build-cache testDebugUnitTest assembleDebug
 
       - name: Nothing to build
         if: steps.scope.outputs.code != 'true'

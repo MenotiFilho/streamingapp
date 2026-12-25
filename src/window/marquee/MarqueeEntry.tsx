@@ -8,8 +8,8 @@ import { MarqueeShell } from "./MarqueeShell";
 
 export type MarqueeEntryProps = {
   client?: HostLink;
-  /** The shell's Data file commands; Tauri's own where none are handed in. */
-  dataFiles?: DataFiles;
+  /** The shell's Data file commands: Tauri's own where none are handed in, none for `null`. */
+  dataFiles?: DataFiles | null;
 };
 
 /**
@@ -23,7 +23,7 @@ export function MarqueeEntry({ client, dataFiles }: MarqueeEntryProps = {}) {
   return (
     <MotionConfig reducedMotion="user">
       <div className="mq-root mq-ui">
-        {dataFiles ? (
+        {dataFiles !== undefined ? (
           <DataFilesContext value={dataFiles}>
             <MarqueeShell client={client} />
           </DataFilesContext>

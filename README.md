@@ -40,6 +40,7 @@ Only playback is shared. Browsing on the phone does not move what the TV shows.
    - **Windows**: run `streamingapp_<version>_x64-setup.exe`.
    - **Linux**: with [Flatpak](https://flatpak.org/setup/) set up, run
      `flatpak install --user ./streamingapp_<version>_x86_64.flatpak`.
+   - **Fire TV and Android TV**: see [On a TV](#on-a-tv).
 2. **Add your TMDB key.** The app asks for it on first start. It is free, from
    [your TMDB account settings](https://www.themoviedb.org/settings/api).
 3. **Add an addon.** Open **Addons** and paste its manifest URL. The app comes
@@ -49,6 +50,34 @@ Only playback is shared. Browsing on the phone does not move what the TV shows.
 
 You can also sign in to Stremio under **Settings → Credentials** to see your
 library and keep your watch progress in sync.
+
+## On a TV
+
+The app runs on the TV itself, with no computer. Take the file ending in
+`armeabi-v7a.apk` from the [latest release](../../releases/latest); every Fire TV
+Stick wants that one. Take `arm64-v8a.apk` only if your device refuses it.
+
+- **Fire TV**: under **Settings → My Fire TV → Developer options**, allow apps
+  from unknown sources for the app you install with, such as Downloader, and open
+  the file's link in it. No **Developer options**? Open **About** and press OK on
+  the device's name seven times.
+- **Android TV and Google TV**: copy the file over with a USB stick or a download
+  app, open it, and allow that app to install unknown apps when asked.
+- **With a computer**, on either: turn on ADB debugging on the TV and run
+  `adb connect <TV's address>`, then `adb install -r <file>.apk`.
+
+To update, install the newer file over the old one. Your data stays; uninstalling
+removes it.
+
+On its first start the TV asks how it is used. In **Full mode** you browse and
+play on the TV with its own remote; it needs a WebView from 2023 or later
+(Chrome 111). In **Receiver mode** the TV only plays and you do everything else
+from your phone; it is the one to use on a stick with 1 GB of memory. Either can
+be changed later, under **Settings → Preferences → Mode** or from the phone.
+
+It needs Android 7.1 or later and an ARM processor. It does not run on the Fire TV
+Stick 2nd generation (Android 5.1), or on Vega OS sticks (the Fire TV Stick 4K
+Select and newer ones, except the 4K Plus), which take no Android apps.
 
 ## Good to know
 

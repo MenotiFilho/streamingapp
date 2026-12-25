@@ -16,6 +16,8 @@ import {
   metadataSourceChoices,
   metadataSourceNotes,
   metadataSourceSummary,
+  modeAction,
+  modeChoices,
   preferenceListEntries,
   preferenceSwitchAction,
   streamBufferSummary,
@@ -23,6 +25,7 @@ import {
   upNextPlaybackLabel,
 } from "./marqueeSettings";
 import { SETTINGS_LEVEL_PREFIX } from "./settingsRegister";
+import { NOTHING } from "./testing/snapshot";
 import type { AddonManifest, Snapshot } from "./wire";
 
 const CINEMETA: AddonManifest = {
@@ -339,5 +342,30 @@ describe("when a Device last connected", () => {
     expect(revokeConsequence(device(NOW), NOW)).toBe(
       "Paired 12 Nov 2026 · Last connected today. The device's token stops working immediately. Every other paired device keeps working.",
     );
+  });
+});
+
+describe("a TV's mode (ADR-0056)", () => {
+  const offering = (mode: Snapshot["mode"]) => ({ ...NOTHING, mode });
+  const row = (snapshot: Snapshot) =>
+    preferenceListEntries(snapshot).find((entry) => entry.id === "mode");
+
+  test("is offered only where the Host has more than one", () => {
+    expect(row(offering(null))).toBeUndefined();
+    expect(row(offering({ offered: ["receiver"], chosen: "receiver" }))).toBeUndefined();
+    expect(row(offering({ offered: ["full", "receiver"], chosen: "full" }))).toMatchObject({
+      kind: "sublevel",
+      value: "Full mode",
+      subLevel: "mode",
+    });
+  });
+
+  test("its choices are the offered ones, and picking one sends set_mode", () => {
+    expect(modeChoices(offering({ offered: ["full", "receiver"], chosen: "receiver" }))).toEqual([
+      { mode: "full", label: "Full mode", selected: false },
+      { mode: "receiver", label: "Receiver mode", selected: true },
+    ]);
+    expect(modeChoices(offering(null))).toEqual([]);
+    expect(modeAction("full")).toEqual({ type: "set_mode", mode: "full" });
   });
 });

@@ -96,7 +96,19 @@ move. Shadows and transitions cost next to nothing. Android still counted about
 still took over a second. The work is
 [#573](https://github.com/MenotiFilho/streamingapp/issues/573), for the desktop too.
 
-## 6. Not verified
+## 6. The refresh rate on Fire OS 7
+
+The stick's display has modes at 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60 Hz
+(`dumpsys display`). `Display.getSupportedModes()` gives an app only 60, 59.94 and
+50. So a video of 25 gets 50 Hz and one of 23.976 stays at 59.94. Whether the
+system's own setting to match the frame rate gives the others was not seen.
+
+Changing the mode takes the audio output away (`AudioTrack` error -32), and Media3
+recovers with a seek to the current position. With no back buffer that threw away
+30 s already fetched and stood still for 1.75 s; keeping the last keyframe, nothing
+is fetched again and it stands still for about 1 s.
+
+## 7. Not verified
 
 Two hours of video in one go; a night asleep; HDR; DTS-HD MA and Atmos; torrents; any Android TV
 or Google TV device; any 64-bit one; a stick with 2 GB.
