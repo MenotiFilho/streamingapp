@@ -90,6 +90,11 @@ export type Snapshot = {
     /** Draw the Title page's cast row, and *More like this*. On by default. */
     showCast: boolean;
     showMoreLikeThis: boolean;
+    /**
+     * The most the Stream buffer and the Torrent cache may be on the Host's
+     * device (ADR-0058 §3). Absent on a computer, which has no such ceiling.
+     */
+    ceilings?: { streamBufferMegabytes: number; torrentCacheMegabytes: number };
   };
   addons: AddonManifest[];
   /**

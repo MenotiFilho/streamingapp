@@ -14,6 +14,7 @@ use crate::fetcher::Fetcher;
 use crate::giveup::GiveUp;
 use crate::idle::Idle;
 use crate::library::LibraryCache;
+use crate::limits::DeviceLimits;
 use crate::meta::{self, Title, TitleKey, Video};
 use crate::paired_devices::PairedDevices;
 use crate::pairing::PairingCode;
@@ -512,6 +513,17 @@ impl Host {
         self
     }
 
+    /// The same Host on a device that can take only so much (ADR-0058 §3): the
+    /// shell reads the memory and says so. A computer's shell says nothing.
+    #[must_use]
+    pub fn with_device_limits(mut self, limits: DeviceLimits) -> Self {
+        self.state.limit(limits);
+        let buffer = self.state.preferences().stream_buffer();
+        let _ = self.player.tell(Telling::StreamBuffer(buffer));
+        self.tell_torrent_limits(buffer, self.state.preferences().torrent_cache());
+        self
+    }
+
     /// Tell the Torrent engine how far to read ahead and how much disk to take,
     /// from the two preferences that make it. Told at startup and on every change
     /// of either, so the limits reach a torrent that is already held (ADR-0042
@@ -955,10 +967,17 @@ impl Host {
     /// Take every background job waiting, so the caller can run it with the
     /// Host's change lock released.
     pub(crate) fn take_jobs(&self) -> Vec<Job> {
-        self.background
+        let mut background = self
+            .background
             .lock()
-            .expect("the background queue is not poisoned")
-            .take()
+            .expect("the background queue is not poisoned");
+        // A small device reads no Title ahead while something plays: those
+        // wait, and only what a client is owed runs (ADR-0058 §3).
+        if self.state.limits().is_some() && self.state.playback().is_live() {
+            background.take_asked()
+        } else {
+            background.take()
+        }
     }
 
     /// Prepare one drain: take any pending Watch progress migration candidates,
@@ -1879,6 +1898,9 @@ impl Host {
                 Resolved::Change(Change::SetSubtitleScale(scale))
             }
             ValidatedAction::SetStreamBuffer(buffer) => {
+                if let Some(limits) = self.state.limits() {
+                    limits.check_stream_buffer(buffer)?;
+                }
                 // A buffer is a preference the Host keeps whether or not the
                 // Player takes it, like the appearance beside it; the Player's
                 // buffer limits move without reopening the Stream (ADR-0026).
@@ -1888,6 +1910,9 @@ impl Host {
                 Resolved::Change(Change::SetStreamBuffer(buffer))
             }
             ValidatedAction::SetTorrentCache(cache) => {
+                if let Some(limits) = self.state.limits() {
+                    limits.check_torrent_cache(cache)?;
+                }
                 // Told at once, so a torrent already held is trimmed to it; a
                 // refusing or absent engine does not stop the Host holding the
                 // preference (ADR-0042 §3).

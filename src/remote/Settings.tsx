@@ -3,11 +3,11 @@ import { useRef, useState, type FormEvent } from "react";
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import {
   AUTOPLAY_SWITCH_LABEL,
-  STREAM_BUFFER_MEGABYTES,
+  bufferMegabytesChoices,
   STREAM_BUFFER_SECONDS,
   SUBTITLE_COLORS,
   TORRENT_CACHE_HEAD,
-  TORRENT_CACHE_MEGABYTES,
+  torrentCacheChoices,
   TORRENT_FETCH_NOTE,
   UP_NEXT_PLAYBACK_CHOICES,
   autoplayOn,
@@ -805,7 +805,7 @@ function StreamBufferSubLevel({
 
         <GroupLabel>Memory ceiling</GroupLabel>
         <div className="mq-remote-sub-chips" data-testid="buffer-megabytes-chips">
-          {STREAM_BUFFER_MEGABYTES.map((choice) => (
+          {bufferMegabytesChoices(state.snapshot).map((choice) => (
             <Chip
               key={choice.megabytes}
               selected={buffer.megabytes === choice.megabytes}
@@ -827,7 +827,7 @@ function StreamBufferSubLevel({
 
         <GroupLabel>{TORRENT_CACHE_HEAD}</GroupLabel>
         <div className="mq-remote-sub-chips" data-testid="torrent-cache-chips">
-          {TORRENT_CACHE_MEGABYTES.map((choice) => (
+          {torrentCacheChoices(state.snapshot).map((choice) => (
             <Chip
               key={choice.megabytes}
               selected={heldTorrentCache === choice.megabytes}

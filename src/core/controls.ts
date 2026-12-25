@@ -354,6 +354,27 @@ export function heldPreferences(snapshot: Pick<Snapshot, "preferences"> | null) 
   };
 }
 
+/** The steps at or under the device's ceiling; all of them where there is none. */
+function within(
+  choices: ReadonlyArray<BufferMegabytesChoice>,
+  ceiling: number | undefined,
+): ReadonlyArray<BufferMegabytesChoice> {
+  return ceiling === undefined ? choices : choices.filter((choice) => choice.megabytes <= ceiling);
+}
+
+/** The memory ceilings Settings offers on this Host's device (ADR-0058 §3). */
+export function bufferMegabytesChoices(snapshot: Pick<Snapshot, "preferences"> | null) {
+  return within(
+    STREAM_BUFFER_MEGABYTES,
+    snapshot?.preferences.ceilings?.streamBufferMegabytes,
+  );
+}
+
+/** The Torrent cache sizes Settings offers on this Host's device. */
+export function torrentCacheChoices(snapshot: Pick<Snapshot, "preferences"> | null) {
+  return within(TORRENT_CACHE_MEGABYTES, snapshot?.preferences.ceilings?.torrentCacheMegabytes);
+}
+
 /** The one Action a Torrent cache press sends, for both clients. */
 export function torrentCacheRequest(megabytes: number): Action {
   return { type: "set_torrent_cache", megabytes };
