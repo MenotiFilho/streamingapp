@@ -1,6 +1,7 @@
 package dev.streamingapp.tv.media3
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -8,9 +9,12 @@ import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.text.Cue
+import dev.streamingapp.tv.R
+import dev.streamingapp.tv.player.Asked
 import dev.streamingapp.tv.player.Command
 import dev.streamingapp.tv.player.PlayState
 import dev.streamingapp.tv.player.Report
+import dev.streamingapp.tv.player.asked
 import dev.streamingapp.tv.player.bufferPlan
 import dev.streamingapp.tv.player.parseCommand
 import dev.streamingapp.tv.player.subtitleColor
@@ -26,6 +30,7 @@ class Media3Player(
     private val context: Context,
     private val memoryBytes: Long,
     private val tell: (String) -> Unit,
+    private val wake: () -> Unit,
 ) {
     /** What the screen draws of the Player. Told on the main thread. */
     interface Screen {
@@ -37,6 +42,10 @@ class Media3Player(
     private val thread = HandlerThread("player").apply { start() }
     private val handler = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
+
+    /** The app was left and no screen is shown. Read by the Host's threads. */
+    @Volatile
+    private var away = false
 
     // The player thread's alone, all of what follows.
     private val settings = Settings()
@@ -56,12 +65,23 @@ class Media3Player(
         }
     }
 
-    fun command(json: String) {
-        handler.post { parseCommand(json)?.let(::take) }
+    /** Empty when the command is taken, or else why not. */
+    fun command(json: String): String {
+        val command = parseCommand(json) ?: return ""
+        when (asked(command, away, Build.VERSION.SDK_INT)) {
+            Asked.REFUSE -> return context.getString(R.string.open_on_tv)
+            Asked.WAKE -> main.post(wake)
+            Asked.TAKE -> Unit
+        }
+        handler.post { take(command) }
+        return ""
     }
 
+    /** Null once the app is left: whatever plays is held, without waiting for the Host. */
     fun attach(screen: Screen?) {
+        away = screen == null
         handler.post {
+            if (screen == null) stream?.leave() else stream?.comeBack()
             this.screen = screen
             val picture = shown
             main.post { screen?.picture(picture) }
@@ -127,7 +147,7 @@ class Media3Player(
         val plan = bufferPlan(settings.megabytes, settings.seconds, memoryBytes)
         stream = OpenStream(context, thread.looper, command, settings, plan, events).also {
             surface?.let(it::surface)
-            it.start()
+            it.start(away)
         }
         changed()
         handler.postDelayed(tick, REPORT_EVERY_MS)

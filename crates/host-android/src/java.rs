@@ -45,6 +45,30 @@ impl Java {
         done.map_err(|_| failed())
     }
 
+    /// `command`, which answers nothing when the app took it, or else why not,
+    /// in words a person reads (#565).
+    fn call_command(&self, text: &str) -> Result<(), String> {
+        let mut refused = String::new();
+        self.call(|env, callbacks| {
+            let text = env.new_string(text)?;
+            let answer = env
+                .call_method(
+                    callbacks,
+                    "command",
+                    "(Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(&text)],
+                )?
+                .l()?;
+            refused = env.get_string(&JString::from(answer))?.into();
+            Ok(())
+        })?;
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused)
+        }
+    }
+
     fn call_text(&self, method: &str, text: &str) -> Result<(), String> {
         self.call(|env, callbacks| {
             let text = env.new_string(text)?;
@@ -61,7 +85,7 @@ impl Java {
 
 impl Callbacks for Java {
     fn command(&self, json: &str) -> Result<(), String> {
-        self.call_text("command", json)
+        self.call_command(json)
     }
 
     fn published(&self, revision: u64) {

@@ -120,7 +120,7 @@ internal fun newExoPlayer(context: Context, looper: Looper, plan: BufferPlan, se
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).setLoadErrorHandlingPolicy(retries),
         )
-        // The display's refresh rate is #565.
-        .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+        // The screen asks for the display's mode itself: seamless changes alone leave most TVs as they are.
+        .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         .build()
 }

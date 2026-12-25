@@ -3,7 +3,10 @@ package dev.streamingapp.tv
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Region
+import android.hardware.display.DisplayManager
+import android.os.Build
 import android.util.TypedValue
+import android.view.Display
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -19,6 +22,8 @@ import dev.streamingapp.tv.media3.placed
 import dev.streamingapp.tv.media3.subtitleStyle
 import dev.streamingapp.tv.player.BOTTOM_MARGIN
 import dev.streamingapp.tv.player.Box
+import dev.streamingapp.tv.player.DisplayMode
+import dev.streamingapp.tv.player.chooseMode
 import dev.streamingapp.tv.player.layPicture
 import dev.streamingapp.tv.player.liftInFrame
 import dev.streamingapp.tv.player.textPixels
@@ -76,9 +81,42 @@ class VideoView(
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        matchRate(picture)
         playing(picture.open)
         lay()
     }
+
+    /**
+     * The display's refresh rate follows the video's, and is given back when no
+     * video is open. Not `Surface.setFrameRate`, which Android has from 11 on
+     * and which before 12 changes the rate only where the TV need not blank.
+     */
+    private fun matchRate(picture: Picture) {
+        val rate = picture.frameRate
+        val window = activity.window.attributes
+        val wanted = when {
+            !picture.open || rate == 0f -> 0
+            rate == null || !mayMatch() -> return
+            else -> {
+                @Suppress("DEPRECATION")
+                val display = activity.windowManager.defaultDisplay
+                chooseMode(rate, display.mode.read(), display.supportedModes.map { it.read() }) ?: return
+            }
+        }
+        if (window.preferredDisplayModeId == wanted) return
+        window.preferredDisplayModeId = wanted
+        activity.window.attributes = window
+    }
+
+    /** From Android 12 the owner says in the system's settings whether content may change the rate. */
+    private fun mayMatch(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val said = activity.getSystemService(DisplayManager::class.java).matchContentFrameRateUserPreference
+        return said != DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER &&
+            said != DisplayManager.MATCH_CONTENT_FRAMERATE_SEAMLESSS_ONLY
+    }
+
+    private fun Display.Mode.read() = DisplayMode(modeId, physicalWidth, physicalHeight, refreshRate)
 
     override fun cues(cues: List<Cue>) {
         said = cues

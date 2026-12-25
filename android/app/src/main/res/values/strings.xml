@@ -12,4 +12,6 @@
     <string name="receiver_mode">Receiver mode</string>
     <string name="receiver_mode_what">The TV only plays. Everything else is done from your phone.</string>
     <string name="suggested">SUGGESTED FOR THIS TV</string>
+    <string name="open_on_tv">open streamingapp on the TV to play this</string>
+    <string name="host_channel">Remote access</string>
 </resources>
