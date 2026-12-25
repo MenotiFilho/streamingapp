@@ -24,8 +24,9 @@ const TMDB = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(original|w\d+(?:_and_h\d+\w*
 
 /**
  * `url` at the size for something drawn `width` CSS pixels wide on a screen of
- * `ratio` device pixels to each. Never more than the address already asks for,
- * and any address that is not a sized TMDB image comes back as it was.
+ * `ratio` device pixels to each. A poster is never asked for larger than its
+ * address says; a backdrop is, for the Host's own ask for 780 and fill a window.
+ * Any address that is not a sized TMDB image comes back as it was.
  * `smallDevice` is a Host that says what its device can take (ADR-0058 §3).
  */
 export function sizedArt<T extends string | null | undefined>(
@@ -45,8 +46,8 @@ export function sizedArt<T extends string | null | undefined>(
   const fits = WIDTHS[kind].find((size) => size * stretch >= needed);
   const wanted = fits ?? (kind === "backdrop" ? Infinity : WIDTHS.poster.at(-1)!);
   const held = given === "original" ? Infinity : Number.parseInt(given!.slice(1), 10);
-  if (wanted >= held) {
+  if (wanted === held || (wanted > held && kind === "poster")) {
     return url;
   }
-  return `${base}w${wanted}${path}`;
+  return `${base}${wanted === Infinity ? "original" : `w${wanted}`}${path}`;
 }

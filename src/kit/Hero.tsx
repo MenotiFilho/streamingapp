@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { ReactNode } from "react";
 
-import { sizedArt } from "../core/artwork";
 import { useArtChain } from "./cards";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
@@ -17,6 +16,7 @@ import { useLogoArt } from "./logoArt";
 import type { MetaInput } from "./meta";
 import { MetaLine } from "./MetaLine";
 import { fade } from "./motion";
+import { useSizedArt } from "./sizedArt";
 
 export type HeroProps = {
   mode: HeroMode;
@@ -40,19 +40,22 @@ export type HeroProps = {
   className?: string;
 };
 
+/**
+ * The art runs to the window's right edge, so the window's width is what it is
+ * drawn at. The same in both modes: a slide loads nothing.
+ */
+const wholeWindow = () => window.innerWidth;
+
 /** One title's backdrop. It only fades: the frame around it does the moving. */
 function HeroBackdrop({
   backdrop,
   poster,
   smallDevice,
 }: Pick<HeroProps, "backdrop" | "poster" | "smallDevice">) {
-  // The art runs to the window's right edge, so the window's width is what it
-  // is drawn at. The same in both modes: a slide loads nothing.
-  const [art, fail] = useArtChain(
-    [backdrop, poster].map((url) =>
-      sizedArt(url, "backdrop", window.innerWidth, window.devicePixelRatio, smallDevice),
-    ),
-  );
+  const [art, fail] = useArtChain([
+    useSizedArt(backdrop, "backdrop", wholeWindow, smallDevice),
+    useSizedArt(poster, "backdrop", wholeWindow, smallDevice),
+  ]);
 
   return (
     <motion.div
