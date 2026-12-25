@@ -7,9 +7,9 @@
 # keeps a CI run from leaving root-owned build trees behind.
 #
 # CI overrides the build directories with host paths (CI_CARGO_HOME,
-# CI_CARGO_TARGET_DIR, CI_NODE_MODULES, CI_PNPM_STORE, CI_GO_HOME) so
-# `actions/cache` can keep the cargo registry and the compiled dependencies
-# between runs. It also runs the container as the runner's user: the cache is
+# CI_CARGO_TARGET_DIR, CI_NODE_MODULES, CI_PNPM_STORE, CI_GO_HOME,
+# CI_GRADLE_HOME) so `actions/cache` can keep the cargo registry and the
+# compiled dependencies between runs. It also runs the container as the runner's user: the cache is
 # tarred by that user, and root-owned build output cannot be saved. A local run
 # leaves the variables unset and keeps the named volumes and root, exactly as
 # before.
@@ -50,6 +50,23 @@ if [[ -n "${CI_GO_HOME:-}" ]]; then
   mounts+=(-v "${CI_GO_HOME}:/go")
 else
   mounts+=(-v streamingapp-go:/go)
+fi
+
+# Gradle's home (the Android app's dependencies and build cache) and Android's,
+# where the debug signing key is made. The runner's user has no home in the
+# image, which the JVM would otherwise look for.
+if [[ -n "${CI_GRADLE_HOME:-}" ]]; then
+  mounts+=(-v "${CI_GRADLE_HOME}:/gradle-home")
+  envs+=(
+    -e GRADLE_USER_HOME=/gradle-home
+    -e ANDROID_USER_HOME=/gradle-home/android
+    -e JAVA_TOOL_OPTIONS=-Duser.home=/gradle-home
+  )
+else
+  mounts+=(
+    -v streamingapp-gradle:/root/.gradle
+    -v streamingapp-android-home:/root/.android
+  )
 fi
 
 if [[ -n "${CI_PNPM_STORE:-}" ]]; then

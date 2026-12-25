@@ -157,6 +157,11 @@ if [[ "$code" == true ]]; then
       docker build --quiet -t "$android_image" -f "$work/docker/android.Dockerfile" "$work/docker"
     step "Check the Android scope rule" run_in "$android_image" .github/scripts/android-scope.test.sh
     step "Build the Host for Android" run_in "$android_image" scripts/android/build.sh
+    # After the Host, whose libraries the app packs.
+    if compgen -G "$work/android/settings.gradle*" >/dev/null; then
+      step "Test and build the Android app" run_in "$android_image" \
+        gradle -p android --no-daemon --build-cache testDebugUnitTest assembleDebug
+    fi
   fi
 else
   echo "Docs only: the suites are skipped."

@@ -21,6 +21,9 @@ expect yes crates/host-android/src/lib.rs
 expect yes Cargo.toml
 expect yes Cargo.lock
 expect yes docker/android.Dockerfile
+expect yes docker/media3-ffmpeg.sh
+expect yes android/settings.gradle.kts
+expect yes android/app/src/main/java/dev/streamingapp/tv/HostBridge.kt
 expect yes scripts/android/build.sh
 expect yes .github/scripts/android-scope.sh
 expect yes scripts/ci.sh

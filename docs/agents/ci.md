@@ -23,9 +23,17 @@ by naming what Android does *not* use (documents, the desktop shell and its
 Player, the window's sources, the other systems' packaging), so a new crate is
 built for Android until someone lists it; `android-scope.test.sh` holds the rule.
 
-The image holds the SDK and the NDK, about 1 GB of downloads the first time. Its
-layers are kept like the development image's, so later runs download nothing
-until the Dockerfile changes. Building it accepts the Android SDK's licence.
+Once `android/` is there, the same image then runs
+`gradle -p android testDebugUnitTest assembleDebug`. Gradle's home and Android's
+(the debug signing key) are the volumes `streamingapp-gradle` and
+`streamingapp-android-home`, so a second run downloads no dependency.
+
+The image holds the SDK, the NDK, Gradle and Media3's FFmpeg audio decoders
+(`docker/media3-ffmpeg.sh`, ADR-0057 §1), about 1 GB of downloads the first time.
+Gradle adds about 150 MB to it (under 20 s to build) and the decoders 3 MB (about
+75 s, at four compile jobs). Its layers are kept like the development image's, so
+later runs download nothing until the Dockerfile changes. Building it accepts the
+Android SDK's licence.
 
 ## What it checks out
 
