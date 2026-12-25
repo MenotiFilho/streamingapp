@@ -9,6 +9,7 @@ import {
   removeTauriRuntime,
   resetFakeWindow,
 } from "./tauriWindow.testing";
+import { DeviceContext } from "./device";
 import { useFullscreen } from "./useFullscreen";
 
 vi.mock("@tauri-apps/api/window", async () => {
@@ -284,5 +285,17 @@ describe("the window's fullscreen fact", () => {
     await waitFor(() =>
       expect(screen.getByRole("button")).toHaveAccessibleName("Exit full screen"),
     );
+  });
+});
+
+describe("a device with no window", () => {
+  test("has no full screen to offer, whatever the page could do", () => {
+    render(
+      <DeviceContext value={{ windowed: false, leave: null }}>
+        <Probe />
+      </DeviceContext>,
+    );
+
+    expect(screen.getByRole("button")).toHaveAttribute("data-supported", "no");
   });
 });

@@ -9,9 +9,9 @@ while IFS= read -r file; do
     "" | *.md | docs/*) ;;
     # The desktop shell, its Player and picture, and the tool that reads Addons.
     src-tauri/* | crates/host-mpv/* | crates/host-wayland/* | crates/host-live/*) ;;
-    # The window and the Remote as sources. The Remote's built page, which the
-    # Host compiles in, lives under crates/host-wire/.
-    src/* | package.json | pnpm-lock.yaml | tsconfig*.json | vite*.ts | index.html | remote.html) ;;
+    # The Remote's sources; its built page, which the Host compiles in, lives
+    # under crates/host-wire/. The window's are the app's too (ADR-0058 §1).
+    src/remote/* | vite.remote.config.ts | remote.html) ;;
     # The other systems' packaging.
     packaging/* | scripts/linux/* | scripts/windows/* | scripts/cd.sh | scripts/release-lib.sh) ;;
     docker/windows.Dockerfile | docker/flatpak.Dockerfile) ;;

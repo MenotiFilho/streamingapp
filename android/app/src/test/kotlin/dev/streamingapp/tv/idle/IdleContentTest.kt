@@ -41,6 +41,11 @@ class IdleContentTest {
     }
 
     @Test
+    fun `a TV in Full mode says nothing of pairing while the client comes up`() {
+        assertEquals(IdleContent.Starting, content(read = words.copy(offered = listOf(FULL, RECEIVER), chosen = FULL)))
+    }
+
+    @Test
     fun `two modes and none chosen asks first`() {
         val offered = listOf(FULL, RECEIVER)
         assertEquals(

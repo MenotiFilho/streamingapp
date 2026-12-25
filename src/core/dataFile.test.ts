@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { SETTINGS_CATEGORIES } from "./settingsRegister";
 import {
   WINDOW_SETTINGS_CATEGORIES,
+  windowSettingsCategories,
   asDataFileError,
   explainDataFile,
   importPlan,
@@ -117,4 +118,11 @@ test("Your data is a section of the window alone, before About", () => {
     "About/Credits",
   ]);
   expect(SETTINGS_CATEGORIES.map((category) => category.title)).not.toContain("Your data");
+});
+
+test("a window with no file dialogs has no Your data section", () => {
+  expect(windowSettingsCategories(true)).toEqual(WINDOW_SETTINGS_CATEGORIES);
+  expect(windowSettingsCategories(false)).toEqual(
+    WINDOW_SETTINGS_CATEGORIES.filter((category) => category.id !== "your-data"),
+  );
 });

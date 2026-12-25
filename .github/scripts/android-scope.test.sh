@@ -28,9 +28,19 @@ expect yes scripts/android/build.sh
 expect yes .github/scripts/android-scope.sh
 expect yes scripts/ci.sh
 expect yes src/window/App.tsx crates/host-secret/src/lib.rs
+# The window's client is packed into the APK (ADR-0058 §1).
+expect yes src/window/main.tsx
+expect yes src/core/wire.ts
+expect yes src/kit/base.css
+expect yes public/fonts/figtree-latin-wght-normal.woff2
+expect yes index.html
+expect yes package.json
+expect yes pnpm-lock.yaml
+expect yes tsconfig.json
+expect yes vite.config.ts
 
 expect no README.md docs/agents/ci.md crates/host-torrent/engine/THIRD-PARTY.md
-expect no src/window/App.tsx package.json
+expect no src/remote/RemoteApp.tsx remote.html vite.remote.config.ts
 expect no src-tauri/src/main.rs crates/host-mpv/src/lib.rs
 expect no scripts/windows/build.ps1 docker/flatpak.Dockerfile
 expect no scripts/release-lib.sh scripts/cd.sh

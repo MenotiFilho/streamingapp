@@ -23,7 +23,7 @@
   `pnpm` runs at the repo root, where the frontend package lives.
 - `docker compose exec dev pnpm build` before any release or bundle build: a debug
   build embeds whatever `dist/` holds (or nothing), a bundled one needs the real
-  client on disk. `cargo test` needs no built frontend.
+  client on disk, and so does an APK. `cargo test` needs no built frontend.
 - `docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker`,
   then `IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh
   scripts/android/build.sh` — builds the Host's crates and the Torrent engine for

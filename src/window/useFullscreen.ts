@@ -2,6 +2,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useSyncExternalStore } from "react";
 
+import { useDevice } from "./device";
+
 /**
  * The window's fullscreen fact, and the one place that changes it.
  *
@@ -255,17 +257,18 @@ export async function leaveFullscreen(): Promise<boolean> {
  * The shared fullscreen fact, as a hook. `supported` says whether this page has
  * a window it can put fullscreen — Tauri's window, or the browser's own document
  * on the Vite dev page; `toggle` reads the window rather than a remembered
- * boolean.
+ * boolean. A device with no window (a TV) has neither.
  */
 export function useFullscreen(): {
   fullscreen: boolean;
   supported: boolean;
   toggle: () => Promise<void>;
 } {
+  const { windowed } = useDevice();
   const current = useSyncExternalStore(subscribe, () => state);
   return {
-    fullscreen: current.fullscreen,
-    supported: current.supported,
+    fullscreen: windowed && current.fullscreen,
+    supported: windowed && current.supported,
     toggle: toggleFullscreen,
   };
 }

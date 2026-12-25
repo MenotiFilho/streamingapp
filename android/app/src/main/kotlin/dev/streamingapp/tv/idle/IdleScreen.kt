@@ -26,6 +26,9 @@ import dev.streamingapp.tv.start.FirstStartScreen
 class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     private val demand = SnapshotDemand()
     private var playing = false
+
+    /** False where the client draws the TV. */
+    private var allowed = true
     private var words: IdleWords? = null
     private var content: IdleContent? = null
     private var quietSince = SystemClock.elapsedRealtime()
@@ -63,7 +66,16 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
 
     fun show(videoOpen: Boolean) {
         playing = videoOpen
-        visibility = if (videoOpen) View.GONE else View.VISIBLE
+        place()
+    }
+
+    fun allowed(on: Boolean) {
+        allowed = on
+        place()
+    }
+
+    private fun place() {
+        visibility = if (playing || !allowed) View.GONE else View.VISIBLE
         look()
     }
 
@@ -115,7 +127,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     }
 
     private fun look(visible: Boolean = windowVisibility == View.VISIBLE) {
-        if (demand.shown(visible && !playing && HostProcess.up)) ask()
+        if (demand.shown(visible && !playing && allowed && HostProcess.up)) ask()
     }
 
     private fun ask() {

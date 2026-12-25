@@ -38,6 +38,34 @@ val packLicenses = tasks.register<PackLicenses>("packLicenses") {
     torrentEngine.set(layout.projectDirectory.file("../../crates/host-torrent/engine/THIRD-PARTY.md"))
 }
 
+/** Puts the window's client, as `pnpm build` left it, under `client/` in the APK's assets. */
+abstract class PackClient : DefaultTask() {
+    @get:Internal abstract val from: DirectoryProperty
+
+    @get:InputFiles abstract val files: ConfigurableFileCollection
+
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    @get:javax.inject.Inject abstract val copy: FileSystemOperations
+
+    @TaskAction
+    fun pack() {
+        // Without it Full mode would be a blank screen.
+        if (!from.file("index.html").get().asFile.isFile) {
+            throw GradleException("No APK: the window's client is not built. Run `pnpm build` first.")
+        }
+        copy.sync {
+            from(this@PackClient.from)
+            into(this@PackClient.into.dir("client"))
+        }
+    }
+}
+
+val packClient = tasks.register<PackClient>("packClient") {
+    from.set(layout.projectDirectory.dir("../../dist"))
+    files.from(fileTree(layout.projectDirectory.dir("../../dist")))
+}
+
 // `-Px86`: a build for the emulator alone.
 val emulator = providers.gradleProperty("x86").isPresent
 
@@ -118,6 +146,7 @@ android {
 
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(packLicenses, PackLicenses::into)
+    variant.sources.assets?.addGeneratedSourceDirectory(packClient, PackClient::into)
 }
 
 dependencies {

@@ -6,7 +6,7 @@ import { useStremioAccount } from "../../core/react/useStremioAccount";
 import { accountView } from "../../core/stremioAccount";
 import { AccountIdentity } from "../../kit/AccountIdentity";
 import {
-  WINDOW_SETTINGS_CATEGORIES,
+  windowSettingsCategories,
   type WindowSettingsCategoryId,
 } from "../../core/dataFile";
 import { explain, type ActionError } from "../../core/errors";
@@ -51,6 +51,7 @@ import { focusAndReveal } from "../reveal";
 import { useSignInLanding } from "../useSignInLanding";
 import { MarqueeAddonSyncOffer } from "./MarqueeAddonSync";
 import { marqueeConfirmLevel } from "./MarqueeConfirm";
+import { useDataFiles } from "../dataFiles";
 import { DataPane } from "./MarqueeDataFile";
 import { MarqueeSignInChoice } from "./MarqueeSignInChoice";
 import { renderPreferenceSubLevel } from "./MarqueeSettingsSubLevels";
@@ -72,6 +73,7 @@ function SettingsFrame({
   testId?: string;
   children: ReactNode;
 }) {
+  const categories = windowSettingsCategories(useDataFiles() !== null);
   return (
     <section
       className="mq-screen mq-settings-screen"
@@ -92,7 +94,7 @@ function SettingsFrame({
           data-entry="current"
           data-label="Settings categories"
         >
-          {WINDOW_SETTINGS_CATEGORIES.map((category) => (
+          {categories.map((category) => (
             <CategoryItem
               key={category.id}
               label={category.title}

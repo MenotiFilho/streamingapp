@@ -39,7 +39,8 @@ export function ImportQuestion({
   onRefused: (words: string) => void;
   onClose: () => void;
 }) {
-  const files = useDataFiles();
+  // Drawn only where `windowSettingsCategories` or the gate offers it.
+  const files = useDataFiles()!;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const open = useRef(true);
@@ -141,7 +142,8 @@ function Told({ said }: { said: Said }) {
 /** Settings' Your data: Export and Import (ADR-0055). */
 export function DataPane() {
   const { push } = useShell();
-  const files = useDataFiles();
+  // Drawn only where `windowSettingsCategories` or the gate offers it.
+  const files = useDataFiles()!;
   const [withCredentials, setWithCredentials] = useState(false);
   const [exported, setExported] = useState<Said>(null);
   const [imported, setImported] = useState<Said>(null);
