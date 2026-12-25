@@ -460,7 +460,8 @@ export function useSpatialFocus({
         keyRepeat.current.set(event.key, { first: now, last: now });
       }
       event.preventDefault();
-      runRef.current(intent, "key");
+      // A held key is told as one, as the pad tells a held button.
+      runRef.current(intent, "key", event.repeat ? 1 : 0);
     };
 
     const onKeyUp = (event: KeyboardEvent) => {

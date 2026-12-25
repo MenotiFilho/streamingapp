@@ -29,7 +29,7 @@ import {
   removeTauriRuntime,
   resetFakeWindow,
 } from "../tauriWindow.testing";
-import { OSD_IDLE_MS } from "../useOsdVisibility";
+import { OSD_IDLE_MS, OSD_KEY_IDLE_MS } from "../useOsdVisibility";
 import { dockedTransport } from "./MarqueeDock";
 import { MarqueeEntry } from "./MarqueeEntry";
 import { NO_TITLE_FACTS } from "../../core/testing/titleFacts";
@@ -758,9 +758,12 @@ describe("Marquee Player OSD — idle timing, cursor & 4-stop focus ladder", () 
     expect(screen.getByTestId("shell-player")).toHaveAttribute("data-cursor", "hidden");
     expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
 
-    // Keyboard focus inside chrome keeps OSD up past idle window.
-    act(() => vi.advanceTimersByTime(OSD_IDLE_MS));
+    // After a key the OSD waits longer, then goes wherever focus is.
+    act(() => vi.advanceTimersByTime(OSD_KEY_IDLE_MS - 1));
     expect(screen.getByTestId("shell-osd")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
   });
 
   test("walks the 4-stop ladder: picture -> strip -> seek -> top and back down", async () => {
@@ -782,17 +785,7 @@ describe("Marquee Player OSD — idle timing, cursor & 4-stop focus ladder", () 
     expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
 
     fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
-  });
-
-  test("Down from the controls is a wall: focus stays on the same control", async () => {
-    await renderMarqueePlayer();
-
-    for (const control of [button("Chapters"), screen.getByRole("slider", { name: "Volume" })]) {
-      await act(async () => control.focus());
-      fireEvent.keyDown(document, { key: "ArrowDown" });
-      expect(control).toHaveFocus();
-    }
+    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
   });
 
   test("Back closes an open panel before stopping playback", async () => {
@@ -1435,19 +1428,7 @@ describe("Marquee Player OSD — Opening, Stalled, Up next & Still watching?", (
 
   test("Up next card focuses Cancel, pins OSD, and dispatches Play now / Cancel", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const countdown: AutoplaySnapshot = {
-      phase: "countdown",
-      remaining: 8,
-      duration: 10,
-      next: {
-        title: { type: "series", id: "tt11280740" },
-        video: { type: "series", id: "tt11280740:2:4" },
-        episode: { season: 2, episode: 4 },
-        name: "Woe's Hollow",
-        still: "https://images.test/s2e4.jpg",
-      },
-    };
-    const host = await renderMarqueePlayer({ state: "ended", autoplay: countdown });
+    const host = await renderMarqueePlayer({ state: "ended", autoplay: UP_NEXT });
 
     const card = screen.getByTestId("autoplay-card");
     expect(within(card).getByText("Up next in 8")).toBeInTheDocument();
@@ -2271,6 +2252,19 @@ describe("Marquee Player OSD — panels", () => {
   });
 });
 
+const UP_NEXT: AutoplaySnapshot = {
+  phase: "countdown",
+  remaining: 8,
+  duration: 10,
+  next: {
+    title: { type: "series", id: "tt11280740" },
+    video: { type: "series", id: "tt11280740:2:4" },
+    episode: { season: 2, episode: 4 },
+    name: "Woe's Hollow",
+    still: "https://images.test/s2e4.jpg",
+  },
+};
+
 describe("Marquee Player OSD — the idle clock and the cursor", () => {
   async function mount(overrides: Partial<PlaybackSnapshot> = {}) {
     fakeOsdClock();
@@ -2319,7 +2313,7 @@ describe("Marquee Player OSD — the idle clock and the cursor", () => {
     expect(cursor()).toBe("hidden");
   });
 
-  test("keyboard focus in the chrome keeps the OSD up while the cursor still hides", async () => {
+  test("after a key the OSD goes away from a focused control too", async () => {
     await mount();
     await act(async () => {
       button("Close").focus();
@@ -2327,9 +2321,60 @@ describe("Marquee Player OSD — the idle clock and the cursor", () => {
     fireEvent.keyDown(document, { key: "x" });
 
     idle();
+    expect(screen.getByTestId("shell-osd")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(OSD_KEY_IDLE_MS - OSD_IDLE_MS));
+
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
+    expect(cursor()).toBe("hidden");
+  });
+
+  test("Down from the controls puts the OSD away at once, and any direction brings it back", async () => {
+    await mount();
+    await act(async () => button("Chapters").focus());
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
+    expect(cursor()).toBe("hidden");
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(screen.getByTestId("shell-osd")).toBeInTheDocument();
+    expect(button("Pause")).toHaveFocus();
+  });
+
+  test("a held Down arriving from above stops at the controls", async () => {
+    await mount();
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    await act(async () => button("Back").focus());
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    fireEvent.keyDown(document, { key: "ArrowDown", repeat: true });
+    vi.spyOn(performance, "now").mockReturnValue(2000);
+    fireEvent.keyDown(document, { key: "ArrowDown", repeat: true });
 
     expect(screen.getByTestId("shell-osd")).toBeInTheDocument();
-    expect(button("Close")).toHaveFocus();
+    expect(button("Pause")).toHaveFocus();
+  });
+
+  test("Down from the Up next card leaves it up", async () => {
+    await mount({ state: "ended", autoplay: UP_NEXT });
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    idle(3);
+
+    expect(screen.getByTestId("shell-osd")).toBeInTheDocument();
+  });
+
+  test("an ended Stream keeps the OSD that holds its Next episode", async () => {
+    await mount({ state: "ended", episode: { season: 2, episode: 4 } });
+    await act(async () => screen.getByTestId("next-episode-after-end").focus());
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    idle(3);
+
+    expect(screen.getByTestId("next-episode-after-end")).toBeInTheDocument();
     expect(cursor()).toBe("hidden");
   });
 
@@ -2459,7 +2504,7 @@ function fakePad() {
   };
 }
 
-const PAD = { x: 2, y: 3, lt: 6, rt: 7, up: 12, left: 14, right: 15 };
+const PAD = { x: 2, y: 3, lt: 6, rt: 7, up: 12, down: 13, left: 14, right: 15 };
 
 describe("Marquee Player OSD — the pad", () => {
   // The OSD's own clock, and the pad poll's frames.
@@ -2473,6 +2518,30 @@ describe("Marquee Player OSD — the pad", () => {
       ],
     });
   }
+
+  test("Down on the pad puts the OSD away, and a held seek is not cut by the clock", async () => {
+    fakePadClock();
+    const hold = fakePad();
+    await renderMarqueePlayer();
+    await act(async () => button("Pause").focus());
+
+    await hold(PAD.down, true);
+    expect(screen.queryByTestId("shell-osd")).not.toBeInTheDocument();
+    expect(screen.getByTestId("picture-toggle")).toHaveFocus();
+    await hold(PAD.down, false);
+
+    await hold(PAD.up, true);
+    await hold(PAD.up, false);
+    await hold(PAD.up, true);
+    await hold(PAD.up, false);
+    expect(screen.getByRole("slider", { name: "Position" })).toHaveFocus();
+    await hold(PAD.right, true);
+    for (let passed = 0; passed < OSD_KEY_IDLE_MS * 2; passed += 100) {
+      act(() => vi.advanceTimersByTime(100));
+    }
+    expect(screen.getByRole("slider", { name: "Position" })).toHaveFocus();
+    await hold(PAD.right, false);
+  });
 
   test("a pad press summons the OSD without the cursor, and walks the ladder", async () => {
     fakePadClock();
