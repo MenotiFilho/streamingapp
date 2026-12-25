@@ -1,6 +1,8 @@
 # The Android app is a shell over the same Host
 
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
+**Confirmed on a 1 GB Fire TV Stick on 2026-12-25**
+([what was measured](../research/android-tv-on-a-stick.md)).
 
 ## 1. A Kotlin app over JNI
 
@@ -54,7 +56,8 @@ Go links 32-bit Android only through the Android NDK, so that one build is not
 - **Tauri's Android target.** It is a WebView app first, and Receiver mode must
   have none.
 - **Full mode in Compose for TV.** A second implementation of every screen, to be
-  kept equal to the window's by hand.
+  kept equal to the window's by hand. Home was slow on the stick, but for drawing
+  itself whole at each focus move, which #573 mends in the window, for every Host.
 - **Google Play or the Amazon Appstore.** Neither is needed to install it. It can
   be decided later.
 

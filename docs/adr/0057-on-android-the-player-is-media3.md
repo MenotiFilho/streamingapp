@@ -1,8 +1,9 @@
 # On Android the Player is Media3, and a Player says what it can do
 
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
-**Holds once the first test on a 1 GB stick passes; if Media3 fails there, §1 is
-decided again.**
+**Confirmed on a 1 GB Fire TV Stick on 2026-12-25**
+([what was measured](../research/android-tv-on-a-stick.md)). HDR and two hours of
+video in one go are still to be seen.
 
 Amends [ADR-0003](0003-mpv-owns-swapchain-host-owns-window.md),
 [ADR-0007](0007-stack-tauri-libmpv-wide-embed.md) and
@@ -26,11 +27,20 @@ the app reports what Media3 is doing and the seam answers from the last report.
 
 | | On Media3 |
 | --- | --- |
-| Kept | play, seek, audio and subtitle Tracks, speed, volume, external subtitles |
+| Kept | play, seek, audio and subtitle Tracks, speed, volume, external subtitles, subtitle delay, Chapters, Crop, Aspect |
 | Gained | matching the TV's refresh rate |
 | Lost | Autocrop, the Seek preview |
-| May be poorer | heavily styled ASS subtitles |
-| To be verified | subtitle delay, Chapters, Crop and Aspect, DTS and TrueHD |
+| May be poorer | heavily styled ASS subtitles; speed, while Dolby goes out undecoded |
+
+### What the device cannot decode
+
+- **DTS and TrueHD** are decoded by Media3's FFmpeg audio extension, built for both
+  architectures with only those decoders. It is LGPL, which GPL-3.0 can include, and
+  its licence ships in the APK.
+- **Video is decoded in hardware or not at all.** Above what the device declares, a
+  software decoder plays and stutters, so the Stream fails in words instead.
+- **The Host is told only of Tracks that can play**, because it chooses among them.
+- **No first frame within a few seconds is a failure**: a decoder can be silent.
 
 ## 2. A Player says which controls it has
 
@@ -56,3 +66,4 @@ anyway.
 - A capability that depends on mpv is not on every Host. A new `Telling` says, for
   each Player, whether it is honoured.
 - The Media3 half is Kotlin, and its tests are Kotlin's.
+- The Android build image also builds FFmpeg's audio decoders.
