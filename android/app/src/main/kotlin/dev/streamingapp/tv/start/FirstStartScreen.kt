@@ -22,7 +22,10 @@ class FirstStartScreen(context: Context, private val look: Marquee) : LinearLayo
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        addView(look.text(context.getString(R.string.mode_question), 44f, Marquee.WHITE, bold = true))
+        addView(
+            look.text(context.getString(R.string.mode_question), 44f, Marquee.WHITE, bold = true)
+                .apply { gravity = Gravity.CENTER },
+        )
         choices.gravity = Gravity.CENTER
         choices.setPadding(0, look.px(56f), 0, 0)
         addView(choices)
