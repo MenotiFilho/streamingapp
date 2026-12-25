@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">streamingapp</string>
+    <string name="starting">Starting…</string>
+    <string name="pairing_code">Pairing code: %1$s</string>
+</resources>
