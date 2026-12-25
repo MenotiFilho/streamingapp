@@ -202,9 +202,10 @@ func (e *Emitter) Send(ev any) error {
 }
 
 // NormaliseInfoHash accepts the 40 hex characters the Host sends, in either
-// case, and returns them lowercase.
+// case, and returns them lowercase. All zeros is no torrent: the client panics
+// on it with its lock held, and the engine then never ends.
 func NormaliseInfoHash(s string) (string, bool) {
-	if len(s) != 40 {
+	if len(s) != 40 || strings.Trim(s, "0") == "" {
 		return "", false
 	}
 	if _, err := hex.DecodeString(s); err != nil {

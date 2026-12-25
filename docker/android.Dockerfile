@@ -1,7 +1,7 @@
 # The Android build image, apart from the everyday one (ADR-0058): the SDK, the
 # NDK and Rust with both architectures' standard libraries, Gradle, Media3's
-# FFmpeg audio decoders, and Go for the Torrent engine. It builds what `scripts/android/build.sh` and then
-# `gradle -p android` ask for:
+# FFmpeg audio decoders, and Go for the Torrent engine. It builds what
+# `scripts/android/build.sh` and then `gradle -p android` ask for:
 #
 #   docker build -f docker/android.Dockerfile -t streamingapp-android:ci docker
 #   IMAGE=streamingapp-android:ci .github/scripts/dev-run.sh scripts/android/build.sh
