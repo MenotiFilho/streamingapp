@@ -7,7 +7,7 @@ set -euo pipefail
 # Android 7.1, the oldest the app supports.
 api=25
 # The app's own crates join this list as they arrive.
-crates=(host-core host-addon host-sqlite host-wire host-secret)
+crates=(host-core host-addon host-sqlite host-wire host-secret host-torrent host-shell)
 
 : "${ANDROID_NDK_HOME:?run this in the image of docker/android.Dockerfile}"
 bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"

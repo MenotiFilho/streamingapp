@@ -128,6 +128,8 @@ fn main() {
                 player,
                 previewer,
                 torrent_engine,
+                // A computer keeps every default and every bound.
+                limits: None,
             };
             let host = HostHandle::open(parts, ipc::Desktop::new(handle.clone()))?;
 

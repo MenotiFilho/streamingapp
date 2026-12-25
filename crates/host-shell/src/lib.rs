@@ -17,9 +17,9 @@ use std::time::Duration;
 
 use host_addon::{HttpFetcher, HttpStremio};
 use host_core::{
-    Action, ActionError, AddonProvider, DataFileError, DeviceId, DeviceSummary, DeviceToken,
-    Exported, Host, HostDoor, Player, Previewer, Response, RevisionSink, SecretStore, Serving,
-    Snapshot, StoreError, TorrentEngine,
+    Action, ActionError, AddonProvider, DataFileError, DeviceId, DeviceLimits, DeviceSummary,
+    DeviceToken, Exported, Host, HostDoor, Player, Previewer, Response, RevisionSink, SecretStore,
+    Serving, Snapshot, StoreError, TorrentEngine,
 };
 use host_sqlite::SqliteStore;
 use host_wire::{Broadcast, Server};
@@ -60,6 +60,9 @@ pub struct Parts {
     pub previewer: Arc<dyn Previewer>,
     /// The Torrent engine's program, where the shell found one.
     pub torrent_engine: Option<PathBuf>,
+    /// What this device can take, on one too small for a computer's defaults
+    /// (ADR-0058 §3).
+    pub limits: Option<DeviceLimits>,
 }
 
 /// What the shell does that no value says.
@@ -129,6 +132,10 @@ impl HostHandle {
             parts.data_dir.clone(),
         )))
         .with_version(parts.version);
+        let host = match parts.limits {
+            Some(limits) => host.with_device_limits(limits),
+            None => host,
+        };
 
         Ok(Self(Arc::new(Held {
             door: HostDoor::new(host),
@@ -351,6 +358,10 @@ mod tests {
     }
 
     fn open(directory: &Path, shell: Seen) -> HostHandle {
+        open_with(directory, shell, None)
+    }
+
+    fn open_with(directory: &Path, shell: Seen, limits: Option<DeviceLimits>) -> HostHandle {
         let parts = Parts {
             data_dir: directory.to_owned(),
             local_data_dir: directory.to_owned(),
@@ -360,6 +371,7 @@ mod tests {
             player: Arc::new(FixturePlayer::new()),
             previewer: Arc::new(NoPreviewer),
             torrent_engine: None,
+            limits,
         };
         HostHandle::open(parts, shell).unwrap()
     }
@@ -374,6 +386,19 @@ mod tests {
 
         assert!(directory.path().join(DATABASE_FILE).is_file());
         assert!(!torrents.exists());
+    }
+
+    #[test]
+    fn a_small_devices_limits_reach_the_host_and_a_computer_has_none() {
+        let small = DeviceLimits::for_memory(1_000_000_000);
+        let directory = tempfile::tempdir().unwrap();
+        let computer = tempfile::tempdir().unwrap();
+
+        let limited = open_with(directory.path(), Seen::default(), Some(small));
+
+        assert_eq!(limited.snapshot().preferences.ceilings, Some(small));
+        let free = open(computer.path(), Seen::default());
+        assert_eq!(free.snapshot().preferences.ceilings, None);
     }
 
     #[test]
