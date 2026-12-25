@@ -16,6 +16,8 @@ use std::time::Duration;
 use host_core::{FetchError, Fetcher};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+#[cfg(any(target_os = "android", test))]
+mod roots;
 mod stremio;
 pub use stremio::HttpStremio;
 
@@ -26,6 +28,16 @@ pub(crate) const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
 /// How long a fetch may take, end to end — connect, send, receive.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The one agent every request goes through.
+pub(crate) fn default_agent() -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .tls_config(tls())
+        .build();
+
+    ureq::Agent::new_with_config(config)
+}
+
 /// The platform's own TLS and the platform's own trust store: schannel on
 /// Windows, OpenSSL elsewhere. Both are named rather than left to ureq's
 /// defaults, because neither default is the one this Host wants — the
@@ -34,17 +46,22 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// chain against. Left alone, a request to an `https` URL fails at the
 /// first fetch with "unable to find any user-specified roots in the final
 /// cert chain", which is how this was found (on Windows).
-pub(crate) fn default_agent() -> ureq::Agent {
-    let tls = TlsConfig::builder()
+#[cfg(not(target_os = "android"))]
+fn tls() -> TlsConfig {
+    TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
-        .build();
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .tls_config(tls)
-        .build();
+        .build()
+}
 
-    ureq::Agent::new_with_config(config)
+/// Android has no OpenSSL to link, so Rustls, trusting the certificates the
+/// system trusts (ADR-0058).
+#[cfg(target_os = "android")]
+fn tls() -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .root_certs(RootCerts::from(roots::system_roots()))
+        .build()
 }
 
 /// The Host's [`Fetcher`], over HTTP.
