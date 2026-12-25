@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::addon::AddonId;
+use crate::mode::Mode;
 use crate::request::CatalogRef;
 
 /// The Host's global preferences: the choices that are not made per Video.
@@ -26,6 +27,7 @@ pub struct Preferences {
     pub(crate) featured_catalog: Option<FeaturedCatalog>,
     pub(crate) metadata_source: Option<AddonId>,
     pub(crate) metadata_source_changed_at: Option<i64>,
+    pub(crate) mode: Option<Mode>,
 }
 
 impl Default for Preferences {
@@ -47,6 +49,7 @@ impl Default for Preferences {
             featured_catalog: None,
             metadata_source: None,
             metadata_source_changed_at: None,
+            mode: None,
         }
     }
 }
@@ -227,6 +230,16 @@ impl Preferences {
     }
 
     /// Record a change of the Metadata source in effect.
+    /// The mode somebody chose for this TV, where one was (ADR-0056 §2).
+    pub fn mode(&self) -> Option<Mode> {
+        self.mode
+    }
+
+    /// Set the chosen mode.
+    pub fn set_mode(&mut self, mode: Option<Mode>) {
+        self.mode = mode;
+    }
+
     pub fn set_metadata_source_changed_at(&mut self, at: Option<i64>) {
         self.metadata_source_changed_at = at;
     }
@@ -267,6 +280,7 @@ impl Preferences {
             featured_catalog,
             metadata_source,
             metadata_source_changed_at: None,
+            mode: None,
         }
     }
 

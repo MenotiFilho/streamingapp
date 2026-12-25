@@ -188,6 +188,7 @@ fn bring_up(config: Config, callbacks: Arc<dyn Callbacks>) -> Result<Up, String>
         // Torrents come with #564.
         torrent_engine: None,
         limits: Some(config.limits),
+        modes: config.modes,
     };
     let host = HostHandle::open(parts, App(callbacks.clone()))
         .map_err(|error: StoreError| error.to_string())?;

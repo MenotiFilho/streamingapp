@@ -538,6 +538,7 @@ impl HostView {
             | ValidatedAction::SetArmEnabled(_)
             | ValidatedAction::SetShowAddonText(_)
             | ValidatedAction::SetShowCast(_)
+            | ValidatedAction::SetMode(_)
             | ValidatedAction::SetShowMoreLikeThis(_)
             | ValidatedAction::CancelAutoplay
             | ValidatedAction::SetFeaturedCatalog { .. }

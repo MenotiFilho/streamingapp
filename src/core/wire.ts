@@ -32,6 +32,8 @@ export type UpNextPlayback = "direct" | "picker";
 export const REVISION_EVENT = "host://revision";
 
 /** The Host's state as it travels outward. Mirrors `Snapshot` in `host-core`. */
+export type Mode = "full" | "receiver";
+
 export type Snapshot = {
   revision: number;
   playback: PlaybackSnapshot;
@@ -96,6 +98,8 @@ export type Snapshot = {
      */
     ceilings?: { streamBufferMegabytes: number; torrentCacheMegabytes: number };
   };
+  /** The modes of a TV's Host (ADR-0056 §2); `null` on a Host with none. */
+  mode?: { offered: Mode[]; chosen: Mode | null } | null;
   addons: AddonManifest[];
   /**
    * The one Catalog the owner has marked as the Host's featured feed, where
@@ -956,6 +960,8 @@ export type Action =
   | { type: "set_arm_enabled"; enabled: boolean }
   | { type: "set_show_addon_text"; show: boolean }
   | { type: "set_show_cast"; show: boolean }
+  // Full mode or Receiver mode, on a TV that offers it (ADR-0056 §2).
+  | { type: "set_mode"; mode: Mode }
   | { type: "set_show_more_like_this"; show: boolean }
   // Stop the countdown Autoplay is running and nothing else: the preference
   // stays, and the Host stays on the ended state. A silent no-op when there is

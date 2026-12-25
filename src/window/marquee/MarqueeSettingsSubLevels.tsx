@@ -38,6 +38,8 @@ import {
   metadataSourceAction,
   metadataSourceChoices,
   metadataSourceNotes,
+  modeAction,
+  modeChoices,
   preferenceSwitchAction,
   type PreferenceSubLevelId,
 } from "../../core/marqueeSettings";
@@ -639,6 +641,54 @@ function MetadataSourceSubLevel() {
   );
 }
 
+/** Full mode or Receiver mode, on a TV that offers both (ADR-0056 §2). */
+function ModeSubLevel() {
+  const { snapshot, ask, pop } = useShell();
+  const meta = PREFERENCE_SUB_LEVELS.mode;
+  const [error, setError] = useState<ActionError | null>(null);
+
+  const pick = async (action: Action) => {
+    setError(null);
+    const outcome = await ask(action);
+    if (outcome.error) {
+      setError(outcome.error);
+    }
+  };
+
+  return (
+    <div className="mq-settings-pane-inner" data-testid="settings-sublevel-mode">
+      <SubLevelHeader
+        crumb={meta.crumb}
+        title={meta.title}
+        intro={meta.intro}
+        onBack={pop}
+        backTestId={`${meta.levelId}-back`}
+      />
+
+      <div className="mq-choice-group">
+        <span className="mq-choice-label">Mode</span>
+        <div className="mq-choice-row" data-region="settings-mode" data-kind="row" data-label="Mode">
+          {modeChoices(snapshot).map((choice) => (
+            <Chip
+              key={choice.mode}
+              selected={choice.selected}
+              onClick={() => void pick(modeAction(choice.mode))}
+            >
+              {choice.label}
+            </Chip>
+          ))}
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mq-inline-refusal">
+          {explain(error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Render the right-hand pane for a given Preferences sub-level id. */
 export function renderPreferenceSubLevel(id: PreferenceSubLevelId): ReactNode {
   switch (id) {
@@ -654,5 +704,7 @@ export function renderPreferenceSubLevel(id: PreferenceSubLevelId): ReactNode {
       return <UpNextAndFeaturedSubLevel />;
     case "metadata-source":
       return <MetadataSourceSubLevel />;
+    case "mode":
+      return <ModeSubLevel />;
   }
 }

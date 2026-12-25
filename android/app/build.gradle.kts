@@ -87,6 +87,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
     implementation("androidx.media3:media3-ui:1.11.2")
     implementation("androidx.media3:media3-decoder:1.11.2")
+    // The idle screen's QR code.
+    implementation("com.google.zxing:core:3.5.3")
     // Annotations Media3's FFmpeg sources name; neither adds code to the APK.
     compileOnly("androidx.annotation:annotation:1.9.1")
     compileOnly("org.checkerframework:checker-qual:3.49.0")

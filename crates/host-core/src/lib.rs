@@ -58,6 +58,7 @@ mod library;
 mod limits;
 mod log;
 mod meta;
+mod mode;
 mod owner_data;
 mod paired_devices;
 mod pairing;
@@ -121,6 +122,7 @@ pub use meta::{
     next_video, ordered_videos, previous_video, MetaError, Person, Rating, RatingSource, Score,
     Title, TitleKey, Video, MAX_META_BYTES,
 };
+pub use mode::{InvalidMode, Mode, ModeSnapshot};
 pub use owner_data::{
     DataFile, DataFileError, DataSummary, Exported, DATA_FILE_FORMAT, MAX_DATA_FILE_BYTES,
 };

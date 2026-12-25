@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use host_core::DeviceLimits;
+use host_core::{DeviceLimits, Mode};
 use serde::Deserialize;
 
 /// The values of `host-shell`'s `Parts` that only the app knows.
@@ -13,6 +13,8 @@ pub struct Config {
     pub version: String,
     pub device_name: Option<String>,
     pub limits: DeviceLimits,
+    /// The modes the app has (ADR-0056 §2).
+    pub modes: Vec<Mode>,
 }
 
 impl Config {
@@ -33,6 +35,7 @@ impl Config {
                 .map(|name| name.trim().to_owned())
                 .filter(|name| !name.is_empty()),
             limits: DeviceLimits::for_memory(said.memory_bytes),
+            modes: said.modes,
         })
     }
 }
@@ -46,6 +49,8 @@ struct Said {
     version: String,
     device_name: Option<String>,
     memory_bytes: u64,
+    #[serde(default)]
+    modes: Vec<Mode>,
 }
 
 #[cfg(test)]
@@ -56,7 +61,8 @@ mod tests {
     fn the_apps_words_become_the_hosts_parts_with_the_devices_limits() {
         let config = Config::parse(
             r#"{"dataDir":"/data/a","localDataDir":"/data/b","version":"0.1.7",
-                "deviceName":"Living room","memoryBytes":1000000000}"#,
+                "deviceName":"Living room","memoryBytes":1000000000,
+                "modes":["receiver"]}"#,
         )
         .unwrap();
 
@@ -68,6 +74,7 @@ mod tests {
                 version: "0.1.7".to_owned(),
                 device_name: Some("Living room".to_owned()),
                 limits: DeviceLimits::for_memory(1_000_000_000),
+                modes: vec![Mode::Receiver],
             }
         );
     }

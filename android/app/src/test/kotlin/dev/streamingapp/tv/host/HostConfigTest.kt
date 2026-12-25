@@ -21,4 +21,10 @@ class HostConfigTest {
         val json = JSONObject(hostConfig("/d", "/l", "1", null, 1))
         assertTrue(json.has("deviceName") && json.isNull("deviceName"))
     }
+
+    @Test
+    fun `the Host is told which modes the app has`() {
+        val modes = JSONObject(hostConfig("/d", "/l", "1", null, 1)).getJSONArray("modes")
+        assertEquals("""["receiver"]""", modes.toString())
+    }
 }

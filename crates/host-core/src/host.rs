@@ -16,6 +16,7 @@ use crate::idle::Idle;
 use crate::library::LibraryCache;
 use crate::limits::DeviceLimits;
 use crate::meta::{self, Title, TitleKey, Video};
+use crate::mode::{Mode, ModeSnapshot};
 use crate::paired_devices::PairedDevices;
 use crate::pairing::PairingCode;
 use crate::playback::{
@@ -525,6 +526,14 @@ impl Host {
         let buffer = self.state.preferences().stream_buffer();
         let _ = self.player.tell(Telling::StreamBuffer(buffer));
         self.tell_torrent_limits(buffer, self.state.preferences().torrent_cache());
+        self
+    }
+
+    /// The same Host on a device that has these modes (ADR-0056 §2). A
+    /// computer's shell says none.
+    #[must_use]
+    pub fn with_modes(mut self, modes: Vec<Mode>) -> Self {
+        self.state.offer(modes);
         self
     }
 
@@ -1941,6 +1950,10 @@ impl Host {
                 Resolved::Change(Change::SetShowAddonText(show))
             }
             ValidatedAction::SetShowCast(show) => Resolved::Change(Change::SetShowCast(show)),
+            ValidatedAction::SetMode(mode) => {
+                ModeSnapshot::check(self.state.modes(), mode)?;
+                Resolved::Change(Change::SetMode(mode))
+            }
             ValidatedAction::SetShowMoreLikeThis(show) => {
                 Resolved::Change(Change::SetShowMoreLikeThis(show))
             }

@@ -166,6 +166,7 @@ fn every_refusal() {
         E::InvalidSubtitleScale(_) => E::InvalidSubtitleScale(InvalidSubtitleScale { scale: text() }),
         E::InvalidStreamBuffer(_) => E::InvalidStreamBuffer(InvalidStreamBuffer { detail: text() }),
         E::InvalidTorrentCache(_) => E::InvalidTorrentCache(InvalidTorrentCache { detail: text() }),
+        E::InvalidMode(_) => E::InvalidMode(InvalidMode { detail: text() }),
         E::InvalidManifestUrl(_) => E::InvalidManifestUrl(InvalidManifestUrl { url: text() }),
         E::InvalidAddonId(_) => E::InvalidAddonId(InvalidAddonId { id: text() }),
         E::InvalidTmdbKey(_) => E::InvalidTmdbKey(InvalidTmdbKey { detail: "text" }),
@@ -493,6 +494,10 @@ fn full_snapshot() -> Snapshot {
             show_more_like_this: true,
             ceilings: Some(DeviceLimits::for_memory(2_000_000_000)),
         },
+        mode: Some(ModeSnapshot {
+            offered: vec![Mode::Full, Mode::Receiver],
+            chosen: Some(Mode::Receiver),
+        }),
         addons: vec![AddonSnapshot {
             id: addon_id(),
             name: "Example".into(),
@@ -620,6 +625,7 @@ fn minimal_snapshot() -> Snapshot {
             show_more_like_this: false,
             ceilings: None,
         },
+        mode: None,
         addons: Vec::new(),
         featured_catalog: None,
         metadata_source: MetadataSourceSnapshot {
