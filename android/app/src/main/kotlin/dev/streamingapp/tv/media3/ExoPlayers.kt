@@ -92,7 +92,7 @@ private const val READ_TIMEOUT_MS = 90_000
 @OptIn(UnstableApi::class)
 private val retries = object : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (info.loadDurationMs >= READ_TIMEOUT_MS && info.exception.cause is SocketTimeoutException) {
+        if (info.loadEventInfo.loadDurationMs >= READ_TIMEOUT_MS && info.exception.cause is SocketTimeoutException) {
             C.TIME_UNSET
         } else {
             super.getRetryDelayMsFor(info)
