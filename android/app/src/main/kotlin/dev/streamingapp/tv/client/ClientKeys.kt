@@ -58,6 +58,3 @@ fun followEveryMs(client: Boolean, playing: Boolean): Long = when {
     playing -> 5_000L
     else -> 1_000L
 }
-
-/** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW`, and every level past it. */
-fun givesMemoryBack(level: Int): Boolean = level >= 10

@@ -82,9 +82,6 @@ class ClientView(context: Context, private val events: Events) : WebView(context
         context.getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
     }
 
-    /** What the engine holds in memory and can fetch again; the disk's copy stays. */
-    fun giveMemoryBack() = clearCache(false)
-
     /** Takes the view off the screen and lets the engine go. */
     fun close() {
         hangUp()

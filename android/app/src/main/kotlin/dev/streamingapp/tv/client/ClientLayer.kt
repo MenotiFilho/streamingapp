@@ -185,11 +185,6 @@ class ClientLayer(
         media.drop()
     }
 
-    /** Android is short of memory. */
-    fun trim(level: Int) {
-        if (givesMemoryBack(level)) client?.giveMemoryBack()
-    }
-
     /** The screen is gone for good. */
     fun close() {
         drop()

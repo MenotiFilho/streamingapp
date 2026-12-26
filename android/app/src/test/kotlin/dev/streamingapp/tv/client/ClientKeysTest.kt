@@ -74,11 +74,4 @@ class ClientKeysTest {
         assertEquals(5_000L, followEveryMs(client = false, playing = true))
     }
 
-    @Test
-    fun `memory is given back when Android runs low or the screen is gone`() {
-        // ComponentCallbacks2: running moderate, running low, UI hidden.
-        assertFalse(givesMemoryBack(5))
-        assertTrue(givesMemoryBack(10))
-        assertTrue(givesMemoryBack(20))
-    }
 }

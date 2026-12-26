@@ -72,11 +72,6 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        client.trim(level)
-    }
-
     private fun staged(stage: Stage) {
         idle.allowed(stage.idle)
         if (started) controls.watching(stage.controls)
