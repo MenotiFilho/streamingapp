@@ -18,6 +18,8 @@ import {
   type Intent,
 } from "../core/input";
 import { inputModality, markNavigation } from "../core/inputModality";
+import { useDevice } from "./device";
+import { arrowLeavesField, textEntry } from "./keyboard/field";
 import { ScreenKeyboardContext } from "./keyboard/screenKeyboard";
 import { firstFocusable, focusOf, readLevel } from "./layout";
 import { focusLanded, onRevealed, reveal, scriptFocusOptions, type RevealAxis } from "./reveal";
@@ -75,6 +77,8 @@ export function useSpatialFocus({
   const keyboard = useContext(ScreenKeyboardContext);
   const keyboardRef = useRef(keyboard);
   keyboardRef.current = keyboard;
+  /** A remote with no Tab: an arrow past a field's text leaves it (#570). */
+  const remoteOnly = useDevice().systemKeyboard !== null;
 
   /** For each level, where each region was last left. */
   const regions = useRef(new Map<string, Record<string, number | undefined>>());
@@ -430,9 +434,11 @@ export function useSpatialFocus({
           return;
         }
       }
+      const active = document.activeElement;
+      const field = remoteOnly ? textEntry(active) : null;
       const intent = keyIntent(
         event.key,
-        isTypingTarget(document.activeElement),
+        isTypingTarget(active) && !(field && arrowLeavesField(event.key, field)),
         event.shiftKey,
       );
       if (!intent) {

@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { HostLink } from "../../core/link";
 import { TMDB_KEY_FIELD_LABEL } from "../../core/tmdbGate";
 import type { Action, Response, Snapshot } from "../../core/wire";
 import { NOTHING } from "../../core/testing/snapshot";
+import { DeviceContext } from "../device";
 import { MarqueeEntry } from "../marquee/MarqueeEntry";
 
 function fakeLink(held: Snapshot) {
@@ -487,4 +488,19 @@ describe("the keyboard from a TV remote, which is arrows, OK and Back", () => {
     expect(key("Enter")).toBe(true);
     expect(keyboard()).not.toBeInTheDocument();
   });
+});
+
+test("on a device with its own keyboard, the pad's A asks for that one", async () => {
+  const systemKeyboard = vi.fn();
+  render(
+    <DeviceContext value={{ windowed: false, leave: null, systemKeyboard }}>
+      <MarqueeEntry client={fakeLink(WITHOUT_KEY).link} dataFiles={null} />
+    </DeviceContext>,
+  );
+  const field = await screen.findByLabelText(TMDB_KEY_FIELD_LABEL);
+  act(() => field.focus());
+  await press("a");
+
+  expect(systemKeyboard).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("group", { name: "On-screen keyboard" })).toBeNull();
 });

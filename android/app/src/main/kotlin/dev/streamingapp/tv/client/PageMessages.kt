@@ -22,6 +22,12 @@ sealed interface PageRequest {
     data class Dispatch(val id: Int, val envelope: String) : PageRequest
 
     data object Leave : PageRequest
+
+    /** Whether a text field has the focus. */
+    data class Field(val on: Boolean) : PageRequest
+
+    /** Android's keyboard is wanted now. */
+    data object Keyboard : PageRequest
 }
 
 fun pageRequest(text: String): PageRequest? = try {
@@ -30,6 +36,8 @@ fun pageRequest(text: String): PageRequest? = try {
         "snapshot" -> PageRequest.Snapshot(json.getInt("id"))
         "dispatch" -> PageRequest.Dispatch(json.getInt("id"), json.getString("envelope"))
         "leave" -> PageRequest.Leave
+        "field" -> PageRequest.Field(json.getBoolean("on"))
+        "keyboard" -> PageRequest.Keyboard
         else -> null
     }
 } catch (_: JSONException) {

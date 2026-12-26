@@ -10,9 +10,14 @@ export type Device = {
   windowed: boolean;
   /** Leave the app, from Back at its root; `null` where Back stays there. */
   leave: (() => void) | null;
+  /**
+   * Bring up the system's own keyboard for the focused field; `null` where
+   * there is none and the window draws its own.
+   */
+  systemKeyboard: (() => void) | null;
 };
 
-export const COMPUTER: Device = { windowed: true, leave: null };
+export const COMPUTER: Device = { windowed: true, leave: null, systemKeyboard: null };
 
 export const DeviceContext = createContext<Device>(COMPUTER);
 

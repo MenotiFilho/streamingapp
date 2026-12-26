@@ -633,6 +633,10 @@ click and a real keyboard never open it. It is a sheet at the foot (dense panel,
 radius 28 on top, blur), five rows of 60px keys (radius 14, glass) 96px wide with
 8px between them; it rises with a floating panel's motion.
 
+*(#570)* The Android TV app draws none of it: there OK, or a pad's A, on a text
+field opens Android's own keyboard, and Left or Right past the text's end leaves
+the field, a remote having no Tab.
+
 - **Pages**: letters, *Signs* and *Accents*. On every page Backspace ends the
   digits row at the top right, the two other pages end the next two rows, and the
   last row is caret left, caret right, a wide *Space* and *Submit* (lavender, the
