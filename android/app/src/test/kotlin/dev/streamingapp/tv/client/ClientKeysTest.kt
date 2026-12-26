@@ -73,5 +73,4 @@ class ClientKeysTest {
         assertEquals(1_000L, followEveryMs(client = false, playing = false))
         assertEquals(5_000L, followEveryMs(client = false, playing = true))
     }
-
 }
