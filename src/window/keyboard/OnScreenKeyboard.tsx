@@ -39,6 +39,7 @@ import {
 import { useReducedMotion } from "../../core/react/useReducedMotion";
 import { Icon } from "../../kit/icons";
 import { panelMotion, panelTransition } from "../../kit/panelMotion";
+import { useDevice } from "../device";
 import { readField, submitField, textEntry, writeField, type TextEntry } from "./field";
 import { ScreenKeyboardContext, type ScreenKeyboard } from "./screenKeyboard";
 import "./keyboard.css";
@@ -64,6 +65,7 @@ const gone = (field: TextEntry) =>
  * The window's one on-screen keyboard (#440), mounted by the shell around every
  * screen. The pad's A on a text field opens it, and so does a TV remote's OK; the
  * field keeps the focus and the caret, so a real keyboard goes on typing into it.
+ * A device with a keyboard of its own gets that one instead (#570).
  */
 export function OnScreenKeyboard({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
@@ -72,6 +74,7 @@ export function OnScreenKeyboard({ children }: { children: ReactNode }) {
   /** While Submit sends the field its Enter, which is not a remote's OK. */
   const sending = useRef(false);
   const id = useId();
+  const { systemKeyboard } = useDevice();
 
   const keyboard = useMemo(() => {
     const show = (next: Open | null) => {
@@ -82,7 +85,9 @@ export function OnScreenKeyboard({ children }: { children: ReactNode }) {
 
     const begin = (byRemote: boolean): boolean => {
       const field = textEntry(document.activeElement);
-      if (field) {
+      if (field && systemKeyboard) {
+        systemKeyboard();
+      } else if (field) {
         show({ field, page: "letters", shift: "off", cursor: FIRST_KEY, byRemote });
       }
       return field !== null;
@@ -165,12 +170,16 @@ export function OnScreenKeyboard({ children }: { children: ReactNode }) {
       },
     };
     return { ...controller, press, begin, byRemote: () => held.current?.byRemote ?? false };
-  }, []);
+  }, [systemKeyboard]);
 
   // A TV remote is a keyboard to the page: its OK is Enter. It opens the
   // keyboard on a field the arrows reached, and is taken before the field and
   // the focus engine hear it.
   useEffect(() => {
+    // There the remote's OK never gets here, and an Enter is the keyboard's own.
+    if (systemKeyboard) {
+      return;
+    }
     let remote = false;
     let first = 0;
     let last = 0;
@@ -225,7 +234,7 @@ export function OnScreenKeyboard({ children }: { children: ReactNode }) {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPointer, true);
     };
-  }, [keyboard]);
+  }, [keyboard, systemKeyboard]);
 
   const field = open?.field ?? null;
   const cursor = open?.cursor;

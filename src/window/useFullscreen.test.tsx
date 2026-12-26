@@ -291,7 +291,7 @@ describe("the window's fullscreen fact", () => {
 describe("a device with no window", () => {
   test("has no full screen to offer, whatever the page could do", () => {
     render(
-      <DeviceContext value={{ windowed: false, leave: null }}>
+      <DeviceContext value={{ windowed: false, leave: null, systemKeyboard: null }}>
         <Probe />
       </DeviceContext>,
     );

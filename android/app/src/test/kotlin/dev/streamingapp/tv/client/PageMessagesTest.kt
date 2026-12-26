@@ -36,4 +36,11 @@ class PageMessagesTest {
         assertEquals(3, event.getJSONObject("payload").getInt("revision"))
         assertEquals("host://revision", REVISION_EVENT)
     }
+
+    @Test
+    fun `the page says when a text field has the focus, and asks for the keyboard`() {
+        assertEquals(PageRequest.Field(true), pageRequest("""{"command":"field","on":true}"""))
+        assertEquals(PageRequest.Field(false), pageRequest("""{"command":"field","on":false}"""))
+        assertEquals(PageRequest.Keyboard, pageRequest("""{"command":"keyboard"}"""))
+    }
 }

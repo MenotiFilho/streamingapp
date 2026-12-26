@@ -21,6 +21,13 @@ export function readField(entry: TextEntry): FieldText {
   return { value, start: selectionStart ?? value.length, end: selectionEnd ?? value.length };
 }
 
+/** Whether an arrow has no more text to cross, the caret being at that end. */
+export function arrowLeavesField(key: string, entry: TextEntry): boolean {
+  const { value, start, end } = readField(entry);
+  const at = key === "ArrowLeft" ? 0 : key === "ArrowRight" ? value.length : null;
+  return start === at && end === at;
+}
+
 /**
  * Put the text and caret in the field. React hears an `input` event only when
  * the value was set past its own tracker, by the element's native setter.

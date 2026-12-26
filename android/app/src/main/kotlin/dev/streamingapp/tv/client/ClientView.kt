@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.view.inputmethod.InputMethodManager
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -73,6 +74,12 @@ class ClientView(context: Context, private val events: Events) : WebView(context
     /** One message to the client; dropped before it has its port. */
     fun tell(message: String) {
         port?.postMessage(WebMessage(message))
+    }
+
+    /** Android's keyboard, for the field the page has focused. */
+    fun showKeyboard() {
+        requestFocus()
+        context.getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
     }
 
     /** Takes the view off the screen and lets the engine go. */
