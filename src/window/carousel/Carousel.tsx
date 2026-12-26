@@ -145,6 +145,10 @@ function useCarousel(
       setEdges((held) =>
         held.start === next.start && held.end === next.end ? held : next,
       );
+      // No arrow to place: a row gliding under the D-pad is measured by nobody.
+      if (!next.start && !next.end) {
+        return;
+      }
 
       const unit = marqueeUnitPx(
         document.documentElement.clientWidth,

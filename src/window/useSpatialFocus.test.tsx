@@ -497,3 +497,18 @@ describe("the spatial focus reveal", () => {
     expect(inputModality()).toBe("navigation");
   });
 });
+
+test("an arrow press measures the level once, not again as its focus lands", () => {
+  const { rect } = layOutSpine();
+  const view = render(<SpineHarness />);
+  view.getByTestId("one").focus();
+  rect.mockClear();
+
+  fireEvent.keyDown(document, { key: "ArrowRight" });
+
+  expect(document.activeElement).toBe(view.getByTestId("two"));
+  const measured = rect.mock.contexts.filter(
+    (element) => (element as HTMLElement).dataset.testid === "rail-home",
+  );
+  expect(measured).toHaveLength(1);
+});
