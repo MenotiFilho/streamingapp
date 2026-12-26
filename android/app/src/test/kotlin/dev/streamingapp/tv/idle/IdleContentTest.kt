@@ -8,13 +8,18 @@ import org.junit.Test
 class IdleContentTest {
     private val words = IdleWords("10.0.0.2:7000", "4K7Q2M", listOf(RECEIVER), RECEIVER)
 
-    private fun content(failure: String? = null, up: Boolean = true, read: IdleWords? = words) =
-        idleContent(failure, up, read, "Living room")
+    private fun content(
+        failure: String? = null,
+        up: Boolean = true,
+        read: IdleWords? = words,
+        changing: Boolean = false,
+    ) = idleContent(failure, up, read, "Living room", changing)
 
     @Test
     fun `ready is said with what a phone needs to pair`() {
         assertEquals(
             IdleContent.Ready(
+                changes = false,
                 name = "Living room",
                 address = "http://10.0.0.2:7000",
                 code = "4K7Q2M",
@@ -37,7 +42,7 @@ class IdleContentTest {
 
     @Test
     fun `with no address nothing is ready to scan`() {
-        assertEquals(IdleContent.NotServing("Living room"), content(read = words.copy(address = null)))
+        assertEquals(IdleContent.NotServing("Living room", changes = false), content(read = words.copy(address = null)))
     }
 
     @Test
@@ -49,8 +54,36 @@ class IdleContentTest {
     fun `two modes and none chosen asks first`() {
         val offered = listOf(FULL, RECEIVER)
         assertEquals(
-            IdleContent.ChooseMode(offered),
+            IdleContent.ChooseMode(offered, null),
             content(read = words.copy(offered = offered, chosen = null)),
+        )
+    }
+
+    @Test
+    fun `Receiver mode asks again when the TV's own remote wants another`() {
+        val offered = listOf(FULL, RECEIVER)
+        val receiver = words.copy(offered = offered)
+        assertEquals(IdleContent.ChooseMode(offered, RECEIVER), content(read = receiver, changing = true))
+        // With or without a network: the TV's own remote needs none.
+        assertEquals(
+            IdleContent.ChooseMode(offered, RECEIVER),
+            content(read = receiver.copy(address = null), changing = true),
+        )
+    }
+
+    @Test
+    fun `a TV with another mode says that it can be changed`() {
+        val receiver = words.copy(offered = listOf(FULL, RECEIVER))
+        assertEquals(true, (content(read = receiver) as IdleContent.Ready).changes)
+        assertEquals(IdleContent.NotServing("Living room", changes = true), content(read = receiver.copy(address = null)))
+    }
+
+    @Test
+    fun `there is nothing to change to with one mode, or once Full mode is taken`() {
+        assertEquals(content(), content(changing = true))
+        assertEquals(
+            IdleContent.Starting,
+            content(read = words.copy(offered = listOf(FULL, RECEIVER), chosen = FULL), changing = true),
         )
     }
 }

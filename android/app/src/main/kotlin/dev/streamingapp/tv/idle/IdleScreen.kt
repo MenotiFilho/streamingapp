@@ -31,6 +31,9 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     private var allowed = true
     private var words: IdleWords? = null
     private var content: IdleContent? = null
+
+    /** The TV's own remote has asked to change the mode. */
+    private var changing = false
     private var quietSince = SystemClock.elapsedRealtime()
 
     private val look = Marquee(context)
@@ -43,8 +46,11 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     private val address = look.text("", 44f, Marquee.WHITE, bold = true)
     private val code = look.text("", 112f, Marquee.WHITE, bold = true).apply { letterSpacing = 0.18f }
     private val qr = QrView(context)
+    private val change = look.text(context.getString(R.string.change_mode), 22f, Marquee.FAINT).apply {
+        setPadding(0, look.px(56f), 0, 0)
+    }
     private val ready = pairing()
-    private val firstStart = FirstStartScreen(context, look)
+    private val firstStart = FirstStartScreen(context, look) { changing(false) }
 
     private val drift = object : Runnable {
         override fun run() {
@@ -57,6 +63,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
         setBackgroundColor(Marquee.CANVAS)
         // It takes the keys, to wake by them, and shows no focus of its own.
         isFocusable = true
+        setOnClickListener { changing(true) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
         addView(notice, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(ready, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -93,6 +100,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
         removeCallbacks(drift)
         if (isVisible) {
             // Back from the screensaver, from a video, or from elsewhere.
+            changing(false)
             wake()
             postDelayed(drift, DRIFT_EVERY_MS)
             focus()
@@ -102,7 +110,16 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) wake()
+        if (changing && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) changing(false)
+            return true
+        }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun changing(on: Boolean) {
+        changing = on
+        draw()
     }
 
     private fun wake() {
@@ -144,7 +161,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     }
 
     private fun draw() {
-        val next = idleContent(HostProcess.failure, HostProcess.up, words, name)
+        val next = idleContent(HostProcess.failure, HostProcess.up, words, name, changing)
         if (next == content) return
         content = next
         notice.visibility = View.GONE
@@ -153,15 +170,22 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
         when (next) {
             is IdleContent.Starting -> say(context.getString(R.string.starting))
             is IdleContent.Failed -> say(next.why)
-            is IdleContent.NotServing -> say("${next.name}\n\n${context.getString(R.string.not_serving)}")
+            is IdleContent.NotServing -> say(
+                listOfNotNull(
+                    next.name,
+                    context.getString(R.string.not_serving),
+                    if (next.changes) context.getString(R.string.change_mode) else null,
+                ).joinToString("\n\n"),
+            )
             is IdleContent.ChooseMode -> {
                 firstStart.visibility = View.VISIBLE
-                firstStart.offer(next.offered)
+                firstStart.offer(next.offered, next.chosen)
             }
             is IdleContent.Ready -> {
                 ready.visibility = View.VISIBLE
                 address.text = next.address
                 code.text = next.code
+                change.visibility = if (next.changes) View.VISIBLE else View.GONE
                 qr.show(next.link)
                 qr.contentDescription = context.getString(R.string.qr_code, next.address)
             }
@@ -187,6 +211,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
             addView(address)
             addView(line(R.string.pairing_code, 22f, Marquee.FAINT, gap = 56f, bold = true))
             addView(code)
+            addView(change)
         }
         val inside = look.px(12f)
         qr.setPadding(inside, inside, inside, inside)
