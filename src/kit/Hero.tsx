@@ -1,21 +1,24 @@
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+
+import { marqueeUnitPx } from "../core/marqueeLayout";
 
 import { useArtChain } from "./cards";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
 import {
-  heroArtTransition,
+  BACKDROP_RATIO,
   heroLayerKeys,
   heroShift,
   heroShows,
+  heroSlide,
   type HeroMode,
 } from "./heroLayout";
 import { HeroTicks, type HeroTicksProps } from "./HeroTicks";
 import { useLogoArt } from "./logoArt";
 import type { MetaInput } from "./meta";
 import { MetaLine } from "./MetaLine";
-import { fade } from "./motion";
+import { fade, panelTiming } from "./motion";
 import { useSizedArt } from "./sizedArt";
 
 export type HeroProps = {
@@ -78,7 +81,86 @@ function HeroBackdrop({
   );
 }
 
-/** Where the backdrops sit. It owns the shift between the two modes. */
+/**
+ * Slide the art when the mode changes. The sheet has already laid it out as the
+ * new mode by then; only transforms and the scrim's opacity carry it there, and
+ * nothing of it is left once it arrives.
+ */
+function useHeroSlide(shift: 0 | 1, calm: boolean) {
+  const frame = useRef<HTMLDivElement>(null);
+  const plane = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLSpanElement>(null);
+  const laidOut = useRef(shift);
+  const running = useRef<(() => void) | null>(null);
+
+  useLayoutEffect(() => {
+    let from: number = laidOut.current;
+    if (from === shift) {
+      return;
+    }
+    laidOut.current = shift;
+    const box = frame.current;
+    const picture = plane.current;
+    const edge = scrim.current;
+    if (!box || !picture || !edge) {
+      return;
+    }
+    // The scrim's opacity is how far the slide in flight has got.
+    if (running.current) {
+      from = Number(getComputedStyle(edge).opacity);
+      running.current();
+    }
+    const width = box.parentElement?.clientWidth;
+    // A DOM that cannot animate, a test's, has nothing to show on the way.
+    if (calm || !width || !box.animate) {
+      return;
+    }
+    const art = [...picture.querySelectorAll("img")]
+      .reverse()
+      .find((each) => each.naturalWidth > 0 && each.naturalHeight > 0);
+    const slide = heroSlide(
+      from,
+      shift,
+      { width, unit: marqueeUnitPx(window.innerWidth, window.innerHeight) },
+      art ? art.naturalWidth / art.naturalHeight : BACKDROP_RATIO,
+    );
+
+    box.dataset.sliding = "";
+    for (const [side, px] of Object.entries(slide.plane)) {
+      picture.style.setProperty(side, `${px}px`);
+    }
+    // The browser's own animations: they leave nothing on the elements, and
+    // their first frame is what is painted first.
+    const timing = panelTiming();
+    const moves = [
+      box.animate({ transform: slide.frame }, timing),
+      picture.animate({ transform: slide.planeTransform }, timing),
+      edge.animate({ opacity: slide.scrim }, timing),
+    ];
+    const rest = () => {
+      running.current = null;
+      moves.forEach((move) => move.cancel());
+      delete box.dataset.sliding;
+      picture.removeAttribute("style");
+    };
+    running.current = rest;
+    // Rejected by a cancel, which has already been here.
+    moves[0]!.finished.then(
+      () => {
+        if (running.current === rest) {
+          rest();
+        }
+      },
+      () => undefined,
+    );
+  }, [shift, calm]);
+
+  useEffect(() => () => running.current?.(), []);
+
+  return { frame, plane, scrim };
+}
+
+/** Where the backdrops sit. It owns the slide between the two modes. */
 function HeroArt({
   mode,
   artKey,
@@ -90,28 +172,32 @@ function HeroArt({
   artKey: string;
   calm: boolean;
 }) {
-  const shift = heroShift(mode);
+  const slide = useHeroSlide(heroShift(mode), calm);
 
   return (
     <motion.div
+      ref={slide.frame}
       className="mq-hero-art"
+      data-mode={mode}
       aria-hidden="true"
       // Only a calm switch of mode mounts a new frame, and that one fades in.
-      initial={calm ? { opacity: 0, "--mq-hero-shift": shift } : false}
-      animate={{ opacity: 1, "--mq-hero-shift": shift }}
+      initial={calm ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={heroArtTransition(calm)}
+      transition={fade()}
     >
-      <AnimatePresence initial={false}>
-        <HeroBackdrop
-          key={artKey}
-          backdrop={backdrop}
-          poster={poster}
-          smallDevice={smallDevice}
-        />
-      </AnimatePresence>
+      <div ref={slide.plane} className="mq-hero-plane">
+        <AnimatePresence initial={false}>
+          <HeroBackdrop
+            key={artKey}
+            backdrop={backdrop}
+            poster={poster}
+            smallDevice={smallDevice}
+          />
+        </AnimatePresence>
+      </div>
       {/* It rides the backdrop's left edge, so the two never part mid-slide. */}
-      <span className="mq-hero-scrim" data-scrim="following-left" />
+      <span ref={slide.scrim} className="mq-hero-scrim" data-scrim="following-left" />
     </motion.div>
   );
 }

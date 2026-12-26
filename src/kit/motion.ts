@@ -1,4 +1,4 @@
-import type { Transition } from "motion/react";
+import { spring as motionSpring, type Transition } from "motion/react";
 
 /**
  * Marquee's Motion presets (ADR-0031, `docs/design-system.md` §6).
@@ -70,6 +70,19 @@ function spring(seconds: number): Transition {
 /** Rail expand/collapse, hero mode slide, row scroll, panels and moving Addon rows. */
 export function panel(): Transition {
   return spring(readDuration("--mq-motion-panel", PANEL_FALLBACK));
+}
+
+/** The panel spring as the browser's own animation takes it, to run off the main thread. */
+export function panelTiming(): { duration: number; easing: string } {
+  const seconds = readDuration("--mq-motion-panel", PANEL_FALLBACK);
+  // Motion writes a spring as CSS: "500ms linear(…)".
+  const css = String(motionSpring(seconds, 0));
+  const space = css.indexOf(" ");
+  const easing = css.slice(space + 1);
+  return {
+    duration: Number.parseFloat(css),
+    easing: globalThis.CSS?.supports?.("animation-timing-function", easing) ? easing : "ease-out",
+  };
 }
 
 /** Focused card scale and other quick state changes. */

@@ -3,7 +3,7 @@
  * shows the card with the row's own room, gliding when a person walked there
  * and at once when the row is being placed.
  */
-import { act, cleanup, render } from "@testing-library/react";
+import { act, fireEvent, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const glides = vi.hoisted(
@@ -71,6 +71,14 @@ afterEach(() => {
 });
 
 describe("a carousel's reveal", () => {
+  test("with no arrows to place, a scroll measures no card", () => {
+    const { track, cards } = row();
+    const measured = vi.fn(() => box(0, CARD));
+    cards[0]!.getBoundingClientRect = measured;
+    fireEvent.scroll(track);
+    expect(measured).not.toHaveBeenCalled();
+  });
+
   test("a card inside the row's room scrolls nothing", () => {
     const { track, cards } = row();
     for (const card of cards.slice(0, 3)) {

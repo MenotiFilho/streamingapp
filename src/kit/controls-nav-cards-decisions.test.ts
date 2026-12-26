@@ -8,7 +8,7 @@ import {
 } from "./cards";
 import { defaultIconWeight, navIconWeight } from "./controlIcons";
 import { forcedFocus, showsFocus } from "./controlsFocus";
-import { heroArtTransition, heroLayerKeys, heroShift, heroShows } from "./heroLayout";
+import { heroLayerKeys, heroShift, heroShows, heroSlide } from "./heroLayout";
 import { META_GENRE_LIMIT, metaFacts } from "./meta";
 import { fade, panel } from "./motion";
 import { clampFraction } from "./progressValue";
@@ -135,7 +135,6 @@ describe("the hero's two modes (§8)", () => {
     expect(following.art).toBe(rotating.art);
     expect(following.copy).not.toBe(rotating.copy);
     expect(heroLayerKeys("rotating", "mobland", false).art).not.toBe(rotating.art);
-    expect(heroArtTransition(false)).toEqual({ opacity: fade(), "--mq-hero-shift": panel() });
   });
 
   it("keeps the one frame sliding when the mode and the title change together", () => {
@@ -149,10 +148,52 @@ describe("the hero's two modes (§8)", () => {
     expect(heroLayerKeys("following", "dune", true).frame).not.toBe(
       heroLayerKeys("rotating", "dune", true).frame,
     );
-    expect(heroArtTransition(true)).toEqual({
-      opacity: fade(),
-      "--mq-hero-shift": { duration: 0 },
+  });
+});
+
+describe("the slide between the hero's two modes (§6, §8)", () => {
+  const full = { width: 1920, unit: 1 };
+  const sixteenNine = 16 / 9;
+
+  it("starts where the rotating hero draws its art and ends where following does", () => {
+    // 16:9 art covers 1920x880 as 1920x1080 from y -20, and 1440x810 exactly.
+    expect(heroSlide(0, 1, full, sixteenNine)).toEqual({
+      frame: ["translateX(-480px)", "translateX(0px)"],
+      plane: { left: 0, top: 0, width: 1440, height: 810 },
+      planeTransform: [
+        "translate(0px, -20px) scale(1.33333)",
+        "translate(0px, 0px) scale(1)",
+      ],
+      scrim: [0, 1],
     });
+    expect(heroSlide(1, 0, full, sixteenNine)).toEqual({
+      frame: ["translateX(480px)", "translateX(0px)"],
+      plane: { left: 0, top: -20, width: 1920, height: 1080 },
+      planeTransform: ["translate(0px, 20px) scale(0.75)", "translate(0px, 0px) scale(1)"],
+      scrim: [1, 0],
+    });
+  });
+
+  it("follows the window's own size", () => {
+    // Maximised under a title bar: wider than 16:9 for its unit.
+    const slide = heroSlide(0, 1, { width: 1280, unit: 0.6 }, sixteenNine);
+    expect(slide.frame[0]).toBe("translateX(-288px)");
+    expect(slide.plane).toEqual({ left: 0, top: -7.2, width: 992, height: 558 });
+    expect(slide.planeTransform[0]).toBe("translate(0px, -12px) scale(1.29032)");
+  });
+
+  it("keeps art wider than the frame centred, as object-fit does", () => {
+    // 2.4:1 art is drawn by its height: 2112x880, then 1944x810.
+    const slide = heroSlide(0, 1, full, 2.4);
+    expect(slide.plane).toEqual({ left: -252, top: 0, width: 1944, height: 810 });
+    expect(slide.planeTransform[0]).toBe("translate(156px, 0px) scale(1.08642)");
+  });
+
+  it("turns back from where a slide it interrupts had got to", () => {
+    const slide = heroSlide(0.5, 0, full, sixteenNine);
+    expect(slide.frame[0]).toBe("translateX(240px)");
+    expect(slide.planeTransform[0]).toBe("translate(0px, 10px) scale(0.875)");
+    expect(slide.scrim).toEqual([0.5, 0]);
   });
 });
 

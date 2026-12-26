@@ -7,6 +7,7 @@ import {
   rehome,
   type Direction,
   type Focus,
+  type Layout,
   type Rules,
 } from "./focus";
 import {
@@ -88,6 +89,8 @@ export function useSpatialFocus({
   const lastContent = useRef(new Map<string, Remembered>());
   /** The control the reveal last ran for, so an ordinary render does not scroll again. */
   const revealed = useRef<HTMLElement | null>(null);
+  /** The control `move` has just measured: its own focus event need not measure again. */
+  const measured = useRef<HTMLElement | null>(null);
   /**
    * The axis the next reveal centres. A D-pad move sets the axis it moved on
    * before focusing; the focusin listener consumes it synchronously inside
@@ -185,7 +188,19 @@ export function useSpatialFocus({
     remembered.current.set(key, { ...focus, element });
   };
 
+  /** Hold where focus is, and the content to come back to. */
+  const keep = (layout: Layout, focus: Focus, element: HTMLElement) => {
+    const kind = layout.regions[focus.regionId]?.kind;
+    if (kind !== undefined && kind !== "rail" && kind !== "window" && kind !== "dialog") {
+      lastContent.current.set(keyRef.current, { ...focus, element });
+    }
+    rememberFocus(focus, element);
+  };
+
   const rememberElement = (element: HTMLElement) => {
+    if (element === measured.current) {
+      return;
+    }
     const activeRoot = rootRef.current();
     if (!activeRoot || !activeRoot.contains(element) || !element.hasAttribute("data-focusable")) {
       return;
@@ -193,11 +208,7 @@ export function useSpatialFocus({
     const { layout, elements } = readLevel(activeRoot, regionMemory(keyRef.current));
     const found = focusOf(element, elements);
     if (found) {
-      const kind = layout.regions[found.regionId]?.kind;
-      if (kind !== undefined && kind !== "rail" && kind !== "window" && kind !== "dialog") {
-        lastContent.current.set(keyRef.current, { ...found, element });
-      }
-      rememberFocus(found, element);
+      keep(layout, found, element);
     }
   };
 
@@ -340,8 +351,10 @@ export function useSpatialFocus({
 
     const target = elements[decision.regionId]?.[decision.index];
     if (target) {
-      rememberFocus({ regionId: decision.regionId, index: decision.index }, target);
+      keep(layout, { regionId: decision.regionId, index: decision.index }, target);
+      measured.current = target;
       focusElement(target, direction === "left" || direction === "right" ? "x" : "y");
+      measured.current = null;
     }
   };
 
