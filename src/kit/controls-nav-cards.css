@@ -933,16 +933,35 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
 }
 
 /*
- * Motion drives `--mq-hero-shift` from 0 (1920×880 at the left edge) to 1
- * (1440×810 at x 480). It is inherited, which the scrim inside needs: WebKit
- * does not follow an `inherit` of a registered property that is not.
+ * 1920×880 at the left edge while rotating, 1440×810 at x 480 while following.
+ * `Hero.tsx` slides between the two with transforms (`heroSlide`, which knows
+ * these sizes) and leaves nothing on the elements once there.
  */
 .mq-hero-art {
   position: absolute;
   top: 0;
   right: 0;
-  left: calc(var(--mq-u) * 480 * var(--mq-hero-shift, 0));
-  height: calc(var(--mq-u) * (880 - 70 * var(--mq-hero-shift, 0)));
+  left: 0;
+  height: calc(var(--mq-u) * 880);
+}
+
+.mq-hero-art[data-mode="following"] {
+  left: calc(var(--mq-u) * 480);
+  height: calc(var(--mq-u) * 810);
+}
+
+/* On the way the frame is the window wide, so its left edge can travel. */
+.mq-hero-art[data-sliding] {
+  right: auto;
+  width: 100%;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+.mq-hero-plane {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
 }
 
 .mq-hero-layer {
@@ -986,9 +1005,13 @@ html[data-input="navigation"] .mq-episode-card:focus + .mq-episode-caption,
   width: calc(var(--mq-u) * 800);
   height: 100%;
   background: linear-gradient(to right, var(--mq-canvas), transparent);
-  opacity: var(--mq-hero-shift, 0);
-  /* Motion drives the shift; a transition of its own would trail behind it. */
+  opacity: 0;
+  /* It goes with the slide; a transition of its own would trail behind it. */
   transition: none;
+}
+
+.mq-hero-art[data-mode="following"] .mq-hero-scrim[data-scrim="following-left"] {
+  opacity: 1;
 }
 
 .mq-hero-scrim[data-scrim="rotating-bottom"] {

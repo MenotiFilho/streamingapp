@@ -13,11 +13,14 @@ import dev.streamingapp.tv.R
 import dev.streamingapp.tv.host.HostProcess
 import dev.streamingapp.tv.idle.Marquee
 
-/** Which mode this TV is used in, asked once (ADR-0056 §2). */
+/** Which mode this TV is used in: asked once, and again from Receiver mode (ADR-0056 §2). */
 @SuppressLint("ViewConstructor")
-class FirstStartScreen(context: Context, private val look: Marquee) : LinearLayout(context) {
+class FirstStartScreen(
+    context: Context,
+    private val look: Marquee,
+    private val kept: () -> Unit,
+) : LinearLayout(context) {
     private val choices = LinearLayout(context)
-    private var offered = emptyList<String>()
 
     init {
         orientation = VERTICAL
@@ -31,18 +34,15 @@ class FirstStartScreen(context: Context, private val look: Marquee) : LinearLayo
         addView(choices)
     }
 
-    /** Draws the offered modes, the suggested one focused. Once for a set of them. */
-    fun offer(modes: List<String>) {
-        // Redrawn only for another set, so that focus is not moved under a thumb.
-        if (modes == offered) return
-        offered = modes
+    /** Draws the offered modes, with [chosen] focused, or the suggested one while none is. */
+    fun offer(modes: List<String>, chosen: String?) {
         val memory = ActivityManager.MemoryInfo().also {
             context.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
         }.totalMem
         val suggested = suggestedMode(memory, modes)
         choices.removeAllViews()
         for (mode in modes) {
-            val button = button(mode, mode == suggested)
+            val button = button(mode, mode == suggested) { if (mode == chosen) kept() else choose(mode) }
             choices.addView(
                 button,
                 LayoutParams(look.px(640f), LayoutParams.MATCH_PARENT).apply {
@@ -50,11 +50,11 @@ class FirstStartScreen(context: Context, private val look: Marquee) : LinearLayo
                     marginEnd = look.px(20f)
                 },
             )
-            if (mode == suggested) button.post { button.requestFocus() }
+            if (mode == (chosen ?: suggested)) button.post { button.requestFocus() }
         }
     }
 
-    private fun button(mode: String, suggested: Boolean): View {
+    private fun button(mode: String, suggested: Boolean, press: () -> Unit): View {
         val full = mode == FULL
         val name = look.text("", 36f, Marquee.WHITE, bold = true).apply {
             setText(if (full) R.string.full_mode else R.string.receiver_mode)
@@ -91,7 +91,7 @@ class FirstStartScreen(context: Context, private val look: Marquee) : LinearLayo
             }
             paint(false)
             setOnFocusChangeListener { _, focused -> paint(focused) }
-            setOnClickListener { choose(mode) }
+            setOnClickListener { press() }
         }
     }
 

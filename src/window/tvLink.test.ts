@@ -5,7 +5,7 @@ import { describeLinkContract } from "../core/testing/linkContract";
 import { NOTHING } from "../core/testing/snapshot";
 import { ACTION_VERSION, REVISION_EVENT, SNAPSHOT_EVENT } from "../core/wire";
 import type { Action, Response, Snapshot, Title } from "../core/wire";
-import { isTvPage, nativePort, TvLink, tvTransport, type TvPort } from "./tvLink";
+import { isTvPage, nativePort, tellFields, TvLink, tvTransport, type TvPort } from "./tvLink";
 import { NO_TITLE_FACTS } from "../core/testing/titleFacts";
 
 const ACCEPTED: Action = { type: "preview", at: 12 };
@@ -26,7 +26,7 @@ function fakeApp() {
     postMessage: (text) => {
       const request = JSON.parse(text) as Record<string, unknown>;
       sent.push(request);
-      if (request.command === "leave") {
+      if (request.command !== "snapshot" && request.command !== "dispatch") {
         return;
       }
       let reply: unknown = held;
@@ -192,5 +192,37 @@ describe("the TV's bridge", () => {
     expect(isTvPage({ protocol: "http:", hostname: "appassets.androidplatform.net" })).toBe(false);
     expect(isTvPage({ protocol: "http:", hostname: "localhost" })).toBe(false);
     expect(isTvPage({ protocol: "https:", hostname: "tauri.localhost" })).toBe(false);
+  });
+});
+
+describe("what the app is told of typing", () => {
+  test("it is told when a text field takes the focus and when it lets it go", async () => {
+    const app = fakeApp();
+    const transport = tvTransport(Promise.resolve(app.port));
+    document.body.innerHTML = '<input id="a" type="text"><input id="b" type="url"><button id="c"></button>';
+    const stop = tellFields(document, transport.field);
+    const focus = async (id: string) => {
+      document.getElementById(id)!.focus();
+      await new Promise((done) => setTimeout(done, 0));
+    };
+
+    await focus("a");
+    await focus("b");
+    await focus("c");
+
+    expect(app.sent).toEqual([
+      { command: "field", on: true },
+      { command: "field", on: false },
+    ]);
+    stop();
+  });
+
+  test("it can be asked for the keyboard", async () => {
+    const app = fakeApp();
+    tvTransport(Promise.resolve(app.port)).keyboard();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(app.sent).toEqual([{ command: "keyboard" }]);
   });
 });

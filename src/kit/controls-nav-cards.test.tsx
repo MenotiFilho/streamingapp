@@ -287,6 +287,13 @@ describe("cards", () => {
     expect(screen.getByText("MobLand")).toBeInTheDocument();
   });
 
+  it("asks for a backdrop near the size it draws, not the 4K file it was given", () => {
+    const { container } = render(
+      <WideCard name="MobLand" backdrop="https://image.tmdb.org/t/p/original/abc.jpg" />,
+    );
+    expect(container.querySelector("img")?.src).toBe("https://image.tmdb.org/t/p/w780/abc.jpg");
+  });
+
   it("opens a Continue watching card and says it is Up next", () => {
     const onClick = vi.fn();
     render(<WideCard name="MobLand" upNext progress={0} onClick={onClick} />);

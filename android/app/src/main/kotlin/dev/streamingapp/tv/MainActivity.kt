@@ -87,6 +87,9 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) controls.drop()
+        if (!hasFocus) {
+            controls.drop()
+            client.drop()
+        }
     }
 }

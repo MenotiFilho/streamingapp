@@ -56,10 +56,37 @@ async function room(snapshot: Snapshot, device: Device) {
   return held;
 }
 
+describe("typing on a TV", () => {
+  const tv = () => ({ windowed: false, leave: null, systemKeyboard: vi.fn() });
+
+  test("the window draws no keyboard of its own, for the remote's OK nor the system's Enter", async () => {
+    const device = tv();
+    await room(NO_KEY, device);
+    const field = await screen.findByLabelText(TMDB_KEY_FIELD_LABEL);
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(screen.queryByRole("group", { name: "On-screen keyboard" })).toBeNull();
+  });
+
+  test("Right past the text's end leaves the field, and Right inside it does not", async () => {
+    await room(NO_KEY, tv());
+    const field = await screen.findByLabelText<HTMLInputElement>(TMDB_KEY_FIELD_LABEL);
+    fireEvent.change(field, { target: { value: "ab" } });
+
+    field.setSelectionRange(1, 1);
+    expect(fireEvent.keyDown(field, { key: "ArrowRight" })).toBe(true);
+    field.setSelectionRange(2, 2);
+    expect(fireEvent.keyDown(field, { key: "ArrowRight" })).toBe(false);
+  });
+});
+
 describe("the window on a TV", () => {
   test("Back at Home's root leaves the app", async () => {
     const leave = vi.fn();
-    await room(NOTHING, { windowed: false, leave });
+    await room(NOTHING, { windowed: false, leave, systemKeyboard: null });
     await screen.findByTestId("shell-frame");
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -69,7 +96,7 @@ describe("the window on a TV", () => {
 
   test("Back at the key's gate leaves the app, and no Data file is offered", async () => {
     const leave = vi.fn();
-    await room(NO_KEY, { windowed: false, leave });
+    await room(NO_KEY, { windowed: false, leave, systemKeyboard: null });
     await screen.findByLabelText(TMDB_KEY_FIELD_LABEL);
 
     expect(screen.queryByRole("button", { name: DATA_GATE_IMPORT })).toBeNull();

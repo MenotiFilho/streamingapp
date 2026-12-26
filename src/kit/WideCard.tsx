@@ -1,5 +1,7 @@
 import type { ComponentPropsWithRef } from "react";
 
+import { marqueeUnitPx, WIDE_CARD_WIDTH_U } from "../core/marqueeLayout";
+
 import { Badge } from "./Badge";
 import { CardFrame } from "./CardFrame";
 import { CardProgress } from "./CardMarks";
@@ -10,6 +12,7 @@ import {
 import { useShownFocus } from "./controlsFocus";
 import { cx } from "./cx";
 import { useLogoArt } from "./logoArt";
+import { useSizedArt } from "./sizedArt";
 
 export type WideCardProps = Omit<
   ComponentPropsWithRef<"button">,
@@ -30,6 +33,9 @@ export type WideCardProps = Omit<
   /** Draw the focus treatment whatever the input modality says. */
   focused?: boolean;
 };
+
+const cardWidth = () =>
+  WIDE_CARD_WIDTH_U * marqueeUnitPx(window.innerWidth, window.innerHeight);
 
 /** The 400×225 Continue watching card (sheet C3). */
 export function WideCard({
@@ -53,7 +59,7 @@ export function WideCard({
     onFocus,
     onBlur,
   });
-  const [art, failArt] = useArtChain([backdrop, still]);
+  const [art, failArt] = useArtChain([useSizedArt(backdrop, "backdrop", cardWidth), still]);
   const [wordmark, failLogo] = useLogoArt([logo, logoReserve]);
 
   return (

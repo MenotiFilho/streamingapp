@@ -13,6 +13,9 @@ import { GRID_FOCUS_AHEAD } from "./gridPaging";
 export const POSTER_WIDTH_U = 208;
 export const POSTER_GAP_U = 28;
 
+/** Continue watching card width in reference units (`controls-nav-cards.css`). */
+export const WIDE_CARD_WIDTH_U = 400;
+
 /** Horizontal content margins around the nav rail and trailing edge, in reference units (`tokens.css`). */
 export const MARGIN_RAIL_U = 168;
 export const MARGIN_FULL_U = 72;

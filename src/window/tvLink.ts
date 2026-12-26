@@ -4,6 +4,7 @@
  * the other end.
  */
 
+import { textEntry } from "./keyboard/field";
 import { ReadyLink } from "./readyLink";
 import type { Transport } from "./transport";
 
@@ -21,6 +22,10 @@ export type TvPort = {
 export type TvTransport = Transport & {
   /** Ask the app to be left. */
   leave: () => void;
+  /** Whether a text field has the focus: the app then opens Android's keyboard on OK. */
+  field: (on: boolean) => void;
+  /** Ask for Android's keyboard now, for a press the app does not see. */
+  keyboard: () => void;
 };
 
 export function isTvPage(location: Pick<Location, "protocol" | "hostname">): boolean {
@@ -115,6 +120,30 @@ export function tvTransport(port: Promise<TvPort>): TvTransport {
       });
     },
     leave: () => send({ command: "leave" }),
+    field: (on) => send({ command: "field", on }),
+    keyboard: () => send({ command: "keyboard" }),
+  };
+}
+
+/** Say when the focus enters a text field and when it leaves. Returns the stop. */
+export function tellFields(page: Document, tell: (on: boolean) => void): () => void {
+  let held = false;
+  const look = () => {
+    // Between a `focusout` and its `focusin` the page holds nothing.
+    queueMicrotask(() => {
+      const on = textEntry(page.activeElement) !== null;
+      if (on !== held) {
+        held = on;
+        tell(on);
+      }
+    });
+  };
+  page.addEventListener("focusin", look);
+  page.addEventListener("focusout", look);
+  look();
+  return () => {
+    page.removeEventListener("focusin", look);
+    page.removeEventListener("focusout", look);
   };
 }
 
