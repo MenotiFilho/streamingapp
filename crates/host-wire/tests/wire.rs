@@ -610,6 +610,19 @@ fn the_language_lists_cross_the_wire_whole_and_the_old_actions_are_refused_as_un
 }
 
 #[test]
+fn a_greeting_with_a_damaged_token_is_welcomed_as_no_device_and_may_pair_again() {
+    let (fixture, server) = server();
+    let mut client = Client::connect(&server);
+
+    client.send(json!({ "version": WIRE_VERSION, "hello": { "token": "damaged" } }));
+    let welcome = client.next();
+    assert_eq!(welcome["welcome"]["device"], Value::Null, "{welcome}");
+
+    let (_device, token) = pair(&mut client, &fixture, "Test phone");
+    assert_eq!(token.as_str().len(), 43);
+}
+
+#[test]
 fn a_paired_client_sees_state_change_without_asking_for_it() {
     let (fixture, server) = server();
     let mut client = Client::connect(&server);

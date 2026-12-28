@@ -35,6 +35,20 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+/// `TryFrom` over a type's own `parse`, so that `#[serde(try_from = "String")]`
+/// judges what it reads. Ahead of the modules: a macro is seen only below itself.
+macro_rules! try_from_parse {
+    ($type:ty, $error:ty) => {
+        impl TryFrom<String> for $type {
+            type Error = $error;
+
+            fn try_from(raw: String) -> Result<Self, Self::Error> {
+                Self::parse(&raw)
+            }
+        }
+    };
+}
+
 mod account;
 mod account_copy;
 mod action;

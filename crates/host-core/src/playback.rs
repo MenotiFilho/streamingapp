@@ -49,8 +49,7 @@ use crate::tracks;
 /// debrid Addon can carry the owner's session in it, and a Snapshot reaches
 /// every paired client. Validated once, here, so that a Player is never handed
 /// something that is not a URL this Host will open.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamUrl(String);
 
 impl StreamUrl {

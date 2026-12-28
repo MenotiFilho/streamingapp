@@ -383,20 +383,25 @@ fn addon(field: &str, item: Value) -> Result<Addon, DataFileError> {
 }
 
 fn entry(field: &str, item: Value) -> Result<WatchProgress, DataFileError> {
-    let filed: WatchProgress = shaped(Some(item), field)?;
     let wrong = |name: &str| invalid(format!("{field}.{name}"));
+    // A Title `parse` refuses fails the whole shape: asked again here so that
+    // the refusal still names it.
+    let refused_title = item
+        .get("title")
+        .and_then(|title| TitleCard::deserialize(title).ok())
+        .is_some_and(|card| TitleStub::parse(&card).is_err());
+    let filed: WatchProgress =
+        shaped(Some(item), field).map_err(
+            |whole| {
+                if refused_title {
+                    wrong("title")
+                } else {
+                    whole
+                }
+            },
+        )?;
     let video =
         VideoRef::parse(&filed.video.r#type, &filed.video.id).map_err(|_| wrong("video"))?;
-    let title = TitleStub::parse(&TitleCard {
-        addon: filed.title.addon().cloned(),
-        id: filed.title.id().to_owned(),
-        r#type: filed.title.r#type().to_owned(),
-        name: filed.title.name().to_owned(),
-        poster: filed.title.poster().map(str::to_owned),
-        background: filed.title.background().map(str::to_owned),
-        logo: filed.title.logo().map(str::to_owned),
-    })
-    .map_err(|_| wrong("title"))?;
     let below_zero = |seconds: Option<f64>| seconds.is_some_and(|seconds| seconds < 0.0);
     if below_zero(filed.position) {
         return Err(wrong("position"));
@@ -415,11 +420,7 @@ fn entry(field: &str, item: Value) -> Result<WatchProgress, DataFileError> {
         return Err(wrong("updatedAt"));
     }
 
-    Ok(WatchProgress {
-        video,
-        title,
-        ..filed
-    })
+    Ok(WatchProgress { video, ..filed })
 }
 
 fn title_link(field: &str, item: Value) -> Result<TitleLink, DataFileError> {
