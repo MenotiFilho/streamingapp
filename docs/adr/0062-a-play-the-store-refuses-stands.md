@@ -27,7 +27,23 @@ pick serves it again, so it is a play and stands.
 The cost: the new position is lost if the Host closes, or another Video is
 played, before a write lands. A paused Stream makes no new write by itself.
 
+## A pause and a stop stay refused
+
+Decided knowing the trade-off. As the review tested it:
+
+- **Stop.** The Player stops and the owner sees an error. The Host goes on
+  holding the Video until a stop is pressed again with the store working.
+- **Pause.** The Player pauses and the owner sees an error. The next tick
+  corrects the state.
+- **Watch progress.** Nothing goes to the wrong Video, and at worst less than 5 s
+  of position is lost.
+
+It takes a full disk or a locked database, it damages nothing, and covering it
+would widen the exception beyond a play.
+
 ## Rejected, with reasons
 
 - **Ending the Stream with a failure.** A full disk would stop the owner from
   watching anything.
+- **Letting a pause and a stop stand too.** It widens the exception beyond a
+  play, for a failure that damages nothing.
