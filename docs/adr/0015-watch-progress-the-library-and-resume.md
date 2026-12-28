@@ -24,6 +24,9 @@
 > is a mark, not a hiding" below is history; its other half, that the entry is
 > neither deleted nor filtered, is unchanged.
 
+> **Amended 2026-11-27.** `resume` asks only enabled Addons for a Stream
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
+
 
 > **Terminology note (#55).** This ADR predates the Library / Continue watching
 > split: where it says "the library" it means the Host's Watch progress — the row

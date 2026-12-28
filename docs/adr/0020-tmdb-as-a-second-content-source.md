@@ -49,6 +49,10 @@
 > nor the mark on open is drawn any more. Every card is pressable, and a Title
 > nothing answers for shows the ordinary empty Streams answer.
 
+> **Amended 2026-12-20.** An Addon that declares only anime id prefixes is asked
+> with the anime id linked to the Title
+> ([ADR-0049](0049-link-anime-ids-through-arm.md) §4).
+
 
 > **A second consumer since this was written.** Ticket #64 made **Search**
 > TMDB's whenever a credential is held: the Search screen asks the new

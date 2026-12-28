@@ -26,6 +26,9 @@
 > (Movie on landing), while the Velvet surface keeps the two rows. The Action,
 > the answer shape and the per-row paging are unchanged.
 
+> **Amended 2026-11-27.** A disabled Addon's Catalogs are not listed or searched
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
+
 Ticket #23 ("Browse and search the catalogs") is the first ticket that *reads*
 from an Addon rather than configuring one, and the first that has to get something
 back to the client that asked for it. Five decisions are worth writing down; one of

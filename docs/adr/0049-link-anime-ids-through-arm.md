@@ -1,5 +1,9 @@
 # Link anime ids to TMDB through ARM
 
+> **Amended 2026-12-20.** ARM is also asked in the background, to move old anime
+> Watch progress to `tmdb:` ids, not only on opening (§1;
+> [ADR-0048](0048-every-title-is-tmdbs.md), #418).
+
 Decision date: 2026-12-20 (map [#409](https://github.com/MenotiFilho/streamingapp/issues/409), ticket [#417](https://github.com/MenotiFilho/streamingapp/issues/417)).
 
 Catalogs that name anime by `kitsu:`, `mal:`, `anilist:` or `anidb:` cannot be

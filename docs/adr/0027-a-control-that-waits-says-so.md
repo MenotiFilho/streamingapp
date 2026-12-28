@@ -4,6 +4,10 @@
 > shares its pending-press code (§3-4;
 > [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
 
+> **Amended 2026-12-24.** The Snapshot does say one thing is under way: that
+> Addon account sync is running
+> ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md) §4).
+
 Issue #137: a control that waits on an Action looked dead after it was pressed,
 and pressing it twice sent the Action twice. The clearest case was Next episode:
 the Host holds its change lock while it asks the Addons for the Title's list and

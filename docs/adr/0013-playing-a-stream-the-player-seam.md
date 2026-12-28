@@ -8,6 +8,10 @@
 > **Amended 2026-12-24.** On Android the Player is Media3, not mpv
 > ([ADR-0057](0057-on-android-the-player-is-media3.md) §1).
 
+> **Amended 2026-10-16.** `set_paused` and `seek` are folded into one `tell`
+> method on the seam
+> ([ADR-0014](0014-the-full-control-set-one-telling-and-what-travels.md)).
+
 Ticket #27 ("Play a Stream: mpv owns the picture") is the first ticket where the
 Host makes something happen on a screen. It introduces the Player seam, links
 libmpv in-process, and makes the prototype branch's embedding recipe real

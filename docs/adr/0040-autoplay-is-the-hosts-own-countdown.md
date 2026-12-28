@@ -1,5 +1,13 @@
 # Autoplay is the Host's own countdown
 
+> **Amended 2026-12-20.** Where the playing Addon is removed or disabled,
+> continuity takes the first enabled Addon's Stream
+> ([ADR-0044](0044-marquee-host-behaviors.md), #410).
+
+> **Amended 2026-12-23.** Autoplay takes no play number and waits while a play
+> is being resolved
+> ([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §3).
+
 Spec #302, ticket #316. When an episode's Stream reaches its end the Host used
 to stop on `PlaybackState::Ended` and wait for a client to press **Next
 episode**. Autoplay moves on by itself after a short countdown everyone can see

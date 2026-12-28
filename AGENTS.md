@@ -51,7 +51,8 @@ with `main` and has no open conversation, admins included — so never push to
 1. Work in a worktree on a branch, never in the main checkout.
 2. Push the branch and open a pull request against `main`.
 3. Put the review trail on the PR as a comment: what the reviews found, what
-   changed, what was deliberately kept.
+   changed, what was deliberately kept, and whether the change made a line of
+   the ADR index false (`docs/agents/domain.md`).
 4. Bring the branch current: `git fetch origin && git merge origin/main`, then
    push. The script refuses a branch that is behind its base.
 5. Add the label: `gh pr edit <pr> --add-label automerge`.

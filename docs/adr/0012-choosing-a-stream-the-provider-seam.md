@@ -26,6 +26,9 @@
 > the text below rejected listing `externalUrl` objects. A candidate with no
 > location, or with several, is still dropped, because there is nothing to name.
 
+> **Amended 2026-11-27.** A disabled Addon is not asked for Streams
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
+
 
 Ticket #26 ("Choose a Stream") is the third question the Action surface answers,
 after browsing (#23) and opening a Title (#24), and the first whose answer is

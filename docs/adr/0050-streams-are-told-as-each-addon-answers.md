@@ -7,7 +7,7 @@ Streams…* (#437).
 ## 1. The Response stays whole; what arrived before it is told on the revision path
 
 The Reply to `find_streams` is unchanged: every group, in configured order
-([ADR-0023](0023-fan-out-addon-asks-with-scoped-threads.md)). While the Host is
+([ADR-0023](0023-bounded-fan-out-inside-a-question.md)). While the Host is
 still asking, it also sends the asking client `Answer::StreamsSoFar` through the
 same `RevisionSink` a revised Title takes
 ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md) §2):

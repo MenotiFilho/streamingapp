@@ -4,6 +4,10 @@
 > and import are not Actions, so no Remote can do them
 > ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md) §2).
 
+> **Amended 2026-10-15.** A question's answer goes to the client that asked,
+> outside the pushed Snapshots
+> ([ADR-0010](0010-an-answer-beside-the-snapshot-and-the-catalog-request-path.md)).
+
 All state — configured addons, catalogs, watch progress, playback — lives in the
 Host, and both the local UI and every remote client mutate it through the same
 internal command surface; pushed snapshots are the only way state travels
