@@ -106,7 +106,8 @@ it by up to mpv's `network-timeout` (90 s) for each such file. Being added one
 at a time, the files behind it also wait that long before they load. On Android the app
 fetches each file itself and reports no failures.
 
-`add_addon` and `sign_in_stremio` still hold the lock across their I/O.
+`add_addon` and `sign_in_stremio` take the lock off their I/O too
+([ADR-0022](0022-questions-fetch-outside-the-change-lock.md)).
 
 ## 6. Autoplay's episode list (amended 2026-12-28, #582)
 

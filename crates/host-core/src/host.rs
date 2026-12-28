@@ -58,6 +58,7 @@ mod code_sign_in;
 mod countdown;
 mod data;
 pub(crate) mod library_write;
+mod password_sign_in;
 mod play;
 mod pull;
 mod subtitles;
@@ -220,6 +221,12 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// Counts the sign-ins by password asked for.
+    sign_in_ticket: u64,
+    /// The last of them to be kept, and the account epoch it left.
+    password_kept: Option<(u64, u64)>,
+    /// The account epoch the sign-in by code asked for last is good under.
+    code_epoch: u64,
     /// The sign-in by code under way (ADR-0059), and the count that tells an
     /// answer for an ended one apart.
     code_wait: Option<code_sign_in::CodeWait>,
@@ -467,6 +474,9 @@ impl Host {
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
+            sign_in_ticket: 0,
+            password_kept: None,
+            code_epoch: started_at,
             addon_sync: addon_sync::Runtime::default(),
             account_copies: None,
             code_wait: None,
@@ -1179,9 +1189,8 @@ impl Host {
     /// also answers.
     ///
     /// A direct caller is serialized by `&mut self`. The door takes the same
-    /// two steps itself, so that an opening's resolve runs with the change lock
-    /// released (ADR-0052); every other change holds it, I/O included
-    /// (ADR-0022).
+    /// steps itself, so that what [`Planned`] asks the network for runs with
+    /// the change lock released (ADR-0022, ADR-0052).
     pub fn apply(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
         match self.plan(validated)? {
             Planned::Done(response) => Ok(response),
@@ -1197,6 +1206,14 @@ impl Host {
             Planned::AddonPreview(job) => {
                 let read = job.read();
                 Ok(self.finish_addon_preview(read))
+            }
+            Planned::AddAddon(job) => {
+                let fetched = job.fetch();
+                self.finish_add_addon(fetched)
+            }
+            Planned::SignIn(job) => {
+                let answered = job.login();
+                self.finish_password_sign_in(answered)
             }
         }
     }
@@ -1852,8 +1869,8 @@ impl Host {
 
     /// Turn a validated change into the change it will make.
     ///
-    /// This is where a change's I/O happens: an Addon's manifest is fetched and
-    /// read, a credential is written, the Player is told, so that what reaches
+    /// This is where a change's I/O under the lock happens: a credential is
+    /// written, the Player is told, so that what reaches
     /// state is already a decided thing. A failure here has touched neither
     /// state nor store. A question never reaches this method (ADR-0022).
     fn change(&mut self, validated: ValidatedAction) -> Result<Resolved, ActionError> {
@@ -1940,10 +1957,6 @@ impl Host {
                 } else {
                     Resolved::Change(Change::CancelAutoplay)
                 }
-            }
-            ValidatedAction::AddAddon(url) => {
-                let (_, manifest) = addon_sync::fetch_addon(self.fetcher.as_ref(), &url)?;
-                Resolved::Change(Change::AddAddon(Box::new(Addon::new(url, manifest))))
             }
             ValidatedAction::ReorderAddon { id, position } => {
                 if !self.state.has_addon(&id) {
@@ -2033,18 +2046,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::SignInStremio(login) => {
-                let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-                // The password is spent here: it goes to Stremio and is not
-                // carried anywhere past this call. What comes back is a key, and
-                // it goes straight to where credentials live.
-                let key = stremio
-                    .login(&login.email, login.password.expose())
-                    .map_err(|error| ActionError::Sync {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(self.keep_stremio_key(&key)?)
-            }
             ValidatedAction::SignOutStremio => {
                 self.secrets
                     .remove(CredentialKind::StremioAuthKey)
@@ -2090,6 +2091,18 @@ impl Host {
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so the manifest is fetched with the lock released.
+            ValidatedAction::AddAddon(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "adding an Addon is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::SignInStremio(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "a sign-in by password is planned, not applied".to_owned(),
                 })
             }
             ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {

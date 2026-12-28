@@ -69,6 +69,10 @@ precedent of the subtitle fallback, which asks the Addons from the tick for the
 same reason (ADR-0014): a Stream that needs something needs it whether or not a
 client is attached.
 
+(Amended 2026-12-28, #582.) Neither is I/O under the change lock: the tick only
+plans them
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §3 and §5).
+
 The report the tick read describes the Stream that ended, so the tick returns
 the play's Snapshot straight away rather than folding that stale report into the
 new Stream.

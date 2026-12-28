@@ -5,8 +5,10 @@
 //! surface (ADR-0002, ADR-0008). This is that surface's lock: a question clones a
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
 //! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
-//! whose finding and serving run between two short locks, and the clock's asking
-//! for Addon subtitles and episode lists, which does the same (ADR-0052). The
+//! whose finding and serving run between two short locks, the clock's asking
+//! for Addon subtitles and episode lists, which does the same (ADR-0052), and
+//! adding an Addon and signing in by password, whose answer is awaited between
+//! two (ADR-0022). The
 //! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
@@ -52,9 +54,10 @@ const EXIT_PUSH_WAIT: Duration = Duration::from_secs(15);
 
 /// The Host behind one mutex, with the lock scope each kind of Action deserves.
 ///
-/// A question never holds the lock across its fetch; a change does, except
-/// while it finds and serves a Stream to open (ADR-0052), and account sync,
-/// which a change only queues, never does (#455). The
+/// A question never holds the lock across its fetch, and neither does a change:
+/// what it asks an Addon, TMDB or Stremio is asked between two locks (ADR-0022,
+/// ADR-0052), and account sync, which a change only queues, runs off it (#455).
+/// The rest of a change is made under the lock. The
 /// same door is used by the app shell's IPC bridge and the wire server's
 /// `Surface` implementation, so there is one lock policy in the repository
 /// rather than one per adapter.
@@ -163,11 +166,11 @@ impl HostDoor {
                     return Err(error);
                 }
             }
-            // A change is serialized, I/O included. Two changes must not
-            // interleave into a state neither client asked for, and a change
-            // never waits for a question because no question holds this lock.
-            // An opening is the exception: only its plan and its apply hold it,
-            // and only this caller waits for the Addons in between (ADR-0052).
+            // A change is serialized: two must not interleave into a state
+            // neither client asked for, and none waits for a question, since no
+            // question holds this lock. What `Planned` asks the network for is
+            // asked between two locks, and only this caller waits for it
+            // (ADR-0022, ADR-0052).
             let planned = self.host.lock().expect(POISONED).plan(validated);
             let result = planned.and_then(|planned| match planned {
                 Planned::Done(response) => Ok(response),
@@ -183,6 +186,15 @@ impl HostDoor {
                 Planned::AddonPreview(job) => {
                     let read = job.read();
                     Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
+                }
+                Planned::AddAddon(job) => {
+                    let fetched = job.fetch();
+                    self.host.lock().expect(POISONED).finish_add_addon(fetched)
+                }
+                Planned::SignIn(job) => {
+                    let answered = job.login();
+                    let mut host = self.host.lock().expect(POISONED);
+                    host.finish_password_sign_in(answered)
                 }
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
