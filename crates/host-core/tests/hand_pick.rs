@@ -107,7 +107,7 @@ fn fixture() -> Fixture {
 
 fn track(id: i64, kind: TrackKind, language: Option<&str>, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind,
         language: language.map(str::to_owned),
         title: None,
@@ -226,8 +226,8 @@ impl Fixture {
             .tellings()
             .into_iter()
             .filter_map(|telling| match telling {
-                Telling::AudioTrack(id) => Some(format!("a{}", id.0)),
-                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.0)),
+                Telling::AudioTrack(id) => Some(format!("a{}", id.get())),
+                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.get())),
                 Telling::SubtitleTrack(None) => Some("s-".to_owned()),
                 Telling::AddSubtitle { title, .. } => {
                     Some(format!("+{}", title.unwrap_or_default()))

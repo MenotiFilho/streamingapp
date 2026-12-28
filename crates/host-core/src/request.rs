@@ -17,6 +17,7 @@
 //! That is what `encodeURIComponent` does, which is what every Addon expects.
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 
 use crate::addon::{MAX_STRING_LEN, MAX_URL_LEN};
@@ -67,12 +68,104 @@ pub const MAX_EXTRAS: usize = 32;
 /// A name and a value, never a pre-built querystring: the Host builds the
 /// string, so a value containing `&` or `=` is encoded rather than read as
 /// another parameter.
+///
+/// Reading one goes through [`Extra::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal or
+/// [`Extra::of`] is not judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(try_from = "UnjudgedExtra")]
 pub struct Extra {
     pub name: String,
     pub value: String,
 }
+
+/// An [`Extra`] as it is written, before [`Extra::parse`] judges it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, expecting = "an extra")]
+pub(crate) struct UnjudgedExtra {
+    name: String,
+    value: String,
+}
+
+impl TryFrom<UnjudgedExtra> for Extra {
+    type Error = InvalidExtra;
+
+    fn try_from(raw: UnjudgedExtra) -> Result<Self, Self::Error> {
+        Self::parse(&raw.name, &raw.value)
+    }
+}
+
+/// What an Action reads for a reference or its extras: taken as written, so that
+/// [`Action::validate`](crate::Action::validate) is what judges it and a client
+/// is told which was refused rather than `malformed`. Nothing else reads a
+/// value this way.
+pub(crate) trait AsWritten: Sized {
+    type Written: DeserializeOwned;
+
+    fn as_written(written: Self::Written) -> Self;
+}
+
+/// For `#[serde(deserialize_with)]` on an [`Action`](crate::Action)'s field.
+pub(crate) fn as_written<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: AsWritten,
+{
+    T::Written::deserialize(deserializer).map(T::as_written)
+}
+
+impl AsWritten for Vec<Extra> {
+    type Written = Vec<UnjudgedExtra>;
+
+    fn as_written(written: Self::Written) -> Self {
+        written
+            .into_iter()
+            .map(|raw| Extra::of(raw.name, raw.value))
+            .collect()
+    }
+}
+
+/// A `{type}/{id}` pair as it is written, before a reference judges it.
+#[derive(Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    expecting = "a type and an id"
+)]
+pub(crate) struct UnjudgedPair {
+    #[serde(rename = "type")]
+    r#type: String,
+    id: String,
+}
+
+/// How each `{type}/{id}` reference is read: judged by its `parse`, except where
+/// an Action takes it [`AsWritten`].
+macro_rules! reference_from_pair {
+    ($type:ident, $error:ty) => {
+        impl TryFrom<UnjudgedPair> for $type {
+            type Error = $error;
+
+            fn try_from(pair: UnjudgedPair) -> Result<Self, Self::Error> {
+                Self::parse(&pair.r#type, &pair.id)
+            }
+        }
+
+        impl AsWritten for $type {
+            type Written = UnjudgedPair;
+
+            fn as_written(pair: UnjudgedPair) -> Self {
+                Self {
+                    r#type: pair.r#type,
+                    id: pair.id,
+                }
+            }
+        }
+    };
+}
+
+reference_from_pair!(CatalogRef, InvalidCatalogRef);
+reference_from_pair!(TitleRef, InvalidTitleRef);
+reference_from_pair!(VideoRef, InvalidVideoRef);
 
 impl Extra {
     /// A chosen value, or why the Host will not send it.
@@ -122,8 +215,12 @@ pub struct InvalidExtra {
 /// Nested inside an Action rather than flattened, because an Action already has a
 /// `type` of its own — the variant — and a second one beside it would be the
 /// same JSON key twice.
+///
+/// Reading one goes through [`CatalogRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(try_from = "UnjudgedPair")]
 pub struct CatalogRef {
     /// The content type: `movie`, `series`, `channel`, `tv`, …
     #[serde(rename = "type")]
@@ -159,8 +256,12 @@ impl CatalogRef {
 /// both the same way — what differs is only what the Host is asked for, and the
 /// two are never the same request. Kept a type of its own so that a message about
 /// a Title does not name a catalog.
+///
+/// Reading one goes through [`TitleRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(try_from = "UnjudgedPair")]
 pub struct TitleRef {
     /// The content type: `movie`, `series`, `channel`, `tv`, …
     #[serde(rename = "type")]
@@ -197,8 +298,12 @@ impl TitleRef {
 /// a Video's Streams at `{resource}/{type}/{id}.json` — kept a type of its own
 /// so that a message about a Video does not name a Title, and a Video is the
 /// unit both Streams and Watch progress are keyed by.
+///
+/// Reading one goes through [`VideoRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(try_from = "UnjudgedPair")]
 pub struct VideoRef {
     /// The content type of the Title the Video belongs to: `movie`, `series`,
     /// `channel`, `tv`, …
@@ -594,6 +699,18 @@ mod tests {
                 value
             );
         }
+    }
+
+    #[test]
+    fn serde_refuses_a_reference_and_an_extra_that_parse_refuses() {
+        use serde_json::{from_value, json};
+
+        let pair = json!({"type": "movie", "id": "a b"});
+        assert!(from_value::<CatalogRef>(pair.clone()).is_err());
+        assert!(from_value::<TitleRef>(pair.clone()).is_err());
+        assert!(from_value::<VideoRef>(pair).is_err());
+        assert!(from_value::<Extra>(json!({"name": "a b", "value": ""})).is_err());
+        assert!(from_value::<Extra>(json!({"name": "search", "value": "a\nb"})).is_err());
     }
 
     #[test]

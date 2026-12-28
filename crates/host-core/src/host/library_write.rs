@@ -57,10 +57,7 @@ pub(crate) fn run(mut host: impl Reach, job: LibraryJob) -> Result<Response, Act
             return Ok(Response::silent());
         }
         let items = written?;
-        host.library_cache
-            .lock()
-            .expect("the Library cache is not poisoned")
-            .wrote(&items);
+        host.shared.library().wrote(&items);
         host.library_writes += 1;
         host.revision += 1;
         Ok(Response::changed(vec![host.snapshot()], None))

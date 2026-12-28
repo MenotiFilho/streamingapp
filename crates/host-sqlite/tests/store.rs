@@ -490,6 +490,14 @@ fn a_stored_stream_buffer_that_is_out_of_range_is_reported_and_not_a_panic() {
             matches!(read, Err(StoreError::Read { .. })),
             "a stored buffer of {unusable:?} is a read failure, not a crash: {read:?}"
         );
+        if unusable.contains("\"seconds\":0") {
+            assert!(
+                matches!(&read, Err(StoreError::Read { detail }) if detail
+                    == "the stored stream buffer is unusable: 0 is not a buffer time \
+                        — a time is a whole number of seconds from 5 to 3600"),
+                "a range refusal keeps its wording: {read:?}"
+            );
+        }
     }
 }
 

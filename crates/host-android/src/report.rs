@@ -54,6 +54,8 @@ pub fn parse(report: &str) -> Option<(u64, Observation)> {
         tracks: said["tracks"]
             .as_array()
             .map(|tracks| tracks.iter().filter_map(track).collect()),
+        // The app does not say: it fetches each file itself.
+        failed_subtitles: 0,
         chapter: said["chapter"]
             .as_u64()
             .and_then(|index| usize::try_from(index).ok())
@@ -234,6 +236,7 @@ mod tests {
                         hearing_impaired: true,
                     },
                 ]),
+                failed_subtitles: 0,
                 chapters: vec![
                     Chapter {
                         index: 0,

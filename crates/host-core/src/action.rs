@@ -23,8 +23,8 @@ use crate::preferences::{
 use crate::preview::checked_preview_at;
 use crate::progress::{TitleCard, TitleStub};
 use crate::request::{
-    CatalogRef, Extra, InvalidCatalogRef, InvalidTitleRef, InvalidVideoRef, TitleRef, VideoRef,
-    MAX_EXTRAS,
+    as_written, CatalogRef, Extra, InvalidCatalogRef, InvalidTitleRef, InvalidVideoRef, TitleRef,
+    VideoRef, MAX_EXTRAS,
 };
 use crate::secret::{InvalidStremioLogin, InvalidTmdbKey, Password, StremioLogin, TmdbKey};
 use crate::stream::Stream;
@@ -124,7 +124,11 @@ pub enum Action {
     /// A preference of the Host's rather than a client's: every client's Home
     /// hero is drawn from this Catalog's first items, so the marking travels in
     /// every Snapshot rather than stopping at the client that made it (#74).
-    SetFeaturedCatalog { addon: String, catalog: CatalogRef },
+    SetFeaturedCatalog {
+        addon: String,
+        #[serde(deserialize_with = "as_written")]
+        catalog: CatalogRef,
+    },
     /// Carry no Featured catalog: a client's Home has no hero to draw. The
     /// mirror of [`Action::SetFeaturedCatalog`], and never refused — taking a
     /// preference away is always something the Host can do.
@@ -215,10 +219,12 @@ pub enum Action {
         /// The Addon to ask, by the id its manifest gave.
         addon: String,
         /// The catalog to ask for, by the type and id its manifest gave.
+        #[serde(deserialize_with = "as_written")]
         catalog: CatalogRef,
         /// The values the client chose: `skip` to page on, `genre` to filter,
         /// and whatever else this catalog declared.
         #[serde(default)]
+        #[serde(deserialize_with = "as_written")]
         extra: Vec<Extra>,
     },
     /// Search every configured Addon whose catalogs offer search.
@@ -274,6 +280,7 @@ pub enum Action {
         /// catalog supplied the item.
         addon: String,
         /// The Title to open, by the type and id the item carried.
+        #[serde(deserialize_with = "as_written")]
         title: TitleRef,
         /// Optional card preview the client already holds for fallback when
         /// TMDB has no record and the source Addon cannot answer (ADR-0048).
@@ -305,6 +312,7 @@ pub enum Action {
     FindStreams {
         /// The Video, by the type its Title carries and the id its Addon
         /// indexes it by (`tt0903747:1:1`).
+        #[serde(deserialize_with = "as_written")]
         video: VideoRef,
     },
     /// Take a still of one moment of the Stream playing, for a timeline tooltip.
@@ -342,6 +350,7 @@ pub enum Action {
     /// every client is told what is playing.
     PlayStream {
         /// The Video being watched, as the Streams were asked for.
+        #[serde(deserialize_with = "as_written")]
         video: VideoRef,
         /// The Addon whose answer the candidate came from.
         addon: String,
@@ -375,7 +384,10 @@ pub enum Action {
     /// candidate it can play *at the position it stored* (#29). The client names
     /// the Video and decides nothing else — where to resume from is the Host's
     /// own record.
-    Resume { video: VideoRef },
+    Resume {
+        #[serde(deserialize_with = "as_written")]
+        video: VideoRef,
+    },
     /// Play a Title's Up next: the Video after the one played last, read from
     /// the Host's own Continue watching entry.
     ///
@@ -385,16 +397,28 @@ pub enum Action {
     /// playable candidate otherwise (ADR-0012, ADR-0014, ADR-0039). No candidate
     /// is a refusal with its own kind, and the client opens the Streams picker
     /// for that Video (#276).
-    PlayUpNext { title: TitleRef },
+    PlayUpNext {
+        #[serde(deserialize_with = "as_written")]
+        title: TitleRef,
+    },
     /// Take a Title off Continue watching, until it is played again (ADR-0051).
-    RemoveFromContinueWatching { title: TitleRef },
+    RemoveFromContinueWatching {
+        #[serde(deserialize_with = "as_written")]
+        title: TitleRef,
+    },
     /// Mark the Video on a Title's Continue watching card as watched.
-    MarkWatched { title: TitleRef },
+    MarkWatched {
+        #[serde(deserialize_with = "as_written")]
+        title: TitleRef,
+    },
     /// Save a Title to the account's Library (#552, ADR-0061). The name and
     /// poster are what a new item carries.
     SaveToLibrary { title: TitleCard },
     /// Take a Title off the account's Library, under every id it holds it by.
-    RemoveFromLibrary { title: TitleRef },
+    RemoveFromLibrary {
+        #[serde(deserialize_with = "as_written")]
+        title: TitleRef,
+    },
     /// Hold the picture where it is, or let it run.
     SetPaused { paused: bool },
     /// Move within the Stream being played.
@@ -468,6 +492,7 @@ pub enum Action {
         #[serde(default)]
         addon: Option<String>,
         /// The Title to read ahead, by the type and id the card carries.
+        #[serde(deserialize_with = "as_written")]
         title: TitleRef,
     },
     /// How much of the picture's bottom, as a fraction of its height, the

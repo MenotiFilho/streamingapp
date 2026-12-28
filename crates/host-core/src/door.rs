@@ -5,7 +5,10 @@
 //! surface (ADR-0002, ADR-0008). This is that surface's lock: a question clones a
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
 //! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
-//! whose finding and serving run between two short locks (ADR-0052). The
+//! whose finding and serving run between two short locks, the clock's asking
+//! for Addon subtitles and episode lists, which does the same (ADR-0052), and
+//! adding an Addon and signing in by password, whose answer is awaited between
+//! two (ADR-0022). The
 //! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
@@ -25,13 +28,14 @@ use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
-use crate::background::{BackgroundQueue, RevisionSink};
+use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, addon_sync, library_write, Drained, Host, Planned};
+use crate::host::{account, addon_sync, carry_out, drain_queue, migrate_watch, Drained, Host};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
 use crate::response::Response;
+use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 
 /// A question slower than this is logged at `warn`: the owner is waiting on
@@ -51,9 +55,10 @@ const EXIT_PUSH_WAIT: Duration = Duration::from_secs(15);
 
 /// The Host behind one mutex, with the lock scope each kind of Action deserves.
 ///
-/// A question never holds the lock across its fetch; a change does, except
-/// while it finds and serves a Stream to open (ADR-0052), and account sync,
-/// which a change only queues, never does (#455). The
+/// A question never holds the lock across its fetch, and neither does a change:
+/// what it asks an Addon, TMDB or Stremio is asked between two locks (ADR-0022,
+/// ADR-0052), and account sync, which a change only queues, runs off it (#455).
+/// The rest of a change is made under the lock. The
 /// same door is used by the app shell's IPC bridge and the wire server's
 /// `Surface` implementation, so there is one lock policy in the repository
 /// rather than one per adapter.
@@ -65,8 +70,8 @@ pub struct HostDoor {
     keeping: Mutex<()>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
-    /// The Host's queue, reached without `host`.
-    background: Arc<Mutex<BackgroundQueue>>,
+    /// The Host's queue among them, reached without `host`.
+    shared: Shared,
     /// What the Host's clock is opening, or reading, on its own.
     openings: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -76,7 +81,7 @@ impl HostDoor {
     pub fn new(host: Host) -> Self {
         Self {
             paired: host.paired_devices(),
-            background: host.background_queue(),
+            shared: host.shared(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
             keeping: Mutex::default(),
@@ -162,28 +167,13 @@ impl HostDoor {
                     return Err(error);
                 }
             }
-            // A change is serialized, I/O included. Two changes must not
-            // interleave into a state neither client asked for, and a change
-            // never waits for a question because no question holds this lock.
-            // An opening is the exception: only its plan and its apply hold it,
-            // and only this caller waits for the Addons in between (ADR-0052).
+            // A change is serialized: two must not interleave into a state
+            // neither client asked for, and none waits for a question, since no
+            // question holds this lock. What `Planned` asks the network for is
+            // asked between two locks, and only this caller waits for it
+            // (ADR-0022, ADR-0052).
             let planned = self.host.lock().expect(POISONED).plan(validated);
-            let result = planned.and_then(|planned| match planned {
-                Planned::Done(response) => Ok(response),
-                Planned::Resolve(job) => {
-                    let resolved = job.resolve();
-                    self.host.lock().expect(POISONED).finish(resolved)
-                }
-                Planned::Code(job) => {
-                    let created = job.create();
-                    self.host.lock().expect(POISONED).finish_code(created)
-                }
-                Planned::Library(job) => library_write::run(&*self.host, *job),
-                Planned::AddonPreview(job) => {
-                    let read = job.read();
-                    Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
-                }
-            });
+            let result = planned.and_then(|planned| carry_out(&*self.host, planned));
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
         }
@@ -220,52 +210,14 @@ impl HostDoor {
     /// write that moved Continue watching publishes one Snapshot, under the
     /// lock again — the fetch itself never held it (#277).
     pub fn drain(&self) -> Drained {
-        let (candidates, jobs, view) = {
-            let mut host = self.host.lock().expect(POISONED);
-            host.begin_drain()
-        };
-        if candidates.is_empty() && jobs.is_empty() {
-            return Drained::nothing();
-        }
-        let resolved_links = !candidates.is_empty();
-        if resolved_links {
-            view.resolve_watch_links(&candidates);
-        }
-        let (ran, jobs_changed) = if jobs.is_empty() {
-            (0, false)
-        } else {
-            view.drain(jobs)
-        };
-        let snapshot = if resolved_links || jobs_changed {
-            let mut host = self.host.lock().expect(POISONED);
-            let migrated_changed = if resolved_links {
-                host.commit_watch_migration()
-            } else {
-                false
-            };
-            (migrated_changed || jobs_changed).then(|| host.cache_changed())
-        } else {
-            None
-        };
-        Drained { ran, snapshot }
+        drain_queue(&*self.host)
     }
 
     /// Run one Watch progress migration pass off the change lock (#418):
     /// resolves missing TMDB/ARM links with the lock released, then re-acquires
     /// the lock to merge against live Watch progress and commit atomically.
     pub fn migrate_watch(&self) -> Option<Snapshot> {
-        let (candidates, view) = {
-            let mut host = self.host.lock().expect(POISONED);
-            host.take_watch_migration_candidates();
-            let candidates = crate::watch_migrate::candidates(host.state_watch());
-            (candidates, host.view())
-        };
-        if candidates.is_empty() {
-            return None;
-        }
-        view.resolve_watch_links(&candidates);
-        let mut host = self.host.lock().expect(POISONED);
-        host.commit_watch_migration().then(|| host.cache_changed())
+        migrate_watch(&*self.host)
     }
 
     /// The state as it stands — what a client that has just connected, or just
@@ -281,14 +233,36 @@ impl HostDoor {
     /// changes for the same reason they are. What the tick finds has to be
     /// opened — Autoplay's next episode, a restarted engine's Stream — is found
     /// on a thread of its own, so the clock never waits for an Addon, and a
-    /// later tick publishes it (ADR-0052).
+    /// later tick publishes it (ADR-0052). Addon subtitles are asked for the
+    /// same way, and so is the episode list a countdown waits on.
     ///
     /// A read of a sign-in code that is due runs the same way (ADR-0059).
     pub fn sample(&self) -> Option<Snapshot> {
-        let ((snapshot, job), poll) = {
+        let ((snapshot, job), subtitles, countdown, poll) = {
             let mut host = self.host.lock().expect(POISONED);
-            (host.sample_step(), host.due_code_read())
+            let step = host.sample_step();
+            (
+                step,
+                host.take_subtitles_job(),
+                host.take_countdown_job(),
+                host.due_code_read(),
+            )
         };
+        if let Some(subtitles) = subtitles {
+            self.on_its_own_thread(move |host| {
+                let found = subtitles.resolve();
+                host.lock().expect(POISONED).finish_subtitles(found);
+            });
+        }
+        if let Some(countdown) = countdown {
+            self.on_its_own_thread(move |host| {
+                let found = countdown.resolve();
+                let mut host = host.lock().expect(POISONED);
+                if host.finish_countdown(found).is_some() {
+                    host.owe_snapshot();
+                }
+            });
+        }
         if let Some(job) = job {
             self.on_its_own_thread(move |host| {
                 let resolved = job.resolve();
@@ -357,10 +331,7 @@ impl HostDoor {
     /// The app is in front again (#554). Not under the change lock: the shell
     /// says so on the window's own thread.
     pub fn came_back(&self) {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .came_back();
+        self.shared.background().came_back();
     }
 
     /// Merge newer remote Watch progress from the Stremio account (#30): queue

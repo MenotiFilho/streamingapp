@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { arrival } from "../core/addonSync";
 import { explain, type ActionError } from "../core/errors";
 import { Session } from "../core/session";
 import type { LinkCapabilities, LinkContractFixture } from "../core/testing/linkContract";
@@ -9,6 +10,7 @@ import {
   FakeHost,
   FakePage,
   ISSUED_TOKEN,
+  NOTHING,
   NOW,
   PAIRING_CODE,
   PHONE,
@@ -384,6 +386,67 @@ describe("the Remote's link: staying connected", () => {
         expect(state.reason).toContain("version");
       }
       expect(host.scheduled()).toBe(0);
+    } finally {
+      release();
+    }
+  });
+});
+
+describe("the Remote's link: a Host that restarted", () => {
+  const BEFORE = { ...NOTHING, revision: 50, address: "192.168.1.9:8090" };
+  const AFTER = { ...NOTHING, revision: 0, address: "192.168.1.20:8090" };
+
+  async function following() {
+    const fixture = fakeLink(
+      { snapshot: BEFORE, known: { device: PHONE, token: ISSUED_TOKEN } },
+      ISSUED_TOKEN,
+    );
+    const session = new Session(fixture.link);
+    const stop = session.start();
+    await fixture.host.connect();
+    await fixture.host.connect();
+    return {
+      ...fixture,
+      session,
+      release: () => {
+        stop();
+        fixture.release();
+      },
+    };
+  }
+
+  test("the Session takes the new run's Snapshot, though it counts from lower", async () => {
+    const { host, session, release } = await following();
+    try {
+      expect(session.getState().snapshot).toEqual(BEFORE);
+
+      host.restart(AFTER);
+      // What is held stays on screen while the link reconnects.
+      expect(session.getState().snapshot).toEqual(BEFORE);
+
+      host.flush();
+      await host.connect();
+      await host.connect();
+
+      expect(session.getState().snapshot).toEqual(AFTER);
+      // An Addon sync answered before the restart is dropped, not awaited.
+      const held = session.getState().snapshot?.revision ?? -1;
+      expect(arrival(held, { from: BEFORE.revision, at: BEFORE.revision + 1 })).toBe("dropped");
+    } finally {
+      release();
+    }
+  });
+
+  test("a reconnect is never answered with the last connection's Snapshot", async () => {
+    const { host, link, release } = await following();
+    try {
+      host.restart(AFTER);
+      const owed = link.snapshot();
+      host.flush();
+      await host.connect();
+
+      expect(await owed).toEqual(AFTER);
+      expect(await link.snapshot()).toEqual(AFTER);
     } finally {
       release();
     }

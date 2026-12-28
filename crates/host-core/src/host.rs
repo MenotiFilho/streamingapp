@@ -6,14 +6,12 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId};
 use crate::arm::ArmMisses;
 use crate::autoplay::Pending;
-use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
-use crate::cache::CatalogCache;
+use crate::background::{Job, RevisionSink, Work};
 use crate::clock::Clock;
 use crate::device::{Device, DeviceId, DeviceSummary, DeviceToken};
 use crate::fetcher::Fetcher;
 use crate::giveup::GiveUp;
 use crate::idle::Idle;
-use crate::library::LibraryCache;
 use crate::limits::DeviceLimits;
 use crate::meta::{self, Title, TitleKey, Video};
 use crate::mode::{Mode, ModeSnapshot};
@@ -29,15 +27,16 @@ use crate::preview::{
 };
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::provider::Provider;
-use crate::request::{ResourceRequest, TitleRef, VideoRef, META, SUBTITLES};
+use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
+use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
 use crate::stream::Stream;
 use crate::stremio::StremioApi;
-use crate::subtitles::{missing_languages, Admission, Subtitle, MAX_FALLBACK_SUBTITLES};
+use crate::subtitles::missing_languages;
 use crate::sync::RemoteItem;
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, MAX_CACHED_TITLES, RUNNING_FRESH_MILLIS,
@@ -58,11 +57,15 @@ mod code_sign_in;
 mod countdown;
 mod data;
 pub(crate) mod library_write;
+mod password_sign_in;
 mod play;
 mod pull;
-use countdown::CountdownEffect;
+mod subtitles;
+use account::Reach;
+use countdown::{CountdownEffect, CountdownJob, Looking};
 use play::Claims;
-pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
+pub(crate) use play::{carry_out, PlayJob, Resolved as ResolvedPlay};
+use subtitles::SubtitlesJob;
 
 /// How often the Host looks for a caught-up Title whose record is now due: a
 /// day, the shortest rhythm any caught-up check runs at. It is the scan that
@@ -73,6 +76,48 @@ const READ_AHEAD_SCAN_MILLIS: i64 = RUNNING_FRESH_MILLIS;
 /// The least gap between two Torrent statuses reaching the Snapshot: a second,
 /// the engine's own cadence, so a client is not woken by every sample.
 const TORRENT_STATUS_EVERY_MS: i64 = 1_000;
+
+/// [`Host::drain`] and [`crate::HostDoor::drain`]: the Host is reached to take
+/// the jobs and again to publish, never while they are fetched.
+pub(crate) fn drain_queue(mut host: impl Reach) -> Drained {
+    let (candidates, jobs, view) = host.reach(Host::begin_drain);
+    if candidates.is_empty() && jobs.is_empty() {
+        return Drained::nothing();
+    }
+    let resolved_links = !candidates.is_empty();
+    if resolved_links {
+        view.resolve_watch_links(&candidates);
+    }
+    let (ran, jobs_changed) = if jobs.is_empty() {
+        (0, false)
+    } else {
+        view.drain(jobs)
+    };
+    let snapshot = if resolved_links || jobs_changed {
+        host.reach(|host| {
+            let migrated_changed = resolved_links && host.commit_watch_migration();
+            (migrated_changed || jobs_changed).then(|| host.cache_changed())
+        })
+    } else {
+        None
+    };
+    Drained { ran, snapshot }
+}
+
+/// [`Host::migrate_watch`] and [`crate::HostDoor::migrate_watch`]: the links are
+/// looked up with the Host let go.
+pub(crate) fn migrate_watch(mut host: impl Reach) -> Option<Snapshot> {
+    let (candidates, view) = host.reach(|host| {
+        host.watch_migration_pending = false;
+        let candidates = watch_migrate::candidates(host.state.watch());
+        (candidates, host.view())
+    });
+    if candidates.is_empty() {
+        return None;
+    }
+    view.resolve_watch_links(&candidates);
+    host.reach(|host| host.commit_watch_migration().then(|| host.cache_changed()))
+}
 
 /// The Host: its state, and the surface over it.
 ///
@@ -121,6 +166,11 @@ pub struct Host {
     /// Which Stream is on: moved by a new play, a stop and a failure, never by a
     /// reopen of the same Stream.
     stream: u64,
+    /// Every Stream the Player was told to open, a reopen included: what was
+    /// asked for the file it held before is not for the one it holds now.
+    opens: u64,
+    /// The Addon subtitles the last tick left to be asked for.
+    subtitles_due: Option<SubtitlesJob>,
     /// The Autoplay resolve under way, and the count it is taken from.
     advancing: Option<u64>,
     advances: u64,
@@ -192,11 +242,8 @@ pub struct Host {
     /// The state's devices, readable without the Host's lock (#458).
     paired: PairedDevices,
     revision: u64,
-    /// Pages the Addons have already answered, so that a re-request inside the
-    /// Addon's own `cacheMaxAge` never reaches the network. Shared with every
-    /// [`HostView`], behind a lock a question takes only to read or write one
-    /// page and never across a fetch (ADR-0022).
-    cache: Arc<Mutex<CatalogCache>>,
+    /// The caches and the queue shared with every [`HostView`].
+    shared: Shared,
     /// Stremio's account service, where this Host was built with one (#30).
     /// `None` is a Host that cannot sync, and a Host that holds no `authKey` is
     /// one that does not: in both, nothing here is ever called.
@@ -213,33 +260,21 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// Counts the sign-ins by password asked for.
+    sign_in_ticket: u64,
+    /// The last of them to be kept, and the account epoch it left.
+    password_kept: Option<(u64, u64)>,
+    /// The account epoch the sign-in by code asked for last is good under.
+    code_epoch: u64,
     /// The sign-in by code under way (ADR-0059), and the count that tells an
     /// answer for an ended one apart.
     code_wait: Option<code_sign_in::CodeWait>,
     code_ticket: u64,
-    /// The raw account Library documents, shared with every view as a memo.
-    /// Never state, never a Snapshot; cleared when the account changes.
-    library_cache: Arc<Mutex<LibraryCache>>,
     /// Held by whatever reads an account item and writes it back, so that two
     /// never cross. Never taken while the Host is locked.
     account_writes: Arc<Mutex<()>>,
     /// How many saves and removals the account has taken, and changes of account.
     library_writes: u64,
-    /// The Titles the Host has read, kept in memory and written through the
-    /// store (ADR-0038). Shared with every view: a question reads it before it
-    /// fetches, and keeps what it fetches.
-    titles: Arc<Mutex<TitleCache>>,
-    /// Kept links between outside ids (`tt...`) and TMDB records, loaded once
-    /// at startup and shared with every view (ADR-0048).
-    title_links: Arc<Mutex<TitleLinks>>,
-    /// Kept confirmed ARM misses, loaded once at startup and shared with every
-    /// view (ADR-0049).
-    arm_misses: Arc<Mutex<ArmMisses>>,
-    /// The work waiting to run outside the change lock: a stale Title's
-    /// refresh, and a read-ahead of a Title the row or the Library holds.
-    /// Shared with every view, because a stale open is resolved by one and
-    /// queued here (ADR-0038 §2, §3).
-    background: Arc<Mutex<BackgroundQueue>>,
     /// Whether a background Watch progress migration pass should run on the
     /// next drain (#418). Set at startup when legacy candidates exist, and
     /// again when a TMDB key is saved or ARM linking is switched back on.
@@ -252,6 +287,11 @@ pub struct Host {
     /// time left read off the clock, and never stored, so a restarted Host comes
     /// back with none (ADR-0040).
     autoplay: Option<Pending>,
+    /// The episode list being read for that countdown, the read the last
+    /// change or tick left to be done, and the count they are numbered from.
+    looking: Option<Looking>,
+    countdown_due: Option<CountdownJob>,
+    lookups: u64,
     /// How many episodes in a row Autoplay has started with nobody touching
     /// anything: incremented on each auto-advance, reset by any client Change
     /// but a look hint, and read when an episode ends to decide between a
@@ -375,18 +415,10 @@ impl Host {
         // does not trim to the bound: the account's Library is read after this,
         // and a Library Title must not be evicted before it is known. The first
         // Library read settles the bound (ADR-0038 §1).
-        let titles = Arc::new(Mutex::new(TitleCache::load(
-            store.clone(),
-            MAX_CACHED_TITLES,
-            clock.now_millis(),
-        )?));
+        let titles = TitleCache::load(store.clone(), MAX_CACHED_TITLES, clock.now_millis())?;
         let mut title_links = TitleLinks::load(store.clone())?;
-        {
-            let loaded = titles.lock().expect("the Title cache is not poisoned");
-            crate::title_link::learn_from_cache(loaded.cached(), &mut title_links);
-        }
-        let title_links = Arc::new(Mutex::new(title_links));
-        let arm_misses = Arc::new(Mutex::new(ArmMisses::load(store.clone())?));
+        crate::title_link::learn_from_cache(titles.cached(), &mut title_links);
+        let shared = Shared::new(titles, title_links, ArmMisses::load(store.clone())?);
         let state = State::holding(
             store.read_preferences()?,
             store.read_addons()?,
@@ -402,10 +434,7 @@ impl Host {
             PairingCode::generate(),
         );
         if let Some(at) = state.preferences().metadata_source_changed_at() {
-            titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .source_switched(at);
+            shared.titles().source_switched(at);
         }
         let paired = PairedDevices::default();
         paired.follow(state.devices());
@@ -428,6 +457,8 @@ impl Host {
             stream: 0,
             advancing: None,
             advances: 0,
+            opens: 0,
+            subtitles_due: None,
             recovering: false,
             pauses: 0,
             unpublished: false,
@@ -449,24 +480,25 @@ impl Host {
             state,
             paired,
             revision: 0,
-            cache: Arc::new(Mutex::new(CatalogCache::default())),
+            shared,
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
+            sign_in_ticket: 0,
+            password_kept: None,
+            code_epoch: started_at,
             addon_sync: addon_sync::Runtime::default(),
             account_copies: None,
             code_wait: None,
             code_ticket: 0,
-            library_cache: Arc::new(Mutex::new(LibraryCache::default())),
             account_writes: Arc::default(),
             library_writes: 0,
-            titles,
-            title_links,
-            arm_misses,
-            background: Arc::new(Mutex::new(BackgroundQueue::default())),
             watch_migration_pending,
             read_ahead_scanned_at: None,
             autoplay: None,
+            looking: None,
+            countdown_due: None,
+            lookups: 0,
             unattended: 0,
         };
         // The Titles behind Continue watching are known here, and they are the
@@ -581,11 +613,8 @@ impl Host {
     /// The state as it stands — what a client that has just connected, or just
     /// reconnected, is owed.
     pub fn snapshot(&self) -> Snapshot {
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
-        let links = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned");
+        let titles = self.shared.titles();
+        let links = self.shared.title_links();
         let mut snapshot = Snapshot::build(
             &self.state,
             titles.cached(),
@@ -602,6 +631,12 @@ impl Host {
         snapshot.library_revision = self.library_writes;
         snapshot.account_revision = self.account_epoch;
         snapshot.playback.lacks = self.lacks.clone();
+        // An end whose next episode is still being looked for is not told yet.
+        if let Some(before) = self.looking.as_ref().and_then(|looking| looking.before) {
+            if self.state.playback().has_ended() {
+                snapshot.playback.state = before;
+            }
+        }
         snapshot
     }
 
@@ -666,16 +701,11 @@ impl Host {
             self.previewer.clone(),
             self.preview_gate,
             HostViewShared {
-                cache: self.cache.clone(),
-                library_cache: self.library_cache.clone(),
+                shared: self.shared.clone(),
                 stremio: self.stremio.clone(),
-                titles: self.titles.clone(),
-                title_links: self.title_links.clone(),
-                arm_misses: self.arm_misses.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
                 arm_enabled: self.state.preferences().arm_enabled(),
                 metadata_source: self.state.preferences().metadata_source().cloned(),
-                background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
                 // write must not evict a Title behind one of its cards, and a
@@ -712,11 +742,10 @@ impl Host {
                 .max_by_key(|entry| entry.updated_at)
                 .expect("a Title's progress is not empty");
             let probe = TitleProbe::from_stub(&latest.title);
-            let (cached, caught_up) = {
-                let cache = self.titles.lock().expect("the Title cache is not poisoned");
-                let cached = crate::title_cache::newest_matching(cache.cached(), &probe).cloned();
-                let caught_up = crate::progress::caught_up(&group, cache.cached());
-                (cached, caught_up)
+            let cached = self.kept_copy(&probe);
+            let caught_up = {
+                let cache = self.shared.titles();
+                crate::progress::caught_up(&group, cache.cached())
             };
 
             // An Unmapped Title has no TMDB record, so it is checked weekly
@@ -762,10 +791,7 @@ impl Host {
             }
             let probe_id = self.library_probe_id(r#type, item.id());
             let probe = TitleProbe::new(None, r#type, &probe_id);
-            let cached = {
-                let cache = self.titles.lock().expect("the Title cache is not poisoned");
-                crate::title_cache::newest_matching(cache.cached(), &probe).cloned()
-            };
+            let cached = self.kept_copy(&probe);
             let due = cached
                 .as_ref()
                 .is_none_or(|held| held.read_ahead_due(false, now));
@@ -832,15 +858,32 @@ impl Host {
         }
     }
 
+    fn record_to_read_ahead(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
+        HostView::read_ahead_record(&self.shared, r#type, id, || {
+            matches!(self.secrets.read(CredentialKind::TmdbKey), Ok(Some(_)))
+                || self.state.metadata_source().is_some()
+        })
+    }
+
+    /// The kept copy behind a probe, under its own id or under the record it is
+    /// read ahead from: a season link leaves the two spelled apart.
+    fn kept_copy(&self, probe: &TitleProbe) -> Option<CachedTitle> {
+        let record = self.record_to_read_ahead(&probe.r#type, &probe.id);
+        let cache = self.shared.titles();
+        crate::title_cache::newest_matching(cache.cached(), probe)
+            .or_else(|| {
+                let id = tmdb::video_spelling(record?, None);
+                let probe = TitleProbe::new(None, &probe.r#type, &id);
+                crate::title_cache::newest_matching(cache.cached(), &probe)
+            })
+            .cloned()
+    }
+
     /// The whole-Title read a Title is owed: its Addon's `meta` where an Addon
     /// can answer, TMDB's record where it cannot and the Title is TMDB's.
     fn whole_read_work(&self, probe: &TitleProbe, cached: Option<&CachedTitle>) -> Option<Work> {
         // A kept link wins regardless of the source Addon's state (ADR-0048).
-        let linked = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .tmdb_for(&probe.r#type, &probe.id);
+        let linked = self.record_to_read_ahead(&probe.r#type, &probe.id);
         if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&probe.r#type)) {
             return Some(Work::Discovered { id, kind });
         }
@@ -923,15 +966,12 @@ impl Host {
     /// refresh that changes something publishes a Snapshot rather than an
     /// Answer (#277).
     fn enqueue_read_ahead(&mut self, key: TitleKey, work: Work, answered: Option<Title>) {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue(Job {
-                key,
-                answered,
-                work,
-                askers: Vec::new(),
-            });
+        self.shared.background().enqueue(Job {
+            key,
+            answered,
+            work,
+            askers: Vec::new(),
+        });
     }
 
     /// Take an Action, and publish or answer what came of it.
@@ -939,7 +979,8 @@ impl Host {
     /// Validation is pure and comes first. A question then resolves from a view
     /// frozen at this moment; a change applies where this call stands, and an
     /// Action that is rejected, that cannot be fetched, or that the store
-    /// refuses leaves state and every future Snapshot exactly as they were.
+    /// refuses leaves state and every future Snapshot exactly as they were. A
+    /// play is the exception: it stands (ADR-0062).
     ///
     /// This is the one-call form for tests. The app shell and the wire reach the
     /// same two halves through [`crate::HostDoor`], which holds the change lock
@@ -975,17 +1016,14 @@ impl Host {
         }
     }
 
-    pub(crate) fn background_queue(&self) -> Arc<Mutex<BackgroundQueue>> {
-        self.background.clone()
+    pub(crate) fn shared(&self) -> Shared {
+        self.shared.clone()
     }
 
     /// Take every background job waiting, so the caller can run it with the
     /// Host's change lock released.
     pub(crate) fn take_jobs(&self) -> Vec<Job> {
-        let mut background = self
-            .background
-            .lock()
-            .expect("the background queue is not poisoned");
+        let mut background = self.shared.background();
         // A small device reads no Title ahead while something plays: those
         // wait, and only what a client is owed runs (ADR-0058 §3).
         if self.state.limits().is_some() && self.state.playback().is_live() {
@@ -1024,14 +1062,9 @@ impl Host {
         (candidates, self.take_jobs(), self.view())
     }
 
-    /// The live Watch progress slice (used by `HostDoor::migrate_watch`).
-    pub(crate) fn state_watch(&self) -> &[WatchProgress] {
-        self.state.watch()
-    }
-
     /// Take the legacy Watch progress candidates when a migration pass is
     /// pending, clearing the flag so a second drain does not repeat the pass.
-    pub(crate) fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
+    fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
         if !self.watch_migration_pending {
             return Vec::new();
         }
@@ -1051,11 +1084,8 @@ impl Host {
             .chosen()
             .map(|chosen| &chosen.now_playing.video);
         let plan = {
-            let links = self
-                .title_links
-                .lock()
-                .expect("the title links are not poisoned");
-            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            let titles = self.shared.titles();
+            let links = self.shared.title_links();
             watch_migrate::plan_migration(
                 self.state.watch(),
                 links.as_slice(),
@@ -1070,7 +1100,7 @@ impl Host {
             tracing::warn!(%error, "could not persist migrated Watch progress; leaving state unchanged");
             return false;
         }
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let titles = self.shared.titles();
         let before = crate::progress::continue_watching(self.state.watch(), titles.cached());
         self.state.apply_watch_migration(&plan);
         let after = crate::progress::continue_watching(self.state.watch(), titles.cached());
@@ -1084,13 +1114,7 @@ impl Host {
     /// [`crate::HostDoor::migrate_watch`] so link lookups happen off the
     /// change lock; this inline form is for tests and direct callers.
     pub fn migrate_watch(&mut self) -> Option<Snapshot> {
-        self.watch_migration_pending = false;
-        let candidates = watch_migrate::candidates(self.state.watch());
-        if candidates.is_empty() {
-            return None;
-        }
-        self.view().resolve_watch_links(&candidates);
-        self.commit_watch_migration().then(|| self.cache_changed())
+        migrate_watch(self)
     }
 
     /// Run every background job waiting, a bounded fan-out at a time, and
@@ -1103,28 +1127,7 @@ impl Host {
     /// Watch progress migration that moved Continue watching — publishes the
     /// Snapshot once for the whole drain (#277, #418, ADR-0038 §3).
     pub fn drain(&mut self) -> Drained {
-        let (candidates, jobs, view) = self.begin_drain();
-        if candidates.is_empty() && jobs.is_empty() {
-            return Drained::nothing();
-        }
-        let resolved_links = !candidates.is_empty();
-        if resolved_links {
-            view.resolve_watch_links(&candidates);
-        }
-        let (ran, jobs_changed) = if jobs.is_empty() {
-            (0, false)
-        } else {
-            view.drain(jobs)
-        };
-        let migrated_changed = if resolved_links {
-            self.commit_watch_migration()
-        } else {
-            false
-        };
-        Drained {
-            ran,
-            snapshot: (migrated_changed || jobs_changed).then(|| self.cache_changed()),
-        }
+        drain_queue(self)
     }
 
     /// Bump the revision and build the Snapshot a background cache write owes.
@@ -1141,27 +1144,12 @@ impl Host {
     /// Apply one change, publishing the Snapshot it owes and answering where it
     /// also answers.
     ///
-    /// A direct caller is serialized by `&mut self`. The door takes the same
-    /// two steps itself, so that an opening's resolve runs with the change lock
-    /// released (ADR-0052); every other change holds it, I/O included
-    /// (ADR-0022).
+    /// A direct caller is serialized by `&mut self`. The door carries out the
+    /// same plan, so that what [`play::Planned`] asks the network for runs with the
+    /// change lock released (ADR-0022, ADR-0052).
     pub fn apply(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
-        match self.plan(validated)? {
-            Planned::Done(response) => Ok(response),
-            Planned::Resolve(job) => {
-                let resolved = job.resolve();
-                self.finish(resolved)
-            }
-            Planned::Code(job) => {
-                let created = job.create();
-                self.finish_code(created)
-            }
-            Planned::Library(job) => library_write::run(self, *job),
-            Planned::AddonPreview(job) => {
-                let read = job.read();
-                Ok(self.finish_addon_preview(read))
-            }
-        }
+        let planned = self.plan(validated)?;
+        carry_out(self, planned)
     }
 
     /// Fold one resolved change into the state, keep what it left behind, and
@@ -1171,6 +1159,9 @@ impl Host {
     /// through when it runs out: a next episode started by Autoplay is the same
     /// change `next_episode` makes, taken the same way (ADR-0040).
     fn commit(&mut self, change: Change, answer: Option<Answer>) -> Result<Response, ActionError> {
+        // The Player already holds the new Video, so the store does not get to
+        // refuse a play (ADR-0062).
+        let is_play = matches!(change, Change::Play { .. });
         // What the change does to the Autoplay countdown, settled below.
         let countdown = CountdownEffect::of(&change);
 
@@ -1237,7 +1228,13 @@ impl Host {
                 .and_then(|()| self.store.write_addons(next.addons())),
             // One Video's Watch progress, written where it happened: the part of
             // a play that outlives the play (#29).
-            Persist::Watch(entry) => self.store.write_watch_progress(&entry),
+            Persist::Watch(entry) => match self.store.write_watch_progress(&entry) {
+                Err(error) if is_play => {
+                    tracing::warn!(%error, "could not keep the Watch progress of a play; a later write tries again");
+                    Ok(())
+                }
+                written => written,
+            },
             // A device joining or leaving the paired list (#31): the digest of
             // its token is what the store keeps, so the row can never be the token
             // itself.
@@ -1254,10 +1251,7 @@ impl Host {
 
         self.state = next;
         if switched {
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .source_switched(now);
+            self.shared.titles().source_switched(now);
         }
         // Only after the store kept it, and before the Response leaves.
         self.paired.follow(self.state.devices());
@@ -1277,22 +1271,13 @@ impl Host {
             self.account_epoch += 1;
             self.library_writes += 1;
             self.pulled = pull::Pulled::default();
-            self.background
-                .lock()
-                .expect("the background queue is not poisoned")
-                .clear_sync();
-            self.library_cache
-                .lock()
-                .expect("the Library cache is not poisoned")
-                .clear();
+            self.shared.background().clear_sync();
+            self.shared.library().clear();
         }
         if signing_out {
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .protect_library(Vec::new());
+            self.shared.titles().protect_library(Vec::new());
         }
 
         // The account, last, and only when there is one. Both are queued: the
@@ -1320,20 +1305,39 @@ impl Host {
             .filter(|item| !item.removed())
             .filter_map(|item| {
                 let r#type = item.r#type()?;
+                // Both spellings: a season link leaves the record's copy apart
+                // from the one the Addon kept without a key.
                 let probe_id = self.library_probe_id(r#type, item.id());
-                Some(TitleProbe::new(None, r#type, &probe_id))
+                let own = TitleProbe::new(None, r#type, &probe_id);
+                Some([Some(own), self.record_probe(r#type, item.id())])
             })
+            .flatten()
+            .flatten()
             .collect();
 
         let watch: Vec<TitleProbe> = self
             .state
             .watch()
             .iter()
-            .map(|progress| TitleProbe::from_stub(&progress.title))
+            .flat_map(|progress| {
+                let stub = &progress.title;
+                [
+                    Some(TitleProbe::from_stub(stub)),
+                    self.record_probe(stub.r#type(), stub.id()),
+                ]
+            })
+            .flatten()
             .collect();
-        let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
+        let mut cache = self.shared.titles();
         cache.protect_library(library);
         cache.settle(now, &TitleProtection::holding(watch));
+    }
+
+    /// A probe for the record a kept link opens this id from, where there is one.
+    fn record_probe(&self, r#type: &str, id: &str) -> Option<TitleProbe> {
+        let (record, _) = HostView::opening_record(&self.shared, r#type, id);
+        let spelled = tmdb::video_spelling(record?, None);
+        Some(TitleProbe::new(None, r#type, &spelled))
     }
 
     /// The account and the key it is signed in with — or nothing, which is a
@@ -1352,9 +1356,8 @@ impl Host {
     }
 
     fn library_probe_id(&self, r#type: &str, id: &str) -> String {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
+        self.shared
+            .title_links()
             .tmdb_for(r#type, id)
             .map(|tmdb_id| tmdb::video_spelling(tmdb_id, None))
             .unwrap_or_else(|| id.to_owned())
@@ -1380,7 +1383,15 @@ impl Host {
             .due_code_read()
             .and_then(|poll| self.finish_code_read(poll.read()));
         let (snapshot, job) = self.sample_step();
-        let snapshot = snapshot.or(signed_in);
+        if let Some(subtitles) = self.take_subtitles_job() {
+            let found = subtitles.resolve();
+            self.finish_subtitles(found);
+        }
+        let snapshot = self
+            .take_countdown_job()
+            .and_then(|job| self.finish_countdown(job.resolve()))
+            .or(snapshot)
+            .or(signed_in);
         match job {
             None => snapshot,
             Some(job) => {
@@ -1450,6 +1461,9 @@ impl Host {
         // A report that says the Stream is no longer ended — a Stream that
         // came back to life — ends the countdown instead (ADR-0040).
         let mut countdown_ended = false;
+        if !self.state.playback().has_ended() {
+            self.drop_read();
+        }
         if let Some(pending) = &self.autoplay {
             if observation.state != PlaybackState::Ended {
                 self.autoplay = None;
@@ -1512,20 +1526,17 @@ impl Host {
 
         // Reading the Player's report is also where the Host notices a Stream
         // that lacks a language it was asked for, and offers the Addon fallback
-        // once. The fetch is I/O inside the tick and that is deliberate: a
-        // Stream that needs subtitles needs them whether or not a client has a
-        // menu open, so no client can cause or prevent it (ADR-0014). The
-        // attempt is the Host's own note and is not published; a tick that only
-        // records it moves no revision. It follows the choice above: what is
-        // embedded shows at once, and the added Tracks are chosen from when they
-        // appear in a later report.
+        // once: a Stream that needs subtitles needs them whether or not a client
+        // has a menu open, so no client can cause or prevent it (ADR-0014). The
+        // tick only plans the asking, which is made outside the change lock. It
+        // follows the choice above: what is embedded shows at once, and the
+        // added Tracks are chosen from when they appear in a later report.
         if self.offers_subtitles(&observation) {
-            let added = self.ask_addons_for_subtitles(&observation);
-            self.state.record_subtitles_attempt();
-            self.state.record_addon_tracks_added(added);
+            self.plan_subtitles(&observation);
         }
 
         let was_ended = self.state.playback().has_ended();
+        let before = self.state.playback().state();
         let Some(mut next) = self.state.playback().advanced(&observation) else {
             // Nothing the Player said moved; only the countdown ending can.
             if countdown_ended || status_moved {
@@ -1558,10 +1569,12 @@ impl Host {
         self.note_idle();
 
         // The tick where an episode's Stream becomes `Ended` is the one that
-        // starts the countdown, if one is owed. It is published with the
-        // Snapshot the end itself owes, and not again until it ends.
+        // plans the countdown, if one is owed. The list is read outside the
+        // change lock, and the end is told with what was found.
         if reached_the_end {
-            self.autoplay = self.countdown_to_next();
+            self.autoplay = None;
+            self.drop_read();
+            self.plan_countdown(Some(before));
         }
 
         // Where playback has got to is Watch progress the moment it is worth
@@ -1674,8 +1687,8 @@ impl Host {
 
     /// The Host's one switch to an Addon subtitle, or nothing.
     ///
-    /// On the first observation, after the Addons were asked, whose report holds
-    /// every Track the Host added, the subtitle is chosen again with the
+    /// On the first observation, after the Addons were asked, whose report
+    /// accounts for every subtitle the Host added (a Track, or given up on), the subtitle is chosen again with the
     /// soundtrack that plays now, and the Player is told where the answer
     /// differs from what it has selected. This is decided once per Stream and
     /// never again, so a switch does not jump around while the owner watches,
@@ -1692,7 +1705,7 @@ impl Host {
             .iter()
             .filter(|track| track.kind == TrackKind::Subtitle && !track.embedded)
             .count();
-        if added < awaited {
+        if added + observation.failed_subtitles < awaited {
             return None;
         }
         self.state.record_addon_switch_done();
@@ -1762,109 +1775,6 @@ impl Host {
         )
     }
 
-    /// Ask every configured Addon that answers a `subtitles` request for the
-    /// Video playing, and tell the Player to load what comes back. Returns how
-    /// many it loaded that the Host will choose from (none, following the file).
-    ///
-    /// One Addon failing is one Addon with nothing, not a failed fallback: the
-    /// others still answer (ADR-0010's rule, applied here).
-    ///
-    /// - With Subtitle languages, only subtitles in the languages the file lacks
-    ///   are loaded, at most three of each, in Addon order, and none is selected
-    ///   here: the Host chooses once the added Tracks are reported (ADR-0041).
-    /// - Following the file, what comes back is capped, across every Addon, at
-    ///   [`MAX_FALLBACK_SUBTITLES`], whatever its language, because a fallback is
-    ///   a handful of tracks and none of them is a choice a client made. None is
-    ///   ever selected.
-    ///
-    /// None is selected on adding, either way: the Host selects by id, so the
-    /// Player's own select-on-add is not wanted.
-    fn ask_addons_for_subtitles(&self, observation: &Observation) -> usize {
-        let Some(chosen) = self.state.playback().chosen() else {
-            return 0;
-        };
-        let tracks = observation.tracks.as_deref().unwrap_or_default();
-        let video = chosen.now_playing.video.clone();
-        let addons: Vec<(Addon, ResourceRequest)> = self
-            .view()
-            .asks_for(SUBTITLES, &video)
-            .into_iter()
-            .filter_map(|asked| Some((asked.addon, asked.requested?)))
-            .collect();
-
-        if self.follows_the_file() {
-            self.add_fallback_subtitles(&addons);
-            0
-        } else {
-            self.add_subtitles_in(&addons, self.missing_subtitle_languages(tracks))
-        }
-    }
-
-    /// The Addon fallback of a Host that follows the file: whatever the Addons
-    /// offer, in Addon order, up to [`MAX_FALLBACK_SUBTITLES`] across all of
-    /// them. The Host chooses none of them, so nothing is awaited.
-    fn add_fallback_subtitles(&self, addons: &[(Addon, ResourceRequest)]) {
-        let mut counted = 0usize;
-        for (addon, requested) in addons {
-            if counted >= MAX_FALLBACK_SUBTITLES {
-                break;
-            }
-            for subtitle in self.offered_by(addon, requested) {
-                if counted >= MAX_FALLBACK_SUBTITLES {
-                    break;
-                }
-                self.add_subtitle(subtitle);
-                counted += 1;
-            }
-        }
-    }
-
-    /// The Addon fallback of a Host that chooses by language: the subtitles that
-    /// answer a language the file lacks, at most three of each, in Addon order.
-    /// Returns how many the Player took, which the Host will look for in a later
-    /// report and choose from.
-    fn add_subtitles_in(
-        &self,
-        addons: &[(Addon, ResourceRequest)],
-        missing: Vec<Language>,
-    ) -> usize {
-        let mut admission = Admission::for_languages(missing);
-        let mut loaded = 0usize;
-        for (addon, requested) in addons {
-            if admission.is_full() {
-                break;
-            }
-            for subtitle in self.offered_by(addon, requested) {
-                if admission.admit(&subtitle) && self.add_subtitle(subtitle) {
-                    loaded += 1;
-                }
-            }
-        }
-        loaded
-    }
-
-    /// What one Addon offers for this Video. A fetch that fails, or an answer
-    /// that cannot be read, is this Addon having nothing: the Host does not
-    /// invent a subtitle for it, and the next Addon is still asked.
-    fn offered_by(&self, addon: &Addon, requested: &ResourceRequest) -> Vec<Subtitle> {
-        self.provider
-            .subtitles(addon, requested)
-            .unwrap_or_default()
-    }
-
-    /// Tell the Player to load one subtitle; whether it took it. A Player that
-    /// refuses one is not a failed fallback: the Host's own record has already
-    /// noted the attempt, and a refusal is the Player's to make.
-    fn add_subtitle(&self, subtitle: Subtitle) -> bool {
-        self.player
-            .tell(Telling::AddSubtitle {
-                url: subtitle.url,
-                title: subtitle.id,
-                language: subtitle.language,
-            })
-            .is_ok()
-    }
-
     /// Keep the `authKey` a sign-in answered with, by password or by code: it
     /// goes straight to where credentials live.
     fn keep_stremio_key(&mut self, key: &str) -> Result<Change, ActionError> {
@@ -1880,8 +1790,8 @@ impl Host {
 
     /// Turn a validated change into the change it will make.
     ///
-    /// This is where a change's I/O happens: an Addon's manifest is fetched and
-    /// read, a credential is written, the Player is told, so that what reaches
+    /// This is where a change's I/O under the lock happens: a credential is
+    /// written, the Player is told, so that what reaches
     /// state is already a decided thing. A failure here has touched neither
     /// state nor store. A question never reaches this method (ADR-0022).
     fn change(&mut self, validated: ValidatedAction) -> Result<Resolved, ActionError> {
@@ -1963,15 +1873,11 @@ impl Host {
             ValidatedAction::CancelAutoplay => {
                 // With nothing counting down there is nothing to say: two
                 // clients pressing Cancel together is harmless.
-                if self.autoplay.is_none() {
+                if self.autoplay.is_none() && self.looking.is_none() {
                     Resolved::Silent
                 } else {
                     Resolved::Change(Change::CancelAutoplay)
                 }
-            }
-            ValidatedAction::AddAddon(url) => {
-                let (_, manifest) = addon_sync::fetch_addon(self.fetcher.as_ref(), &url)?;
-                Resolved::Change(Change::AddAddon(Box::new(Addon::new(url, manifest))))
             }
             ValidatedAction::ReorderAddon { id, position } => {
                 if !self.state.has_addon(&id) {
@@ -2061,18 +1967,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::SignInStremio(login) => {
-                let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-                // The password is spent here: it goes to Stremio and is not
-                // carried anywhere past this call. What comes back is a key, and
-                // it goes straight to where credentials live.
-                let key = stremio
-                    .login(&login.email, login.password.expose())
-                    .map_err(|error| ActionError::Sync {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(self.keep_stremio_key(&key)?)
-            }
             ValidatedAction::SignOutStremio => {
                 self.secrets
                     .remove(CredentialKind::StremioAuthKey)
@@ -2118,6 +2012,18 @@ impl Host {
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so the manifest is fetched with the lock released.
+            ValidatedAction::AddAddon(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "adding an Addon is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::SignInStremio(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "a sign-in by password is planned, not applied".to_owned(),
                 })
             }
             ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {
@@ -2377,7 +2283,10 @@ impl Host {
         if self.state.playback().knows_track(kind, id) {
             Ok(())
         } else {
-            Err(ActionError::UnknownTrack { control, id: id.0 })
+            Err(ActionError::UnknownTrack {
+                control,
+                id: id.get(),
+            })
         }
     }
 
@@ -2659,6 +2568,7 @@ impl Host {
         self.disarm_preview();
         self.let_go_held_torrent();
         self.autoplay = None;
+        self.drop_read();
         self.advancing = None;
         self.recovering = false;
         self.stream += 1;
@@ -2747,6 +2657,7 @@ impl Host {
         // one torrent across its episodes.
         self.engine_failure = None;
         self.engine_restarted = false;
+        self.opens += 1;
         let previous = std::mem::replace(&mut self.held_torrent, served);
         self.forget_torrent_readings();
         if self.held_torrent.is_some() {
@@ -2779,7 +2690,7 @@ impl Host {
 
     /// The Title's card as the row holds it now, or why it has none.
     fn card(&self, title: &TitleRef) -> Result<ContinueEntry, ActionError> {
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let titles = self.shared.titles();
         crate::progress::continue_watching(self.state.watch(), titles.cached())
             .into_iter()
             .find(|entry| crate::progress::names(&entry.title, &title.r#type, &title.id))
@@ -2795,7 +2706,7 @@ impl Host {
     /// matched by type and id, the identity the row groups by.
     fn up_next(&self, title: &TitleRef) -> Result<(ContinueEntry, WatchProgress), ActionError> {
         let cards = {
-            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            let titles = self.shared.titles();
             crate::progress::continue_watching(self.state.watch(), titles.cached())
         };
 

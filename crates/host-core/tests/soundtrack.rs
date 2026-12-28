@@ -93,7 +93,7 @@ impl Fixture {
             .tellings()
             .into_iter()
             .filter_map(|telling| match telling {
-                Telling::AudioTrack(id) => Some(id.0),
+                Telling::AudioTrack(id) => Some(id.get()),
                 _ => None,
             })
             .collect()
@@ -102,7 +102,7 @@ impl Fixture {
 
 fn audio(id: i64, language: &str, default: bool, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind: TrackKind::Audio,
         language: Some(language.to_owned()),
         title: None,
@@ -131,7 +131,7 @@ fn selected_audio(snapshot: &Snapshot) -> Option<i64> {
         .tracks
         .iter()
         .find(|track| track.kind == TrackKind::Audio && track.selected)
-        .map(|track| track.id.0)
+        .map(|track| track.id.get())
 }
 
 #[test]

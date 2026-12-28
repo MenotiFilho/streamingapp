@@ -434,7 +434,7 @@ fn full_snapshot() -> Snapshot {
                 rate: 1_500_000,
             }),
             tracks: vec![Track {
-                id: TrackId(1),
+                id: TrackId::new(1).unwrap(),
                 kind: TrackKind::Audio,
                 language: Some("en".into()),
                 title: Some("Surround".into()),

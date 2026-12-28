@@ -26,6 +26,28 @@ that reconnects, carries the `remaining` true at build time.
 One clock means a paired Remote and the window never disagree about when the
 next episode starts, and a Host with no client attached still advances.
 
+### The list is read outside the change lock (amended 2026-12-28, #582)
+
+The next Video comes from the Title's episode list, which is Addon or TMDB I/O.
+It is read with no lock held
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §6), so:
+
+- **The end is told with what follows it.** While the list is read, Snapshots go
+  on saying the state the Stream was in before it ended. A client that saw
+  `ended` with `autoplay: null` would take it as nothing next: the window goes
+  back to the Title page. No new phase or field says "still looking", so the
+  wire contract and the clients stay as they were.
+- **The countdown runs from when it is first published**, not from the end of
+  the episode, and the air date is judged at that moment.
+- **The unattended count is the one at the end of the episode** (§6): something
+  touched while the list is read does not lift the hold.
+- `set_autoplay { autoplay: true }` answers at once, with no countdown; the
+  clock publishes it. The end was already told, so it stays `ended`.
+- `cancel_autoplay` also ends a read that is still out.
+  On leaving, the TV app sends it unless the Snapshot shows a hold ("Still
+  watching?") or a refusal (`no_stream`), whether or not it has seen a
+  countdown.
+
 ## 2. It is anchored to the injected `Clock` and checked in `sample()`
 
 The Host stores the moment the countdown started on its `Clock` seam. The shell
@@ -50,6 +72,10 @@ precedent of the subtitle fallback, which asks the Addons from the tick for the
 same reason (ADR-0014): a Stream that needs something needs it whether or not a
 client is attached.
 
+(Amended 2026-12-28, #582.) Neither is I/O under the change lock: the tick only
+plans them
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §3 and §5).
+
 The report the tick read describes the Stream that ended, so the tick returns
 the play's Snapshot straight away rather than folding that stale report into the
 new Stream.
@@ -71,7 +97,7 @@ third phase and not a case of this one: it is not a failure.
   the preference. With nothing pending it publishes nothing and moves no
   revision, so two clients pressing Cancel together is harmless.
 - `set_autoplay { autoplay: false }` ends it; `set_autoplay { autoplay: true }`
-  while sitting on an ended episode starts one.
+  while sitting on an ended episode starts one, published by the clock.
 - `stop_playback` ends it, and every play Action (`next_episode`,
   `previous_episode`, `play_stream`, `resume`, `play_up_next`) replaces it with
   the new Stream.
@@ -90,9 +116,10 @@ acts only on a Stream whose Video is an episode.
 A Host that advances on its own must stop before an unattended run goes on all
 night. The Host keeps a counter beside its state: not published, not persisted.
 It goes up by one on each auto-advance, and it goes back to 0 on any client
-Change Action (a pause, a seek, a volume, a play) except `look_hint`, which is a
-client warming a Title and not a person being there. `autoplay::attends` is that
-rule, and a pure function.
+Change Action (a pause, a seek, a volume, a play) except three: `look_hint`,
+which warms a Title, `cover_picture`, and `cancel_autoplay`, which the TV app
+sends as it is left. `autoplay::attends` is
+that rule, and a pure function.
 
 When an episode ends with a next Video that has aired and the counter at
 `UNATTENDED_LIMIT` (3: one episode a person started or touched, then three that

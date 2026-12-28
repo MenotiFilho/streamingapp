@@ -463,6 +463,93 @@ fn an_action_that_is_not_an_action_at_all_is_rejected() {
 }
 
 #[test]
+fn a_bad_reference_or_extra_is_refused_by_name_and_not_as_malformed() {
+    let mut host = host();
+    let bad = r#"{"type":"mov ie","id":"tt1"}"#;
+    let good = r#"{"type":"movie","id":"tt1"}"#;
+    let title =
+        r#"{"addon":null,"id":"tt1","type":"movie","name":"One","poster":null,"background":null}"#;
+    let stream = r#"{"name":"x","playback":{"kind":"direct","url":"https://s.example.org/v.mkv"}}"#;
+    let mut refused = |body: String| {
+        host.dispatch(action(&body))
+            .expect_err("a bad reference is refused")
+            .kind()
+    };
+
+    for (body, kind) in [
+        (
+            format!(r#"{{"type":"set_featured_catalog","addon":"a","catalog":{bad}}}"#),
+            "invalid_catalog_ref",
+        ),
+        (
+            format!(r#"{{"type":"browse_catalog","addon":"a","catalog":{bad}}}"#),
+            "invalid_catalog_ref",
+        ),
+        (
+            format!(
+                r#"{{"type":"browse_catalog","addon":"a","catalog":{good},"extra":[{{"name":"a b","value":""}}]}}"#
+            ),
+            "extra",
+        ),
+        (
+            format!(r#"{{"type":"open_title","addon":"a","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+        (
+            format!(r#"{{"type":"find_streams","video":{bad}}}"#),
+            "invalid_video_ref",
+        ),
+        (
+            format!(
+                r#"{{"type":"play_stream","video":{bad},"addon":"a","stream":{stream},"title":{title}}}"#
+            ),
+            "invalid_video_ref",
+        ),
+        (
+            format!(r#"{{"type":"resume","video":{bad}}}"#),
+            "invalid_video_ref",
+        ),
+        (
+            format!(r#"{{"type":"play_up_next","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+        (
+            format!(r#"{{"type":"remove_from_continue_watching","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+        (
+            format!(r#"{{"type":"mark_watched","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+        (
+            format!(r#"{{"type":"remove_from_library","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+        (
+            format!(r#"{{"type":"look_hint","title":{bad}}}"#),
+            "invalid_title_ref",
+        ),
+    ] {
+        assert_eq!(refused(body.clone()), kind, "{body}");
+    }
+}
+
+#[test]
+fn a_reference_or_extra_of_the_wrong_shape_is_still_malformed() {
+    for body in [
+        r#"{"type":"resume","video":{"type":"movie"}}"#,
+        r#"{"type":"resume","video":{"type":"movie","id":"tt1","season":1}}"#,
+        r#"{"type":"browse_catalog","addon":"a","catalog":{"type":"movie","id":"top"},"extra":[{"name":"skip"}]}"#,
+    ] {
+        let envelope = format!(r#"{{"version":{ACTION_VERSION},"action":{body}}}"#);
+        assert!(
+            matches!(Action::parse(&envelope), Err(ActionError::Malformed { .. })),
+            "{envelope}"
+        );
+    }
+}
+
+#[test]
 fn the_single_language_actions_are_refused_as_unknown() {
     // Removed with no alias (ADR-0041): an old client gets the codec's ordinary
     // refusal for an Action it does not know.

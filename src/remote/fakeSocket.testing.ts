@@ -237,6 +237,12 @@ export class FakeHost {
     this.socket()?.shut();
   }
 
+  /** The Host's program restarts: it comes back holding `snapshot`, and hangs up. */
+  restart(snapshot: Snapshot): void {
+    this.held = snapshot;
+    this.drop();
+  }
+
   /**
    * Lose the connection without the browser hearing it: the Host hung up on a
    * page that was frozen, or the radio slept through the close. The browser

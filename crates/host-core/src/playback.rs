@@ -49,8 +49,7 @@ use crate::tracks;
 /// debrid Addon can carry the owner's session in it, and a Snapshot reaches
 /// every paired client. Validated once, here, so that a Player is never handed
 /// something that is not a URL this Host will open.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamUrl(String);
 
 impl StreamUrl {
@@ -461,17 +460,38 @@ impl SeekTarget {
 ///
 /// A positive integer by construction: mpv numbers its tracks from one, and a
 /// zero or a negative id is not a track anything can select. The only way to
-/// hold one is [`TrackId::new`], so a `Telling` that carries a `TrackId` is one
-/// no Player could be handed something it does not understand.
+/// hold one is [`TrackId::new`], which reading one goes through as well, so a
+/// `Telling` that carries a `TrackId` is one no Player could be handed something
+/// it does not understand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct TrackId(pub i64);
+#[serde(try_from = "i64")]
+pub struct TrackId(i64);
 
 impl TrackId {
     /// The track with this id, or nothing: mpv's ids are positive.
     pub fn new(id: i64) -> Option<Self> {
         (id > 0).then_some(Self(id))
     }
+
+    /// The number mpv knows the track by.
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl TryFrom<i64> for TrackId {
+    type Error = InvalidTrackId;
+
+    fn try_from(id: i64) -> Result<Self, Self::Error> {
+        Self::new(id).ok_or(InvalidTrackId { id })
+    }
+}
+
+/// A number that is not a track's id, offered as one.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{id} is not a track id")]
+pub struct InvalidTrackId {
+    pub id: i64,
 }
 
 impl std::fmt::Display for TrackId {
@@ -1028,6 +1048,9 @@ pub struct Observation {
     /// read that failed (ADR-0014). An empty list, by contrast, is a Stream
     /// whose tracks the Player did list, and which carried no subtitle at all.
     pub tracks: Option<Vec<Track>>,
+    /// How many of the subtitles added to the Stream open now the Player has
+    /// given up on, where it says: none of them is a Track to wait for.
+    pub failed_subtitles: usize,
     /// The Stream's chapters, in the order the container gives them.
     pub chapters: Vec<Chapter>,
     /// Which chapter is playing, by its position in `chapters`.
@@ -1067,6 +1090,7 @@ impl Observation {
             stalled: false,
             failure: None,
             tracks: None,
+            failed_subtitles: 0,
             chapters: Vec::new(),
             chapter: None,
             speed: None,
@@ -2696,8 +2720,14 @@ mod tests {
     }
 
     #[test]
+    fn serde_refuses_a_track_id_that_new_refuses() {
+        assert!(serde_json::from_value::<TrackId>(serde_json::json!(0)).is_err());
+        assert!(serde_json::from_value::<TrackId>(serde_json::json!(-3)).is_err());
+    }
+
+    #[test]
     fn a_track_id_is_positive_or_it_is_not_a_track() {
-        assert_eq!(TrackId::new(7), Some(TrackId(7)));
+        assert_eq!(TrackId::new(7).map(TrackId::get), Some(7));
         assert_eq!(TrackId::new(0), None);
         assert_eq!(TrackId::new(-3), None);
     }
@@ -2705,7 +2735,7 @@ mod tests {
     #[test]
     fn the_wire_shape_of_a_track_crop_aspect_and_the_statistics_is_the_declared_one() {
         let track = Track {
-            id: TrackId(2),
+            id: TrackId::new(2).unwrap(),
             kind: TrackKind::Subtitle,
             language: Some("por".to_owned()),
             title: None,
@@ -2797,7 +2827,7 @@ mod tests {
             duration: Some(600.0),
             tracks: Some(vec![
                 Track {
-                    id: TrackId(1),
+                    id: TrackId::new(1).unwrap(),
                     kind: TrackKind::Audio,
                     language: Some("eng".to_owned()),
                     title: None,
@@ -2809,7 +2839,7 @@ mod tests {
                     hearing_impaired: false,
                 },
                 Track {
-                    id: TrackId(2),
+                    id: TrackId::new(2).unwrap(),
                     kind: TrackKind::Subtitle,
                     language: Some("por".to_owned()),
                     title: None,
@@ -2910,7 +2940,7 @@ mod tests {
             }),
             tracks: Some(vec![
                 Track {
-                    id: TrackId(1),
+                    id: TrackId::new(1).unwrap(),
                     kind: TrackKind::Audio,
                     language: Some("eng".to_owned()),
                     title: Some("English stereo".to_owned()),
@@ -2922,7 +2952,7 @@ mod tests {
                     hearing_impaired: false,
                 },
                 Track {
-                    id: TrackId(2),
+                    id: TrackId::new(2).unwrap(),
                     kind: TrackKind::Subtitle,
                     language: Some("por".to_owned()),
                     title: None,
@@ -3012,7 +3042,7 @@ mod tests {
     fn a_tracks_words_are_kept_only_where_they_are_ones_a_snapshot_will_hold() {
         let long = "x".repeat(crate::addon::MAX_STRING_LEN + 1);
         let track = Track {
-            id: TrackId(1),
+            id: TrackId::new(1).unwrap(),
             kind: TrackKind::Subtitle,
             language: Some(long.clone()),
             title: Some(String::new()),

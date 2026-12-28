@@ -42,7 +42,7 @@ fn subtitle(id: &str, url: &str, language: &str) -> Subtitle {
 
 fn audio_track() -> Track {
     Track {
-        id: TrackId(1),
+        id: TrackId::new(1).unwrap(),
         kind: TrackKind::Audio,
         language: Some("eng".to_owned()),
         title: None,
@@ -225,7 +225,7 @@ fn following_the_file_a_stream_that_carries_an_embedded_subtitle_is_never_asked_
         tracks: Some(vec![
             audio_track(),
             Track {
-                id: TrackId(2),
+                id: TrackId::new(2).unwrap(),
                 kind: TrackKind::Subtitle,
                 language: Some("por".to_owned()),
                 title: None,
@@ -332,7 +332,7 @@ fn the_subtitle_url_reaches_the_player_and_never_a_snapshot() {
         tracks: Some(vec![
             audio_track(),
             Track {
-                id: TrackId(3),
+                id: TrackId::new(3).unwrap(),
                 kind: TrackKind::Subtitle,
                 language: Some("por".to_owned()),
                 title: Some("a-por".to_owned()),

@@ -10,11 +10,11 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use host_core::{
-    Addon, AddonId, ArmMiss, CachedTitle, CatalogRef, Device, DeviceId, DeviceName,
-    FeaturedCatalog, InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, Mode, NextEpisode,
-    Preferences, Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor,
-    SubtitleScale, SyncedList, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub,
-    TokenDigest, TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
+    Addon, AddonId, ArmMiss, CachedTitle, Device, DeviceId, DeviceName, FeaturedCatalog,
+    InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, Mode, NextEpisode, Preferences,
+    Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
+    SyncedList, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest,
+    TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
@@ -384,8 +384,6 @@ impl Store for SqliteStore {
                     };
                     let featured: FeaturedCatalog = serde_json::from_str(&value)
                         .map_err(|error| unusable(error.to_string()))?;
-                    CatalogRef::parse(&featured.catalog.r#type, &featured.catalog.id)
-                        .map_err(|error| unusable(error.to_string()))?;
                     featured_catalog = Some(featured);
                 }
                 METADATA_SOURCE => {
@@ -409,9 +407,7 @@ impl Store for SqliteStore {
                     let unusable = |error: String| StoreError::Read {
                         detail: format!("the stored stream buffer is unusable: {error}"),
                     };
-                    let stored: StreamBuffer = serde_json::from_str(&value)
-                        .map_err(|error| unusable(error.to_string()))?;
-                    stream_buffer = StreamBuffer::parse(stored.seconds(), stored.megabytes())
+                    stream_buffer = serde_json::from_str(&value)
                         .map_err(|error| unusable(error.to_string()))?;
                 }
                 TORRENT_CACHE => {
@@ -535,9 +531,8 @@ impl Store for SqliteStore {
             let url = ManifestUrl::parse(&url).map_err(|_| StoreError::Read {
                 detail: "a stored Addon is at a URL that is not one".to_owned(),
             })?;
-            // The manifest is the Host's own reading of what the Addon served, and
-            // reading it back is judged exactly as parsing it was — the types say
-            // so, rather than this function remembering to check.
+            // The Host's own reading of what the Addon served. Reading it back
+            // judges the Addon id and nothing else: see `Manifest`.
             let manifest: Manifest =
                 serde_json::from_str(&manifest).map_err(|error| StoreError::Read {
                     detail: format!("a stored Addon's manifest is unusable: {error}"),

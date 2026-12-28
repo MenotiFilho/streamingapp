@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, AddonProvider, FetchError, FixtureClock, FixtureFetcher, FixturePlayer, Host,
-    InMemorySecretStore, InMemoryStore, Provider, SecretBackend, Title, TitleKey, TitleLink,
-    ACTION_VERSION, ARM_MISS_TTL_MILLIS,
+    Action, AddonId, AddonProvider, CachedTitle, CredentialKind, FetchError, FixtureClock,
+    FixtureFetcher, FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
+    Provider, SecretBackend, SecretStore, Store, Title, TitleCard, TitleKey, TitleLink,
+    TitleSource, TitleStub, VideoRef, WatchProgress, ACTION_VERSION, ARM_MISS_TTL_MILLIS,
+    MAX_CACHED_TITLES,
 };
 
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -668,4 +670,360 @@ fn turning_arm_on_or_expiring_a_miss_retries_arm_past_a_cached_addon_copy() {
     assert_eq!(linked.id, "tmdb:1429");
     assert_eq!(linked.key, TitleKey::Tmdb { id: 1429 });
     assert!(fetcher.asked().contains(&ARM_KITSU_8671.to_owned()));
+}
+
+fn season_two_link(store: &InMemoryStore) {
+    store
+        .write_title_link(&TitleLink {
+            r#type: "series".to_owned(),
+            source_id: "kitsu:8671".to_owned(),
+            tmdb_id: 1429,
+            tmdb_season: Some(2),
+        })
+        .expect("link writes");
+}
+
+fn watching_season_two(store: &InMemoryStore) {
+    watching(store, "kitsu:8671:1");
+}
+
+/// Watch progress under the anime's own id, on the episode `video`.
+fn watching(store: &InMemoryStore, video: &str) {
+    let title = TitleStub::parse(&TitleCard {
+        addon: Some(AddonId::parse("org.example.anime").expect("an Addon id")),
+        id: "kitsu:8671".to_owned(),
+        r#type: "series".to_owned(),
+        name: "Attack on Titan S2".to_owned(),
+        poster: None,
+        background: None,
+        logo: None,
+    })
+    .expect("stub parses");
+    let video = VideoRef::parse("series", video).expect("video parses");
+    store
+        .write_watch_progress(&WatchProgress::starting(
+            video,
+            title,
+            Some(60.0),
+            1_000_000,
+        ))
+        .expect("progress writes");
+}
+
+fn season_two_fetcher() -> Arc<FixtureFetcher> {
+    Arc::new(
+        FixtureFetcher::new()
+            .serving(ANIME_ADDON, ANIME_ADDON_MANIFEST)
+            .serving(ANIME_META_8671, ANIME_META_8671_BODY)
+            .serving(TMDB_TV_1429, TMDB_TV_1429_BODY),
+    )
+}
+
+#[test]
+fn a_look_hint_for_a_season_linked_anime_reads_the_record_the_open_uses() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(store, fetcher.clone(), clock, Some(TMDB_KEY));
+
+    host.dispatch(action(serde_json::json!({
+        "type": "look_hint",
+        "addon": "org.example.anime",
+        "title": { "type": "series", "id": "kitsu:8671" },
+    })))
+    .expect("a hint is taken");
+    assert_eq!(host.drain().ran, 1);
+
+    let asked = fetcher.asked().len();
+    let title = opened(&mut host, open("org.example.anime", "series", "kitsu:8671"));
+    assert_eq!(title.id, "tmdb:1429");
+    assert!(
+        fetcher.asked()[asked..].is_empty(),
+        "the open is answered from the read-ahead: {:?}",
+        fetcher.asked()
+    );
+}
+
+#[test]
+fn reading_watch_progress_ahead_for_a_season_linked_anime_reads_tmdb() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    watching_season_two(&store);
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(store, fetcher.clone(), clock, Some(TMDB_KEY));
+
+    assert_eq!(host.drain().ran, 1);
+
+    assert!(fetcher.asked().contains(&TMDB_TV_1429.to_owned()));
+    assert!(
+        !fetcher.asked().contains(&ANIME_META_8671.to_owned()),
+        "{:?}",
+        fetcher.asked()
+    );
+}
+
+#[test]
+fn a_season_link_is_read_ahead_past_a_switched_off_addon() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(store.clone(), fetcher.clone(), clock.clone(), None);
+    host.dispatch(action(serde_json::json!({
+        "type": "set_addon_enabled",
+        "addon": "org.example.anime",
+        "enabled": false,
+    })))
+    .expect("the addon switches off");
+    season_two_link(&store);
+    watching_season_two(&store);
+
+    // A restart: the read-ahead is queued from what the store holds.
+    let mut host = started(store, fetcher.clone(), clock, keyed_secrets());
+
+    assert_eq!(host.drain().ran, 1);
+    assert!(fetcher.asked().contains(&TMDB_TV_1429.to_owned()));
+}
+
+fn keyed_secrets() -> Arc<InMemorySecretStore> {
+    let secrets = Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring));
+    secrets
+        .write(CredentialKind::TmdbKey, TMDB_KEY)
+        .expect("key writes");
+    secrets
+}
+
+/// A Host started over what an earlier run left.
+fn started(
+    store: Arc<InMemoryStore>,
+    fetcher: Arc<FixtureFetcher>,
+    clock: Arc<FixtureClock>,
+    secrets: Arc<InMemorySecretStore>,
+) -> Host {
+    let provider: Arc<dyn Provider> = Arc::new(AddonProvider::new(fetcher.clone()));
+    Host::new(
+        store,
+        fetcher,
+        secrets,
+        provider,
+        Arc::new(FixturePlayer::new()),
+        clock,
+    )
+    .expect("host starts")
+}
+
+#[test]
+fn a_hint_without_a_tmdb_key_keeps_the_addon_copy_of_a_season_linked_anime() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(store, fetcher, clock, None);
+
+    host.dispatch(action(serde_json::json!({
+        "type": "look_hint",
+        "addon": "org.example.anime",
+        "title": { "type": "series", "id": "kitsu:8671" },
+    })))
+    .expect("a hint is taken");
+    host.drain();
+    host.dispatch(action(serde_json::json!({
+        "type": "set_addon_enabled",
+        "addon": "org.example.anime",
+        "enabled": false,
+    })))
+    .expect("the addon switches off");
+
+    let title = opened(&mut host, open("org.example.anime", "series", "kitsu:8671"));
+    assert_eq!(title.id, "tmdb:1429");
+    assert_eq!(title.videos.len(), 1);
+}
+
+#[test]
+fn watch_progress_is_read_ahead_from_the_addon_without_a_tmdb_key() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    watching_season_two(&store);
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(store, fetcher.clone(), clock, None);
+
+    host.drain();
+
+    assert!(
+        fetcher.asked().contains(&ANIME_META_8671.to_owned()),
+        "{:?}",
+        fetcher.asked()
+    );
+}
+
+#[test]
+fn a_restart_does_not_read_a_watched_season_linked_anime_again() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    // An unnumbered episode is left under its own id by the migration, which
+    // moves the rest to the record's.
+    watching(&store, "kitsu:8671:special");
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = host_over(
+        store.clone(),
+        fetcher.clone(),
+        clock.clone(),
+        Some(TMDB_KEY),
+    );
+    assert_eq!(host.drain().ran, 1);
+
+    let mut host = started(store, fetcher, clock, keyed_secrets());
+
+    assert_eq!(host.drain().ran, 0, "the kept record is still fresh");
+}
+
+#[test]
+fn a_restart_does_not_read_a_library_season_linked_anime_again() {
+    let store = Arc::new(InMemoryStore::new());
+    season_two_link(&store);
+    let fetcher = season_two_fetcher();
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let secrets = keyed_secrets();
+    let stremio = Arc::new(
+        FixtureStremio::new()
+            .with_account("me@example.org", "hunter2", "AUTHKEY")
+            .holding(vec![serde_json::json!({
+                "_id": "kitsu:8671",
+                "name": "Attack on Titan S2",
+                "type": "series",
+                "poster": null,
+                "posterShape": "poster",
+                "removed": false,
+                "temp": false,
+                "_mtime": "2026-01-01T00:00:00.000Z",
+                "state": { "timeOffset": 0 }
+            })]),
+    );
+    // Adds the Addon the Library's Title is read from.
+    drop(host_over(
+        store.clone(),
+        fetcher.clone(),
+        clock.clone(),
+        None,
+    ));
+    let mut host = started(
+        store.clone(),
+        fetcher.clone(),
+        clock.clone(),
+        secrets.clone(),
+    )
+    .with_stremio(stremio.clone());
+    host.dispatch(action(serde_json::json!({
+        "type": "sign_in_stremio",
+        "email": "me@example.org",
+        "password": "hunter2",
+    })))
+    .expect("signs in");
+    host.sync();
+    assert_eq!(host.drain().ran, 1);
+
+    let mut host = started(store, fetcher, clock, secrets).with_stremio(stremio);
+    host.pull_remote();
+
+    assert_eq!(host.drain().ran, 0, "the kept record is still fresh");
+}
+
+fn kept_film(index: u32, read_at: i64) -> CachedTitle {
+    let title = Title {
+        addon: None,
+        id: format!("tmdb:{index}"),
+        key: TitleKey::Tmdb { id: index },
+        r#type: "series".to_owned(),
+        name: "Kept".to_owned(),
+        poster: None,
+        background: None,
+        logo: None,
+        description: None,
+        release_info: None,
+        runtime: None,
+        imdb_rating: None,
+        genres: Vec::new(),
+        videos: Vec::new(),
+        ratings: Vec::new(),
+        certification: None,
+        tagline: None,
+        cast: Vec::new(),
+        directors: Vec::new(),
+        writers: Vec::new(),
+    };
+    CachedTitle {
+        title,
+        read_at,
+        source: TitleSource::Tmdb,
+        status: None,
+        next_episode: None,
+    }
+}
+
+/// A store whose cache is full, with the anime's record the oldest copy in it.
+fn full_store() -> Arc<InMemoryStore> {
+    let mut titles = vec![kept_film(1429, 1)];
+    titles.extend((0..MAX_CACHED_TITLES as u32).map(|i| kept_film(10_000 + i, 2)));
+    let store = Arc::new(InMemoryStore::new().holding_titles(titles));
+    season_two_link(&store);
+    store
+}
+
+fn keeps_the_record(store: &InMemoryStore) -> bool {
+    store
+        .persisted_titles()
+        .iter()
+        .any(|held| held.title.key == TitleKey::Tmdb { id: 1429 })
+}
+
+#[test]
+fn the_trim_keeps_the_record_of_a_season_linked_anime_in_the_library() {
+    let store = full_store();
+    let stremio = Arc::new(
+        FixtureStremio::new()
+            .with_account("me@example.org", "hunter2", "AUTHKEY")
+            .holding(vec![serde_json::json!({
+                "_id": "kitsu:8671",
+                "name": "Attack on Titan S2",
+                "type": "series",
+                "poster": null,
+                "posterShape": "poster",
+                "removed": false,
+                "temp": false,
+                "_mtime": "2026-01-01T00:00:00.000Z",
+                "state": { "timeOffset": 0 }
+            })]),
+    );
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host =
+        started(store.clone(), season_two_fetcher(), clock, keyed_secrets()).with_stremio(stremio);
+
+    host.dispatch(action(serde_json::json!({
+        "type": "sign_in_stremio",
+        "email": "me@example.org",
+        "password": "hunter2",
+    })))
+    .expect("signs in");
+    host.sync();
+
+    assert_eq!(store.persisted_titles().len(), MAX_CACHED_TITLES);
+    assert!(keeps_the_record(&store));
+}
+
+#[test]
+fn the_trim_keeps_the_record_behind_progress_left_under_an_anime_id() {
+    let store = full_store();
+    watching(&store, "kitsu:8671:special");
+    let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_37854, TMDB_TV_37854_BODY));
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = started(store.clone(), fetcher, clock, keyed_secrets());
+
+    // The startup pull settles the bound, and a later write trims again.
+    host.pull_remote();
+    assert!(keeps_the_record(&store), "after the pull");
+    opened(&mut host, open("org.example.anime", "series", "tmdb:37854"));
+    assert!(keeps_the_record(&store), "after a write");
 }

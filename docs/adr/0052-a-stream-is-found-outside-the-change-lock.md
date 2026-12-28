@@ -74,6 +74,59 @@ plus 5 s for the engine, and a margin. It no longer also queues behind other
 clients' plays. Addons asked in turn can exceed any bound; the socket is then
 replaced and the Host still applies the play.
 
+## 5. Addon subtitles (amended 2026-12-28, #582)
+
+The subtitles the clock asks Addons for (ADR-0014) take the same three steps.
+The tick records the attempt, so no later tick asks again, and freezes the
+Addons, the Video and the languages the file lacks. The Addons are asked one
+after the other with no lock held. The apply adds what was found and records how
+many were added, for the one switch to them (ADR-0041).
+
+- A change made meanwhile to the languages or the Addons does not change what was
+  asked, as in §2. The switch ranks by the lists as they are when it is made.
+- A Track picked by hand meanwhile, "off" included, stops the switch. The files
+  are still added.
+- The answer is dropped if the Player was told to open anything since, a reopen
+  of the same Stream included, the Stream was stopped, ended by a failure or
+  let go, or the Host is recovering from an engine exit. A reopened Stream asks
+  for itself, as it did before.
+
+Telling the Player to add a file returns at once. mpv's `sub-add` waits for the
+subtitle's server, so `host-mpv` runs it on one thread of its own:
+
+- one file at a time, so the Tracks land in the order the Addons gave them;
+- a `loadfile`, a `stop` or closing the Host aborts the add under way. Those
+  still waiting check, inside mpv's own command, that the file they were asked
+  for is still loaded, so none reaches the next Stream;
+- the ones mpv gave up on are counted in the `Observation`, and the switch does
+  not wait for them.
+
+The switch still waits for every file to land or fail, so a silent server delays
+it by up to mpv's `network-timeout` (90 s) for each such file. Being added one
+at a time, the files behind it also wait that long before they load. On Android the app
+fetches each file itself and reports no failures.
+
+`add_addon` and `sign_in_stremio` take the lock off their I/O too
+([ADR-0022](0022-questions-fetch-outside-the-change-lock.md)).
+
+## 6. Autoplay's episode list (amended 2026-12-28, #582)
+
+The list a countdown waits on
+([ADR-0040](0040-autoplay-is-the-hosts-own-countdown.md)) takes the same three
+steps, planned by the tick that sees the episode end, or by switching Autoplay
+on over an ended one, and read on a thread of its own. Each read is numbered,
+and only one is waited for.
+
+- The answer is dropped if, meanwhile, a play was applied, the Stream was
+  stopped or ended by a failure, the Player stopped reporting `Ended`, or
+  Autoplay was cancelled or switched off. Turning it on again reads again.
+- Nothing else drops it, as for a countdown already running: marking something
+  watched, or changing the Addons, leaves it standing.
+- A play still being resolved does not drop it: if that play fails, the
+  countdown is still owed (§3).
+- A read that fails or panics found nothing: the end is told with no countdown,
+  and nothing asks again.
+
 ## Rejected, with reasons
 
 - **A number per client, or first come first served.** There is one Player.

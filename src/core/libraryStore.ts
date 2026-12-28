@@ -50,6 +50,8 @@ export class LibraryStore {
   private state: LibraryState = { held: null, ...EMPTY };
   private readonly listeners = new Set<() => void>();
   private revision = 0;
+  /** A restarted Host counts `revision` over; this one it seeds from the clock. */
+  private accountRevision = 0;
   /** The account moved on: whatever was asked before is another account's. */
   private epoch = 0;
   private reads = 0;
@@ -69,13 +71,16 @@ export class LibraryStore {
 
   getState = (): LibraryState => this.state;
 
-  /** Follow a Snapshot: only `libraryRevision` and the account move anything. */
+  /** Follow a Snapshot: only the Library's revisions and the account move anything. */
   sync(snapshot: Snapshot | null): void {
     if (!snapshot) {
       return;
     }
     const held = snapshot.protection.stremioHeld;
     const revision = snapshot.libraryRevision ?? 0;
+    const accountRevision = snapshot.accountRevision ?? 0;
+    const moved = revision !== this.revision || accountRevision !== this.accountRevision;
+    this.accountRevision = accountRevision;
     if (held !== this.state.held) {
       if (this.state.held !== null) {
         this.epoch += 1;
@@ -87,7 +92,7 @@ export class LibraryStore {
       this.set({ held, ...EMPTY });
       return;
     }
-    if (revision === this.revision) {
+    if (!moved) {
       return;
     }
     this.revision = revision;

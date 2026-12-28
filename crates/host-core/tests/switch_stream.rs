@@ -80,7 +80,7 @@ fn switch_action(addon: &str, stream: serde_json::Value) -> Action {
 
 fn track(id: i64, kind: TrackKind, language: Option<&str>, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind,
         language: language.map(str::to_owned),
         title: None,
@@ -345,8 +345,8 @@ fn switching_preserves_the_titles_hand_pick_for_audio_and_subtitles() {
     assert_eq!(
         fixture.player.tellings(),
         vec![
-            Telling::AudioTrack(TrackId(11)),
-            Telling::SubtitleTrack(Some(TrackId(22))),
+            Telling::AudioTrack(TrackId::new(11).unwrap()),
+            Telling::SubtitleTrack(Some(TrackId::new(22).unwrap())),
         ],
         "same-Title switch preserves HandPick and re-applies both audio and subtitle picks"
     );

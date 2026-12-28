@@ -10,9 +10,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::addon_sync::AddonJob;
+use super::account::Reach;
+use super::addon_sync::{AddonJob, ManifestJob};
 use super::code_sign_in::CodeJob;
-use super::library_write::Wish;
+use super::library_write::{self, Wish};
+use super::password_sign_in::PasswordJob;
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
@@ -107,9 +109,44 @@ pub(crate) enum Planned {
     /// A code to ask Stremio for (ADR-0059).
     Code(Box<CodeJob>),
     /// A save or removal, whose account calls run with the lock released.
-    Library(Box<crate::host::library_write::LibraryJob>),
+    Library(Box<library_write::LibraryJob>),
     /// The account's Addons to read before answering (ADR-0060 §2).
     AddonPreview(Box<AddonJob>),
+    /// A manifest to fetch before the Addon is added (ADR-0022).
+    AddAddon(Box<ManifestJob>),
+    /// A password to take to Stremio (ADR-0022).
+    SignIn(Box<PasswordJob>),
+}
+
+/// Ask what a [`Planned`] change still needs from the network and fold in the
+/// answer. The one body behind [`Host::apply`] and the door: every ask is made
+/// between two reaches, so the door never holds the Host's lock across it
+/// (ADR-0022, ADR-0052).
+pub(crate) fn carry_out(mut host: impl Reach, planned: Planned) -> Result<Response, ActionError> {
+    match planned {
+        Planned::Done(response) => Ok(response),
+        Planned::Resolve(job) => {
+            let resolved = job.resolve();
+            host.reach(|host| host.finish(resolved))
+        }
+        Planned::Code(job) => {
+            let created = job.create();
+            host.reach(|host| host.finish_code(created))
+        }
+        Planned::Library(job) => library_write::run(host, *job),
+        Planned::AddonPreview(job) => {
+            let read = job.read();
+            Ok(host.reach(|host| host.finish_addon_preview(read)))
+        }
+        Planned::AddAddon(job) => {
+            let fetched = job.fetch();
+            host.reach(|host| host.finish_add_addon(fetched))
+        }
+        Planned::SignIn(job) => {
+            let answered = job.login();
+            host.reach(|host| host.finish_password_sign_in(answered))
+        }
+    }
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -301,6 +338,14 @@ impl Host {
             }
             ValidatedAction::StartStremioCode => {
                 return Ok(Planned::Code(Box::new(self.plan_code()?)))
+            }
+            ValidatedAction::AddAddon(url) => {
+                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url))))
+            }
+            ValidatedAction::SignInStremio(login) => {
+                return Ok(Planned::SignIn(Box::new(
+                    self.plan_password_sign_in(login)?,
+                )))
             }
             ValidatedAction::SaveToLibrary(stub) => {
                 let job = self.plan_library(Wish::Save(stub))?;
@@ -677,22 +722,16 @@ impl Host {
         let pending = self.autoplay.take();
         let opened = outcome.and_then(|served| {
             let title = self.playing_title();
-            self.open_served(served, title, None)
+            let change = self.open_served(served, title, None)?;
+            self.stream += 1;
+            self.commit(change, None)
         });
         match opened {
-            Ok(change) => {
-                self.stream += 1;
-                if let Ok(response) = self.commit(change, None) {
-                    // The Host played this one and no client asked for it: it
-                    // is one more episode nobody has touched.
-                    self.unattended += 1;
-                    return response;
-                }
-                // The store refused the play: the Host stays on the ended
-                // state, as for a Stream that was not found.
-                self.autoplay = pending.map(|pending| {
-                    pending.no_stream("the Host could not start the next episode".to_owned())
-                });
+            Ok(response) => {
+                // The Host played this one and no client asked for it: it is
+                // one more episode nobody has touched.
+                self.unattended += 1;
+                return response;
             }
             // Continuity found nothing: the Host says so and holds the ended
             // state, and the clients offer the Streams picker.

@@ -190,11 +190,18 @@ act on, so a read that failed leaves the attempt un-made — where treating it a
 empty Stream would have spent the one attempt on the wrong answer and loaded an
 Addon's subtitles over a file that already had its own.
 
-The fetch is made by `Host::sample`, which is the Host reading its own limb
+The asking is started by `Host::sample`, which is the Host reading its own limb
 (ADR-0013): the Host decides nothing about it on a client's behalf, and a client
-cannot cause or prevent it. That the fetch is I/O inside the tick is deliberate —
-playback subtitles are not a question a client asks; a Stream that needs them
-needs them whether or not anyone has a menu open.
+cannot cause or prevent it, because playback subtitles are not a question a
+client asks; a Stream that needs them needs them whether or not anyone has a menu
+open.
+
+(Amended 2026-12-28, #582.) The tick no longer does the I/O itself. It plans the
+asking under the change lock, the Addons are asked with no lock held, and what
+they offered is given to the Player under the lock, only if the Stream that asked
+is still the one open
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5). The episode
+list the Autoplay countdown waits on is read the same way (§6 there).
 
 The provider seam carries it: `Provider::subtitles` is one more resource asked of
 the one Addon transport, beside `Provider::streams`. The subtitle URL is a URL,

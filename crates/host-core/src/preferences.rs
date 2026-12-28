@@ -331,8 +331,10 @@ pub struct FeaturedCatalog {
 /// registry: this is a preference, and it is matched against whatever tracks a
 /// Video turns out to have, not validated against IANA.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct Language(String);
+
+try_from_parse!(Language, InvalidLanguage);
 
 impl Language {
     /// The longest tag BCP-47 allows.
@@ -497,8 +499,10 @@ pub struct TooManyLanguages {
 /// colour parser takes exactly this form; a named colour would be mpv's
 /// vocabulary inside the Host's state.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct SubtitleColor(String);
+
+try_from_parse!(SubtitleColor, InvalidSubtitleColor);
 
 impl SubtitleColor {
     /// White, which is what a Player draws subtitles in until it is told
@@ -551,8 +555,16 @@ pub struct InvalidSubtitleColor {
 /// file styles itself and subtitles it does not; unlike colour, a track's own
 /// styling does not override it (ADR-0024, amended by ADR-0044 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "f64")]
 pub struct SubtitleScale(f64);
+
+impl TryFrom<f64> for SubtitleScale {
+    type Error = InvalidSubtitleScale;
+
+    fn try_from(raw: f64) -> Result<Self, Self::Error> {
+        Self::parse(raw)
+    }
+}
 
 impl SubtitleScale {
     /// The size a Player draws subtitles at until it is told otherwise, and the
@@ -614,10 +626,26 @@ pub struct InvalidSubtitleScale {
 /// The unit of `megabytes` is the decimal megabyte, which is what the interface
 /// says; the Player converts it to the byte counts its own cache takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", try_from = "UnjudgedStreamBuffer")]
 pub struct StreamBuffer {
     seconds: u64,
     megabytes: u64,
+}
+
+/// A [`StreamBuffer`] as it is read, before [`StreamBuffer::parse`] judges it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UnjudgedStreamBuffer {
+    seconds: u64,
+    megabytes: u64,
+}
+
+impl TryFrom<UnjudgedStreamBuffer> for StreamBuffer {
+    type Error = InvalidStreamBuffer;
+
+    fn try_from(raw: UnjudgedStreamBuffer) -> Result<Self, Self::Error> {
+        Self::parse(raw.seconds, raw.megabytes)
+    }
 }
 
 impl StreamBuffer {
@@ -700,9 +728,24 @@ pub struct InvalidStreamBuffer {
 /// small disk must be able to cap one without the other moving. The unit is the
 /// decimal megabyte, as the Stream buffer's is (ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", try_from = "UnjudgedTorrentCache")]
 pub struct TorrentCache {
     megabytes: u64,
+}
+
+/// A [`TorrentCache`] as it is read, before [`TorrentCache::parse`] judges it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UnjudgedTorrentCache {
+    megabytes: u64,
+}
+
+impl TryFrom<UnjudgedTorrentCache> for TorrentCache {
+    type Error = InvalidTorrentCache;
+
+    fn try_from(raw: UnjudgedTorrentCache) -> Result<Self, Self::Error> {
+        Self::parse(raw.megabytes)
+    }
 }
 
 impl TorrentCache {
@@ -806,6 +849,28 @@ pub struct InvalidUpNextPlayback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serde_refuses_what_parse_refuses() {
+        use serde_json::{from_value, json};
+
+        assert!(from_value::<Language>(json!("english!")).is_err());
+        assert!(from_value::<SubtitleColor>(json!("red")).is_err());
+        assert!(from_value::<SubtitleScale>(json!(9.0)).is_err());
+        assert!(from_value::<StreamBuffer>(json!({"seconds": 0, "megabytes": 512})).is_err());
+        assert!(from_value::<TorrentCache>(json!({"megabytes": 1})).is_err());
+        assert!(
+            from_value::<StreamBuffer>(json!({"seconds": 300, "megabytes": 512, "x": 1})).is_err()
+        );
+    }
+
+    #[test]
+    fn a_featured_catalog_row_an_earlier_version_stored_still_reads() {
+        let row = r#"{"addon":"org.example.addon","catalog":{"type":"movie","id":"top"}}"#;
+
+        let featured: FeaturedCatalog = serde_json::from_str(row).expect("the stored row reads");
+        assert_eq!(featured.catalog.to_string(), "movie/top");
+    }
 
     #[test]
     fn language_tags_bcp_47_allows_are_accepted() {

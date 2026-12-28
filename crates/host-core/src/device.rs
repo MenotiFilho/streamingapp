@@ -135,8 +135,10 @@ pub struct DeviceSummary {
 
 /// A device's own id, which is what revokes it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct DeviceId(String);
+
+try_from_parse!(DeviceId, InvalidDeviceId);
 
 impl DeviceId {
     /// A fresh id: 64 bits, spelled in hex. An id is not a secret — it is what a
@@ -181,8 +183,10 @@ pub struct InvalidDeviceId {
 /// The name a device was paired under: what the owner typed on the phone, and
 /// what the window lists it by.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct DeviceName(String);
+
+try_from_parse!(DeviceName, InvalidDeviceName);
 
 impl DeviceName {
     /// Parse a name, trimmed of the space a person leaves around it.
@@ -223,7 +227,7 @@ pub struct InvalidDeviceName {
 /// A device's token: the long-lived secret a paired client presents on every
 /// frame, spelled in base64url so it survives a URL, a header and a JSON string
 /// unchanged.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct DeviceToken(String);
 
@@ -266,7 +270,7 @@ pub struct InvalidDeviceToken;
 
 /// What the Host keeps of a device's token: a SHA-256 digest, hex-spelled. Not
 /// reversible into the token, and not usable as one.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
 pub struct TokenDigest(String);
 
@@ -323,6 +327,14 @@ fn base64url(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serde_refuses_a_device_id_and_a_name_that_parse_refuses() {
+        use serde_json::{from_value, json};
+
+        assert!(from_value::<DeviceId>(json!("not an id")).is_err());
+        assert!(from_value::<DeviceName>(json!("   ")).is_err());
+    }
 
     #[test]
     fn a_devices_token_matches_it_and_no_other() {

@@ -35,6 +35,20 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+/// `TryFrom` over a type's own `parse`, so that `#[serde(try_from = "String")]`
+/// judges what it reads. Ahead of the modules: a macro is seen only below itself.
+macro_rules! try_from_parse {
+    ($type:ty, $error:ty) => {
+        impl TryFrom<String> for $type {
+            type Error = $error;
+
+            fn try_from(raw: String) -> Result<Self, Self::Error> {
+                Self::parse(&raw)
+            }
+        }
+    };
+}
+
 mod account;
 mod account_copy;
 mod action;
@@ -72,6 +86,7 @@ mod request;
 mod response;
 mod search;
 mod secret;
+mod shared;
 mod snapshot;
 mod state;
 mod store;
@@ -131,10 +146,10 @@ pub use pairing::{InvalidPairingCode, PairingCode, PAIRING_CODE_LEN};
 pub use playback::{
     Aspect, Buffered, Chapter, ChapterStep, ChosenStream, Control, Crop, CropRectangle, Episode,
     FixturePlayer, InvalidAspect, InvalidCrop, InvalidSeekTarget, InvalidSpeed, InvalidStreamUrl,
-    InvalidSubtitleDelay, InvalidVolume, NowPlaying, Observation, Picture, PlaybackError,
-    PlaybackSnapshot, PlaybackState, Player, PlayerControl, SeekTarget, Source, Statistics,
-    StreamUrl, SwitchedStream, Telling, TorrentSource, Track, TrackId, TrackKind, Unplayable,
-    VideoSize,
+    InvalidSubtitleDelay, InvalidTrackId, InvalidVolume, NowPlaying, Observation, Picture,
+    PlaybackError, PlaybackSnapshot, PlaybackState, Player, PlayerControl, SeekTarget, Source,
+    Statistics, StreamUrl, SwitchedStream, Telling, TorrentSource, Track, TrackId, TrackKind,
+    Unplayable, VideoSize,
 };
 pub use preferences::{
     DuplicateLanguage, FeaturedCatalog, InvalidLanguage, InvalidLanguageList, InvalidStreamBuffer,

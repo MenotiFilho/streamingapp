@@ -16,6 +16,7 @@ use super::{addon_sync, Host};
 use crate::background::{Push, SyncJob};
 use crate::progress::{finished, TitleCard, TitleStub, WatchProgress};
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
+use crate::shared::Shared;
 use crate::snapshot::Snapshot;
 use crate::stremio::StremioApi;
 use crate::sync::{
@@ -65,7 +66,7 @@ pub(super) struct Start {
     watch: Vec<WatchProgress>,
     at: i64,
     pub(super) view: HostView,
-    links: Arc<Mutex<TitleLinks>>,
+    shared: Shared,
 }
 
 impl Start {
@@ -190,10 +191,7 @@ pub(super) fn orders_for(start: &Start, parsed: &[RemoteItem]) -> HashMap<String
     let mut orders: HashMap<String, Vec<String>> = HashMap::new();
     for item in parsed {
         let pulled = {
-            let links = start
-                .links
-                .lock()
-                .expect("the title links are not poisoned");
+            let links = start.shared.title_links();
             pulled_title(&links, &start.watch, item)
         };
         let Some((local_id, account_id)) = pulled else {
@@ -220,26 +218,16 @@ impl Host {
             title: title.to_owned(),
             watch,
         };
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue_push(push);
+        self.shared.background().enqueue_push(push);
     }
 
     pub(crate) fn queue_pull(&mut self) {
         self.queue_addon_sync();
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue_pull(self.account_epoch);
+        self.shared.background().enqueue_pull(self.account_epoch);
     }
 
     pub(crate) fn take_push(&mut self) -> Option<SyncJob> {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .take_push()
-            .map(SyncJob::Push)
+        self.shared.background().take_push().map(SyncJob::Push)
     }
 
     /// Run the account sync waiting, inline, and answer a Snapshot where it
@@ -321,7 +309,7 @@ impl Host {
             watch: self.state.watch().to_vec(),
             at: self.clock.now_millis(),
             view: self.view(),
-            links: self.title_links.clone(),
+            shared: self.shared.clone(),
         })
     }
 
@@ -371,10 +359,7 @@ impl Host {
         let mut moved = false;
         for item in parsed {
             let pulled = {
-                let links = self
-                    .title_links
-                    .lock()
-                    .expect("the title links are not poisoned");
+                let links = self.shared.title_links();
                 pulled_title(&links, self.state.watch(), item)
             };
             let Some((local_id, account_id)) = pulled else {
@@ -400,10 +385,7 @@ impl Host {
     /// (ADR-0061 §4).
     fn take_started_elsewhere(&mut self, item: &RemoteItem) -> bool {
         let entry = {
-            let links = self
-                .title_links
-                .lock()
-                .expect("the title links are not poisoned");
+            let links = self.shared.title_links();
             started_elsewhere(&links, item)
         };
         // A Video just opened here has a position of its own coming.
@@ -486,10 +468,7 @@ fn entries_of(
 /// unrelated item in a large Stremio library.
 fn link_unlinked_tmdb_watch(start: &Start) {
     let unlinked: Vec<(tmdb::Kind, tmdb::TmdbId)> = {
-        let links = start
-            .links
-            .lock()
-            .expect("the title links are not poisoned");
+        let links = start.shared.title_links();
         let mut pending = Vec::new();
         for entry in &start.watch {
             let r#type = entry.title.r#type();

@@ -273,6 +273,12 @@ impl InMemoryStore {
         self
     }
 
+    /// The store that was failing takes writes again.
+    pub fn working_writes(&self) -> &Self {
+        self.failing_writes.store(false, Ordering::SeqCst);
+        self
+    }
+
     /// Make only an import's write fail, leaving every other one working.
     pub fn failing_replacement(&self) -> &Self {
         self.failing_replacement.store(true, Ordering::SeqCst);
