@@ -129,6 +129,37 @@ fn access(user: &AccountUser) -> AccountAccess {
     }
 }
 
+/// An Addon being added, its manifest to be fetched with no lock held.
+pub(crate) struct ManifestJob {
+    url: ManifestUrl,
+    fetcher: Arc<dyn Fetcher>,
+}
+
+impl ManifestJob {
+    pub(crate) fn fetch(self) -> Result<Addon, ActionError> {
+        let (_, manifest) = fetch_addon(self.fetcher.as_ref(), &self.url)?;
+        Ok(Addon::new(self.url, manifest))
+    }
+}
+
+impl Host {
+    pub(crate) fn plan_add_addon(&self, url: ManifestUrl) -> ManifestJob {
+        ManifestJob {
+            url,
+            fetcher: self.fetcher.clone(),
+        }
+    }
+
+    /// Add the Addon to the list as it stands now, not as it stood when it was
+    /// asked for.
+    pub(crate) fn finish_add_addon(
+        &mut self,
+        fetched: Result<Addon, ActionError>,
+    ) -> Result<Response, ActionError> {
+        self.commit(Change::AddAddon(Box::new(fetched?)), None)
+    }
+}
+
 /// Fetch and judge the manifest at `url`, as adding an Addon does; the body is
 /// what the account keeps.
 pub(super) fn fetch_addon(
