@@ -55,7 +55,7 @@ there is one lock policy in the repository and `src-tauri` holds no rules.
   two questions can be in flight at once and a slow Addon occupies only its own
   request.
 - **a change** keeps the exclusive lock for the whole of `Host::apply`: its
-  manifest fetch, its writes, its Player tellings, its Snapshot. Changes stay
+  writes, its Player tellings, its Snapshot. Changes stay
   serialized because two changes interleaving into a state neither client asked
   for is exactly what the mutex is for.
 
@@ -104,7 +104,10 @@ those matches:
 Everything else is a change and stays serialized, including the changes that
 also fetch:
 
-- `add_addon` fetches and parses a manifest, and holds the lock across it;
+- `add_addon` no longer holds it for the manifest (#582): the fetch is planned
+  under the lock and made without it, and the Addon is added to the list as it
+  stands when the manifest arrives. Two adds land in the order their manifests
+  arrive, and an add lands after a removal made meanwhile;
 - `sample`, the shell's clock rather than a client's Action, no longer holds it
   for the subtitle fallbacks it asks Addons for (#582,
   [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5);

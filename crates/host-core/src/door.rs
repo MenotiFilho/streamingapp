@@ -5,8 +5,9 @@
 //! surface (ADR-0002, ADR-0008). This is that surface's lock: a question clones a
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
 //! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
-//! whose finding and serving run between two short locks, and the clock's asking
-//! for Addon subtitles, which does the same (ADR-0052). The
+//! whose finding and serving run between two short locks, the clock's asking
+//! for Addon subtitles, which does the same (ADR-0052), and adding an Addon,
+//! whose manifest is fetched between two (ADR-0022). The
 //! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
@@ -183,6 +184,10 @@ impl HostDoor {
                 Planned::AddonPreview(job) => {
                     let read = job.read();
                     Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
+                }
+                Planned::AddAddon(job) => {
+                    let fetched = job.fetch();
+                    self.host.lock().expect(POISONED).finish_add_addon(fetched)
                 }
             });
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));

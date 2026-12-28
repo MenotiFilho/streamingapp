@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::addon_sync::AddonJob;
+use super::addon_sync::{AddonJob, ManifestJob};
 use super::code_sign_in::CodeJob;
 use super::library_write::Wish;
 use super::{episode_title, playable, EpisodeStep, Host};
@@ -110,6 +110,8 @@ pub(crate) enum Planned {
     Library(Box<crate::host::library_write::LibraryJob>),
     /// The account's Addons to read before answering (ADR-0060 §2).
     AddonPreview(Box<AddonJob>),
+    /// A manifest to fetch before the Addon is added (ADR-0022).
+    AddAddon(Box<ManifestJob>),
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.
@@ -301,6 +303,9 @@ impl Host {
             }
             ValidatedAction::StartStremioCode => {
                 return Ok(Planned::Code(Box::new(self.plan_code()?)))
+            }
+            ValidatedAction::AddAddon(url) => {
+                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url))))
             }
             ValidatedAction::SaveToLibrary(stub) => {
                 let job = self.plan_library(Wish::Save(stub))?;

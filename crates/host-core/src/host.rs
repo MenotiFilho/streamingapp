@@ -1184,6 +1184,10 @@ impl Host {
                 let read = job.read();
                 Ok(self.finish_addon_preview(read))
             }
+            Planned::AddAddon(job) => {
+                let fetched = job.fetch();
+                self.finish_add_addon(fetched)
+            }
         }
     }
 
@@ -1828,8 +1832,8 @@ impl Host {
 
     /// Turn a validated change into the change it will make.
     ///
-    /// This is where a change's I/O happens: an Addon's manifest is fetched and
-    /// read, a credential is written, the Player is told, so that what reaches
+    /// This is where a change's I/O under the lock happens: a credential is
+    /// written, the Player is told, so that what reaches
     /// state is already a decided thing. A failure here has touched neither
     /// state nor store. A question never reaches this method (ADR-0022).
     fn change(&mut self, validated: ValidatedAction) -> Result<Resolved, ActionError> {
@@ -1916,10 +1920,6 @@ impl Host {
                 } else {
                     Resolved::Change(Change::CancelAutoplay)
                 }
-            }
-            ValidatedAction::AddAddon(url) => {
-                let (_, manifest) = addon_sync::fetch_addon(self.fetcher.as_ref(), &url)?;
-                Resolved::Change(Change::AddAddon(Box::new(Addon::new(url, manifest))))
             }
             ValidatedAction::ReorderAddon { id, position } => {
                 if !self.state.has_addon(&id) {
@@ -2066,6 +2066,12 @@ impl Host {
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so the manifest is fetched with the lock released.
+            ValidatedAction::AddAddon(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "adding an Addon is planned, not applied".to_owned(),
                 })
             }
             ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {
