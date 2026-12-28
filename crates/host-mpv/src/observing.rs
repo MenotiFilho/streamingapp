@@ -343,6 +343,8 @@ pub(crate) fn observe(memory: &Memory, properties: &Properties) -> Observation {
             .tracks
             .as_ref()
             .map(|tracks| tracks.iter().filter_map(track).collect()),
+        // Counted by the thread that adds them, not read off mpv.
+        failed_subtitles: 0,
         chapters: properties
             .chapters
             .iter()

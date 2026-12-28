@@ -106,8 +106,12 @@ also fetch:
 
 - `add_addon` fetches and parses a manifest, and holds the lock across it;
 - `sample`, the shell's clock rather than a client's Action, no longer holds it
-  for the subtitle fallbacks it asks Addons for (#582,
-  [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5);
+  for the subtitle fallbacks it asks Addons for, nor for the files the Player
+  then fetches (#582,
+  [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5). It still
+  holds it to read the Player, tell it the Tracks to select, write Watch
+  progress and, on the tick a Stream ends, read the episode list the countdown
+  needs;
 - account sync is no longer one of these: a change only queues it, and it
   runs off the lock (#455, [ADR-0016](0016-optional-stremio-account-sync.md) §7);
 - playback changes (`play_stream`, `resume`, `next_episode`,

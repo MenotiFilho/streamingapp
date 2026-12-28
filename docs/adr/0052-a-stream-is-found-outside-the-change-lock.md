@@ -87,12 +87,26 @@ many were added, for the one switch to them (ADR-0041).
 - A Track picked by hand meanwhile, "off" included, stops the switch. The files
   are still added.
 - The answer is dropped if the Player was told to open anything since, a reopen
-  of the same Stream included, or the Stream was stopped, ended by a failure or
-  let go. A reopened Stream asks for itself, as it did before.
+  of the same Stream included, the Stream was stopped, ended by a failure or
+  let go, or the Host is recovering from an engine exit. A reopened Stream asks
+  for itself, as it did before.
 
-Still under the lock: telling the Player to add a file, and on mpv that call
-waits for the subtitle's server. `add_addon`, `sign_in_stremio` and the episode
-list read when a Stream ends (the countdown) still hold it across their I/O.
+Telling the Player to add a file returns at once. mpv's `sub-add` waits for the
+subtitle's server, so `host-mpv` runs it on one thread of its own:
+
+- one file at a time, so the Tracks land in the order the Addons gave them;
+- a `loadfile`, a `stop` or closing the Host aborts the add under way. Those
+  still waiting check, inside mpv's own command, that the file they were asked
+  for is still loaded, so none reaches the next Stream;
+- the ones mpv gave up on are counted in the `Observation`, and the switch does
+  not wait for them.
+
+The switch still waits for every file to land or fail, so a silent server delays
+it by up to mpv's `network-timeout` (90 s) for each such file. On Android the app
+fetches each file itself and reports no failures.
+
+`add_addon`, `sign_in_stremio` and the episode list read when a Stream ends (the
+countdown) still hold the lock across their I/O.
 
 ## Rejected, with reasons
 

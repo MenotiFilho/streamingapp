@@ -209,6 +209,29 @@ pub(crate) fn commands(telling: &Telling) -> Vec<(&'static str, Vec<String>)> {
     }
 }
 
+/// The command made to do nothing unless `entry` is still what mpv has loaded.
+///
+/// mpv expands the properties as it runs the command, on its own core, so no
+/// `loadfile` or `stop` can come between the check and the add. The first
+/// argument of `command` is the one guarded; all are escaped, so that a `$` or a
+/// `}` in a URL or a title stays itself.
+pub(crate) fn only_for(
+    entry: i64,
+    command: (&'static str, Vec<String>),
+) -> (&'static str, Vec<String>) {
+    let (name, arguments) = command;
+    let mut guarded = vec![name.to_owned()];
+    for (index, argument) in arguments.into_iter().enumerate() {
+        let argument = argument.replace('$', "$$").replace('}', "$}");
+        guarded.push(if index == 0 {
+            format!("${{?playlist/0/id=={entry}:{argument}}}")
+        } else {
+            argument
+        });
+    }
+    ("expand-properties", guarded)
+}
+
 /// The three mpv properties a Stream buffer is.
 ///
 /// `cache-secs` is the look-ahead the demuxer aims for; the two `demuxer-max-*`

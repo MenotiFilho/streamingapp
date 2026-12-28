@@ -1725,8 +1725,8 @@ impl Host {
 
     /// The Host's one switch to an Addon subtitle, or nothing.
     ///
-    /// On the first observation, after the Addons were asked, whose report holds
-    /// every Track the Host added, the subtitle is chosen again with the
+    /// On the first observation, after the Addons were asked, whose report
+    /// accounts for every subtitle the Host added (a Track, or given up on), the subtitle is chosen again with the
     /// soundtrack that plays now, and the Player is told where the answer
     /// differs from what it has selected. This is decided once per Stream and
     /// never again, so a switch does not jump around while the owner watches,
@@ -1743,7 +1743,7 @@ impl Host {
             .iter()
             .filter(|track| track.kind == TrackKind::Subtitle && !track.embedded)
             .count();
-        if added < awaited {
+        if added + observation.failed_subtitles < awaited {
             return None;
         }
         self.state.record_addon_switch_done();

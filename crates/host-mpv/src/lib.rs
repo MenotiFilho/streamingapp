@@ -54,11 +54,12 @@
 //! GPL-compatible with this crate's own licence, and the checked-in copy is used
 //! as it came from upstream.
 
+mod adding;
 mod observing;
 mod previewing;
 mod telling;
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use host_core::{
@@ -69,6 +70,7 @@ use libmpv2::events::Event;
 use libmpv2::mpv_end_file_reason as EndFileReason;
 use libmpv2::Mpv;
 
+use crate::adding::Adding;
 use crate::observing::{failure_words, observe, Memory, Properties, RawChapter, RawTrack};
 
 /// The stem the vendored script is written under, and the one name mpv keys it
@@ -175,7 +177,9 @@ fn autocrop_script() -> Option<&'static str> {
 /// The real Player: mpv, in this process, with the picture wherever `Placement`
 /// says.
 pub struct MpvPlayer {
-    mpv: Mpv,
+    /// Shared with the thread that adds subtitles.
+    mpv: Arc<Mpv>,
+    adding: Adding,
     /// Where the picture was put, settled when mpv was started and asked of the
     /// Host once.
     picture: Picture,
@@ -204,7 +208,9 @@ impl MpvPlayer {
             Ok(())
         })?;
 
+        let mpv = Arc::new(mpv);
         Ok(Self {
+            adding: Adding::start(mpv.clone()),
             mpv,
             picture: picture(surface),
             memory: Mutex::new(Memory::idle()),
@@ -224,6 +230,12 @@ impl MpvPlayer {
             .map_err(|error| PlaybackError::Command {
                 detail: error.to_string(),
             })
+    }
+
+    /// The number mpv gave the file it has loaded, which every `loadfile`
+    /// changes and a `stop` takes away.
+    fn entry(&self) -> Option<i64> {
+        self.mpv.get_property::<i64>("playlist/0/id").ok()
     }
 
     /// Drain everything mpv has said since the last time it was asked, into the
@@ -424,9 +436,25 @@ impl MpvPlayer {
     /// Send a Telling's commands directly to mpv without touching `self.memory`.
     fn send(&self, telling: &Telling) -> Result<(), PlaybackError> {
         for command in telling::commands(telling) {
-            self.run(command)?;
+            if let Telling::AddSubtitle { .. } = telling {
+                let entry = self.entry().ok_or_else(|| PlaybackError::Command {
+                    detail: "no Stream is open to add a subtitle to".to_owned(),
+                })?;
+                self.adding.add(entry, command);
+            } else {
+                self.run(command)?;
+            }
         }
         Ok(())
+    }
+}
+
+/// Closing does not wait for a subtitle's server: `quit` aborts what mpv is
+/// fetching, and the thread then ends and lets go of its share of mpv.
+impl Drop for MpvPlayer {
+    fn drop(&mut self) {
+        let _ = self.mpv.command("quit", &[]);
+        self.adding.finish();
     }
 }
 
@@ -548,6 +576,7 @@ impl Player for MpvPlayer {
         });
 
         let mut observation = observe(&memory, &properties);
+        observation.failed_subtitles = self.entry().map_or(0, |entry| self.adding.failed(entry));
         if memory.starting() {
             observation.state = PlaybackState::Opening;
         }

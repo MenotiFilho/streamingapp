@@ -68,6 +68,8 @@ const CONTROLS: &[u8] = include_bytes!("fixtures/controls.mkv");
 /// ```
 const SDH: &[u8] = include_bytes!("fixtures/sdh.mp4");
 
+const SRT: &[u8] = b"1\n00:00:00,000 --> 00:00:09,000\nhello\n";
+
 /// A Stream served over HTTP, and the server that serves it.
 struct Streams {
     /// Where the silence that plays, pauses and ends is.
@@ -78,6 +80,10 @@ struct Streams {
     sdh: String,
     /// Where nothing but a refusal is.
     refused: String,
+    /// Where a subtitle server accepts and never says anything.
+    silent: String,
+    /// The server itself, for the subtitle files (`/<name>.srt`).
+    base: String,
 }
 
 /// Serve one WAV of silence at one path, the control fixture at another, and
@@ -106,6 +112,8 @@ fn serve(seconds: f64) -> Streams {
         movie: format!("http://127.0.0.1:{port}/controls.mkv"),
         sdh: format!("http://127.0.0.1:{port}/sdh.mp4"),
         refused: format!("http://127.0.0.1:{port}/nothing-here.wav"),
+        silent: format!("http://127.0.0.1:{port}/silent.srt"),
+        base: format!("http://127.0.0.1:{port}"),
     }
 }
 
@@ -166,10 +174,21 @@ fn answer(mut stream: TcpStream, bytes: &[u8]) {
         }
     }
 
+    if request.contains("/silent.srt") {
+        // Longer than any test waits: the connection stays open and says nothing.
+        thread::sleep(PATIENCE * 8);
+        return;
+    }
+    if request.contains("/slow.srt") {
+        thread::sleep(Duration::from_secs(1));
+    }
+
     let (content_type, body): (&str, &[u8]) = if request.contains("/silence.wav") {
         ("audio/wav", bytes)
     } else if request.contains("/controls.mkv") {
         ("video/x-matroska", CONTROLS)
+    } else if request.contains(".srt ") {
+        ("application/x-subrip", SRT)
     } else if request.contains("/sdh.mp4") {
         ("video/mp4", SDH)
     } else {
@@ -1036,4 +1055,133 @@ fn a_stream_opened_at_a_resume_point_starts_there_rather_than_at_its_beginning()
         "the Stream opened is the whole minute, not a shorter one that would make \
          any position look like a resume: {resumed:?}"
     );
+}
+
+fn add(url: &str, title: &str) -> Telling {
+    Telling::AddSubtitle {
+        url: stream(url),
+        title: Some(title.to_owned()),
+        language: Some("fre".to_owned()),
+    }
+}
+
+/// Fail where `call` waits for the subtitle's server.
+fn at_once<T>(what: &str, call: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let answer = call();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{what} waited {:?} for a silent subtitle server",
+        started.elapsed()
+    );
+    answer
+}
+
+#[test]
+fn a_silent_subtitle_server_holds_up_nothing() {
+    let streams = serve(6.0);
+    let player = controlling(&streams);
+
+    at_once("adding", || player.tell(add(&streams.silent, "slow"))).expect("taken");
+    // Long enough for mpv to be waiting on the server.
+    thread::sleep(Duration::from_millis(500));
+
+    at_once("pausing", || player.tell(Telling::Pause(true))).expect("mpv pauses");
+    at_once("seeking", || {
+        player.tell(Telling::Seek(SeekTarget::To { seconds: 2.0 }))
+    })
+    .expect("mpv seeks");
+    let seen = at_once("reading", || player.observe());
+    assert_eq!(seen.state, PlaybackState::Paused);
+    at_once("opening", || player.open(&stream(&streams.movie), None)).expect("mpv opens");
+    at_once("stopping", || player.stop()).expect("mpv stops");
+    at_once("closing", || drop(player));
+}
+
+#[test]
+fn closing_the_player_does_not_wait_for_a_silent_subtitle_server() {
+    let streams = serve(6.0);
+    let player = controlling(&streams);
+    at_once("adding", || player.tell(add(&streams.silent, "slow"))).expect("taken");
+    thread::sleep(Duration::from_millis(500));
+
+    at_once("closing", || drop(player));
+}
+
+/// The added subtitle Tracks, by title, in mpv's order.
+fn added(observation: &Observation) -> Vec<&str> {
+    said(observation)
+        .iter()
+        .filter(|track| !track.embedded)
+        .filter_map(|track| track.title.as_deref())
+        .collect()
+}
+
+#[test]
+fn added_subtitles_keep_their_order_and_a_failed_one_is_counted() {
+    let streams = serve(6.0);
+    let player = controlling(&streams);
+    let base = &streams.base;
+
+    for (file, title) in [
+        ("gone.vtt", "gone"),
+        // What mpv would expand or close early stays itself.
+        ("first$x}.srt", "a$b}"),
+        ("second.srt", "second"),
+    ] {
+        player
+            .tell(add(&format!("{base}/{file}"), title))
+            .expect("taken");
+    }
+    let seen = until(&player, "added both and gave one up", |seen| {
+        added(seen).len() == 2 && seen.failed_subtitles == 1
+    });
+    assert_eq!(added(&seen), ["a$b}", "second"]);
+
+    player
+        .open(&stream(&streams.movie), None)
+        .expect("mpv opens");
+    let seen = until(&player, "opened again", |seen| said(seen).len() == 4);
+    assert_eq!(seen.failed_subtitles, 0, "the count was the last Stream's");
+}
+
+#[test]
+fn an_add_under_way_is_dropped_by_the_next_open() {
+    let streams = serve(6.0);
+    let player = controlling(&streams);
+    let slow = format!("{}/slow.srt", streams.base);
+    player.tell(add(&slow, "slow")).expect("taken");
+    thread::sleep(Duration::from_millis(300));
+
+    player
+        .open(&stream(&streams.movie), None)
+        .expect("mpv opens");
+    thread::sleep(Duration::from_secs(2));
+
+    let seen = until(&player, "opened again", |seen| said(seen).len() >= 4);
+    assert!(added(&seen).is_empty(), "{seen:?}");
+}
+
+#[test]
+fn subtitles_asked_for_one_stream_never_reach_the_next() {
+    let streams = serve(6.0);
+    let player = controlling(&streams);
+    player.tell(add(&streams.silent, "slow")).expect("taken");
+    player
+        .tell(add(&format!("{}/a.srt", streams.base), "queued"))
+        .expect("taken");
+    thread::sleep(Duration::from_millis(500));
+
+    player
+        .open(&stream(&streams.movie), None)
+        .expect("mpv opens");
+    player
+        .tell(add(&format!("{}/b.srt", streams.base), "next"))
+        .expect("taken");
+    let seen = until(&player, "added the next Stream's", |seen| {
+        added(seen).contains(&"next")
+    });
+
+    assert_eq!(added(&seen), ["next"]);
+    assert_eq!(seen.failed_subtitles, 0);
 }
