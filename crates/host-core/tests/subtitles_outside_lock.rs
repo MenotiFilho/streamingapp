@@ -26,6 +26,8 @@ type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 struct Web {
     held: Mutex<Option<Gate>>,
     asks: Mutex<usize>,
+    /// How many subtitles the Addon offers, where not one.
+    offered: Mutex<usize>,
 }
 
 struct Held {
@@ -81,10 +83,14 @@ impl Fetcher for Web {
             // A test that failed dropped its end: the call goes on.
             let _ = released.recv();
         }
-        Ok(
-            r#"{"subtitles":[{"id":"a","url":"https://subs.example.org/pt.srt","lang":"por"}]}"#
-                .to_owned(),
-        )
+        let offered: Vec<String> = ["a", "b"]
+            .iter()
+            .take((*self.offered.lock().unwrap()).max(1))
+            .map(|id| {
+                format!(r#"{{"id":"{id}","url":"https://subs.example.org/{id}.srt","lang":"por"}}"#)
+            })
+            .collect();
+        Ok(format!(r#"{{"subtitles":[{}]}}"#, offered.join(",")))
     }
 }
 
@@ -260,6 +266,26 @@ fn the_host_answers_while_an_addon_is_asked_for_subtitles() {
 
     fixture.report(PlaybackState::Paused, with_added());
     assert_eq!(fixture.told(), ["+a", "s2"]);
+}
+
+#[test]
+fn a_file_the_player_gave_up_on_is_not_waited_for() {
+    let fixture = fixture();
+    *fixture.web.offered.lock().unwrap() = 2;
+    let gate = fixture.asking(direct());
+    fixture.answer(gate);
+
+    fixture.report(PlaybackState::Playing, with_added());
+    assert_eq!(fixture.told(), ["+a", "+b"], "one add is still out");
+
+    fixture.player.now_reporting(Observation {
+        tracks: Some(with_added()),
+        failed_subtitles: 1,
+        ..Observation::playing(14.0, 600.0)
+    });
+    let door = fixture.door.clone();
+    in_time("the tick", move || drop(door.sample()));
+    assert_eq!(fixture.told(), ["+a", "+b", "s2"]);
 }
 
 #[test]

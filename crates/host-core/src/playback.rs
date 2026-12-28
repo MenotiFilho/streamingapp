@@ -1028,6 +1028,9 @@ pub struct Observation {
     /// read that failed (ADR-0014). An empty list, by contrast, is a Stream
     /// whose tracks the Player did list, and which carried no subtitle at all.
     pub tracks: Option<Vec<Track>>,
+    /// How many of the subtitles added to the Stream open now the Player has
+    /// given up on, where it says: none of them is a Track to wait for.
+    pub failed_subtitles: usize,
     /// The Stream's chapters, in the order the container gives them.
     pub chapters: Vec<Chapter>,
     /// Which chapter is playing, by its position in `chapters`.
@@ -1067,6 +1070,7 @@ impl Observation {
             stalled: false,
             failure: None,
             tracks: None,
+            failed_subtitles: 0,
             chapters: Vec::new(),
             chapter: None,
             speed: None,
