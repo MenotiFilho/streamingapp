@@ -174,6 +174,12 @@ impl CachedTitle {
     pub(crate) fn read_ahead_due(&self, caught_up: bool, now: i64) -> bool {
         let elapsed = now.saturating_sub(self.read_at);
 
+        // A copy in its last hour waits it out. This is what holds a copy aged
+        // after a failed read to that hour, rather than asking on every pass.
+        if self.is_fresh(now) && elapsed >= self.fresh_for() - FALLBACK_FRESH_MILLIS {
+            return false;
+        }
+
         if matches!(self.title.key, TitleKey::Addon { .. }) {
             return elapsed >= CAUGHT_UP_CHECK_MILLIS;
         }
@@ -606,6 +612,32 @@ mod tests {
             unmapped.read_ahead_due(false, week),
             "mid-season or not, an Unmapped Title's meta is read weekly"
         );
+    }
+
+    #[test]
+    fn a_copy_aged_to_an_hour_is_not_read_ahead_before_the_hour_is_up() {
+        let now = 100 * OTHER_FRESH_MILLIS;
+        let hour = FALLBACK_FRESH_MILLIS;
+        let unmapped = cached(
+            TitleKey::Addon {
+                addon: addon(),
+                id: "tt0903747".to_owned(),
+            },
+            Some(addon()),
+            now,
+        );
+        let mapped = cached(TitleKey::Tmdb { id: 1 }, Some(addon()), now);
+
+        for (mut copy, caught_up) in [(unmapped, false), (mapped.clone(), true), (mapped, false)] {
+            copy.age(now, hour);
+
+            assert!(!copy.read_ahead_due(caught_up, now), "{caught_up}");
+            assert!(
+                !copy.read_ahead_due(caught_up, now + hour - 1),
+                "{caught_up}"
+            );
+            assert!(copy.read_ahead_due(caught_up, now + hour), "{caught_up}");
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, AddonId, AddonProvider, Answer, CachedTitle, CredentialKind, FixtureClock,
+    Action, AddonId, AddonProvider, Answer, CachedTitle, CredentialKind, FetchError, FixtureClock,
     FixtureFetcher, FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
     Provider, SecretBackend, SecretStore, Store, Title, TitleCard, TitleKey, TitleSource,
     TitleStub, VideoRef, WatchProgress, ACTION_VERSION, MAX_CACHED_TITLES,
@@ -20,6 +20,8 @@ const CINEMETA_SERIES: &str = "https://v3-cinemeta.strem.io/meta/series/tt090374
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const TMDB_FIND_SERIES: &str =
     "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
+const TMDB_FIND_MOVIE: &str =
+    "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=0123456789abcdef0123456789abcdef";
 const TMDB_MOVIE_603: &str =
     "https://api.themoviedb.org/3/movie/603?append_to_response=images&include_image_language=en,null&api_key=0123456789abcdef0123456789abcdef";
 /// The one request a Discovered series' details and its Videos are read with.
@@ -50,6 +52,7 @@ const CINEMETA_MANIFEST: &str = include_str!("fixtures/cinemeta-manifest.json");
 const MOVIE_BODY: &str = include_str!("fixtures/cinemeta-meta-movie.json");
 const SERIES_BODY: &str = include_str!("fixtures/cinemeta-meta-series.json");
 const TMDB_FIND_SERIES_BODY: &str = include_str!("fixtures/tmdb-find-bb.json");
+const TMDB_FIND_MOVIE_BODY: &str = include_str!("fixtures/tmdb-find-matrix.json");
 const TMDB_MOVIE_DETAILS: &str = include_str!("fixtures/tmdb-movie-details.json");
 const TMDB_TV_DETAILS_APPENDED: &str = include_str!("fixtures/tmdb-tv-details-appended.json");
 const TMDB_TV_DETAILS_MAKING: &str = include_str!("fixtures/tmdb-tv-details-making.json");
@@ -76,6 +79,14 @@ fn open_discovered(id: u32, kind: &str) -> Action {
         "type": "open_discovered_title",
         "key": { "kind": "tmdb", "id": id },
         "kind": kind,
+    }))
+}
+
+fn look_hint(addon: &str, r#type: &str, id: &str) -> Action {
+    action(&json!({
+        "type": "look_hint",
+        "addon": addon,
+        "title": { "type": r#type, "id": id },
     }))
 }
 
@@ -828,4 +839,145 @@ fn a_tmdb_copy_past_six_months_is_dropped_even_behind_watch_progress() {
             .map(|cached| &cached.title.key)
             .collect::<Vec<_>>()
     );
+}
+
+// --- What a read keeps of TMDB's word -----------------------------------------
+
+#[test]
+fn a_record_tmdb_names_but_cannot_describe_keys_the_addons_title() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(CINEMETA, CINEMETA_MANIFEST)
+            .serving(CINEMETA_MOVIE, MOVIE_BODY)
+            .serving(TMDB_FIND_MOVIE, TMDB_FIND_MOVIE_BODY)
+            .failing(TMDB_MOVIE_603, FetchError::Status { status: 503 }),
+    );
+    let mut host = host_over(store.clone(), fetcher, clock(), true);
+
+    host.dispatch(look_hint("com.linvo.cinemeta", "movie", "tt0133093"))
+        .expect("a look hint is taken");
+    host.drain();
+
+    let kept = store.persisted_titles();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].title.key, TitleKey::Tmdb { id: 603 });
+    assert_eq!(kept[0].title.id, "tt0133093");
+    assert!(kept[0].title.addon.is_some());
+    assert_eq!(kept[0].source, TitleSource::Addon);
+}
+
+#[test]
+fn a_title_with_no_tmdb_record_costs_one_find_a_read() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(CINEMETA, CINEMETA_MANIFEST)
+            .serving(CINEMETA_MOVIE, MOVIE_BODY)
+            .serving(TMDB_FIND_MOVIE, r#"{"movie_results":[],"tv_results":[]}"#),
+    );
+    let mut host = host_over(store.clone(), fetcher.clone(), clock(), true);
+
+    host.dispatch(look_hint("com.linvo.cinemeta", "movie", "tt0133093"))
+        .expect("a look hint is taken");
+    host.drain();
+
+    assert_eq!(store.persisted_titles().len(), 1);
+    assert_eq!(
+        asked_for(&fetcher, TMDB_FIND_MOVIE),
+        1,
+        "{:?}",
+        fetcher.asked()
+    );
+}
+
+#[test]
+fn a_fallback_that_is_not_the_addons_meta_is_never_kept_as_unmapped() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(CINEMETA, CINEMETA_MANIFEST)
+            .failing(CINEMETA_MOVIE, FetchError::Status { status: 503 })
+            .serving(TMDB_FIND_MOVIE, r#"{"movie_results":[],"tv_results":[]}"#),
+    );
+    let mut host = host_over(store.clone(), fetcher, clock(), true);
+
+    let from_card = opened(
+        &mut host,
+        action(&json!({
+            "type": "open_title",
+            "addon": "com.linvo.cinemeta",
+            "title": { "type": "movie", "id": "tt0133093" },
+            "preview": {
+                "id": "tt0133093",
+                "type": "movie",
+                "name": "From the card",
+                "poster": null,
+                "posterShape": null,
+                "background": null,
+                "releaseInfo": null,
+                "imdbRating": null,
+                "genres": [],
+                "description": null
+            }
+        })),
+    );
+
+    assert_eq!(from_card.name, "From the card");
+    assert!(store.persisted_titles().is_empty());
+}
+
+/// Read a film ahead through its Addon, and say whether a hint an hour later
+/// reads it again. A minute before, none does.
+fn read_again_after_an_hour(fetcher: FixtureFetcher, key: bool) -> bool {
+    let clock = clock();
+    let fetcher = fetcher
+        .serving(CINEMETA, CINEMETA_MANIFEST)
+        .serving(CINEMETA_MOVIE, MOVIE_BODY);
+    let mut host = host_over(
+        Arc::new(InMemoryStore::new()),
+        Arc::new(fetcher),
+        clock.clone(),
+        key,
+    );
+    let hint = || look_hint("com.linvo.cinemeta", "movie", "tt0133093");
+    host.dispatch(hint()).expect("a look hint is taken");
+    host.drain();
+
+    clock.tick(59 * 60 * 1000);
+    host.dispatch(hint()).expect("a look hint is taken");
+    assert_eq!(host.drain().ran, 0, "still fresh at 59 minutes");
+
+    clock.tick(60 * 1000);
+    host.dispatch(hint()).expect("a look hint is taken");
+    host.drain().ran == 1
+}
+
+#[test]
+fn a_copy_kept_because_tmdb_failed_is_read_again_after_an_hour() {
+    let down = || FetchError::Status { status: 503 };
+
+    let find = FixtureFetcher::new().failing(TMDB_FIND_MOVIE, down());
+    assert!(read_again_after_an_hour(find, true), "/find failed");
+
+    let details = FixtureFetcher::new()
+        .serving(TMDB_FIND_MOVIE, TMDB_FIND_MOVIE_BODY)
+        .failing(TMDB_MOVIE_603, down());
+    assert!(
+        read_again_after_an_hour(details, true),
+        "the details failed"
+    );
+}
+
+#[test]
+fn a_title_tmdb_has_no_record_of_stays_fresh_past_an_hour() {
+    let none =
+        FixtureFetcher::new().serving(TMDB_FIND_MOVIE, r#"{"movie_results":[],"tv_results":[]}"#);
+
+    assert!(!read_again_after_an_hour(none, true));
+}
+
+#[test]
+fn an_addons_title_read_with_no_key_stays_fresh_past_an_hour() {
+    assert!(!read_again_after_an_hour(FixtureFetcher::new(), false));
 }
