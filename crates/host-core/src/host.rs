@@ -58,6 +58,7 @@ mod code_sign_in;
 mod countdown;
 mod data;
 pub(crate) mod library_write;
+mod password_sign_in;
 mod play;
 mod pull;
 mod subtitles;
@@ -220,6 +221,8 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// Moves with each sign-in by password: only the newest one's key is kept.
+    sign_in_ticket: u64,
     /// The sign-in by code under way (ADR-0059), and the count that tells an
     /// answer for an ended one apart.
     code_wait: Option<code_sign_in::CodeWait>,
@@ -462,6 +465,7 @@ impl Host {
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
+            sign_in_ticket: 0,
             addon_sync: addon_sync::Runtime::default(),
             account_copies: None,
             code_wait: None,
@@ -1187,6 +1191,10 @@ impl Host {
             Planned::AddAddon(job) => {
                 let fetched = job.fetch();
                 self.finish_add_addon(fetched)
+            }
+            Planned::SignIn(job) => {
+                let answered = job.login();
+                self.finish_password_sign_in(answered)
             }
         }
     }
@@ -2009,18 +2017,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::SignInStremio(login) => {
-                let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-                // The password is spent here: it goes to Stremio and is not
-                // carried anywhere past this call. What comes back is a key, and
-                // it goes straight to where credentials live.
-                let key = stremio
-                    .login(&login.email, login.password.expose())
-                    .map_err(|error| ActionError::Sync {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(self.keep_stremio_key(&key)?)
-            }
             ValidatedAction::SignOutStremio => {
                 self.secrets
                     .remove(CredentialKind::StremioAuthKey)
@@ -2072,6 +2068,12 @@ impl Host {
             ValidatedAction::AddAddon(_) => {
                 return Err(ActionError::Malformed {
                     detail: "adding an Addon is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::SignInStremio(_) => {
+                return Err(ActionError::Malformed {
+                    detail: "a sign-in by password is planned, not applied".to_owned(),
                 })
             }
             ValidatedAction::SaveToLibrary(_) | ValidatedAction::RemoveFromLibrary(_) => {

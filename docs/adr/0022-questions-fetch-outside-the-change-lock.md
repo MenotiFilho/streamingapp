@@ -108,6 +108,12 @@ also fetch:
   under the lock and made without it, and the Addon is added to the list as it
   stands when the manifest arrives. Two adds land in the order their manifests
   arrive, and an add lands after a removal made meanwhile;
+- `sign_in_stremio` no longer holds it while Stremio is asked (#582). A key is
+  kept only if the account has not changed since it was asked for (a sign-in,
+  a sign-out, an import that brought another key) and no newer sign-in by
+  password was asked for. A key dropped that way is answered with nothing, as
+  an overtaken sign-in by code is
+  ([ADR-0059](0059-signing-in-to-stremio-by-code.md));
 - `sample`, the shell's clock rather than a client's Action, no longer holds it
   for the subtitle fallbacks it asks Addons for (#582,
   [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5);
