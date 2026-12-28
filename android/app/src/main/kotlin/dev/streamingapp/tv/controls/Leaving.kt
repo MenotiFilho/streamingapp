@@ -14,14 +14,13 @@ fun pausingOnLeave(signal: Signal?): TvAction? = when (signal?.state) {
 }
 
 /**
- * A countdown would play the next episode with nobody there. While the Host still
- * looks for that episode its Snapshot asks nothing, and only the Player's [signal]
- * says the Stream has ended.
+ * A countdown would play the next episode with nobody there. The Host may still
+ * be looking for that episode, with nothing in its Snapshot to say so, and it
+ * ignores a cancel with nothing pending: only a question it shows is left alone.
  */
-fun cancellingOnLeave(signal: Signal?, playing: Playing?): TvAction? = TvAction.CANCEL_AUTOPLAY.takeIf {
+fun cancellingOnLeave(playing: Playing?): TvAction? = TvAction.CANCEL_AUTOPLAY.takeIf {
     when (playing?.autoplay) {
-        is Autoplay.Countdown -> true
-        null -> signal?.state == PlayState.ENDED
+        is Autoplay.Countdown, null -> true
         is Autoplay.StillWatching, is Autoplay.NoStream -> false
     }
 }
