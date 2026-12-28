@@ -409,9 +409,7 @@ impl Store for SqliteStore {
                     let unusable = |error: String| StoreError::Read {
                         detail: format!("the stored stream buffer is unusable: {error}"),
                     };
-                    let stored: StreamBuffer = serde_json::from_str(&value)
-                        .map_err(|error| unusable(error.to_string()))?;
-                    stream_buffer = StreamBuffer::parse(stored.seconds(), stored.megabytes())
+                    stream_buffer = serde_json::from_str(&value)
                         .map_err(|error| unusable(error.to_string()))?;
                 }
                 TORRENT_CACHE => {
