@@ -1064,7 +1064,7 @@ impl Host {
 
     /// Take the legacy Watch progress candidates when a migration pass is
     /// pending, clearing the flag so a second drain does not repeat the pass.
-    pub(crate) fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
+    fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
         if !self.watch_migration_pending {
             return Vec::new();
         }
@@ -1084,8 +1084,8 @@ impl Host {
             .chosen()
             .map(|chosen| &chosen.now_playing.video);
         let plan = {
-            let links = self.shared.title_links();
             let titles = self.shared.titles();
+            let links = self.shared.title_links();
             watch_migrate::plan_migration(
                 self.state.watch(),
                 links.as_slice(),

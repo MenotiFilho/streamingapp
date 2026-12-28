@@ -1,6 +1,8 @@
 //! What the Host and every [`crate::HostView`] hold in common, and how each is
 //! locked. A lock is taken to read or to write and never held across a fetch
 //! (ADR-0022).
+//!
+//! Held together, take the Title cache, then title links, then ARM misses.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
