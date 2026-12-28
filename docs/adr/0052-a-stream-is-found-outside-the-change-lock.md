@@ -74,6 +74,26 @@ plus 5 s for the engine, and a margin. It no longer also queues behind other
 clients' plays. Addons asked in turn can exceed any bound; the socket is then
 replaced and the Host still applies the play.
 
+## 5. Addon subtitles (amended 2026-12-28, #582)
+
+The subtitles the clock asks Addons for (ADR-0014) take the same three steps.
+The tick records the attempt, so no later tick asks again, and freezes the
+Addons, the Video and the languages the file lacks. The Addons are asked one
+after the other with no lock held. The apply adds what was found and records how
+many were added, for the one switch to them (ADR-0041).
+
+- A change made meanwhile to the languages or the Addons does not change what was
+  asked, as in §2. The switch ranks by the lists as they are when it is made.
+- A Track picked by hand meanwhile, "off" included, stops the switch. The files
+  are still added.
+- The answer is dropped if the Player was told to open anything since, a reopen
+  of the same Stream included, or the Stream was stopped, ended by a failure or
+  let go. A reopened Stream asks for itself, as it did before.
+
+Still under the lock: telling the Player to add a file, and on mpv that call
+waits for the subtitle's server. `add_addon`, `sign_in_stremio` and the episode
+list read when a Stream ends (the countdown) still hold it across their I/O.
+
 ## Rejected, with reasons
 
 - **A number per client, or first come first served.** There is one Player.
