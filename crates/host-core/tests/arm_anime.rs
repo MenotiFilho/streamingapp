@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use host_core::{
-    Action, AddonId, AddonProvider, CredentialKind, FetchError, FixtureClock, FixtureFetcher,
-    FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore, Provider,
-    SecretBackend, SecretStore, Store, Title, TitleCard, TitleKey, TitleLink, TitleStub, VideoRef,
-    WatchProgress, ACTION_VERSION, ARM_MISS_TTL_MILLIS,
+    Action, AddonId, AddonProvider, CachedTitle, CredentialKind, FetchError, FixtureClock,
+    FixtureFetcher, FixturePlayer, FixtureStremio, Host, InMemorySecretStore, InMemoryStore,
+    Provider, SecretBackend, SecretStore, Store, Title, TitleCard, TitleKey, TitleLink,
+    TitleSource, TitleStub, VideoRef, WatchProgress, ACTION_VERSION, ARM_MISS_TTL_MILLIS,
+    MAX_CACHED_TITLES,
 };
 
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -928,4 +929,101 @@ fn a_restart_does_not_read_a_library_season_linked_anime_again() {
     host.pull_remote();
 
     assert_eq!(host.drain().ran, 0, "the kept record is still fresh");
+}
+
+fn kept_film(index: u32, read_at: i64) -> CachedTitle {
+    let title = Title {
+        addon: None,
+        id: format!("tmdb:{index}"),
+        key: TitleKey::Tmdb { id: index },
+        r#type: "series".to_owned(),
+        name: "Kept".to_owned(),
+        poster: None,
+        background: None,
+        logo: None,
+        description: None,
+        release_info: None,
+        runtime: None,
+        imdb_rating: None,
+        genres: Vec::new(),
+        videos: Vec::new(),
+        ratings: Vec::new(),
+        certification: None,
+        tagline: None,
+        cast: Vec::new(),
+        directors: Vec::new(),
+        writers: Vec::new(),
+    };
+    CachedTitle {
+        title,
+        read_at,
+        source: TitleSource::Tmdb,
+        status: None,
+        next_episode: None,
+    }
+}
+
+/// A store whose cache is full, with the anime's record the oldest copy in it.
+fn full_store() -> Arc<InMemoryStore> {
+    let mut titles = vec![kept_film(1429, 1)];
+    titles.extend((0..MAX_CACHED_TITLES as u32).map(|i| kept_film(10_000 + i, 2)));
+    let store = Arc::new(InMemoryStore::new().holding_titles(titles));
+    season_two_link(&store);
+    store
+}
+
+fn keeps_the_record(store: &InMemoryStore) -> bool {
+    store
+        .persisted_titles()
+        .iter()
+        .any(|held| held.title.key == TitleKey::Tmdb { id: 1429 })
+}
+
+#[test]
+fn the_trim_keeps_the_record_of_a_season_linked_anime_in_the_library() {
+    let store = full_store();
+    let stremio = Arc::new(
+        FixtureStremio::new()
+            .with_account("me@example.org", "hunter2", "AUTHKEY")
+            .holding(vec![serde_json::json!({
+                "_id": "kitsu:8671",
+                "name": "Attack on Titan S2",
+                "type": "series",
+                "poster": null,
+                "posterShape": "poster",
+                "removed": false,
+                "temp": false,
+                "_mtime": "2026-01-01T00:00:00.000Z",
+                "state": { "timeOffset": 0 }
+            })]),
+    );
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host =
+        started(store.clone(), season_two_fetcher(), clock, keyed_secrets()).with_stremio(stremio);
+
+    host.dispatch(action(serde_json::json!({
+        "type": "sign_in_stremio",
+        "email": "me@example.org",
+        "password": "hunter2",
+    })))
+    .expect("signs in");
+    host.sync();
+
+    assert_eq!(store.persisted_titles().len(), MAX_CACHED_TITLES);
+    assert!(keeps_the_record(&store));
+}
+
+#[test]
+fn the_trim_keeps_the_record_behind_progress_left_under_an_anime_id() {
+    let store = full_store();
+    watching(&store, "kitsu:8671:special");
+    let fetcher = Arc::new(FixtureFetcher::new().serving(TMDB_TV_37854, TMDB_TV_37854_BODY));
+    let clock = Arc::new(FixtureClock::new().at(1_000_000));
+    let mut host = started(store.clone(), fetcher, clock, keyed_secrets());
+
+    // The startup pull settles the bound, and a later write trims again.
+    host.pull_remote();
+    assert!(keeps_the_record(&store), "after the pull");
+    opened(&mut host, open("org.example.anime", "series", "tmdb:37854"));
+    assert!(keeps_the_record(&store), "after a write");
 }

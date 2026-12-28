@@ -1333,20 +1333,39 @@ impl Host {
             .filter(|item| !item.removed())
             .filter_map(|item| {
                 let r#type = item.r#type()?;
+                // Both spellings: a season link leaves the record's copy apart
+                // from the one the Addon kept without a key.
                 let probe_id = self.library_probe_id(r#type, item.id());
-                Some(TitleProbe::new(None, r#type, &probe_id))
+                let own = TitleProbe::new(None, r#type, &probe_id);
+                Some([Some(own), self.record_probe(r#type, item.id())])
             })
+            .flatten()
+            .flatten()
             .collect();
 
         let watch: Vec<TitleProbe> = self
             .state
             .watch()
             .iter()
-            .map(|progress| TitleProbe::from_stub(&progress.title))
+            .flat_map(|progress| {
+                let stub = &progress.title;
+                [
+                    Some(TitleProbe::from_stub(stub)),
+                    self.record_probe(stub.r#type(), stub.id()),
+                ]
+            })
+            .flatten()
             .collect();
         let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
         cache.protect_library(library);
         cache.settle(now, &TitleProtection::holding(watch));
+    }
+
+    /// A probe for the record a kept link opens this id from, where there is one.
+    fn record_probe(&self, r#type: &str, id: &str) -> Option<TitleProbe> {
+        let (record, _) = HostView::opening_record(&self.title_links, r#type, id);
+        let spelled = tmdb::video_spelling(record?, None);
+        Some(TitleProbe::new(None, r#type, &spelled))
     }
 
     /// The account and the key it is signed in with — or nothing, which is a

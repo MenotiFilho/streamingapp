@@ -1965,7 +1965,11 @@ impl HostView {
             .iter()
             .flat_map(|progress| {
                 let mut out = vec![TitleProbe::from_stub(&progress.title)];
-                if let Some(id) = links.tmdb_for(progress.title.r#type(), progress.title.id()) {
+                // Any link, a season's too: progress can stay under an anime id.
+                if let Some(id) = links
+                    .link_for(progress.title.r#type(), progress.title.id())
+                    .and_then(|link| tmdb::TmdbId::from_number(link.tmdb_id))
+                {
                     out.push(TitleProbe::new(
                         None,
                         progress.title.r#type(),
