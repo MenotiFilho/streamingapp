@@ -50,17 +50,14 @@ impl Host {
     /// The app is in front again: everything is owed a pull, when it is due.
     /// The windowed Host says so through [`crate::HostDoor::came_back`].
     pub fn came_back(&mut self) {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .came_back();
+        self.shared.background().came_back();
     }
 
     /// The next pull worth making. With no account nothing is, and nothing is
     /// remembered as asked.
     pub(crate) fn take_pull(&mut self) -> Option<SyncJob> {
-        let queue = self.background.clone();
-        let locked = || queue.lock().expect("the background queue is not poisoned");
+        let shared = self.shared.clone();
+        let locked = || shared.background();
         if !locked().owes_a_pull() {
             return None;
         }

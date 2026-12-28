@@ -34,10 +34,7 @@ impl Host {
             }
         }
         let exported = {
-            let links = self
-                .title_links
-                .lock()
-                .expect("the title links are not poisoned");
+            let links = self.shared.title_links();
             write(Holding {
                 app_version: self.version.as_deref().unwrap_or_default(),
                 exported_at: self.clock.now_millis(),
@@ -81,13 +78,7 @@ impl Host {
         })?;
 
         let winners = newer_watch(self.state.watch(), &data.watch);
-        let links = new_links(
-            self.title_links
-                .lock()
-                .expect("the title links are not poisoned")
-                .as_slice(),
-            &data.title_links,
-        );
+        let links = new_links(self.shared.title_links().as_slice(), &data.title_links);
         let mut next = self.state.clone();
         next.import(data.preferences, data.addons, &winners);
         for (kind, _) in &data.credentials {
@@ -149,15 +140,9 @@ impl Host {
         self.addon_sync.reset();
         self.queue_addon_sync();
         if let Some(at) = switched {
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .source_switched(at);
+            self.shared.titles().source_switched(at);
         }
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .adopt(replacement.title_links);
+        self.shared.title_links().adopt(replacement.title_links);
         self.revision += 1;
         self.unattended = 0;
         self.note_idle();
@@ -169,18 +154,9 @@ impl Host {
             self.account_epoch += 1;
             self.library_writes += 1;
             self.pulled = Default::default();
-            self.background
-                .lock()
-                .expect("the background queue is not poisoned")
-                .clear_sync();
-            self.library_cache
-                .lock()
-                .expect("the Library cache is not poisoned")
-                .clear();
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .protect_library(Vec::new());
+            self.shared.background().clear_sync();
+            self.shared.library().clear();
+            self.shared.titles().protect_library(Vec::new());
             self.queue_pull();
         }
         // As at startup: the Titles behind Continue watching are read ahead.

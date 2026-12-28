@@ -28,13 +28,14 @@ use std::time::{Duration, Instant};
 
 use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
-use crate::background::{BackgroundQueue, RevisionSink};
+use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
 use crate::host::{account, addon_sync, library_write, Drained, Host, Planned};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
 use crate::response::Response;
+use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 
 /// A question slower than this is logged at `warn`: the owner is waiting on
@@ -69,8 +70,8 @@ pub struct HostDoor {
     keeping: Mutex<()>,
     /// The Host's own list, read without `host` (#458).
     paired: PairedDevices,
-    /// The Host's queue, reached without `host`.
-    background: Arc<Mutex<BackgroundQueue>>,
+    /// The Host's queue among them, reached without `host`.
+    shared: Shared,
     /// What the Host's clock is opening, or reading, on its own.
     openings: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -80,7 +81,7 @@ impl HostDoor {
     pub fn new(host: Host) -> Self {
         Self {
             paired: host.paired_devices(),
-            background: host.background_queue(),
+            shared: host.shared(),
             host: Arc::new(Mutex::new(host)),
             pushing: Arc::new(Mutex::new(())),
             keeping: Mutex::default(),
@@ -392,10 +393,7 @@ impl HostDoor {
     /// The app is in front again (#554). Not under the change lock: the shell
     /// says so on the window's own thread.
     pub fn came_back(&self) {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .came_back();
+        self.shared.background().came_back();
     }
 
     /// Merge newer remote Watch progress from the Stremio account (#30): queue

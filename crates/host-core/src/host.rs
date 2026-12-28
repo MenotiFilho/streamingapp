@@ -6,14 +6,12 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::{Addon, AddonId};
 use crate::arm::ArmMisses;
 use crate::autoplay::Pending;
-use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
-use crate::cache::CatalogCache;
+use crate::background::{Job, RevisionSink, Work};
 use crate::clock::Clock;
 use crate::device::{Device, DeviceId, DeviceSummary, DeviceToken};
 use crate::fetcher::Fetcher;
 use crate::giveup::GiveUp;
 use crate::idle::Idle;
-use crate::library::LibraryCache;
 use crate::limits::DeviceLimits;
 use crate::meta::{self, Title, TitleKey, Video};
 use crate::mode::{Mode, ModeSnapshot};
@@ -32,6 +30,7 @@ use crate::provider::Provider;
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
+use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
@@ -200,11 +199,8 @@ pub struct Host {
     /// The state's devices, readable without the Host's lock (#458).
     paired: PairedDevices,
     revision: u64,
-    /// Pages the Addons have already answered, so that a re-request inside the
-    /// Addon's own `cacheMaxAge` never reaches the network. Shared with every
-    /// [`HostView`], behind a lock a question takes only to read or write one
-    /// page and never across a fetch (ADR-0022).
-    cache: Arc<Mutex<CatalogCache>>,
+    /// The caches and the queue shared with every [`HostView`].
+    shared: Shared,
     /// Stremio's account service, where this Host was built with one (#30).
     /// `None` is a Host that cannot sync, and a Host that holds no `authKey` is
     /// one that does not: in both, nothing here is ever called.
@@ -231,29 +227,11 @@ pub struct Host {
     /// answer for an ended one apart.
     code_wait: Option<code_sign_in::CodeWait>,
     code_ticket: u64,
-    /// The raw account Library documents, shared with every view as a memo.
-    /// Never state, never a Snapshot; cleared when the account changes.
-    library_cache: Arc<Mutex<LibraryCache>>,
     /// Held by whatever reads an account item and writes it back, so that two
     /// never cross. Never taken while the Host is locked.
     account_writes: Arc<Mutex<()>>,
     /// How many saves and removals the account has taken, and changes of account.
     library_writes: u64,
-    /// The Titles the Host has read, kept in memory and written through the
-    /// store (ADR-0038). Shared with every view: a question reads it before it
-    /// fetches, and keeps what it fetches.
-    titles: Arc<Mutex<TitleCache>>,
-    /// Kept links between outside ids (`tt...`) and TMDB records, loaded once
-    /// at startup and shared with every view (ADR-0048).
-    title_links: Arc<Mutex<TitleLinks>>,
-    /// Kept confirmed ARM misses, loaded once at startup and shared with every
-    /// view (ADR-0049).
-    arm_misses: Arc<Mutex<ArmMisses>>,
-    /// The work waiting to run outside the change lock: a stale Title's
-    /// refresh, and a read-ahead of a Title the row or the Library holds.
-    /// Shared with every view, because a stale open is resolved by one and
-    /// queued here (ADR-0038 §2, §3).
-    background: Arc<Mutex<BackgroundQueue>>,
     /// Whether a background Watch progress migration pass should run on the
     /// next drain (#418). Set at startup when legacy candidates exist, and
     /// again when a TMDB key is saved or ARM linking is switched back on.
@@ -394,18 +372,10 @@ impl Host {
         // does not trim to the bound: the account's Library is read after this,
         // and a Library Title must not be evicted before it is known. The first
         // Library read settles the bound (ADR-0038 §1).
-        let titles = Arc::new(Mutex::new(TitleCache::load(
-            store.clone(),
-            MAX_CACHED_TITLES,
-            clock.now_millis(),
-        )?));
+        let titles = TitleCache::load(store.clone(), MAX_CACHED_TITLES, clock.now_millis())?;
         let mut title_links = TitleLinks::load(store.clone())?;
-        {
-            let loaded = titles.lock().expect("the Title cache is not poisoned");
-            crate::title_link::learn_from_cache(loaded.cached(), &mut title_links);
-        }
-        let title_links = Arc::new(Mutex::new(title_links));
-        let arm_misses = Arc::new(Mutex::new(ArmMisses::load(store.clone())?));
+        crate::title_link::learn_from_cache(titles.cached(), &mut title_links);
+        let shared = Shared::new(titles, title_links, ArmMisses::load(store.clone())?);
         let state = State::holding(
             store.read_preferences()?,
             store.read_addons()?,
@@ -421,10 +391,7 @@ impl Host {
             PairingCode::generate(),
         );
         if let Some(at) = state.preferences().metadata_source_changed_at() {
-            titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .source_switched(at);
+            shared.titles().source_switched(at);
         }
         let paired = PairedDevices::default();
         paired.follow(state.devices());
@@ -470,7 +437,7 @@ impl Host {
             state,
             paired,
             revision: 0,
-            cache: Arc::new(Mutex::new(CatalogCache::default())),
+            shared,
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
@@ -481,13 +448,8 @@ impl Host {
             account_copies: None,
             code_wait: None,
             code_ticket: 0,
-            library_cache: Arc::new(Mutex::new(LibraryCache::default())),
             account_writes: Arc::default(),
             library_writes: 0,
-            titles,
-            title_links,
-            arm_misses,
-            background: Arc::new(Mutex::new(BackgroundQueue::default())),
             watch_migration_pending,
             read_ahead_scanned_at: None,
             autoplay: None,
@@ -608,11 +570,8 @@ impl Host {
     /// The state as it stands — what a client that has just connected, or just
     /// reconnected, is owed.
     pub fn snapshot(&self) -> Snapshot {
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
-        let links = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned");
+        let titles = self.shared.titles();
+        let links = self.shared.title_links();
         let mut snapshot = Snapshot::build(
             &self.state,
             titles.cached(),
@@ -699,16 +658,11 @@ impl Host {
             self.previewer.clone(),
             self.preview_gate,
             HostViewShared {
-                cache: self.cache.clone(),
-                library_cache: self.library_cache.clone(),
+                shared: self.shared.clone(),
                 stremio: self.stremio.clone(),
-                titles: self.titles.clone(),
-                title_links: self.title_links.clone(),
-                arm_misses: self.arm_misses.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
                 arm_enabled: self.state.preferences().arm_enabled(),
                 metadata_source: self.state.preferences().metadata_source().cloned(),
-                background: self.background.clone(),
                 clock: self.clock.clone(),
                 // The Watch progress frozen with the rest of the view: a cache
                 // write must not evict a Title behind one of its cards, and a
@@ -747,7 +701,7 @@ impl Host {
             let probe = TitleProbe::from_stub(&latest.title);
             let cached = self.kept_copy(&probe);
             let caught_up = {
-                let cache = self.titles.lock().expect("the Title cache is not poisoned");
+                let cache = self.shared.titles();
                 crate::progress::caught_up(&group, cache.cached())
             };
 
@@ -862,7 +816,7 @@ impl Host {
     }
 
     fn record_to_read_ahead(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
-        HostView::read_ahead_record(&self.title_links, r#type, id, || {
+        HostView::read_ahead_record(&self.shared, r#type, id, || {
             matches!(self.secrets.read(CredentialKind::TmdbKey), Ok(Some(_)))
                 || self.state.metadata_source().is_some()
         })
@@ -872,7 +826,7 @@ impl Host {
     /// read ahead from: a season link leaves the two spelled apart.
     fn kept_copy(&self, probe: &TitleProbe) -> Option<CachedTitle> {
         let record = self.record_to_read_ahead(&probe.r#type, &probe.id);
-        let cache = self.titles.lock().expect("the Title cache is not poisoned");
+        let cache = self.shared.titles();
         crate::title_cache::newest_matching(cache.cached(), probe)
             .or_else(|| {
                 let id = tmdb::video_spelling(record?, None);
@@ -969,15 +923,12 @@ impl Host {
     /// refresh that changes something publishes a Snapshot rather than an
     /// Answer (#277).
     fn enqueue_read_ahead(&mut self, key: TitleKey, work: Work, answered: Option<Title>) {
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue(Job {
-                key,
-                answered,
-                work,
-                askers: Vec::new(),
-            });
+        self.shared.background().enqueue(Job {
+            key,
+            answered,
+            work,
+            askers: Vec::new(),
+        });
     }
 
     /// Take an Action, and publish or answer what came of it.
@@ -1022,17 +973,14 @@ impl Host {
         }
     }
 
-    pub(crate) fn background_queue(&self) -> Arc<Mutex<BackgroundQueue>> {
-        self.background.clone()
+    pub(crate) fn shared(&self) -> Shared {
+        self.shared.clone()
     }
 
     /// Take every background job waiting, so the caller can run it with the
     /// Host's change lock released.
     pub(crate) fn take_jobs(&self) -> Vec<Job> {
-        let mut background = self
-            .background
-            .lock()
-            .expect("the background queue is not poisoned");
+        let mut background = self.shared.background();
         // A small device reads no Title ahead while something plays: those
         // wait, and only what a client is owed runs (ADR-0058 §3).
         if self.state.limits().is_some() && self.state.playback().is_live() {
@@ -1098,11 +1046,8 @@ impl Host {
             .chosen()
             .map(|chosen| &chosen.now_playing.video);
         let plan = {
-            let links = self
-                .title_links
-                .lock()
-                .expect("the title links are not poisoned");
-            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            let links = self.shared.title_links();
+            let titles = self.shared.titles();
             watch_migrate::plan_migration(
                 self.state.watch(),
                 links.as_slice(),
@@ -1117,7 +1062,7 @@ impl Host {
             tracing::warn!(%error, "could not persist migrated Watch progress; leaving state unchanged");
             return false;
         }
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let titles = self.shared.titles();
         let before = crate::progress::continue_watching(self.state.watch(), titles.cached());
         self.state.apply_watch_migration(&plan);
         let after = crate::progress::continue_watching(self.state.watch(), titles.cached());
@@ -1317,10 +1262,7 @@ impl Host {
 
         self.state = next;
         if switched {
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .source_switched(now);
+            self.shared.titles().source_switched(now);
         }
         // Only after the store kept it, and before the Response leaves.
         self.paired.follow(self.state.devices());
@@ -1340,22 +1282,13 @@ impl Host {
             self.account_epoch += 1;
             self.library_writes += 1;
             self.pulled = pull::Pulled::default();
-            self.background
-                .lock()
-                .expect("the background queue is not poisoned")
-                .clear_sync();
-            self.library_cache
-                .lock()
-                .expect("the Library cache is not poisoned")
-                .clear();
+            self.shared.background().clear_sync();
+            self.shared.library().clear();
         }
         if signing_out {
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
-            self.titles
-                .lock()
-                .expect("the Title cache is not poisoned")
-                .protect_library(Vec::new());
+            self.shared.titles().protect_library(Vec::new());
         }
 
         // The account, last, and only when there is one. Both are queued: the
@@ -1406,14 +1339,14 @@ impl Host {
             })
             .flatten()
             .collect();
-        let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
+        let mut cache = self.shared.titles();
         cache.protect_library(library);
         cache.settle(now, &TitleProtection::holding(watch));
     }
 
     /// A probe for the record a kept link opens this id from, where there is one.
     fn record_probe(&self, r#type: &str, id: &str) -> Option<TitleProbe> {
-        let (record, _) = HostView::opening_record(&self.title_links, r#type, id);
+        let (record, _) = HostView::opening_record(&self.shared, r#type, id);
         let spelled = tmdb::video_spelling(record?, None);
         Some(TitleProbe::new(None, r#type, &spelled))
     }
@@ -1434,9 +1367,8 @@ impl Host {
     }
 
     fn library_probe_id(&self, r#type: &str, id: &str) -> String {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
+        self.shared
+            .title_links()
             .tmdb_for(r#type, id)
             .map(|tmdb_id| tmdb::video_spelling(tmdb_id, None))
             .unwrap_or_else(|| id.to_owned())
@@ -2766,7 +2698,7 @@ impl Host {
 
     /// The Title's card as the row holds it now, or why it has none.
     fn card(&self, title: &TitleRef) -> Result<ContinueEntry, ActionError> {
-        let titles = self.titles.lock().expect("the Title cache is not poisoned");
+        let titles = self.shared.titles();
         crate::progress::continue_watching(self.state.watch(), titles.cached())
             .into_iter()
             .find(|entry| crate::progress::names(&entry.title, &title.r#type, &title.id))
@@ -2782,7 +2714,7 @@ impl Host {
     /// matched by type and id, the identity the row groups by.
     fn up_next(&self, title: &TitleRef) -> Result<(ContinueEntry, WatchProgress), ActionError> {
         let cards = {
-            let titles = self.titles.lock().expect("the Title cache is not poisoned");
+            let titles = self.shared.titles();
             crate::progress::continue_watching(self.state.watch(), titles.cached())
         };
 

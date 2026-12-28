@@ -24,14 +24,13 @@ use std::time::{Duration, Instant};
 use crate::account::{self, StremioAccount};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::{metadata_source_in_effect, Addon, AddonId, Manifest};
-use crate::arm::{self, AnimeSource, ArmMisses};
-use crate::background::{BackgroundQueue, Job, RevisionSink, Work};
-use crate::cache::CatalogCache;
+use crate::arm::{self, AnimeSource};
+use crate::background::{Job, RevisionSink, Work};
 use crate::catalog::{CatalogRow, MetaPreview, Page};
 use crate::clock::Clock;
 use crate::discover::DiscoverRow;
 use crate::fetcher::{FetchError, Fetcher};
-use crate::library::{Library, LibraryCache, LibraryEntry};
+use crate::library::{Library, LibraryEntry};
 use crate::log::millis;
 use crate::meta::{self, Title, TitleKey, Video, MAX_VIDEOS};
 use crate::playback::PlayerControl;
@@ -43,12 +42,13 @@ use crate::request::{
 };
 use crate::response::{Answer, StreamsSoFar};
 use crate::secret::{CredentialKind, SecretStore, TmdbKey};
+use crate::shared::Shared;
 use crate::stream::AddonStreams;
 use crate::stremio::StremioApi;
 use crate::title_cache::{
-    CachedTitle, TitleCache, TitleProbe, TitleProtection, TitleSource, FALLBACK_FRESH_MILLIS,
+    CachedTitle, TitleProbe, TitleProtection, TitleSource, FALLBACK_FRESH_MILLIS,
 };
-use crate::title_link::{known_aliases, TitleLink, TitleLinks};
+use crate::title_link::{known_aliases, TitleLink};
 use crate::title_open::{
     as_tmdb_identity, as_tmdb_identity_for_season, fallback_source, plan_open, CacheState,
     FallbackSource, OpenIdKind, OpenPlan,
@@ -64,29 +64,17 @@ use crate::tmdb;
 /// The seams and memos a view shares with the Host and every other view.
 ///
 /// Grouped so [`HostView::new`] names one shared thing rather than growing an
-/// argument list every time a question gains a seam; the fields are still one
-/// `Arc` each, never a copied Host state.
+/// argument list every time a question gains a seam. What is behind a lock is
+/// in [`Shared`], never a copied Host state.
 pub(crate) struct HostViewShared {
-    pub(crate) cache: Arc<Mutex<CatalogCache>>,
-    pub(crate) library_cache: Arc<Mutex<LibraryCache>>,
+    pub(crate) shared: Shared,
     pub(crate) stremio: Option<Arc<dyn StremioApi>>,
-    pub(crate) titles: Arc<Mutex<TitleCache>>,
-    /// Kept links between outside ids and TMDB records, shared with the Host
-    /// and every view (ADR-0048).
-    pub(crate) title_links: Arc<Mutex<TitleLinks>>,
-    /// Kept confirmed ARM misses, shared with the Host and every view
-    /// (ADR-0049).
-    pub(crate) arm_misses: Arc<Mutex<ArmMisses>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     pub(crate) arm_enabled: bool,
     /// Whether the Player has a Seek preview at all.
     pub(crate) seek_preview: bool,
     /// The chosen Metadata source, frozen with this view.
     pub(crate) metadata_source: Option<AddonId>,
-    /// The work waiting to run outside the change lock. Shared so that a stale
-    /// open, which resolves in a view, can hand a refresh to the Host's one
-    /// queue (ADR-0038 §2).
-    pub(crate) background: Arc<Mutex<BackgroundQueue>>,
     pub(crate) clock: Arc<dyn Clock>,
     /// The Watch progress when this view was frozen: the entries Continue
     /// watching is drawn from. A Title those entries name must never be
@@ -113,37 +101,18 @@ pub struct HostView {
     preview_gate: PreviewCeiling,
     /// Whether the Player has a Seek preview at all, or the ask is refused.
     seek_preview: bool,
-    /// The pages Addons have already answered, shared with the Host and every
-    /// other view. Its lock is taken for `fresh`, `when_stale` and `keep` and is
-    /// never held across a fetch: two questions asking for different pages do not
-    /// queue behind each other.
-    cache: Arc<Mutex<CatalogCache>>,
-    /// The account's Library documents, shared with the Host and every view.
-    /// Like the catalog cache this is a memo: a question takes the lock for the
-    /// plan, the keep and the read, never across the account's network call.
-    library_cache: Arc<Mutex<LibraryCache>>,
+    /// The caches and the queue shared with the Host and every other view. A
+    /// lock is never held across a fetch, so two questions asking for
+    /// different things do not queue behind each other (ADR-0022, ADR-0038).
+    shared: Shared,
     /// The account API, where the Host was built with one. No account or no
     /// `authKey` is a Host that does not read the room; the key itself is read
     /// from the secret store at the moment of the ask (ADR-0029).
     stremio: Option<Arc<dyn StremioApi>>,
-    /// The Titles the Host has read, shared with it and every other view. A
-    /// question takes the lock to read one before it fetches and to keep what
-    /// it fetched; the lock is never held across a fetch (ADR-0038).
-    titles: Arc<Mutex<TitleCache>>,
-    /// Kept links between outside ids and TMDB records, shared with the Host
-    /// and every view (ADR-0048).
-    title_links: Arc<Mutex<TitleLinks>>,
-    /// Kept confirmed ARM misses, shared with the Host and every view
-    /// (ADR-0049).
-    arm_misses: Arc<Mutex<ArmMisses>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     arm_enabled: bool,
     /// The chosen Metadata source, frozen with this view.
     metadata_source: Option<AddonId>,
-    /// The Host's background queue. A stale open pushes a refresh and answers
-    /// the cached copy; the door runs the queue outside the change lock
-    /// (ADR-0038 §2).
-    background: Arc<Mutex<BackgroundQueue>>,
     /// The Host's clock, so that "fresh" is a fact a test decides.
     clock: Arc<dyn Clock>,
     /// The Watch progress when this view was frozen: what Continue watching is
@@ -224,7 +193,7 @@ impl HostView {
         secrets: Arc<dyn SecretStore>,
         previewer: Arc<dyn Previewer>,
         preview_gate: PreviewCeiling,
-        shared: HostViewShared,
+        given: HostViewShared,
     ) -> Self {
         Self {
             addons,
@@ -233,18 +202,13 @@ impl HostView {
             secrets,
             previewer,
             preview_gate,
-            seek_preview: shared.seek_preview,
-            cache: shared.cache,
-            library_cache: shared.library_cache,
-            stremio: shared.stremio,
-            titles: shared.titles,
-            title_links: shared.title_links,
-            arm_misses: shared.arm_misses,
-            arm_enabled: shared.arm_enabled,
-            metadata_source: shared.metadata_source,
-            background: shared.background,
-            clock: shared.clock,
-            watch: shared.watch,
+            seek_preview: given.seek_preview,
+            shared: given.shared,
+            stremio: given.stremio,
+            arm_enabled: given.arm_enabled,
+            metadata_source: given.metadata_source,
+            clock: given.clock,
+            watch: given.watch,
             moved: AtomicBool::new(false),
         }
     }
@@ -267,10 +231,7 @@ impl HostView {
         kind: tmdb::Kind,
     ) -> Option<CachedTitle> {
         let now = self.clock.now_millis();
-        self.titles
-            .lock()
-            .expect("the Title cache is not poisoned")
-            .for_tmdb(id, kind, now)
+        self.shared.titles().for_tmdb(id, kind, now)
     }
 
     /// Resolve one of the nine questions.
@@ -593,13 +554,10 @@ impl HostView {
         let (Answer::Title(title), Some(_)) = (answer, &self.stremio) else {
             return;
         };
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue_title_pull(TitleRef {
-                r#type: title.r#type.clone(),
-                id: title.id.clone(),
-            });
+        self.shared.background().enqueue_title_pull(TitleRef {
+            r#type: title.r#type.clone(),
+            id: title.id.clone(),
+        });
     }
 
     /// One Answer, with whether this question's cache write moved the row.
@@ -689,27 +647,20 @@ impl HostView {
             detail: error.to_string(),
         })?;
 
-        self.cache
-            .lock()
-            .expect("nothing panics while holding the catalog cache")
+        self.shared
+            .catalog()
             .keep(url, page.sent, page.metas.clone(), page.hints);
         Ok(page)
     }
 
     /// The page for this URL while the Addon says it is still good.
     fn fresh(&self, url: &str) -> Option<crate::cache::Kept> {
-        self.cache
-            .lock()
-            .expect("nothing panics while holding the catalog cache")
-            .fresh(url)
+        self.shared.catalog().fresh(url)
     }
 
     /// The same, for an Addon that cannot be reached.
     fn when_stale(&self, url: &str) -> Option<crate::cache::Kept> {
-        self.cache
-            .lock()
-            .expect("nothing panics while holding the catalog cache")
-            .when_stale(url)
+        self.shared.catalog().when_stale(url)
     }
 
     /// One page of TMDB's, whether a Discover feed or a Search: what TMDB
@@ -751,28 +702,22 @@ impl HostView {
 
     /// One card's preview already held in the catalog cache, where present.
     fn find_preview(&self, title: &TitleRef) -> Option<MetaPreview> {
-        self.cache
-            .lock()
-            .expect("nothing panics while holding the catalog cache")
-            .find_preview(&title.r#type, &title.id)
+        self.shared.catalog().find_preview(&title.r#type, &title.id)
     }
 
     /// Look up a kept whole-title TMDB link for `(type, id)`.
     fn tmdb_link_for(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .tmdb_for(r#type, id)
+        self.shared.title_links().tmdb_for(r#type, id)
     }
 
     /// The TMDB record a Title is opened from, and the season an anime id is
-    /// linked to. It takes the links because `Host` asks it too.
+    /// linked to. It takes what is shared because `Host` asks it too.
     pub(crate) fn opening_record(
-        links: &Mutex<TitleLinks>,
+        shared: &Shared,
         r#type: &str,
         id: &str,
     ) -> (Option<tmdb::TmdbId>, Option<u32>) {
-        let links = links.lock().expect("the title links are not poisoned");
+        let links = shared.title_links();
         match OpenIdKind::of(r#type, id) {
             OpenIdKind::Tmdb(id) => (Some(id), None),
             OpenIdKind::Anime => links.link_for(r#type, id).map_or((None, None), |link| {
@@ -786,35 +731,31 @@ impl HostView {
     /// a season link with nothing to read records with. That leaves the Addon,
     /// whose kept copy is what the open falls back on.
     pub(crate) fn read_ahead_record(
-        links: &Mutex<TitleLinks>,
+        shared: &Shared,
         r#type: &str,
         id: &str,
         reads_records: impl FnOnce() -> bool,
     ) -> Option<tmdb::TmdbId> {
-        let (record, season) = Self::opening_record(links, r#type, id);
+        let (record, season) = Self::opening_record(shared, r#type, id);
         record.filter(|_| season.is_none() || reads_records())
     }
 
     fn record_to_read_ahead(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
-        Self::read_ahead_record(&self.title_links, r#type, id, || {
+        Self::read_ahead_record(&self.shared, r#type, id, || {
             self.tmdb_credential().is_some() || self.metadata_source().is_some()
         })
     }
 
     /// Look up a kept whole-title IMDb link for a TMDB record.
     fn imdb_link_for(&self, kind: tmdb::Kind, id: tmdb::TmdbId) -> Option<String> {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
+        self.shared
+            .title_links()
             .imdb_for_tmdb(kind.as_protocol(), id)
     }
 
     /// Look up a kept link for an anime id (including season-scoped links).
     fn anime_link_for(&self, r#type: &str, id: &str) -> Option<TitleLink> {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .link_for(r#type, id)
+        self.shared.title_links().link_for(r#type, id)
     }
 
     /// Look up an anime id in `source` for a TMDB record (exact season only for
@@ -826,17 +767,15 @@ impl HostView {
         source: AnimeSource,
         season: Option<u32>,
     ) -> Option<String> {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
+        self.shared
+            .title_links()
             .anime_for_tmdb(kind.as_protocol(), id, source, season)
     }
 
     /// Keep a whole-title link from an IMDb id to a TMDB record.
     pub(crate) fn keep_tmdb_link(&self, kind: tmdb::Kind, imdb: String, id: tmdb::TmdbId) {
-        self.title_links
-            .lock()
-            .expect("the title links are not poisoned")
+        self.shared
+            .title_links()
             .keep(TitleLink::whole(kind.as_protocol(), imdb, id));
     }
 
@@ -844,14 +783,8 @@ impl HostView {
     /// those ids.
     fn keep_arm_answer(&self, kind: tmdb::Kind, requested_id: &str, answer: &arm::ArmAnswer) {
         let r#type = kind.as_protocol();
-        let mut links = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned");
-        let mut misses = self
-            .arm_misses
-            .lock()
-            .expect("the ARM misses are not poisoned");
+        let mut links = self.shared.title_links();
+        let mut misses = self.shared.arm_misses();
 
         links.keep(TitleLink {
             r#type: r#type.to_owned(),
@@ -893,7 +826,7 @@ impl HostView {
         let now = self.clock.now_millis();
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
         let (known_tmdb, kept_season) =
-            Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
+            Self::opening_record(&self.shared, &asked.r#type, &asked.id);
         let kind = tmdb::Kind::parse(&asked.r#type);
         let tmdb_cached = known_tmdb
             .zip(kind)
@@ -912,9 +845,8 @@ impl HostView {
         let arm_miss_fresh = id_kind == OpenIdKind::Anime
             && known_tmdb.is_none()
             && self
-                .arm_misses
-                .lock()
-                .expect("the ARM misses are not poisoned")
+                .shared
+                .arm_misses()
                 .is_fresh_miss(&asked.r#type, &asked.id, now);
         let plan = plan_open(
             id_kind,
@@ -1038,9 +970,8 @@ impl HostView {
             }
             Ok(None) => {
                 // Definitive miss: record for the TTL and fall back.
-                self.arm_misses
-                    .lock()
-                    .expect("the ARM misses are not poisoned")
+                self.shared
+                    .arm_misses()
                     .keep(kind.as_protocol(), &asked.id, now);
                 self.open_unmapped(addon, asked, preview, now)
             }
@@ -1125,9 +1056,8 @@ impl HostView {
                         continue;
                     }
                     let fresh_miss = self
-                        .arm_misses
-                        .lock()
-                        .expect("the ARM misses are not poisoned")
+                        .shared
+                        .arm_misses()
                         .is_fresh_miss(r#type, source_id, now);
                     if fresh_miss {
                         continue;
@@ -1141,10 +1071,7 @@ impl HostView {
                     match arm::read_arm(&body, kind) {
                         Ok(Some(answer)) => self.keep_arm_answer(kind, source_id, &answer),
                         Ok(None) => {
-                            self.arm_misses
-                                .lock()
-                                .expect("the ARM misses are not poisoned")
-                                .keep(r#type, source_id, now);
+                            self.shared.arm_misses().keep(r#type, source_id, now);
                         }
                         Err(_) => {
                             // Malformed response behaves like an outage: retry later.
@@ -1386,10 +1313,7 @@ impl HostView {
     /// The cached copy of a Title opened through an Addon, if one is held and
     /// still within TMDB's terms.
     fn cached_for_addon(&self, addon: &AddonId, asked: &TitleRef, now: i64) -> Option<CachedTitle> {
-        self.titles
-            .lock()
-            .expect("the Title cache is not poisoned")
-            .for_addon(addon, asked, now)
+        self.shared.titles().for_addon(addon, asked, now)
     }
 
     /// The cached copy of a Discovered Title, if one is held and still within
@@ -1400,10 +1324,7 @@ impl HostView {
         kind: tmdb::Kind,
         now: i64,
     ) -> Option<CachedTitle> {
-        self.titles
-            .lock()
-            .expect("the Title cache is not poisoned")
-            .for_tmdb(id, kind, now)
+        self.shared.titles().for_tmdb(id, kind, now)
     }
 
     /// Keep a Title this view just read, answering whether the Continue
@@ -1426,7 +1347,7 @@ impl HostView {
         now: i64,
     ) -> bool {
         let protection = self.protection();
-        let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
+        let mut cache = self.shared.titles();
         let before = crate::progress::continue_watching(&self.watch, cache.cached());
         let mut kept = CachedTitle {
             title: read.title.clone(),
@@ -1475,10 +1396,7 @@ impl HostView {
         if let Some(sink) = revisions {
             job.askers.push(sink.clone());
         }
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue(job);
+        self.shared.background().enqueue(job);
     }
 
     /// Queue the read-ahead a card's look hint asks for (ADR-0038 §3, #278).
@@ -1565,10 +1483,7 @@ impl HostView {
             work,
             askers: Vec::new(),
         };
-        self.background
-            .lock()
-            .expect("the background queue is not poisoned")
-            .enqueue(job);
+        self.shared.background().enqueue(job);
     }
 
     /// Run every background job waiting, a bounded fan-out at a time, and answer
@@ -1672,7 +1587,7 @@ impl HostView {
         cached: Option<&Title>,
     ) -> Result<KeptTitle, ActionError> {
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
-        let (known_tmdb, _) = Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
+        let (known_tmdb, _) = Self::opening_record(&self.shared, &asked.r#type, &asked.id);
         // The record `/find` or the source names for an IMDb id, kept in case
         // only the Addon can describe it.
         let mut named = None;
@@ -1916,15 +1831,8 @@ impl HostView {
     /// The Titles behind Watch progress and in the Library, frozen with this
     /// view and read from the shared Library memo at the moment of a write.
     fn protection(&self) -> TitleProtection {
-        let library = self
-            .library_cache
-            .lock()
-            .expect("the Library cache is not poisoned")
-            .entries();
-        let links = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned");
+        let library = self.shared.library().entries();
+        let links = self.shared.title_links();
         let probes = self
             .watch
             .iter()
@@ -2202,11 +2110,7 @@ impl HostView {
             .flatten()
             .ok_or(ActionError::SyncUnavailable)?;
 
-        let since = self
-            .library_cache
-            .lock()
-            .expect("the Library cache is not poisoned")
-            .mark();
+        let since = self.shared.library().mark();
         let mut meta = match stremio.library_meta(&key) {
             Ok(meta) => meta,
             Err(error) => {
@@ -2219,11 +2123,7 @@ impl HostView {
             }
         };
 
-        let plan = self
-            .library_cache
-            .lock()
-            .expect("the Library cache is not poisoned")
-            .plan(&meta);
+        let plan = self.shared.library().plan(&meta);
         let fetched = if plan.all {
             stremio.library(&key, None)
         } else if plan.ids.is_empty() {
@@ -2234,10 +2134,7 @@ impl HostView {
 
         match fetched {
             Ok(mut items) => {
-                let mut cache = self
-                    .library_cache
-                    .lock()
-                    .expect("the Library cache is not poisoned");
+                let mut cache = self.shared.library();
                 cache.drop_overtaken(since, &mut items, &mut meta);
                 if plan.all || !plan.ids.is_empty() {
                     cache.keep(items, &meta);
@@ -2262,15 +2159,8 @@ impl HostView {
     /// IMDb id and its TMDB id, and the kept links say so. The row last touched
     /// is the one shown; the account keeps both (#444).
     fn library_cards(&self) -> Vec<LibraryEntry> {
-        let mut entries = self
-            .library_cache
-            .lock()
-            .expect("the Library cache is not poisoned")
-            .entries();
-        let links = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned");
+        let mut entries = self.shared.library().entries();
+        let links = self.shared.title_links();
         let mut shown = HashSet::new();
         entries.retain(|entry| {
             let id = links
@@ -2419,11 +2309,7 @@ impl HostView {
     /// The inverse: the TMDB id of an IMDb one, from the kept links first, then
     /// from `/find` and kept.
     pub(crate) fn imdb_tmdb(&self, kind: tmdb::Kind, imdb: &str) -> Option<tmdb::TmdbId> {
-        let kept = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .tmdb_for(kind.as_protocol(), imdb);
+        let kept = self.shared.title_links().tmdb_for(kind.as_protocol(), imdb);
         if kept.is_some() {
             return kept;
         }

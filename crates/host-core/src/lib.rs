@@ -86,6 +86,7 @@ mod request;
 mod response;
 mod search;
 mod secret;
+mod shared;
 mod snapshot;
 mod state;
 mod store;
