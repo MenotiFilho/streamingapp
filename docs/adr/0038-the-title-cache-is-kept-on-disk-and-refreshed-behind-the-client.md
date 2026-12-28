@@ -11,9 +11,12 @@
 > holds nineteen seasons (§4;
 > [ADR-0011](0011-opening-a-title-a-lenient-meta-answer.md), #540).
 
-> **Amended 2026-12-24.** An Android device under 2 GB reads no Title ahead
-> while something plays (§3;
+> **Amended 2026-12-24.** An Android device reads no Title ahead while something
+> plays, whatever its memory (§3;
 > [ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md) §3).
+
+> **Amended 2026-12-28.** A copy kept because TMDB failed is fresh for one hour
+> ([ADR-0020](0020-tmdb-as-a-second-content-source.md), #585).
 
 Opening a Title is slow. An Addon is asked for `meta`, TMDB is asked for the
 record's details, and then TMDB is asked once per season, one season after

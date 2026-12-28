@@ -48,7 +48,8 @@ Multi-context repo (presence of `CONTEXT-MAP.md` at the root):
 - ADRs are not merged, renumbered or renamed, and their section headings stay:
   the code cites them.
 - `.github/scripts/adr-index.sh` checks only the shape of the index and that
-  changed ADRs name what changed them. It cannot tell whether a line is true.
+  changed ADRs name what changed them in a note under their title. It cannot
+  tell whether a line is true.
 
 Every pull request, with or without a new ADR, asks: **does this change make a
 line of the ADR index false?** If it does, the ADR, its note and its line change

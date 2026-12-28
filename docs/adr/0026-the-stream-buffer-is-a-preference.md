@@ -8,6 +8,11 @@
 > device's memory: 64 MB or 128 MB
 > ([ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md) §3).
 
+> **Amended 2026-11-18.** A torrent has a bounded cache on disk, the one
+> exception to memory only
+> ([ADR-0042](0042-the-torrent-engine-is-a-bundled-go-program-the-host-starts.md)
+> §3).
+
 Issue #135: a Stream stutters when the network dips, and the owner asked for a
 cache configurable from the preferences — by time, and with a ceiling on the
 storage it may take. This records why mpv already caches, which two numbers bound

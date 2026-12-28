@@ -6,6 +6,10 @@
 > **Amended 2026-12-24.** So is the Stremio account's name and profile
 > ([ADR-0059](0059-signing-in-to-stremio-by-code.md) §4).
 
+> **Amended 2026-12-23.** A change that opens a Stream no longer holds the lock
+> across its Addons or the Torrent engine
+> ([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §1, #463).
+
 Ticket #111 is the first child of #110 ("Home and Discover load slowly"). It
 found that Home sends one `browse_catalog` per declared Catalog, that the Host
 served one Action at a time behind `Mutex<Host>`, and that each of those Actions

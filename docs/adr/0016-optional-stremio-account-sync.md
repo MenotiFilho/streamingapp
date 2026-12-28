@@ -1,5 +1,10 @@
 # Optional Stremio account sync: bidirectional merge, pure decision surface, and credential storage
 
+> **Amended 2026-12-24.** The Library membership sync that the terminology note
+> below calls not built is built: the account's collection is read
+> ([ADR-0029](0029-the-library-is-the-stremio-account-collection.md)) and
+> written ([ADR-0061](0061-the-library-is-written-to-the-account.md)).
+
 > **Amended 2026-12-24.** A Data file may carry the Stremio `authKey`, when the
 > owner asks for it
 > ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md) §2).

@@ -1,6 +1,11 @@
 # Watch progress, the library, and resume: written while it plays, and a card the client hands back
 
-> **Amended 2026-11-07.** A Title whose card is a finished Video with nothing
+> **Amended 2026-12-24.** The Library that the terminology note below calls not
+> built is built: read since
+> [ADR-0029](0029-the-library-is-the-stremio-account-collection.md), written
+> since [ADR-0061](0061-the-library-is-written-to-the-account.md).
+
+> **Amended 2026-11-07.** A series whose card is a finished Video with nothing
 > after it leaves Continue watching
 > ([ADR-0039](0039-specials-come-last-and-stand-apart.md) §2).
 

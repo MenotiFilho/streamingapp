@@ -29,6 +29,14 @@
 > **Amended 2026-11-27.** A disabled Addon's Catalogs are not listed or searched
 > ([ADR-0044](0044-marquee-host-behaviors.md) §2).
 
+> **Amended 2026-10-16.** TMDB search is a question of its own,
+> `Action::Search`, beside `SearchCatalogs`
+> ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).
+
+> **Amended 2026-12-23.** An answer may be preceded by parts of itself: Streams
+> are told to the asker as each Addon answers
+> ([ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1).
+
 Ticket #23 ("Browse and search the catalogs") is the first ticket that *reads*
 from an Addon rather than configuring one, and the first that has to get something
 back to the client that asked for it. Five decisions are worth writing down; one of

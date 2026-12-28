@@ -9,6 +9,10 @@
 > request is the one that declares only prefixes the Host cannot build, or has
 > none for some other reason, such as no IMDb id.
 
+> **Amended 2026-11-07.** The TMDB season loop left alone here no longer exists
+> ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md)
+> §4).
+
 Ticket #113 is the third child of #110 ("Home and Discover load slowly"). #111
 made a question clone a frozen view and resolve outside the change lock, so one
 client's Home no longer queues another client's Discover

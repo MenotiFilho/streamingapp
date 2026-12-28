@@ -4,6 +4,9 @@
 > imports the shared list; nothing is spliced
 > ([ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
 
+> **Amended 2026-11-27.** Subtitle size is 25% to 300% in 5% steps, not four
+> chips (§3, §5; [ADR-0044](0044-marquee-host-behaviors.md) §5).
+
 Ticket #126 gives the Host a subtitle *appearance* beside its subtitle language:
 the colour and the size the Player draws subtitles in. libass draws them, so the
 appearance is ultimately mpv's; what this records is who decides it, what the

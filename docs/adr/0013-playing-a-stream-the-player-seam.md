@@ -12,6 +12,16 @@
 > method on the seam
 > ([ADR-0014](0014-the-full-control-set-one-telling-and-what-travels.md)).
 
+> **Amended 2026-10-31.** A moving position publishes no Snapshot by itself
+> ([ADR-0033](0033-the-playback-clock-is-projected.md)).
+
+> **Amended 2026-12-19.** On Wayland mpv's window is made a layer beneath the
+> Host's
+> ([ADR-0046](0046-on-wayland-the-picture-is-a-layer-beneath-the-host.md)).
+
+> **Amended 2026-10-16.** `open` takes a start position too: `open(url, start)`
+> ([ADR-0015](0015-watch-progress-the-library-and-resume.md)).
+
 Ticket #27 ("Play a Stream: mpv owns the picture") is the first ticket where the
 Host makes something happen on a screen. It introduces the Player seam, links
 libmpv in-process, and makes the prototype branch's embedding recipe real

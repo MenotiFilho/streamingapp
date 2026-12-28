@@ -7,6 +7,17 @@
 > **Amended 2026-12-24.** With the owner's permission an Addon's address also goes to
 > their Stremio account ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md)).
 
+> **Amended 2026-10-15.** The cache hints are read from the resource response,
+> not from the manifest
+> ([ADR-0010](0010-an-answer-beside-the-snapshot-and-the-catalog-request-path.md)).
+
+> **Amended 2026-10-16.** The wire runs one OS thread per connection, not
+> `spawn_blocking` ([ADR-0017](0017-pairing-and-the-wire-protocol.md)).
+
+> **Amended 2026-10-20.** A question fetches outside the lock; one client at a
+> time now holds for changes only
+> ([ADR-0022](0022-questions-fetch-outside-the-change-lock.md)).
+
 Ticket #22 ("Configure Addons by manifest URL") is the first time the Host reaches
 the network, so its shape is a decision rather than an accident. Four of them are
 worth writing down.

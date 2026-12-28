@@ -41,6 +41,10 @@
 > as no `meta` ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md)
 > §6).
 
+> **Amended 2026-11-27.** `Video` carries the episode's description, and a
+> disabled Addon's `meta` is not asked for
+> ([ADR-0044](0044-marquee-host-behaviors.md) §6, §2).
+
 Ticket #24 ("Open a Title and see its Videos") is the second ticket that reads
 from an Addon, and the first whose answer is about **one item** rather than a page
 of them. ADR-0010 said a question is answered with an `Answer` rather than a

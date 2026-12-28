@@ -4,9 +4,9 @@
 > TMDB together when searching
 > ([ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
 
-> **Amended 2026-12-24.** A Discovered Title is a Title like any other and can
-> be saved to the Library
-> ([ADR-0061](0061-the-library-is-written-to-the-account.md) §1).
+> **Amended 2026-12-24.** A Discovered Title can be saved to the Library where
+> TMDB gives it an IMDb id or the account already holds it
+> ([ADR-0061](0061-the-library-is-written-to-the-account.md) §1-2).
 
 > **Amended 2026-12-28.** "An Addon that declares neither is simply not asked"
 > no longer covers one that declares **no id prefixes at all** for the resource

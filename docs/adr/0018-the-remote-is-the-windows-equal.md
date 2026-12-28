@@ -8,6 +8,9 @@
 > alone ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md)
 > §2).
 
+> **Amended 2026-10-16.** `previous_episode` is on the surface (§4;
+> [ADR-0021](0021-previous-episode-on-the-surface.md)).
+
 Ticket #32 ("Remote parity") makes the browser remote client the Host serves as
 capable as the Host's own window: browsing and search, opening a Title and
 choosing among its Streams, the full control set, and the Host's own settings
