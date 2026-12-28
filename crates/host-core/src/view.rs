@@ -376,8 +376,8 @@ impl HostView {
                 // as it arrives; the Answer is still the whole of them
                 // (ADR-0050).
                 let asked = self.asks_for(STREAM, video);
-                // An Addon that declares no spelling this Host can build is not
-                // asked: its group stays empty at its configured index, and it
+                // An Addon with no request (no spelling this Host can build) is
+                // not asked: its group stays empty at its configured index, and it
                 // does not take one of the fan-out's eight slots (ADR-0020,
                 // ADR-0023). Every other Addon is one ask to be timed.
                 let mut slots: Vec<Option<AddonStreams>> = asked
@@ -2183,8 +2183,9 @@ impl HostView {
     /// keys — `tmdb:603`, `tmdb:1396:1:2` — the request is built **per Addon**,
     /// in the spelling that Addon declares: `tmdb:` stays as it is,
     /// `tt`-declaring Addons are asked with the `/external_ids`-resolved IMDb
-    /// id, and an Addon that declares neither is considered and not asked, its
-    /// group empty (ADR-0020). The `/external_ids` ask happens once for the
+    /// id, as is an Addon that declares no id prefixes at all, and an Addon
+    /// whose list has no family the Host can build is considered and not asked,
+    /// its group empty (ADR-0020). The `/external_ids` ask happens once for the
     /// Video however many Addons want that spelling.
     ///
     /// The request built is still judged with `Manifest::answers` before it is
@@ -2218,10 +2219,14 @@ impl HostView {
             .filter(|addon| addon.is_enabled())
             .filter(|addon| addon.manifest().declares(resource, &video.r#type))
             .map(|addon| {
-                let spelling = addon
-                    .manifest()
-                    .declared_prefixes(resource)
-                    .and_then(spelling_of);
+                let spelling = match addon.manifest().declared_prefixes(resource) {
+                    Some(prefixes) if !prefixes.is_empty() => spelling_of(prefixes),
+                    // No prefixes is every id of its types, and `tt` is the one
+                    // such Addons answer (ADR-0020).
+                    _ => Some(Spelling::Imdb {
+                        anime_fallback: Vec::new(),
+                    }),
+                };
                 (addon, spelling)
             })
             .collect();
@@ -2262,8 +2267,8 @@ impl HostView {
                     }
                     (Some(Spelling::Anime(sources)), _) => anime_request(&sources),
                     // A spelling this Host could not build — missing IMDb id,
-                    // unknown season for an anime link, or an Addon declaring
-                    // none of these families — is an Addon that is not asked.
+                    // unknown season for an anime link, or a list with none of
+                    // these families — is an Addon that is not asked.
                     _ => None,
                 };
 
@@ -2275,9 +2280,9 @@ impl HostView {
             .collect()
     }
 
-    /// The request one named Addon is asked one Video by, in the spelling its
-    /// own manifest declares — or `None` where it declares none, or does not
-    /// answer for the Video (ADR-0020).
+    /// The request one named Addon is asked one Video by, in the spelling
+    /// [`HostView::asks_for`] settles on — or `None` where there is none, or
+    /// the Addon does not answer for the Video (ADR-0020).
     pub(crate) fn ask_of(
         &self,
         addon: &Addon,
@@ -2481,9 +2486,9 @@ enum Spelling {
 /// The spelling an Addon's declared id prefixes ask for, where it declares one.
 ///
 /// `tmdb:` is preferred where an Addon declares it, then `tt`, then declared
-/// anime prefixes (`kitsu`, `mal`, `anilist`, `anidb`). An Addon that declares
-/// none of these families — including one that declares nothing at all — is
-/// not asked (ADR-0020, ADR-0049).
+/// anime prefixes (`kitsu`, `mal`, `anilist`, `anidb`). A list with none of
+/// these families gets no spelling (ADR-0020, ADR-0049); what an Addon with no
+/// list gets is [`HostView::asks_for`]'s decision.
 fn spelling_of(prefixes: &[String]) -> Option<Spelling> {
     if prefixes.iter().any(|prefix| prefix.starts_with("tmdb")) {
         return Some(Spelling::Tmdb);

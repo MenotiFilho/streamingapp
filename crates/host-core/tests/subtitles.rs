@@ -483,3 +483,103 @@ fn a_tmdb_keyed_videos_subtitles_are_asked_in_the_addons_own_spelling() {
         fetcher.asked()
     );
 }
+
+// --- an Addon whose `subtitles` declares no id prefixes -----------------------
+
+const BARE: &str = "https://subs-bare.example.org/manifest.json";
+const BARE_ID: &str = "org.example.subsBare";
+const TMDB_EXTERNAL_IDS_FILM: &str =
+    "https://api.themoviedb.org/3/movie/603/external_ids?api_key=0123456789abcdef0123456789abcdef";
+const BARE_EPISODE: &str = "https://subs-bare.example.org/subtitles/series/tt0903747%3A1%3A1.json";
+const BARE_FILM: &str = "https://subs-bare.example.org/subtitles/movie/tt0133093.json";
+
+fn bare_manifest(resources: &str) -> String {
+    format!(
+        r#"{{"id":"{BARE_ID}","name":"Subs Bare","version":"1.0.0",
+             "resources":{resources},"types":["movie","series"],"catalogs":[]}}"#
+    )
+}
+
+/// Play a TMDB-keyed Video with this one Addon configured, let the fallback run,
+/// and say which subtitles URLs were asked for.
+fn subtitles_asked_of(resources: &str, r#type: &str, id: &str, external_ids: &str) -> Vec<String> {
+    let player = Arc::new(FixturePlayer::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(BARE, bare_manifest(resources))
+            .serving(TMDB_EXTERNAL_IDS_BB, external_ids)
+            .serving(TMDB_EXTERNAL_IDS_FILM, external_ids)
+            .serving(BARE_EPISODE, r#"{"subtitles":[]}"#)
+            .serving(BARE_FILM, r#"{"subtitles":[]}"#),
+    );
+    let mut host = Host::new(
+        Arc::new(InMemoryStore::new()) as Arc<dyn Store>,
+        fetcher.clone(),
+        Arc::new(InMemorySecretStore::backed_by(SecretBackend::Keyring)),
+        Arc::new(host_core::AddonProvider::new(fetcher.clone())),
+        player.clone(),
+        Arc::new(FixtureClock::new()),
+    )
+    .expect("a Host over a store starts");
+    host.dispatch(action(
+        &serde_json::json!({ "type": "add_addon", "url": BARE }),
+    ))
+    .expect("configuring the Addon should work");
+    host.dispatch(action(
+        &serde_json::json!({ "type": "set_tmdb_key", "key": TMDB_KEY }),
+    ))
+    .expect("entering a TMDB key should work");
+
+    play(&mut host, BARE_ID, r#type, id);
+    player.now_reporting(without_subtitles());
+    host.sample();
+
+    fetcher
+        .asked()
+        .into_iter()
+        .filter(|url| url.contains("/subtitles/"))
+        .collect()
+}
+
+#[test]
+fn a_tmdb_keyed_video_is_asked_by_imdb_id_of_subtitles_declaring_no_prefixes() {
+    // No `idPrefixes` is every id of its types, and `tt` is the one such Addons
+    // answer: borrowing the `stream` resource's `tmdb:` gets an empty list.
+    let beside_stream = r#"[
+        {"name":"stream","types":["movie","series"],"idPrefixes":["tt","tmdb:"]},
+        {"name":"subtitles","types":["movie","series"]}
+    ]"#;
+    let empty_list = r#"[{"name":"subtitles","types":["movie","series"],"idPrefixes":[]}]"#;
+    for resources in [beside_stream, r#"["subtitles"]"#, empty_list] {
+        assert_eq!(
+            subtitles_asked_of(resources, "series", "tmdb:1396:1:1", TMDB_EXTERNAL_BB),
+            vec![BARE_EPISODE.to_owned()],
+            "an episode, of {resources}"
+        );
+        assert_eq!(
+            subtitles_asked_of(resources, "movie", "tmdb:603", r#"{"imdb_id":"tt0133093"}"#),
+            vec![BARE_FILM.to_owned()],
+            "a film, of {resources}"
+        );
+    }
+}
+
+#[test]
+fn a_tmdb_keyed_video_is_not_asked_of_subtitles_where_no_id_can_be_built() {
+    let unbuildable =
+        r#"[{"name":"subtitles","types":["movie","series"],"idPrefixes":["yt_id:"]}]"#;
+    assert!(
+        subtitles_asked_of(unbuildable, "series", "tmdb:1396:1:1", TMDB_EXTERNAL_BB).is_empty(),
+        "declared prefixes the Host cannot build are not replaced by `tt`"
+    );
+    assert!(
+        subtitles_asked_of(
+            r#"["subtitles"]"#,
+            "series",
+            "tmdb:1396:1:1",
+            r#"{"imdb_id":null}"#
+        )
+        .is_empty(),
+        "with no IMDb id there is nothing to ask by"
+    );
+}
