@@ -24,6 +24,7 @@ type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 struct Account {
     rest: FixtureStremio,
     held: Mutex<VecDeque<Gate>>,
+    held_code: Mutex<VecDeque<Gate>>,
 }
 
 struct Held {
@@ -43,27 +44,40 @@ impl Held {
     }
 }
 
+fn gate(held: &Mutex<VecDeque<Gate>>) -> Held {
+    let (entered, was_entered) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    held.lock().unwrap().push_back((entered, released));
+    Held {
+        entered: was_entered,
+        release,
+    }
+}
+
+fn park(held: &Mutex<VecDeque<Gate>>) {
+    let held = held.lock().unwrap().pop_front();
+    if let Some((entered, released)) = held {
+        let _ = entered.send(());
+        // A test that failed dropped its end: the call goes on.
+        let _ = released.recv();
+    }
+}
+
 impl Account {
     /// Hold the next sign-in not already held.
     fn hold(&self) -> Held {
-        let (entered, was_entered) = mpsc::channel();
-        let (release, released) = mpsc::channel();
-        self.held.lock().unwrap().push_back((entered, released));
-        Held {
-            entered: was_entered,
-            release,
-        }
+        gate(&self.held)
+    }
+
+    /// Hold the next request for a code.
+    fn hold_code(&self) -> Held {
+        gate(&self.held_code)
     }
 }
 
 impl StremioApi for Account {
     fn login(&self, email: &str, password: &str) -> Result<String, SyncError> {
-        let held = self.held.lock().unwrap().pop_front();
-        if let Some((entered, released)) = held {
-            let _ = entered.send(());
-            // A test that failed dropped its end: the call goes on.
-            let _ = released.recv();
-        }
+        park(&self.held);
         if password == "hunter2" {
             Ok(format!("KEY-{email}"))
         } else {
@@ -82,6 +96,7 @@ impl StremioApi for Account {
         self.rest.put_library(key, items)
     }
     fn create_code(&self) -> Result<SignInCode, SyncError> {
+        park(&self.held_code);
         self.rest.create_code()
     }
     fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
@@ -111,6 +126,7 @@ fn fixture() -> Fixture {
             .with_account("code@example.org", "unused", "KEY-code")
             .approving_on(1),
         held: Mutex::default(),
+        held_code: Mutex::default(),
     });
     let secrets = Arc::new(InMemorySecretStore::new());
     let clock = Arc::new(FixtureClock::new());
@@ -199,22 +215,45 @@ fn a_change_and_a_snapshot_do_not_wait_for_stremio() {
     assert_eq!(f.kept().as_deref(), Some("KEY-me@example.org"));
 }
 
+const SIGNED_OUT: &str = "The account was signed out while this sign-in was under way.";
+
+fn not_kept(started: JoinHandle<Result<Response, ActionError>>) {
+    let refusal = started
+        .join()
+        .unwrap()
+        .expect_err("it left nobody signed in");
+    assert_eq!(refusal.kind(), "sync");
+    assert_eq!(refusal.to_string(), SIGNED_OUT);
+}
+
 #[test]
-fn a_sign_in_that_ends_after_a_sign_out_is_dropped() {
+fn a_sign_in_that_ends_after_a_sign_out_is_refused() {
     let f = fixture();
     let (held, signing) = f.signing_in("me@example.org");
 
     f.change(action(json!({ "type": "sign_out_stremio" })));
     held.release();
-    let response = done(signing);
 
-    assert!(response.snapshots.is_empty());
+    not_kept(signing);
     assert_eq!(f.kept(), None);
     assert!(!f.held());
 }
 
 #[test]
-fn the_sign_in_asked_for_last_is_the_one_kept() {
+fn a_newer_sign_in_that_was_signed_out_of_does_not_bring_the_older_back() {
+    let f = fixture();
+    let (held, signing) = f.signing_in("old@example.org");
+
+    f.change(sign_in("new@example.org", "hunter2"));
+    f.change(action(json!({ "type": "sign_out_stremio" })));
+    held.release();
+
+    not_kept(signing);
+    assert_eq!(f.kept(), None);
+}
+
+#[test]
+fn of_two_right_passwords_the_one_asked_for_last_is_kept() {
     for older_answers_first in [true, false] {
         let f = fixture();
         let (old, older) = f.signing_in("old@example.org");
@@ -223,7 +262,7 @@ fn the_sign_in_asked_for_last_is_the_one_kept() {
         if older_answers_first {
             old.release();
             done(older);
-            assert_eq!(f.kept(), None);
+            assert_eq!(f.kept().as_deref(), Some("KEY-old@example.org"));
             new.release();
             done(newer);
         } else {
@@ -234,6 +273,60 @@ fn the_sign_in_asked_for_last_is_the_one_kept() {
         }
 
         assert_eq!(f.kept().as_deref(), Some("KEY-new@example.org"));
+    }
+}
+
+#[test]
+fn a_newer_wrong_password_drops_nothing() {
+    for older_answers_first in [true, false] {
+        let f = fixture();
+        let (old, older) = f.signing_in("old@example.org");
+        let new = f.account.hold();
+        let newer = f.start(sign_in("new@example.org", "nope"));
+        new.wait();
+
+        if older_answers_first {
+            old.release();
+            done(older);
+            new.release();
+            newer.join().unwrap().expect_err("refused");
+        } else {
+            new.release();
+            newer.join().unwrap().expect_err("refused");
+            old.release();
+            done(older);
+        }
+
+        assert_eq!(f.kept().as_deref(), Some("KEY-old@example.org"));
+        assert!(f.held());
+    }
+}
+
+#[test]
+fn a_code_started_after_a_password_still_wins_over_it() {
+    for password_answers_before_the_code_comes in [false, true] {
+        let f = fixture();
+        let (password, signing) = f.signing_in("me@example.org");
+        let code = f.account.hold_code();
+        let starting = f.start(action(json!({ "type": "start_stremio_code" })));
+        code.wait();
+
+        if password_answers_before_the_code_comes {
+            password.release();
+            done(signing);
+            code.release();
+            assert!(done(starting).answer.is_some());
+        } else {
+            code.release();
+            assert!(done(starting).answer.is_some());
+            password.release();
+            done(signing);
+        }
+        f.clock.tick(3_000);
+        f.door.sample();
+        f.door.wait_for_background_plays();
+
+        assert_eq!(f.kept().as_deref(), Some("KEY-code"));
     }
 }
 

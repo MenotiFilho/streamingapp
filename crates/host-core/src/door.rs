@@ -164,11 +164,12 @@ impl HostDoor {
                     return Err(error);
                 }
             }
-            // A change is serialized, I/O included. Two changes must not
-            // interleave into a state neither client asked for, and a change
-            // never waits for a question because no question holds this lock.
-            // An opening is the exception: only its plan and its apply hold it,
-            // and only this caller waits for the Addons in between (ADR-0052).
+            // A change is serialized: two must not interleave into a state
+            // neither client asked for, and none waits for a question, since no
+            // question holds this lock. What `Planned` asks the network for is
+            // asked between two locks, and only this caller waits for it
+            // (ADR-0022, ADR-0052). The countdown to the next episode still asks
+            // an Addon under the lock.
             let planned = self.host.lock().expect(POISONED).plan(validated);
             let result = planned.and_then(|planned| match planned {
                 Planned::Done(response) => Ok(response),

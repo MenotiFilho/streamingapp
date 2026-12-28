@@ -221,8 +221,12 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
-    /// Moves with each sign-in by password: only the newest one's key is kept.
+    /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
+    /// The last of them to be kept, and the account epoch it left.
+    password_kept: Option<(u64, u64)>,
+    /// The account epoch the sign-in by code asked for last is good under.
+    code_epoch: u64,
     /// The sign-in by code under way (ADR-0059), and the count that tells an
     /// answer for an ended one apart.
     code_wait: Option<code_sign_in::CodeWait>,
@@ -466,6 +470,8 @@ impl Host {
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
             sign_in_ticket: 0,
+            password_kept: None,
+            code_epoch: started_at,
             addon_sync: addon_sync::Runtime::default(),
             account_copies: None,
             code_wait: None,
@@ -1169,9 +1175,9 @@ impl Host {
     /// also answers.
     ///
     /// A direct caller is serialized by `&mut self`. The door takes the same
-    /// two steps itself, so that an opening's resolve runs with the change lock
-    /// released (ADR-0052); every other change holds it, I/O included
-    /// (ADR-0022).
+    /// steps itself, so that what [`Planned`] asks the network for runs with
+    /// the change lock released (ADR-0022, ADR-0052). The countdown to the next
+    /// episode still asks an Addon under it.
     pub fn apply(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
         match self.plan(validated)? {
             Planned::Done(response) => Ok(response),

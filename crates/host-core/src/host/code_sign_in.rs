@@ -23,8 +23,6 @@ const WAIT_SECONDS: u64 = 300;
 /// The sign-in by code under way.
 pub(crate) struct CodeWait {
     code: String,
-    /// The account it was asked under: a sign-in or sign-out ends the wait.
-    account_epoch: u64,
     deadline: i64,
     next_read: i64,
     reading: bool,
@@ -33,13 +31,11 @@ pub(crate) struct CodeWait {
 /// A start planned under the lock, to be asked of Stremio without it.
 pub(crate) struct CodeJob {
     ticket: u64,
-    account_epoch: u64,
     stremio: Arc<dyn StremioApi>,
 }
 
 pub(crate) struct CodeCreated {
     ticket: u64,
-    account_epoch: u64,
     code: Result<SignInCode, SyncError>,
 }
 
@@ -48,7 +44,6 @@ impl CodeJob {
         CodeCreated {
             code: self.stremio.create_code(),
             ticket: self.ticket,
-            account_epoch: self.account_epoch,
         }
     }
 }
@@ -79,9 +74,10 @@ impl Host {
     pub(crate) fn plan_code(&mut self) -> Result<CodeJob, ActionError> {
         let stremio = self.stremio.clone().ok_or(ActionError::SyncUnavailable)?;
         self.end_code_wait();
+        // A sign-in or sign-out from here ends it.
+        self.code_epoch = self.account_epoch;
         Ok(CodeJob {
             ticket: self.code_ticket,
-            account_epoch: self.account_epoch,
             stremio,
         })
     }
@@ -89,7 +85,7 @@ impl Host {
     /// Begin waiting on the code Stremio issued, and answer it. A start that
     /// something else has overtaken is answered with nothing.
     pub(crate) fn finish_code(&mut self, created: CodeCreated) -> Result<Response, ActionError> {
-        if created.ticket != self.code_ticket || created.account_epoch != self.account_epoch {
+        if created.ticket != self.code_ticket || self.code_epoch != self.account_epoch {
             return Ok(Response::silent());
         }
         let SignInCode { code, link } = created.code.map_err(|error| ActionError::Sync {
@@ -98,7 +94,6 @@ impl Host {
         let now = self.clock.now_millis();
         self.code_wait = Some(CodeWait {
             code: code.clone(),
-            account_epoch: self.account_epoch,
             deadline: now + WAIT_SECONDS as i64 * 1_000,
             next_read: now + READ_EVERY_MS,
             reading: false,
@@ -171,7 +166,7 @@ impl Host {
         let ended = self
             .code_wait
             .as_ref()
-            .is_some_and(|wait| now >= wait.deadline || wait.account_epoch != self.account_epoch);
+            .is_some_and(|wait| now >= wait.deadline || self.code_epoch != self.account_epoch);
         if ended {
             self.end_code_wait();
         }
