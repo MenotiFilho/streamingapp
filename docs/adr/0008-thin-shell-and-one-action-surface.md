@@ -26,7 +26,8 @@ state, so "nothing invalid mutated anything" is enforced by the compiler rather
 than by the order of two statements. Then the store is written, and only then is
 the in-memory state replaced: an Action the store refuses leaves the Host exactly
 where it was. Tests hold both halves — a rejected Action never reaches the store,
-and a store that cannot write publishes nothing.
+and a store that cannot write publishes nothing. A play is the one exception
+([ADR-0062](0062-a-play-the-store-refuses-stands.md)).
 
 **The Snapshot declares its own shape.** It is built by a pure function of state,
 it carries a monotonic `revision` so a client can ignore an older update, and it

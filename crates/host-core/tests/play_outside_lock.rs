@@ -169,6 +169,7 @@ struct Fixture {
     engine: Arc<Engine>,
     player: Arc<FixturePlayer>,
     clock: Arc<FixtureClock>,
+    store: Arc<InMemoryStore>,
 }
 
 fn fixture() -> Fixture {
@@ -176,8 +177,9 @@ fn fixture() -> Fixture {
     let engine = Arc::new(Engine::default());
     let player = Arc::new(FixturePlayer::new());
     let clock = Arc::new(FixtureClock::new().at(NOW));
+    let store = Arc::new(InMemoryStore::new());
     let host = Host::new(
-        Arc::new(InMemoryStore::new()),
+        store.clone(),
         web.clone(),
         Arc::new(InMemorySecretStore::new()),
         Arc::new(AddonProvider::new(web.clone())),
@@ -197,6 +199,7 @@ fn fixture() -> Fixture {
         engine,
         player,
         clock,
+        store,
     }
 }
 
@@ -266,9 +269,13 @@ impl Fixture {
     }
 
     fn report(&self, state: PlaybackState) {
+        self.report_at(state, 120.0);
+    }
+
+    fn report_at(&self, state: PlaybackState, position: f64) {
         self.player.now_reporting(Observation {
             state,
-            position: Some(120.0),
+            position: Some(position),
             duration: Some(2820.0),
             ..Observation::idle()
         });
@@ -676,4 +683,142 @@ fn a_second_seek_on_a_released_torrent_seeks_the_stream_the_first_reopened() {
         .tellings()
         .iter()
         .any(|telling| matches!(telling, Telling::Seek(_))));
+}
+
+// A store that refuses the Watch progress of a play (ADR-0062).
+
+/// Where the store has a Video, or `None` where it holds nothing of it.
+fn stored(fixture: &Fixture, number: u32) -> Option<Option<f64>> {
+    fixture
+        .store
+        .persisted_watch()
+        .into_iter()
+        .find(|entry| entry.video.id == episode(number))
+        .map(|entry| entry.position)
+}
+
+/// The play answered as one that worked, and the Host is on `number`.
+fn assert_stands(fixture: &Fixture, response: &Response, number: u32) {
+    assert!(!response.snapshots.is_empty(), "every client is told");
+    assert_eq!(fixture.playing(), Some(episode(number)));
+}
+
+#[test]
+fn a_play_the_store_refuses_stands_and_a_later_write_keeps_it() {
+    let fixture = fixture().with_two_played();
+    fixture.store.failing_writes();
+
+    let response = fixture.take(play_direct(3));
+    assert_stands(&fixture, &response, 3);
+
+    fixture.report_at(PlaybackState::Playing, 30.0);
+    assert_eq!(stored(&fixture, 3), None);
+    assert_eq!(stored(&fixture, 2), Some(Some(120.0)));
+
+    fixture.store.working_writes();
+    fixture.report_at(PlaybackState::Playing, 40.0);
+    assert_eq!(stored(&fixture, 3), Some(Some(40.0)));
+    assert_eq!(stored(&fixture, 2), Some(Some(120.0)));
+}
+
+#[test]
+fn a_resume_the_store_refuses_stands() {
+    let fixture = fixture().with_two_played();
+    fixture.store.failing_writes();
+
+    let response = fixture.take(resume(1));
+    assert_stands(&fixture, &response, 1);
+}
+
+#[test]
+fn an_episode_step_the_store_refuses_stands() {
+    let fixture = fixture();
+    fixture.take(play_direct(1));
+    fixture.report(PlaybackState::Playing);
+    fixture.store.failing_writes();
+
+    let response = fixture.take(simple("next_episode"));
+    assert_stands(&fixture, &response, 2);
+}
+
+#[test]
+fn a_stream_switch_the_store_refuses_stands() {
+    let fixture = fixture().with_two_played();
+    fixture.store.failing_writes();
+    let other = "https://stream.example.org/v/other.mkv";
+
+    let response = fixture.take(action(serde_json::json!({
+        "type": "switch_stream",
+        "addon": ADDON,
+        "stream": { "name": "720p", "playback": { "kind": "direct", "url": other } },
+    })));
+
+    assert_stands(&fixture, &response, 2);
+    assert_eq!(fixture.player.openings().last().unwrap().0, other);
+}
+
+#[test]
+fn a_reopen_the_store_refuses_stands() {
+    let fixture = fixture();
+    released(&fixture);
+    let opened = fixture.opened();
+    fixture.store.failing_writes();
+
+    let response = fixture.take(set_paused(false));
+
+    assert_stands(&fixture, &response, 1);
+    assert_eq!(fixture.opened(), opened + 1);
+}
+
+#[test]
+fn autoplays_episode_stands_when_the_store_refuses_it() {
+    let fixture = fixture();
+    let gate = advancing(&fixture);
+    fixture.store.failing_writes();
+    gate.release();
+    fixture.door.wait_for_background_plays();
+
+    assert_eq!(fixture.playing(), Some(episode(2)));
+    let autoplay = fixture.door.snapshot().playback.autoplay;
+    assert!(autoplay.is_none(), "no failure is told");
+}
+
+#[test]
+fn a_restart_after_the_engine_exits_stands_when_the_store_refuses_it() {
+    let fixture = fixture();
+    fixture.take(play_torrent(1, HASH));
+    fixture.report(PlaybackState::Playing);
+    let opened = fixture.opened();
+    fixture.store.failing_writes();
+
+    fixture.engine.fixture.report(TorrentReport::Exited);
+    fixture.sample();
+    fixture.door.wait_for_background_plays();
+
+    assert_eq!(fixture.opened(), opened + 1);
+    assert_eq!(fixture.playing(), Some(episode(1)));
+    let playback = fixture.door.snapshot().playback;
+    assert_ne!(playback.state, PlaybackState::Idle, "the Stream goes on");
+}
+
+#[test]
+fn what_is_not_a_play_is_still_refused_whole_by_a_failing_store() {
+    let fixture = fixture().with_two_played();
+    fixture.store.failing_writes();
+    let before = fixture.door.snapshot();
+
+    // Both write Watch progress too; only a play goes on without it.
+    for refused in [
+        set_paused(true),
+        action(serde_json::json!({
+            "type": "mark_watched", "title": { "type": "series", "id": SERIES_ID },
+        })),
+    ] {
+        assert!(matches!(
+            answered(&fixture.ask(refused)),
+            Err(ActionError::Store { .. })
+        ));
+    }
+
+    assert_eq!(fixture.door.snapshot(), before);
 }
