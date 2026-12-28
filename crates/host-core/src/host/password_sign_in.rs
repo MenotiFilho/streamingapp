@@ -78,7 +78,7 @@ impl Host {
                 Ok(Response::silent())
             } else {
                 Err(ActionError::Sync {
-                    detail: "The account was signed out while this sign-in was under way."
+                    detail: "The account was signed out while this sign-in was under way"
                         .to_owned(),
                 })
             };

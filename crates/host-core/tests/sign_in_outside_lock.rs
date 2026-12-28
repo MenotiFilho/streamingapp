@@ -215,7 +215,7 @@ fn a_change_and_a_snapshot_do_not_wait_for_stremio() {
     assert_eq!(f.kept().as_deref(), Some("KEY-me@example.org"));
 }
 
-const SIGNED_OUT: &str = "The account was signed out while this sign-in was under way.";
+const SIGNED_OUT: &str = "The account was signed out while this sign-in was under way";
 
 fn not_kept(started: JoinHandle<Result<Response, ActionError>>) {
     let refusal = started
