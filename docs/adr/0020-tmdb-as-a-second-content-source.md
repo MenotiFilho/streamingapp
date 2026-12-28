@@ -1,5 +1,17 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-12-28.** "An Addon that declares neither is simply not asked"
+> no longer covers one that declares **no id prefixes at all** for the resource
+> (none on the resource or the manifest, or an empty list, which on the
+> resource wins over a top-level one). It is asked, for
+> Streams and for subtitles, with the IMDb id, `tt…` or `tt…:<s>:<e>`, and not
+> asked where TMDB gives none. In the protocol no `idPrefixes` is every id of
+> the declared types, so such an Addon was silently never asked about a
+> TMDB-keyed Video. A real Addon of this shape answered `tt` ids with subtitles
+> and `tmdb:` ids with an empty list, which rules out sending `tmdb:` or
+> borrowing another resource's prefixes. A list with no family the Host can
+> build stands as written: that Addon is not asked.
+
 > **Amended 2026-12-24 ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md),
 > #525).** TMDB is the default metadata source and no longer the only
 > one: the owner may choose an Addon as the **Metadata source**, which then

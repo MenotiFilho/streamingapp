@@ -472,6 +472,32 @@ fn finding_streams_for_a_tmdb_episode_carries_the_season_to_each_spelling() {
 }
 
 #[test]
+fn finding_streams_for_a_tmdb_video_asks_an_addon_that_declares_no_prefixes_by_imdb_id() {
+    const BARE: &str = "https://bare.example.org/manifest.json";
+    const BARE_MOVIE: &str = "https://bare.example.org/stream/movie/tt0133093.json";
+    const BARE_MANIFEST: &str = r#"{"id":"org.example.bare","name":"Bare","version":"1.0.0",
+        "resources":["stream"],"types":["movie"],"catalogs":[]}"#;
+    let fetcher = Arc::new(
+        recorded_fetcher()
+            .serving(BARE, BARE_MANIFEST)
+            .serving(TMDB_EXTERNAL_IDS_MATRIX, EXTERNAL_MATRIX)
+            .serving(BARE_MOVIE, DIRECT_STREAMS),
+    );
+    let mut host = host_over(fetcher.clone(), addon_provider(&fetcher));
+    configure(&mut host, BARE);
+    set_tmdb_key(&mut host, TMDB_KEY);
+    let asked_before = fetcher.asked().len();
+
+    host.dispatch(find("movie", "tmdb:603"))
+        .expect("a TMDB-keyed film's Streams are a question like any other");
+
+    assert_eq!(
+        fetcher.asked()[asked_before..],
+        expected_asks(&[TMDB_EXTERNAL_IDS_MATRIX, BARE_MOVIE])
+    );
+}
+
+#[test]
 fn a_tmdb_video_is_never_resolved_for_an_addon_without_a_key() {
     // The `tt` spelling is a hop only a credential can make. Without one the
     // Addon that needs it is not asked, and the Addon that takes `tmdb:`

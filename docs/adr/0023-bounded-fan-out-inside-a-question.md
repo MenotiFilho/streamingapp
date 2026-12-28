@@ -1,5 +1,10 @@
 # Bounded fan-out inside a question
 
+> **Amended 2026-12-28 ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).**
+> An Addon that declares no id prefixes at all is now asked. The one with no
+> request is the one that declares only prefixes the Host cannot build, or has
+> none for some other reason, such as no IMDb id.
+
 Ticket #113 is the third child of #110 ("Home and Discover load slowly"). #111
 made a question clone a frozen view and resolve outside the change lock, so one
 client's Home no longer queues another client's Discover
@@ -39,9 +44,9 @@ most eight, one scoped thread is spawned per item, the chunk's threads are
 joined, and only then is the next chunk spawned. That makes "at most eight in
 flight" true by construction, even when one Addon is slow: the next chunk waits
 for the slow one, and no semaphore has to count anything. In `find_streams`, an
-Addon whose manifest declares no spelling this Host can build is not an ask: its
-empty group is placed in its slot before the fan-out, so it neither takes one of
-the eight slots nor waits for the network.
+Addon with no request (one that declares only prefixes the Host cannot build,
+say) is not an ask: its empty group is placed in its slot before the fan-out, so
+it neither takes one of the eight slots nor waits for the network.
 
 Rejected, with reasons:
 
@@ -131,8 +136,8 @@ The door still logs the Action total. A `search_catalogs` row served from the
 cache, or a stale page served because the Addon failed, is still that Addon's
 ask and is timed as one; the line has no field saying which, because the ticket
 does not ask for one and an extra field is another thing a payload could ride
-in. `find_streams` logs nothing for an Addon whose manifest declares no spelling
-the Host can build: it was never asked.
+in. `find_streams` logs nothing for an Addon with no request (one that declares
+only prefixes the Host cannot build, say): it was never asked.
 
 ## Consequences
 
