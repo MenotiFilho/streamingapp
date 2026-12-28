@@ -105,8 +105,9 @@ Everything else is a change and stays serialized, including the changes that
 also fetch:
 
 - `add_addon` fetches and parses a manifest, and holds the lock across it;
-- `sample` may fetch subtitle fallbacks, and is the shell's clock rather than a
-  client's Action;
+- `sample`, the shell's clock rather than a client's Action, no longer holds it
+  for the subtitle fallbacks it asks Addons for (#582,
+  [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5);
 - account sync is no longer one of these: a change only queues it, and it
   runs off the lock (#455, [ADR-0016](0016-optional-stremio-account-sync.md) §7);
 - playback changes (`play_stream`, `resume`, `next_episode`,

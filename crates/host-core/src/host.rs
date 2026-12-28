@@ -29,7 +29,7 @@ use crate::preview::{
 };
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::provider::Provider;
-use crate::request::{ResourceRequest, TitleRef, VideoRef, META, SUBTITLES};
+use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
 use crate::snapshot::{Serving, Snapshot};
@@ -37,7 +37,7 @@ use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
 use crate::stream::Stream;
 use crate::stremio::StremioApi;
-use crate::subtitles::{missing_languages, Admission, Subtitle, MAX_FALLBACK_SUBTITLES};
+use crate::subtitles::missing_languages;
 use crate::sync::RemoteItem;
 use crate::title_cache::{
     CachedTitle, TitleCache, TitleProbe, TitleProtection, MAX_CACHED_TITLES, RUNNING_FRESH_MILLIS,
@@ -60,9 +60,11 @@ mod data;
 pub(crate) mod library_write;
 mod play;
 mod pull;
+mod subtitles;
 use countdown::CountdownEffect;
 use play::Claims;
 pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
+use subtitles::SubtitlesJob;
 
 /// How often the Host looks for a caught-up Title whose record is now due: a
 /// day, the shortest rhythm any caught-up check runs at. It is the scan that
@@ -121,6 +123,11 @@ pub struct Host {
     /// Which Stream is on: moved by a new play, a stop and a failure, never by a
     /// reopen of the same Stream.
     stream: u64,
+    /// Every Stream the Player was told to open, a reopen included: what was
+    /// asked for the file it held before is not for the one it holds now.
+    opens: u64,
+    /// The Addon subtitles the last tick left to be asked for.
+    subtitles_due: Option<SubtitlesJob>,
     /// The Autoplay resolve under way, and the count it is taken from.
     advancing: Option<u64>,
     advances: u64,
@@ -428,6 +435,8 @@ impl Host {
             stream: 0,
             advancing: None,
             advances: 0,
+            opens: 0,
+            subtitles_due: None,
             recovering: false,
             pauses: 0,
             unpublished: false,
@@ -1390,6 +1399,10 @@ impl Host {
             .due_code_read()
             .and_then(|poll| self.finish_code_read(poll.read()));
         let (snapshot, job) = self.sample_step();
+        if let Some(subtitles) = self.take_subtitles_job() {
+            let found = subtitles.resolve();
+            self.finish_subtitles(found);
+        }
         let snapshot = snapshot.or(signed_in);
         match job {
             None => snapshot,
@@ -1522,17 +1535,13 @@ impl Host {
 
         // Reading the Player's report is also where the Host notices a Stream
         // that lacks a language it was asked for, and offers the Addon fallback
-        // once. The fetch is I/O inside the tick and that is deliberate: a
-        // Stream that needs subtitles needs them whether or not a client has a
-        // menu open, so no client can cause or prevent it (ADR-0014). The
-        // attempt is the Host's own note and is not published; a tick that only
-        // records it moves no revision. It follows the choice above: what is
-        // embedded shows at once, and the added Tracks are chosen from when they
-        // appear in a later report.
+        // once: a Stream that needs subtitles needs them whether or not a client
+        // has a menu open, so no client can cause or prevent it (ADR-0014). The
+        // tick only plans the asking, which is made outside the change lock. It
+        // follows the choice above: what is embedded shows at once, and the
+        // added Tracks are chosen from when they appear in a later report.
         if self.offers_subtitles(&observation) {
-            let added = self.ask_addons_for_subtitles(&observation);
-            self.state.record_subtitles_attempt();
-            self.state.record_addon_tracks_added(added);
+            self.plan_subtitles(&observation);
         }
 
         let was_ended = self.state.playback().has_ended();
@@ -1770,109 +1779,6 @@ impl Host {
             self.state.preferences().subtitle_languages(),
             self.state.hand_pick().subtitle(),
         )
-    }
-
-    /// Ask every configured Addon that answers a `subtitles` request for the
-    /// Video playing, and tell the Player to load what comes back. Returns how
-    /// many it loaded that the Host will choose from (none, following the file).
-    ///
-    /// One Addon failing is one Addon with nothing, not a failed fallback: the
-    /// others still answer (ADR-0010's rule, applied here).
-    ///
-    /// - With Subtitle languages, only subtitles in the languages the file lacks
-    ///   are loaded, at most three of each, in Addon order, and none is selected
-    ///   here: the Host chooses once the added Tracks are reported (ADR-0041).
-    /// - Following the file, what comes back is capped, across every Addon, at
-    ///   [`MAX_FALLBACK_SUBTITLES`], whatever its language, because a fallback is
-    ///   a handful of tracks and none of them is a choice a client made. None is
-    ///   ever selected.
-    ///
-    /// None is selected on adding, either way: the Host selects by id, so the
-    /// Player's own select-on-add is not wanted.
-    fn ask_addons_for_subtitles(&self, observation: &Observation) -> usize {
-        let Some(chosen) = self.state.playback().chosen() else {
-            return 0;
-        };
-        let tracks = observation.tracks.as_deref().unwrap_or_default();
-        let video = chosen.now_playing.video.clone();
-        let addons: Vec<(Addon, ResourceRequest)> = self
-            .view()
-            .asks_for(SUBTITLES, &video)
-            .into_iter()
-            .filter_map(|asked| Some((asked.addon, asked.requested?)))
-            .collect();
-
-        if self.follows_the_file() {
-            self.add_fallback_subtitles(&addons);
-            0
-        } else {
-            self.add_subtitles_in(&addons, self.missing_subtitle_languages(tracks))
-        }
-    }
-
-    /// The Addon fallback of a Host that follows the file: whatever the Addons
-    /// offer, in Addon order, up to [`MAX_FALLBACK_SUBTITLES`] across all of
-    /// them. The Host chooses none of them, so nothing is awaited.
-    fn add_fallback_subtitles(&self, addons: &[(Addon, ResourceRequest)]) {
-        let mut counted = 0usize;
-        for (addon, requested) in addons {
-            if counted >= MAX_FALLBACK_SUBTITLES {
-                break;
-            }
-            for subtitle in self.offered_by(addon, requested) {
-                if counted >= MAX_FALLBACK_SUBTITLES {
-                    break;
-                }
-                self.add_subtitle(subtitle);
-                counted += 1;
-            }
-        }
-    }
-
-    /// The Addon fallback of a Host that chooses by language: the subtitles that
-    /// answer a language the file lacks, at most three of each, in Addon order.
-    /// Returns how many the Player took, which the Host will look for in a later
-    /// report and choose from.
-    fn add_subtitles_in(
-        &self,
-        addons: &[(Addon, ResourceRequest)],
-        missing: Vec<Language>,
-    ) -> usize {
-        let mut admission = Admission::for_languages(missing);
-        let mut loaded = 0usize;
-        for (addon, requested) in addons {
-            if admission.is_full() {
-                break;
-            }
-            for subtitle in self.offered_by(addon, requested) {
-                if admission.admit(&subtitle) && self.add_subtitle(subtitle) {
-                    loaded += 1;
-                }
-            }
-        }
-        loaded
-    }
-
-    /// What one Addon offers for this Video. A fetch that fails, or an answer
-    /// that cannot be read, is this Addon having nothing: the Host does not
-    /// invent a subtitle for it, and the next Addon is still asked.
-    fn offered_by(&self, addon: &Addon, requested: &ResourceRequest) -> Vec<Subtitle> {
-        self.provider
-            .subtitles(addon, requested)
-            .unwrap_or_default()
-    }
-
-    /// Tell the Player to load one subtitle; whether it took it. A Player that
-    /// refuses one is not a failed fallback: the Host's own record has already
-    /// noted the attempt, and a refusal is the Player's to make.
-    fn add_subtitle(&self, subtitle: Subtitle) -> bool {
-        self.player
-            .tell(Telling::AddSubtitle {
-                url: subtitle.url,
-                title: subtitle.id,
-                language: subtitle.language,
-            })
-            .is_ok()
     }
 
     /// Keep the `authKey` a sign-in answered with, by password or by code: it
@@ -2757,6 +2663,7 @@ impl Host {
         // one torrent across its episodes.
         self.engine_failure = None;
         self.engine_restarted = false;
+        self.opens += 1;
         let previous = std::mem::replace(&mut self.held_torrent, served);
         self.forget_torrent_readings();
         if self.held_torrent.is_some() {

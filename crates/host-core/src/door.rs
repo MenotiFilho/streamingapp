@@ -5,7 +5,8 @@
 //! surface (ADR-0002, ADR-0008). This is that surface's lock: a question clones a
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
 //! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
-//! whose finding and serving run between two short locks (ADR-0052). The
+//! whose finding and serving run between two short locks, and the clock's asking
+//! for Addon subtitles, which does the same (ADR-0052). The
 //! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
@@ -281,14 +282,22 @@ impl HostDoor {
     /// changes for the same reason they are. What the tick finds has to be
     /// opened — Autoplay's next episode, a restarted engine's Stream — is found
     /// on a thread of its own, so the clock never waits for an Addon, and a
-    /// later tick publishes it (ADR-0052).
+    /// later tick publishes it (ADR-0052). Addon subtitles are asked for the
+    /// same way.
     ///
     /// A read of a sign-in code that is due runs the same way (ADR-0059).
     pub fn sample(&self) -> Option<Snapshot> {
-        let ((snapshot, job), poll) = {
+        let ((snapshot, job), subtitles, poll) = {
             let mut host = self.host.lock().expect(POISONED);
-            (host.sample_step(), host.due_code_read())
+            let step = host.sample_step();
+            (step, host.take_subtitles_job(), host.due_code_read())
         };
+        if let Some(subtitles) = subtitles {
+            self.on_its_own_thread(move |host| {
+                let found = subtitles.resolve();
+                host.lock().expect(POISONED).finish_subtitles(found);
+            });
+        }
         if let Some(job) = job {
             self.on_its_own_thread(move |host| {
                 let resolved = job.resolve();
