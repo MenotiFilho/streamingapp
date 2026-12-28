@@ -161,7 +161,8 @@ An Action arrives as JSON in a versioned envelope:
    - A **Change** mutates: Addons, preferences, credentials, Devices, playback
      controls. It holds the Host's one exclusive lock for all of its I/O. The
      order is: write the Store, *then* replace in-memory state, *then* publish.
-     A Change the Store refuses leaves the Host untouched and publishes nothing.
+     A Change the Store refuses leaves the Host untouched and publishes nothing,
+     except a play, which stands (ADR-0062).
 4. **Respond** (`response.rs`): a `Response` carrying the Answer and/or the
    Snapshots to publish.
 

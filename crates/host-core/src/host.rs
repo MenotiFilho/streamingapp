@@ -939,7 +939,8 @@ impl Host {
     /// Validation is pure and comes first. A question then resolves from a view
     /// frozen at this moment; a change applies where this call stands, and an
     /// Action that is rejected, that cannot be fetched, or that the store
-    /// refuses leaves state and every future Snapshot exactly as they were.
+    /// refuses leaves state and every future Snapshot exactly as they were. A
+    /// play is the exception: it stands (ADR-0062).
     ///
     /// This is the one-call form for tests. The app shell and the wire reach the
     /// same two halves through [`crate::HostDoor`], which holds the change lock
@@ -1171,6 +1172,9 @@ impl Host {
     /// through when it runs out: a next episode started by Autoplay is the same
     /// change `next_episode` makes, taken the same way (ADR-0040).
     fn commit(&mut self, change: Change, answer: Option<Answer>) -> Result<Response, ActionError> {
+        // The Player already holds the new Video, so the store does not get to
+        // refuse a play (ADR-0062).
+        let is_play = matches!(change, Change::Play { .. });
         // What the change does to the Autoplay countdown, settled below.
         let countdown = CountdownEffect::of(&change);
 
@@ -1237,7 +1241,13 @@ impl Host {
                 .and_then(|()| self.store.write_addons(next.addons())),
             // One Video's Watch progress, written where it happened: the part of
             // a play that outlives the play (#29).
-            Persist::Watch(entry) => self.store.write_watch_progress(&entry),
+            Persist::Watch(entry) => match self.store.write_watch_progress(&entry) {
+                Err(error) if is_play => {
+                    tracing::warn!(%error, "could not keep the Watch progress of a play; a later write tries again");
+                    Ok(())
+                }
+                written => written,
+            },
             // A device joining or leaving the paired list (#31): the digest of
             // its token is what the store keeps, so the row can never be the token
             // itself.

@@ -677,22 +677,16 @@ impl Host {
         let pending = self.autoplay.take();
         let opened = outcome.and_then(|served| {
             let title = self.playing_title();
-            self.open_served(served, title, None)
+            let change = self.open_served(served, title, None)?;
+            self.stream += 1;
+            self.commit(change, None)
         });
         match opened {
-            Ok(change) => {
-                self.stream += 1;
-                if let Ok(response) = self.commit(change, None) {
-                    // The Host played this one and no client asked for it: it
-                    // is one more episode nobody has touched.
-                    self.unattended += 1;
-                    return response;
-                }
-                // The store refused the play: the Host stays on the ended
-                // state, as for a Stream that was not found.
-                self.autoplay = pending.map(|pending| {
-                    pending.no_stream("the Host could not start the next episode".to_owned())
-                });
+            Ok(response) => {
+                // The Host played this one and no client asked for it: it is
+                // one more episode nobody has touched.
+                self.unattended += 1;
+                return response;
             }
             // Continuity found nothing: the Host says so and holds the ended
             // state, and the clients offer the Streams picker.
