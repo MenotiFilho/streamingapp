@@ -94,7 +94,7 @@ class ControlsLayer(context: Context) : FrameLayout(context), HostProcess.Watche
             render()
         } else {
             HostProcess.unwatch(this)
-            controls.drop()
+            controls.left()
             tickWhile(false)
             demand.shown(false)
             // Drawn again when the screen comes back.
@@ -126,7 +126,7 @@ class ControlsLayer(context: Context) : FrameLayout(context), HostProcess.Watche
         HostProcess.worker.execute {
             val read = playing(HostBridge.snapshot())
             main.post {
-                if (read != null) {
+                if (read != null && watching) {
                     controls.snapshot(read, now())
                     render()
                 }

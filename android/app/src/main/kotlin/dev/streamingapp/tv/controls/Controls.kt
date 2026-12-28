@@ -128,6 +128,15 @@ class Controls(private val send: (TvAction) -> Unit) {
         hold = null
     }
 
+    /**
+     * The app was left, which cancels Autoplay: what it asked is forgotten until
+     * read again, so that no first key back answers a card that is gone.
+     */
+    fun left() {
+        drop()
+        playing = playing.copy(autoplay = null)
+    }
+
     /** [action] came back from the Host, refused or not. */
     fun answered(action: TvAction, refused: Boolean, now: Long) {
         sought?.takeIf { action == TvAction.seekTo(it.value) }?.let {

@@ -834,7 +834,7 @@ impl HostView {
     /// opening a Stream itself needs (a resume, ADR-0015). The Addon that
     /// supplied the Title is not asked for by name: it may have been removed or
     /// switched off since, and a Video's id is the same wherever it is asked. A
-    /// TMDB-keyed Video reaches each Addon in the spelling it declares
+    /// TMDB-keyed Video reaches each Addon in that Addon's spelling
     /// (ADR-0020). `superseded` stops the asking once nobody wants the answer.
     pub(super) fn first_playable(
         &self,

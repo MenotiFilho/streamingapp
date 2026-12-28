@@ -502,13 +502,12 @@ impl Manifest {
     /// and Torrentio name `["tt"]` on their `stream` resource — and the
     /// manifest's top-level list where it does not, which is how Cinemeta and
     /// WatchHub declare theirs. `None` is an Addon that declared neither, which
-    /// the protocol reads as "every id" and which the per-Addon id bridge reads
-    /// as "no spelling this Host can build" (ADR-0020).
+    /// the protocol reads as "every id" and which the per-Addon id bridge asks
+    /// with the IMDb id (ADR-0020).
     ///
-    /// An explicit empty list is the one place the two readings part: `answers`
-    /// takes it as "every id", as the protocol says, while the bridge sees a
-    /// list with no family in it and builds nothing — an Addon that declared
-    /// nothing is not a reason to guess which namespace to send.
+    /// [`Manifest::answers`] differs where a resource has no list under a
+    /// non-empty top-level one: it takes every id, and this returns the
+    /// top-level list.
     pub fn declared_prefixes(&self, resource: &str) -> Option<&[String]> {
         let resource = self
             .resources
@@ -1897,7 +1896,7 @@ mod tests {
         assert_eq!(
             bare.declared_prefixes("meta"),
             None,
-            "an Addon that declared neither reaches every id, which is no spelling to build"
+            "an Addon that declared neither reaches every id"
         );
     }
 

@@ -85,6 +85,8 @@ class ClientLayer(
             HostProcess.unwatch(this)
             demand.shown(false)
             drop()
+            media.left()
+            read = null
             client?.onPause()
         }
     }
@@ -248,7 +250,7 @@ class ClientLayer(
             main.post {
                 if (found != null) {
                     words = found
-                    if (client != null) read = snapshot
+                    if (client != null && watching) read = snapshot
                     decide()
                     client?.tell(eventMessage(SNAPSHOT_EVENT, snapshot))
                 }
