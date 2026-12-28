@@ -44,5 +44,6 @@ expect no src/remote/RemoteApp.tsx remote.html vite.remote.config.ts
 expect no src-tauri/src/main.rs crates/host-mpv/src/lib.rs
 expect no scripts/windows/build.ps1 docker/flatpak.Dockerfile
 expect no scripts/release-lib.sh scripts/cd.sh
+expect no .github/scripts/adr-index.sh .github/scripts/adr-index.test.sh
 
 exit "$failed"

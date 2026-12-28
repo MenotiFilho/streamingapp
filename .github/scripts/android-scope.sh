@@ -12,6 +12,8 @@ while IFS= read -r file; do
     # The Remote's sources; its built page, which the Host compiles in, lives
     # under crates/host-wire/. The window's are the app's too (ADR-0058 §1).
     src/remote/* | vite.remote.config.ts | remote.html) ;;
+    # The check of the ADR index.
+    .github/scripts/adr-index.sh | .github/scripts/adr-index.test.sh) ;;
     # The other systems' packaging.
     packaging/* | scripts/linux/* | scripts/windows/* | scripts/cd.sh | scripts/release-lib.sh) ;;
     docker/windows.Dockerfile | docker/flatpak.Dockerfile) ;;

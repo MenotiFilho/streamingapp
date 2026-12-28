@@ -128,11 +128,16 @@ fi
 
 status pending "running on the owner's machine"
 
+# On every pull request, documents alone included. This runs on the host, so it
+# is the copy in this checkout, never one from the pull request's tree.
+step "Check the ADR index" "$root/.github/scripts/adr-index.sh" "$work/docs/adr"
+
 if [[ "$code" == true ]]; then
   step "Build the development image" \
     docker build --quiet -t "$image" -f "$work/docker/dev.Dockerfile" "$work"
   step "Install the window's dependencies" run pnpm install --frozen-lockfile --store-dir=/pnpm-store
   step "Check the release rules" run .github/scripts/release-lib.test.sh
+  step "Check the ADR index rules" run .github/scripts/adr-index.test.sh
   step "Typecheck the window" run pnpm typecheck
   step "Build the window" run pnpm build
   step "Build the Remote" run pnpm build:remote
