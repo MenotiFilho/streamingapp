@@ -1,7 +1,7 @@
 # Both kinds at once, a feature a person steers, and screens that fit
 
 > **Amended 2026-11-27.** Discover shows one kind at a time, and the hero and
-> the phone's player changed (§1-2;
+> the phone's player changed (§1, §2, §4;
 > [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md)).
 
 > **Amended 2026-12-20.** A row's **More** card adds cards in place; **See all**

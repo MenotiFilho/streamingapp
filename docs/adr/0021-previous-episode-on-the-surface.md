@@ -7,9 +7,13 @@
 > Remote does (§4;
 > [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
 
-> **Amended 2026-12-20.** A TMDB-linked Title's episode list comes from TMDB or
-> the Metadata source, not from the playing Addon's `meta` (§1;
+> **Amended 2026-12-20.** A TMDB-linked Title's episode list comes from TMDB,
+> not from the playing Addon's `meta` (§1;
 > [ADR-0048](0048-every-title-is-tmdbs.md) §4).
+
+> **Amended 2026-12-24.** Where an Addon is the Metadata source, the episode list
+> is read from it, with TMDB behind it
+> ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md) §2-3).
 
 > **Amended 2026-12-20.** Where the playing Addon is removed or disabled, the
 > first enabled Addon's Stream plays (§1;
