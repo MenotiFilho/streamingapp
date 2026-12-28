@@ -158,17 +158,6 @@ pub struct HostView {
     moved: AtomicBool,
 }
 
-/// What a TMDB refinement read, and what it said about a series' run.
-#[derive(Debug, Default)]
-struct TmdbRead {
-    /// Whether a details record was read at all. A `find` that mapped an
-    /// identity but whose record was not read leaves the Title an Addon's.
-    details: bool,
-    status: Option<tmdb::SeriesStatus>,
-    /// The episode the record said comes next, where it named one.
-    next_episode: Option<tmdb::NextEpisode>,
-}
-
 /// One record read from TMDB: its details, and the seasons the one details
 /// request carried.
 #[derive(Debug)]
@@ -1719,19 +1708,23 @@ impl HostView {
     ) -> Result<KeptTitle, ActionError> {
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
         let (known_tmdb, _) = Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
-        if let (Some(id), Some(kind)) = (known_tmdb, tmdb::Kind::parse(&asked.r#type)) {
-            if let Ok(read) = self.read_discovered(id, kind, cached) {
-                return Ok(read);
-            }
-        } else if id_kind == OpenIdKind::Imdb {
-            if let Some(kind) = tmdb::Kind::parse(&asked.r#type) {
-                if let Ok(Some((id, read))) = self.link_imdb(kind, &asked.id) {
-                    if let Some(read) = read {
-                        return Ok(read);
-                    }
-                    if let Ok(read) = self.read_discovered(id, kind, cached) {
-                        return Ok(read);
-                    }
+        // The record `/find` or the source names for an IMDb id, kept in case
+        // only the Addon can describe it.
+        let mut named = None;
+        if let Some(kind) = tmdb::Kind::parse(&asked.r#type) {
+            // A season link with no key gets here with its record already known.
+            let record = match known_tmdb {
+                Some(id) => Some((id, None)),
+                None if id_kind == OpenIdKind::Imdb => {
+                    let linked = self.link_imdb(kind, &asked.id).ok().flatten();
+                    named = linked.as_ref().map(|(id, _)| *id);
+                    linked
+                }
+                None => None,
+            };
+            if let Some((id, read)) = record {
+                if let Some(read) = read.or_else(|| self.read_discovered(id, kind, cached).ok()) {
+                    return Ok(read);
                 }
             }
         }
@@ -1755,13 +1748,12 @@ impl HostView {
                 // The request the Addon was judged on is the one it is asked
                 // with: a second construction is a second thing that can drift.
                 let mut fetched = self.fetch_title(&configured, asked, &requested)?;
-                let word = self.tmdb_refine(&mut fetched);
-                let source = if word.details {
-                    TitleSource::Both
-                } else {
-                    TitleSource::Addon
-                };
-                (fetched, source, word.status, word.next_episode)
+                // With no key TMDB has named nothing: a source's word alone
+                // leaves the Title keyed by its Addon.
+                if let Some(id) = named.filter(|_| self.tmdb_credential().is_some()) {
+                    fetched.key = TitleKey::Tmdb { id: id.0 };
+                }
+                (fetched, TitleSource::Addon, None, None)
             }
             None => {
                 let id = cached.and_then(|title| match &title.key {
@@ -2179,100 +2171,6 @@ impl HostView {
         videos.truncate(MAX_VIDEOS);
 
         read_any.then_some(videos)
-    }
-
-    /// Where TMDB's own record meets a Title it already names, deliver its
-    /// metadata onto the Addon's answer — and key the Title by that record.
-    ///
-    /// Every step is one that can go without: a Title whose id belongs to
-    /// nothing TMDB answers for, an owner who has entered no key, a credential
-    /// the store cannot read back, a TMDB that cannot answer, and an answer
-    /// that refuses to be read all leave the Title exactly the Addon's — open,
-    /// keyed by the Addon, unmapped by whatever the interface commits to. A
-    /// TMDB outage blanks nothing.
-    ///
-    /// Where TMDB *does* answer, its word is the Title's: the art, the
-    /// description, the runtime, the rating, the genres — and the **Videos**,
-    /// which are its seasons and episodes where they were read, so a series
-    /// played through an Addon card and through Discover is one series with one
-    /// set of Videos (ADR-0011's amendment, ADR-0020).
-    ///
-    /// The credential is read here, at the moment of the request it builds,
-    /// and kept no further: it reaches neither state nor Snapshot nor log.
-    /// What keying there is follows the identity and is not the credential's
-    /// business: a `tmdb:` id is keyed by its record whether the owner gave a
-    /// key or not, for the id is the record's own.
-    fn tmdb_refine(&self, title: &mut Title) -> TmdbRead {
-        let Some(external) = tmdb::ExternalId::parse(&title.r#type, &title.id) else {
-            return TmdbRead::default();
-        };
-        let id = match &external {
-            tmdb::ExternalId::Tmdb(id) => {
-                title.key = meta::TitleKey::Tmdb { id: id.0 };
-                *id
-            }
-            tmdb::ExternalId::Imdb(imdb) => {
-                let Some(key) = self.tmdb_credential() else {
-                    return TmdbRead::default();
-                };
-                let kind = match tmdb::Kind::parse(&title.r#type) {
-                    Some(kind) => kind,
-                    None => return TmdbRead::default(),
-                };
-                let request = tmdb::TmdbRequest::Find {
-                    kind,
-                    imdb: imdb.clone(),
-                };
-                let Some(answer) = self.fetch_tmdb(&request, &key).ok() else {
-                    return TmdbRead::default();
-                };
-                match tmdb::read_find(&answer, kind) {
-                    Ok(Some(id)) => {
-                        self.keep_tmdb_link(kind, imdb.clone(), id);
-                        id
-                    }
-                    // An answer that says nothing mapped is an answer: the
-                    // Title stays the Addon's, visible and keyed by it.
-                    Ok(None) => return TmdbRead::default(),
-                    Err(_) => return TmdbRead::default(),
-                }
-            }
-        };
-
-        let Some(key) = self.tmdb_credential() else {
-            return TmdbRead::default();
-        };
-        let kind = match tmdb::Kind::parse(&title.r#type) {
-            Some(kind) => kind,
-            None => return TmdbRead::default(),
-        };
-        // The Addon's own episode list is what is known about the record's
-        // numbering before the record answers, and it is what the first batch
-        // of seasons is built from (#270, ADR-0038 §4).
-        let seasons = seasons_of(&title.videos);
-        let read = match self.tmdb_details(kind, id, &key, &seasons) {
-            Ok(read) => read,
-            Err(_) => {
-                // The find stood: the id is TMDB's. What failed is the reading
-                // of one answer, so the metadata stays the Addon's word and the
-                // identity does not fall back with it.
-                if matches!(&external, tmdb::ExternalId::Imdb(_)) {
-                    title.key = meta::TitleKey::Tmdb { id: id.0 };
-                }
-                return TmdbRead::default();
-            }
-        };
-        let videos = self.tmdb_videos(&read, id, &key);
-        let details = read.details;
-        let status = details.status;
-        let next_episode = details.next_episode;
-        details.with_videos(videos).onto(title);
-        title.key = meta::TitleKey::Tmdb { id: id.0 };
-        TmdbRead {
-            details: true,
-            status,
-            next_episode,
-        }
     }
 
     /// Ask TMDB once whether it accepts a key being saved.
