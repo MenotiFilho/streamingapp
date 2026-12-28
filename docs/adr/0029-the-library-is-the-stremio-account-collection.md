@@ -1,5 +1,10 @@
 # The Library is the Stremio account collection, read-only
 
+> **Amended 2026-12-28.** `stremio_held` is no longer the only account fact a
+> Snapshot carries (§2): it also names the Account profiles and the open one. The
+> Library read is the Open profile's
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 > **Amended 2026-12-20.** A card opens from TMDB where the Title is linked (§4;
 > [ADR-0048](0048-every-title-is-tmdbs.md)), and none is marked unplayable
 > ([ADR-0044](0044-marquee-host-behaviors.md), #410).

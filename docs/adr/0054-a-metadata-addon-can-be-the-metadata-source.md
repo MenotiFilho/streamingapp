@@ -1,5 +1,10 @@
 # A metadata Addon can be the Metadata source
 
+> **Amended 2026-12-28.** A switch of Account profile that changes the source in
+> effect marks no copy stale (§6). Profiles change the database, so an older Host
+> no longer opens the same data (§5)
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 Decision date: 2026-12-24 (map [#524](https://github.com/MenotiFilho/streamingapp/issues/524), ticket [#525](https://github.com/MenotiFilho/streamingapp/issues/525)).
 
 **Kept as a choice.** This began as a trial. After trying it the owner kept it,

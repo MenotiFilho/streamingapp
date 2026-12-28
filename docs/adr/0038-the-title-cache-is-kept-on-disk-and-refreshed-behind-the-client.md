@@ -1,5 +1,10 @@
 # The Title cache is kept on disk and refreshed behind the client
 
+> **Amended 2026-12-28.** Every profile's Watch progress protects its Titles from
+> eviction (§1); only the Open profile's Library does. With no profile open,
+> nothing is read ahead (§3)
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 > **Amended 2026-12-20.** A card whose Addon is gone is no longer marked
 > unplayable (§2; [ADR-0044](0044-marquee-host-behaviors.md), #410).
 

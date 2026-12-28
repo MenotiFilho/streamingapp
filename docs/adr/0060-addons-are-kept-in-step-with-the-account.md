@@ -1,5 +1,11 @@
 # Addons are kept in step with the Stremio account, by permission
 
+> **Amended 2026-12-28.** The permission, the last synced list and the pulls are
+> each Account profile's (§1, §3, §4). A profile's Addons are first read without
+> the permission, and one that may not manage Addons cannot add, remove or reorder
+> them in the Host
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
 Amends [ADR-0009](0009-blocking-fetcher-addon-identity-and-the-manifest-url.md) and
 [ADR-0016](0016-optional-stremio-account-sync.md) §8.

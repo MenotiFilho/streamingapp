@@ -1,5 +1,11 @@
 # The owner's data goes out to a Data file, and it is the one exception
 
+> **Amended 2026-12-28.** A Data file is per Account profile (§2): with the
+> sign-in it asks each PIN and holds the profiles given (and no sign-in without
+> main's PIN), without it the open one.
+> The copy kept before an import holds every profile
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 > **Amended 2026-12-24.** With the owner's permission Addon addresses also go to
 > their Stremio account (§2;
 > [ADR-0060](0060-addons-are-kept-in-step-with-the-account.md) §1).

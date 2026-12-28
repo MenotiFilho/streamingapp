@@ -1,5 +1,9 @@
 # Watch progress, the library, and resume: written while it plays, and a card the client hands back
 
+> **Amended 2026-12-28.** Watch progress is one record per Account profile, so
+> "there is one of those" holds for the Open profile only
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 > **Amended 2026-12-24.** The Library that the terminology note below calls not
 > built is built: read since
 > [ADR-0029](0029-the-library-is-the-stremio-account-collection.md), written

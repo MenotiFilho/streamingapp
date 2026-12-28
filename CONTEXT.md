@@ -85,8 +85,9 @@ _Avoid_: episode (for films), media, stream
 A service the Host is configured with that speaks the Stremio addon protocol. The
 owner may disable one without removing it: it keeps its configured place, and the
 Host asks it for no catalog, Title, Stream or subtitle until it is enabled again.
-Where the owner allowed **Account sync** to cover them, the Addons added, removed
-and reordered are the account's too.
+Each **Account profile** has its own. Where the owner allowed **Account sync** to
+cover them, the Addons added, removed and reordered are the profile's in the
+account too.
 _Avoid_: plugin, extension, provider
 
 **Manifest**:
@@ -103,7 +104,8 @@ _Avoid_: feed, list, collection
 **Featured catalog**:
 The one Catalog the owner has marked as the Host's featured feed — what a
 client's Home hero is drawn from, its first items in the Addon's own order. A
-preference of the Host's, not a client's: every client draws from the same one. The
+preference of each **Account profile**, not a client's: every client draws from the
+same one. The
 window's hero shows a few Continue watching entries before them. While
 its Addon is disabled the preference is kept and no hero is published.
 _Avoid_: pinned catalog, top shelf, hero row
@@ -162,7 +164,7 @@ _Avoid_: stream list, source list, results
 
 **Credential**:
 A secret the Host holds so it can speak to a service on its owner's behalf — the
-TMDB key and the Stremio `authKey` today. It lives in the secret store, is read at
+TMDB key and the Stremio `authKey`s today. It lives in the secret store, is read at
 the moment of use, and never enters Host state or a Snapshot.
 _Avoid_: token (unqualified), password, secret (unqualified)
 
@@ -184,9 +186,9 @@ credential fact a Snapshot carries.
 _Avoid_: storage, security, exposure
 
 **Account sync** (or **Stremio sync**):
-Optional, bidirectional reconciliation between the Host's Watch progress and a
-personal Stremio account. Remote progress newer than local records is pulled at
-start, on signing in, when a Title is opened and when the app comes back to the
+Optional, bidirectional reconciliation between each profile's Watch progress and
+that profile in a personal Stremio account. Remote progress newer than local
+records is pulled when a profile is opened, when a Title is opened and when the app comes back to the
 front; local progress is pushed on pause, stop, and exit. Conflicts resolve by
 timestamp, and per-episode watched bitfields are merged without clobbering
 positions. It never saves a Title to the Library or removes one (ADR-0061).
@@ -195,10 +197,23 @@ given, because their addresses leave the Host with it (ADR-0060).
 _Avoid_: backup, cloud storage
 
 **Account profile**:
-One person's place under a Stremio account, with a sign-in and Watch progress of
-its own. Settings shows the one the Host is signed in to (ADR-0059); the Host
-never switches it, so another profile is another sign-in.
+One person's place under a Stremio account, with its own Watch progress, Library,
+Addons, languages, subtitles and viewing preferences. The Host chooses among
+those the account has; it never creates, edits or deletes one (ADR-0063). A Host
+with no account has one local profile.
 _Avoid_: user
+
+**Open profile**:
+The Account profile whose data the Host holds in use, the same for every client.
+Signed in with two or more, there is none until one is chosen, and then no client
+is shown anyone's data. A TV returned to soon keeps it, and an upgraded install
+shows its data until its next start.
+_Avoid_: active user, current account, session
+
+**PIN**:
+The code Stremio may ask before a profile is chosen. Stremio checks it; the Host
+never keeps it.
+_Avoid_: password, Pairing code
 
 ### Playback
 
@@ -224,14 +239,16 @@ A Stream drawn by what was read from the Addon's words — resolution, source,
 HDR, audio, size, and any languages written, which do not by themselves make a
 row standard — in place of those words, where a resolution or a source could
 be read (#438). The reading is the clients'; whether they draw it at all is a
-preference of the Host's, *Show the Addon's own text*, off by default.
+preference of each **Account profile**, *Show the Addon's own text*, off by default.
 _Avoid_: parsed row, clean name, quality card
 
 **Data file**:
 The one file the owner takes what they set up in the Host to, and brings it back
 from, on this machine or another: the preferences, the Addons with their
 addresses, Watch progress, Title links and, only when asked for, the TMDB key
-and the Stremio sign-in (ADR-0055). The window calls the two halves *Export* and
+and the Stremio sign-in (ADR-0055). With the sign-in it holds every profile's, each
+PIN profile only if its PIN is given, and the sign-in itself only with main's;
+when the sign-in is not asked for, the Open profile's alone. The window calls the two halves *Export* and
 *Import*. It is not a Snapshot and no Remote can ask for it or send one.
 _Avoid_: backup, profile, settings file, export (as a noun)
 
@@ -243,13 +260,14 @@ reaches every paired client.
 _Avoid_: current stream, playing media, file
 
 **Watch progress**:
-The resume state the Host stores for a Video: how far into it the owner got,
+The resume state the Host stores for a Video, per Account profile: how far into
+it that person got,
 how long it is, and whether it counts as watched. Recorded while it plays, so it
 outlives a Host that was killed rather than stopped.
 _Avoid_: progress (unqualified), history
 
 **Continue watching**:
-The row a client draws from the Host's Watch progress — one card per Title, most
+The row a client draws from the Open profile's Watch progress — one card per Title, most
 recently played first — and the first row of a client's Home. A TMDB-linked
 Title is stored under `tmdb:<id>` with its linked outside ids carried as
 `aliases`, so cards from any Catalog meet on the same entry. A series' card is
@@ -278,15 +296,15 @@ _Avoid_: next episode (that is the Action that steps playback)
 
 **Up next playback**:
 Whether pressing **Play** on a Title's Up next opens its Stream straight away by
-continuity or opens the Streams picker first: a preference of the Host's, shared
-by every client (#276). Orthogonal to **Autoplay** — it governs only Play on
+continuity or opens the Streams picker first: a preference of each **Account
+profile**, shared by every client (#276). Orthogonal to **Autoplay** — it governs only Play on
 an Up next card, never what happens when an episode ends or Resume.
 
 **Autoplay**:
 Whether the Host advances on its own to a Title's Up next after a short
 countdown when an episode's Stream ends, or waits on the ended state until
-someone asks: a preference of the Host's, shown in Settings and in the player on
-every client (#302, #314). Orthogonal to **Up next playback** — Autoplay
+someone asks: a preference of each **Account profile**, shown in Settings and in
+the player on every client (#302, #314). Orthogonal to **Up next playback** — Autoplay
 advances by `next_episode`'s continuity and never opens the picker because of Up
 next playback; the picker opens only when continuity finds no Stream. After
 three episodes in a row that nobody touched, it holds on **Still watching?**
@@ -301,7 +319,7 @@ being there and starts the count again, except three: the look hint, the
 covering of the picture and a cancel of Autoplay (#319, ADR-0040).
 
 **Library**:
-The collection of Titles held in the owner's Stremio account. A Title is saved to
+The collection of Titles held in the Open profile of the Stremio account. A Title is saved to
 it and removed from it (ADR-0061): the Host reads the account's item, changes it
 and writes it back, keeps no Library of its own and queues nothing. One item is
 one Title, not one Video: a series carries its current episode and its watched
@@ -385,8 +403,8 @@ _Avoid_: busy, loading, spinner (for the state)
 
 **Subtitle languages**:
 An ordered list of up to three languages the Host chooses a Stream's subtitle
-Track by, first the most wanted: a preference of the Host's, the same on every
-client. Empty, it follows the file (ADR-0041).
+Track by, first the most wanted: a preference of each **Account profile**, the
+same on every client. Empty, it follows the file (ADR-0041).
 _Avoid_: subtitle language (singular), slang, caption language
 
 **Audio languages**:
@@ -408,8 +426,8 @@ language. It replaces "Host picks per Video".
 _Avoid_: Host picks per Video, auto, default language
 
 **Subtitle appearance**:
-The colour and size the Player draws subtitles in, a preference of the Host's
-beside the Subtitle languages: the same on every Stream and every client. The
+The colour and size the Player draws subtitles in, a preference of each
+**Account profile** beside the Subtitle languages: the same on every Stream and every client. The
 colour reaches subtitles that leave the colour open, so an ASS track keeps the
 colour it was authored with; the size reaches both kinds of subtitle (ADR-0024).
 _Avoid_: subtitle style, caption settings, theme, styling

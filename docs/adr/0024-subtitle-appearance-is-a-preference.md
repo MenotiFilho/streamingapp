@@ -1,5 +1,9 @@
 # Subtitle appearance is a preference, and colour does not override authored ASS styling
 
+> **Amended 2026-12-28.** Subtitle appearance is each Account profile's, not one
+> pair of the Host's (§1)
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 > **Amended 2026-10-31.** The Remote is built from the window's client and
 > imports the shared list; nothing is spliced
 > ([ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
