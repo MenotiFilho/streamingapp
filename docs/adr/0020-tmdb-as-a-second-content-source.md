@@ -158,8 +158,18 @@ list, and what they cost, is a fact the build gathers — the #48 note covered
 discover, trending and external ids, not TMDB's season endpoints.
 
 Without a key there is no TMDB, so every Title is exactly what the Addon said
-(ADR-0011 unchanged), and `tmdb_refine` is the no-op it already is when no
-credential is held.
+(ADR-0011 unchanged).
+
+A background read that cannot get TMDB's record keeps the Addon's answer, and
+does not ask a second time in the same read. With a key held, the copy is keyed
+by the record where `/find` or the Metadata source named one in that read;
+otherwise it stays keyed by the Addon, as with a source's word and no key, or an
+anime id's season link and no key.
+
+**A copy kept because TMDB failed is fresh for one hour**, not the month an
+Addon's copy otherwise is, so a later open asks again (#585). Read-ahead waits
+that hour too: no copy is read ahead in the last hour of its freshness. "TMDB has no
+record" is an answer, not a failure, and keeps the month; so does holding no key.
 
 ## With no key, Discover is a screen that says so
 

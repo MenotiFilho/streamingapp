@@ -155,20 +155,6 @@ pub(crate) fn fallback_source(
     }
 }
 
-/// Whether a TMDB fallback should be written to the Title cache under an
-/// Addon-keyed `TitleSource::Addon` entry.
-///
-/// An outage is not "no record": caching an Addon fallback after a failed
-/// `/find` would suppress retrying TMDB for a month. Only a definitive "no
-/// record" (or an id TMDB never answers for) is cached as unmapped.
-pub(crate) fn cache_unmapped_fallback(
-    known_tmdb: Option<TmdbId>,
-    tmdb_outage: bool,
-    from_addon_meta: bool,
-) -> bool {
-    known_tmdb.is_none() && !tmdb_outage && from_addon_meta
-}
-
 /// Whether a fallback page keeps TMDB's identity instead of the Addon's.
 ///
 /// When a link is known and TMDB is down with no kept copy, Watch progress
@@ -514,18 +500,12 @@ mod tests {
     }
 
     #[test]
-    fn outage_never_caches_unmapped_and_known_link_keeps_tmdb_key() {
+    fn a_known_link_keeps_tmdb_key() {
         let addon = AddonId::parse("com.linvo.cinemeta").expect("addon id");
         let addon_key = TitleKey::Addon {
             addon,
             id: "tt0133093".to_owned(),
         };
-
-        assert!(!cache_unmapped_fallback(Some(TmdbId(603)), true, true));
-        assert!(!cache_unmapped_fallback(Some(TmdbId(603)), false, true));
-        assert!(!cache_unmapped_fallback(None, true, true));
-        assert!(!cache_unmapped_fallback(None, false, false));
-        assert!(cache_unmapped_fallback(None, false, true));
 
         assert_eq!(
             fallback_key(Some(TmdbId(603)), addon_key.clone()),
