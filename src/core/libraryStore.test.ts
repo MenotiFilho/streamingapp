@@ -84,6 +84,19 @@ describe("the one held Library", () => {
     expect(reads()).toBe(2);
   });
 
+  it("reads again when a restarted Host repeats the libraryRevision", async () => {
+    const { store, reads } = host();
+    store.subscribe(() => {});
+    store.sync({ ...snapshot(true), accountRevision: 100 });
+    store.ensure();
+    await settled();
+
+    store.sync({ ...snapshot(true), accountRevision: 200 });
+    await settled();
+    expect(reads()).toBe(2);
+    expect(store.getState().answer).not.toBeNull();
+  });
+
   it("waits for a reader before asking again", async () => {
     const { store, reads } = host();
     store.sync(snapshot(true));

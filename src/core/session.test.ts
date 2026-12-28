@@ -150,6 +150,12 @@ function fakeHost(
         handler(snapshot);
       }
     },
+    move(next: LinkState) {
+      state = next;
+      for (const handler of [...states]) {
+        handler(next);
+      }
+    },
     reply(next: Answer) {
       answer = next;
     },
@@ -226,6 +232,34 @@ describe("the Session", () => {
 
     expect(session.getState().snapshot?.revision).toBe(5);
     expect(session.getState().snapshot?.address).toBeNull();
+    stop();
+  });
+
+  test("after a new ready link, only its first Snapshot is taken uncompared", async () => {
+    const late = deferred<Snapshot>();
+    const reads = [Promise.resolve(nothing(50)), late.promise, new Promise<Snapshot>(() => {})];
+    const host = fakeHost({ read: () => reads.shift()! });
+    const session = new Session(host.link);
+    const stop = session.start();
+    await flush();
+
+    const reconnect = () => {
+      host.move({ kind: "reconnecting", attempt: 1, retryAt: 0 });
+      host.move({ kind: "ready", device: null });
+    };
+    reconnect();
+    reconnect();
+
+    // The answer the connection before last was asked for is not the first one.
+    late.resolve(nothing(60));
+    await flush();
+    expect(session.getState().snapshot?.revision).toBe(50);
+
+    host.publish(nothing(2));
+    expect(session.getState().snapshot?.revision).toBe(2);
+
+    host.publish(nothing(1));
+    expect(session.getState().snapshot?.revision).toBe(2);
     stop();
   });
 

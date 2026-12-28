@@ -63,7 +63,8 @@ export const EMPTY_SEARCH_VIEW: SearchView = { draft: "", query: null };
 /**
  * One client's Session over the Host's one door.
  *
- * It follows the Snapshots the link publishes, keeps the newest by revision,
+ * It follows the Snapshots the link publishes, keeps the newest by revision
+ * (compared only within one ready link),
  * and takes Actions through the link. A control's wait is derived from the
  * pending keys rather than kept beside it (ADR-0027): a second press of the
  * same Action joins the first, while a repeated Action — a seek, a chapter
@@ -90,6 +91,13 @@ export class Session {
   private stops: Array<() => void> = [];
   /** Whether the Snapshot a ready link is owed has already been asked for. */
   private readReady = false;
+  /** Which ready link this is, counted from the first. */
+  private connection = 0;
+  /**
+   * Whether this ready link has yet to deliver a Snapshot. That first one is
+   * taken whatever its revision: a restarted Host counts from the start again.
+   */
+  private firstOwed = false;
 
   /**
    * Home's rows belong to the session, not to the screen: leaving the
@@ -326,9 +334,10 @@ export class Session {
     const held = this.current.snapshot;
     // A late answer to an older question never replaces what is already known;
     // an equal revision is a new fact and replaces it.
-    if (held && held.revision > snapshot.revision) {
+    if (!this.firstOwed && held && held.revision > snapshot.revision) {
       return;
     }
+    this.firstOwed = false;
     this.publish({ ...this.current, snapshot, receivedAt: this.now() });
     this.library.sync(snapshot);
   }
@@ -362,12 +371,19 @@ export class Session {
       return;
     }
     this.readReady = true;
+    this.connection += 1;
+    this.firstOwed = true;
     void this.read();
   }
 
   private async read(): Promise<void> {
+    const asked = this.connection;
     try {
-      this.accept(await this.link.snapshot());
+      const snapshot = await this.link.snapshot();
+      // An answer owed to an earlier ready link must not pass for this one's first.
+      if (asked === this.connection) {
+        this.accept(snapshot);
+      }
     } catch (caught) {
       this.setError(asActionError(caught));
     }
