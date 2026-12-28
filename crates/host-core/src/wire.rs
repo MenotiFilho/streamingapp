@@ -145,7 +145,10 @@ impl ClientFrame {
                 if frame.id.is_some() {
                     return Err(malformed(id, "a greeting carries no `id`"));
                 }
-                Ok(Self::Hello { token: hello.token })
+                let token = hello
+                    .token
+                    .and_then(|token| DeviceToken::parse(&token).ok());
+                Ok(Self::Hello { token })
             }
             (None, Some(action)) => {
                 let id = frame.id.ok_or_else(|| Refusal {
@@ -283,13 +286,24 @@ struct ClientEnvelope {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Hello {
+    /// Read as a string: a damaged token is no token, so that its holder is
+    /// welcomed with no device and may pair again, rather than refused.
     #[serde(default)]
-    token: Option<DeviceToken>,
+    token: Option<String>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_greeting_with_a_malformed_token_is_a_greeting_without_one() {
+        assert_eq!(
+            ClientFrame::parse(r#"{"version":2,"hello":{"token":"damaged"}}"#)
+                .expect("still a greeting"),
+            ClientFrame::Hello { token: None }
+        );
+    }
 
     #[test]
     fn a_command_is_flat_enough_to_write_by_hand() {

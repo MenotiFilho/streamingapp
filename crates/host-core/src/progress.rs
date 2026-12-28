@@ -101,7 +101,7 @@ pub struct TitleCard {
 /// long to hold falls back to the id, and a poster, backdrop or logo that is
 /// not one is dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", try_from = "TitleCard")]
 pub struct TitleStub {
     addon: Option<AddonId>,
     id: String,
@@ -112,6 +112,14 @@ pub struct TitleStub {
     background: Option<String>,
     #[serde(default)]
     logo: Option<String>,
+}
+
+impl TryFrom<TitleCard> for TitleStub {
+    type Error = crate::request::InvalidTitleRef;
+
+    fn try_from(card: TitleCard) -> Result<Self, Self::Error> {
+        Self::parse(&card)
+    }
 }
 
 impl TitleStub {
@@ -610,6 +618,14 @@ fn held(word: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serde_refuses_a_stub_that_parse_refuses() {
+        let stub = serde_json::from_str::<TitleStub>(
+            r#"{"addon":null,"id":"","type":"movie","name":"One","poster":null,"background":null}"#,
+        );
+        assert!(stub.is_err());
+    }
     use crate::meta::{Title, TitleKey};
     use crate::title_cache::TitleSource;
 

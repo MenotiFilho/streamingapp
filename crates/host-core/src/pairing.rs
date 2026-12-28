@@ -21,8 +21,10 @@ pub const PAIRING_CODE_LEN: usize = 6;
 
 /// The code the Host is showing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct PairingCode(String);
+
+try_from_parse!(PairingCode, InvalidPairingCode);
 
 impl PairingCode {
     /// A fresh code, from the operating system's randomness.
@@ -88,6 +90,11 @@ pub struct InvalidPairingCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serde_refuses_a_code_that_parse_refuses() {
+        assert!(serde_json::from_value::<PairingCode>(serde_json::json!("abc")).is_err());
+    }
 
     #[test]
     fn a_code_is_the_length_and_alphabet_it_claims_to_be() {
