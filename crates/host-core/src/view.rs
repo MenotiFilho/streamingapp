@@ -944,12 +944,7 @@ impl HostView {
                         self.keep_title(&read, None, now);
                         Ok(Answer::Title(Box::new(read.title)))
                     }
-                    Err(err) => {
-                        match self.fallback_title(addon, asked, preview, Some(id), kept_season) {
-                            Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                            None => Err(err),
-                        }
-                    }
+                    Err(err) => self.fallback_or(addon, asked, preview, Some(id), kept_season, err),
                 }
             }
             OpenPlan::FindThenTmdb => {
@@ -964,41 +959,13 @@ impl HostView {
                                 Ok(Answer::Title(Box::new(read.title)))
                             }
                             Err(err) => {
-                                match self.fallback_title(addon, asked, preview, Some(id), None) {
-                                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                                    None => Err(err),
-                                }
+                                self.fallback_or(addon, asked, preview, Some(id), None, err)
                             }
                         }
                     }
-                    Ok(None) => {
-                        // Definitive "no record" (including a type mismatch):
-                        // fall back and cache an Addon's meta as unmapped.
-                        let (title, from_addon_meta) =
-                            self.open_fallback_with_source(addon, asked, preview, None, None)?;
-                        if cache_unmapped_fallback(None, false, from_addon_meta) {
-                            self.keep_title(
-                                &KeptTitle {
-                                    title: title.clone(),
-                                    source: TitleSource::Addon,
-                                    status: None,
-                                    next_episode: None,
-                                    fallback: self.metadata_source().is_some(),
-                                },
-                                None,
-                                now,
-                            );
-                        }
-                        Ok(Answer::Title(Box::new(title)))
-                    }
-                    Err(err) => {
-                        // TMDB outage: fall back without caching as unmapped so
-                        // a later open retries `/find`.
-                        match self.fallback_title(addon, asked, preview, None, None) {
-                            Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                            None => Err(err),
-                        }
-                    }
+                    // Definitive "no record", including a type mismatch.
+                    Ok(None) => self.open_unmapped(addon, asked, preview, now),
+                    Err(err) => self.fallback_or(addon, asked, preview, None, None, err),
                 }
             }
             OpenPlan::ArmThenTmdb => self.arm_then_open(addon, asked, preview, revisions, now),
@@ -1016,24 +983,7 @@ impl HostView {
                 }
                 Ok(Answer::Title(Box::new(cached.title)))
             }
-            OpenPlan::Fallback => {
-                let (title, from_addon_meta) =
-                    self.open_fallback_with_source(addon, asked, preview, None, None)?;
-                if cache_unmapped_fallback(None, false, from_addon_meta) {
-                    self.keep_title(
-                        &KeptTitle {
-                            title: title.clone(),
-                            source: TitleSource::Addon,
-                            status: None,
-                            next_episode: None,
-                            fallback: self.metadata_source().is_some(),
-                        },
-                        None,
-                        now,
-                    );
-                }
-                Ok(Answer::Title(Box::new(title)))
-            }
+            OpenPlan::Fallback => self.open_unmapped(addon, asked, preview, now),
         }
     }
 
@@ -1057,14 +1007,9 @@ impl HostView {
         let url = anime_id.arm_url();
         let body = match self.fetcher.fetch(&url) {
             Ok(body) => body,
+            // Outage: never keep as a miss, so the next open retries ARM.
             Err(error) => {
-                // Outage: never keep as a miss and never cache an unmapped
-                // fallback so the next open retries ARM.
-                let err = arm_failure(error);
-                return match self.fallback_title(addon, asked, preview, None, None) {
-                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                    None => Err(err),
-                };
+                return self.fallback_or(addon, asked, preview, None, None, arm_failure(error));
             }
         };
 
@@ -1084,16 +1029,9 @@ impl HostView {
                         self.keep_title(&read, None, now);
                         Ok(Answer::Title(Box::new(read.title)))
                     }
-                    Err(err) => match self.fallback_title(
-                        addon,
-                        asked,
-                        preview,
-                        Some(id),
-                        answer.tmdb_season,
-                    ) {
-                        Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                        None => Err(err),
-                    },
+                    Err(err) => {
+                        self.fallback_or(addon, asked, preview, Some(id), answer.tmdb_season, err)
+                    }
                 }
             }
             Ok(None) => {
@@ -1102,35 +1040,60 @@ impl HostView {
                     .lock()
                     .expect("the ARM misses are not poisoned")
                     .keep(kind.as_protocol(), &asked.id, now);
-                let (title, from_addon_meta) =
-                    self.open_fallback_with_source(addon, asked, preview, None, None)?;
-                if cache_unmapped_fallback(None, false, from_addon_meta) {
-                    self.keep_title(
-                        &KeptTitle {
-                            title: title.clone(),
-                            source: TitleSource::Addon,
-                            status: None,
-                            next_episode: None,
-                            fallback: self.metadata_source().is_some(),
-                        },
-                        None,
-                        now,
-                    );
-                }
-                Ok(Answer::Title(Box::new(title)))
+                self.open_unmapped(addon, asked, preview, now)
             }
+            // A malformed body is treated like an outage: never kept as a miss.
             Err(error) => {
-                // Malformed body is treated like an outage: never kept as a
-                // miss, never cached as unmapped.
                 let err = ActionError::Fetch {
                     detail: error.to_string(),
                 };
-                match self.fallback_title(addon, asked, preview, None, None) {
-                    Some((title, _)) => Ok(Answer::Title(Box::new(title))),
-                    None => Err(err),
-                }
+                self.fallback_or(addon, asked, preview, None, None, err)
             }
         }
+    }
+
+    /// Answer with the fallback, or with why the record was not read where
+    /// there is nothing to fall back on. Nothing is kept: caching an Addon's
+    /// word after an outage would suppress the retry for a month.
+    fn fallback_or(
+        &self,
+        addon: &AddonId,
+        asked: &TitleRef,
+        preview: Option<&MetaPreview>,
+        known_tmdb: Option<tmdb::TmdbId>,
+        known_season: Option<u32>,
+        error: ActionError,
+    ) -> Result<Answer, ActionError> {
+        self.fallback_title(addon, asked, preview, known_tmdb, known_season)
+            .map(|(title, _)| Answer::Title(Box::new(title)))
+            .ok_or(error)
+    }
+
+    /// Answer with the fallback where no record is to be had, not merely out of
+    /// reach, and keep the Addon's word for it as an Unmapped Title.
+    fn open_unmapped(
+        &self,
+        addon: &AddonId,
+        asked: &TitleRef,
+        preview: Option<&MetaPreview>,
+        now: i64,
+    ) -> Result<Answer, ActionError> {
+        let (title, from_addon_meta) =
+            self.open_fallback_with_source(addon, asked, preview, None, None)?;
+        if cache_unmapped_fallback(None, false, from_addon_meta) {
+            self.keep_title(
+                &KeptTitle {
+                    title: title.clone(),
+                    source: TitleSource::Addon,
+                    status: None,
+                    next_episode: None,
+                    fallback: self.metadata_source().is_some(),
+                },
+                None,
+                now,
+            );
+        }
+        Ok(Answer::Title(Box::new(title)))
     }
 
     /// Resolve missing TMDB links for legacy Watch progress entries off the

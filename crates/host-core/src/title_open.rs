@@ -157,10 +157,6 @@ pub(crate) fn fallback_source(
 
 /// Whether a TMDB fallback should be written to the Title cache under an
 /// Addon-keyed `TitleSource::Addon` entry.
-///
-/// An outage is not "no record": caching an Addon fallback after a failed
-/// `/find` would suppress retrying TMDB for a month. Only a definitive "no
-/// record" (or an id TMDB never answers for) is cached as unmapped.
 pub(crate) fn cache_unmapped_fallback(
     known_tmdb: Option<TmdbId>,
     tmdb_outage: bool,
