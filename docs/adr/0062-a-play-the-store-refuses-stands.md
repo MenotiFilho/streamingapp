@@ -21,10 +21,11 @@ restart after the Torrent engine exits.
 
 It is the only exception. Every other change the store refuses, the Watch
 progress of a pause, a seek, a stop or a Continue watching menu included, still
-leaves the state alone.
+leaves the state alone. On a released torrent a seek, a Chapter jump or a Track
+pick serves it again, so it is a play and stands.
 
-The cost: if the Host closes before the store takes a write, the new position is
-lost, as with the writes made while playing.
+The cost: the new position is lost if the Host closes, or another Video is
+played, before a write lands. A paused Stream makes no new write by itself.
 
 ## Rejected, with reasons
 
