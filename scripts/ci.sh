@@ -129,7 +129,8 @@ fi
 status pending "running on the owner's machine"
 
 # On every pull request, documents alone included. This runs on the host, so it
-# is the copy in this checkout, never one from the pull request's tree.
+# is the copy in the checkout ci.sh is run from, never one from the pull
+# request's tree.
 step "Check the ADR index" "$root/.github/scripts/adr-index.sh" "$work/docs/adr"
 
 if [[ "$code" == true ]]; then
