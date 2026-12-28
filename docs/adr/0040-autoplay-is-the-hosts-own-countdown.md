@@ -44,6 +44,8 @@ It is read with no lock held
 - `set_autoplay { autoplay: true }` answers at once, with no countdown; the
   clock publishes it. The end was already told, so it stays `ended`.
 - `cancel_autoplay` also ends a read that is still out.
+  A client that is left while the Stream has ended sends it without having
+  seen a countdown: the TV app goes by its Player's own report.
 
 ## 2. It is anchored to the injected `Clock` and checked in `sample()`
 

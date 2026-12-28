@@ -112,7 +112,7 @@ object HostProcess {
         // A thread of its own: the workers may all be busy, and the system may kill what was left.
         Thread({
             pausingOnLeave(signal)?.let { HostBridge.dispatch(it.envelope()) }
-            cancellingOnLeave(playing(HostBridge.snapshot()))?.let { HostBridge.dispatch(it.envelope()) }
+            cancellingOnLeave(signal, playing(HostBridge.snapshot()))?.let { HostBridge.dispatch(it.envelope()) }
         }, "leaving").start()
     }
 
