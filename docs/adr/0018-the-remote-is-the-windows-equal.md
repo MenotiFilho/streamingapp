@@ -1,5 +1,13 @@
 # The remote is the window's equal: one page, one surface, one capability list
 
+> **Amended 2026-10-31.** The page is no longer hand-written: it is built from
+> the window's client, so it has a build step (§1;
+> [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
+
+> **Amended 2026-12-24.** Writing and importing a Data file is the window's
+> alone ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md)
+> §2).
+
 Ticket #32 ("Remote parity") makes the browser remote client the Host serves as
 capable as the Host's own window: browsing and search, opening a Title and
 choosing among its Streams, the full control set, and the Host's own settings

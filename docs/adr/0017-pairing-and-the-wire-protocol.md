@@ -1,5 +1,13 @@
 # Pairing and the wire: one socket, one versioned codec, and a token per device
 
+> **Amended 2026-10-31.** The page is now built from the window's client,
+> committed and compiled in: it has a build step (§2, §9;
+> [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
+
+> **Amended 2026-11-28.** A connection's questions run on their own workers, not
+> on its one thread (§2;
+> [ADR-0045](0045-wire-questions-run-off-the-connection-thread.md) §1).
+
 Ticket #31 ("Pairing and the wire protocol") turns the Action surface into
 something a second device reaches: a duplex WebSocket on the Host's LAN address,
 a pairing code that a client redeems once for a token of its own, device tokens

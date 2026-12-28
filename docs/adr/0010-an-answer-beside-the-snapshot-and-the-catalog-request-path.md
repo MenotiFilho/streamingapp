@@ -1,5 +1,14 @@
 # An answer beside the Snapshot, cache hints on the response, and the catalog request path
 
+> **Amended 2026-11-07.** Titles are now kept on disk and served stale while
+> refreshed; pages stay in memory only
+> ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md)
+> §6).
+
+> **Amended 2026-11-27.** The clients now ask the Addons' searchable Catalogs
+> and TMDB together, not one arm or the other
+> ([ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
+
 > **An amendment since this was written.** Ticket #64 made **Search
 > key-gated**, turning the search section below from one rule into two arms.
 > With no TMDB Credential held, `SearchCatalogs` stands exactly as written:

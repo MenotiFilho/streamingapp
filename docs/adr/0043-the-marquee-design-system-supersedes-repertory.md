@@ -1,5 +1,9 @@
 # The Marquee design system supersedes Repertory
 
+> **Amended 2026-12-24.** With an Addon as Metadata source, Discover has Type,
+> Catalog and Filter, not Genre and Sort (§4;
+> [ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md) §4).
+
 On 2026-11-27 the owner asked to redo the client's design from scratch, closer to
 the commercial streaming apps and to Nuvio. The mockup was drawn as a component
 library first and every screen after it, in window and phone pairs, and the owner

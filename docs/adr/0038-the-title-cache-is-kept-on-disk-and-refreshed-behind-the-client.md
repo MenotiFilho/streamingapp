@@ -1,5 +1,20 @@
 # The Title cache is kept on disk and refreshed behind the client
 
+> **Amended 2026-12-20.** A card whose Addon is gone is no longer marked
+> unplayable (§2; [ADR-0044](0044-marquee-host-behaviors.md), #410).
+
+> **Amended 2026-12-24.** A change of Metadata source makes copies stale, and a
+> fallback copy is fresh for one hour
+> ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md) §5-6).
+
+> **Amended 2026-12-24.** One appended item is the logos, so the first batch
+> holds nineteen seasons (§4;
+> [ADR-0011](0011-opening-a-title-a-lenient-meta-answer.md), #540).
+
+> **Amended 2026-12-24.** An Android device under 2 GB reads no Title ahead
+> while something plays (§3;
+> [ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md) §3).
+
 Opening a Title is slow. An Addon is asked for `meta`, TMDB is asked for the
 record's details, and then TMDB is asked once per season, one season after
 another, so a ten-season series costs about twelve sequential round trips before

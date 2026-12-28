@@ -1,5 +1,9 @@
 # Every Title is TMDB's
 
+> **Amended 2026-12-24.** Account sync writes the item the account already
+> holds, `tmdb:` ids included (§4;
+> [ADR-0061](0061-the-library-is-written-to-the-account.md) §2).
+
 Decision date: 2026-12-20 (map [#409](https://github.com/MenotiFilho/streamingapp/issues/409), ticket [#415](https://github.com/MenotiFilho/streamingapp/issues/415)).
 
 Every Title page is the same wherever the item came from. A Catalog only

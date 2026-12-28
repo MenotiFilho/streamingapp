@@ -1,5 +1,13 @@
 # The Stream buffer is a preference, and two limits bound it
 
+> **Amended 2026-10-31.** The Remote is built from the window's client and
+> imports the shared list; nothing is spliced (§4;
+> [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
+
+> **Amended 2026-12-24.** On Android the default and the ceiling follow the
+> device's memory: 64 MB or 128 MB
+> ([ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md) §3).
+
 Issue #135: a Stream stutters when the network dips, and the owner asked for a
 cache configurable from the preferences — by time, and with a ceiling on the
 storage it may take. This records why mpv already caches, which two numbers bound

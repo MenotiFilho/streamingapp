@@ -1,5 +1,9 @@
 # Bounded fan-out inside a question
 
+> **Amended 2026-12-23.** `find_streams` also tells each Addon's group as it
+> arrives; the Reply still waits for all
+> ([ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1).
+
 > **Amended 2026-12-28 ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).**
 > An Addon that declares no id prefixes at all is now asked. The one with no
 > request is the one that declares only prefixes the Host cannot build, or has

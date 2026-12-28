@@ -1,5 +1,9 @@
 # The owner's data goes out to a Data file, and it is the one exception
 
+> **Amended 2026-12-24.** With the owner's permission Addon addresses also go to
+> their Stremio account (§2;
+> [ADR-0060](0060-addons-are-kept-in-step-with-the-account.md) §1).
+
 Ticket #537.
 
 ## 1. Context

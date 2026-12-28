@@ -1,5 +1,9 @@
 # Opening a Title: a lenient meta answer, Videos as the unit, and no page cache
 
+> **Amended 2026-11-07.** A meta answer is now kept, in the Title cache
+> ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md)
+> §6).
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** A
 > Title's identity is no longer the client's Addon-scoped id: every Title linked
 > to TMDB opens directly from TMDB as `id: "tmdb:<id>"`, `addon: None`, without

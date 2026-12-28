@@ -1,5 +1,13 @@
 # Watch progress, the library, and resume: written while it plays, and a card the client hands back
 
+> **Amended 2026-11-07.** A Title whose card is a finished Video with nothing
+> after it leaves Continue watching
+> ([ADR-0039](0039-specials-come-last-and-stand-apart.md) §2).
+
+> **Amended 2026-12-23.** The owner can remove a Title from the row, or mark its
+> Video watched
+> ([ADR-0051](0051-removing-from-continue-watching-is-a-mark-on-watch-progress.md)).
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** Watch
 > progress and Continue watching are keyed under `tmdb:<id>` (with `addon: None`)
 > for every Title linked to TMDB, regardless of which Catalog opened it.

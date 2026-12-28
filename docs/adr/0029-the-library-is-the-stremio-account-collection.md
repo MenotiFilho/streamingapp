@@ -1,5 +1,8 @@
 # The Library is the Stremio account collection, read-only
 
+> **Amended 2026-12-20.** A card opens from TMDB where the Title is linked, and
+> none is marked unplayable (§4; [ADR-0048](0048-every-title-is-tmdbs.md)).
+
 > **Amended 2026-12-24.** The Library is no longer read-only: Titles are saved to it
 > and removed from it ([ADR-0061](0061-the-library-is-written-to-the-account.md)).
 

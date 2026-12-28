@@ -1,5 +1,13 @@
 # Playing a Stream: the Player seam, a URL that never travels, and a picture the Host does not draw
 
+> **Amended 2026-11-18.** A torrent Stream is no longer refused: the Torrent
+> engine turns it into a URL before the Player opens it
+> ([ADR-0042](0042-the-torrent-engine-is-a-bundled-go-program-the-host-starts.md)
+> §2).
+
+> **Amended 2026-12-24.** On Android the Player is Media3, not mpv
+> ([ADR-0057](0057-on-android-the-player-is-media3.md) §1).
+
 Ticket #27 ("Play a Stream: mpv owns the picture") is the first ticket where the
 Host makes something happen on a screen. It introduces the Player seam, links
 libmpv in-process, and makes the prototype branch's embedding recipe real

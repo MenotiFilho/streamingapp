@@ -1,5 +1,9 @@
 # A blocking Fetcher, Addons keyed by their manifest id, and a URL that never leaves the Host
 
+> **Amended 2026-12-24.** A Data file the owner writes also holds Addon
+> addresses ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md)
+> §2).
+
 > **Amended 2026-12-24.** With the owner's permission an Addon's address also goes to
 > their Stremio account ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md)).
 

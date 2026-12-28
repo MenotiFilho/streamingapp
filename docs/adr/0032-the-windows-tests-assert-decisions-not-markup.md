@@ -1,5 +1,9 @@
 # The window's tests assert decisions, not markup
 
+> **Amended 2026-11-27.** The contrast lock is now on Marquee's palette, not the
+> Repertory sheet (§4;
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md)).
+
 Ticket #151 (wayfinder map #143). The repertory redo (#145–#150) replaced the
 client's visual language; #153–#160 replace the surface itself. This decides
 what the window's tests are for while that happens, and afterwards.

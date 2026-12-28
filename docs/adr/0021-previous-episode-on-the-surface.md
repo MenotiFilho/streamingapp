@@ -1,5 +1,19 @@
 # Previous episode on the surface: the Action, the reading, and the revision of ADR-0018 §4
 
+> **Amended 2026-11-07.** Specials come last, and no step crosses into or out of
+> them (§1; [ADR-0039](0039-specials-come-last-and-stand-apart.md)).
+
+> **Amended 2026-11-27.** The window draws no previous-episode button; the
+> Remote does (§4;
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
+
+> **Amended 2026-12-20.** A TMDB-linked Title's episode list is not the Addon's
+> `meta` (§1; [ADR-0048](0048-every-title-is-tmdbs.md) §4).
+
+> **Amended 2026-12-20.** Where the playing Addon is removed or disabled, the
+> first enabled Addon's Stream plays (§1;
+> [ADR-0044](0044-marquee-host-behaviors.md), #410).
+
 Ticket #65 ("The previous_episode seam") is where the cast remote's `Prev Ep` and
 the ten-foot OSD's transport meet a gap: the Action surface has `NextEpisode` and
 no `PreviousEpisode`, and ADR-0018 §4 says so deliberately — an earlier episode is

@@ -1,5 +1,13 @@
 # Choosing a Stream: the Provider seam, the Addon's own words, and one location
 
+> **Amended 2026-10-16.** The `stream` request is built per Addon, in the id
+> spelling that Addon declares
+> ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).
+
+> **Amended 2026-12-23.** Each group is also told as its Addon answers; a client
+> shows them in arrival order
+> ([ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1-2).
+
 > **Amended 2026-12-20 (#410).** Nothing is marked, hidden or warned about any
 > more. The owner's rule is that a Stream turns out invalid only when it is
 > tried: the list shows every candidate the Addon answered, the Host refuses a

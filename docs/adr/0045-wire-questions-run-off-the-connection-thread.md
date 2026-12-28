@@ -1,5 +1,12 @@
 # Wire questions run off the connection thread
 
+> **Amended 2026-12-23.** What is told of Streams is not held until the Reply
+> (§2; [ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1).
+
+> **Amended 2026-12-23.** A play resolves outside the lock, and
+> `deadWhileAskingAfter` is 40 s (§5;
+> [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §4).
+
 [ADR-0017](0017-pairing-and-the-wire-protocol.md) §2 chose one thread per wire
 connection: the connection thread read a frame, called `Surface::dispatch`
 inline, and pushed Snapshots and pings between reads.

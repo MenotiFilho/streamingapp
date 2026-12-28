@@ -6,7 +6,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 - **`CONTEXT.md`** at the repo root, or
 - **`CONTEXT-MAP.md`** at the repo root if it exists: it points at one `CONTEXT.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
+- **`docs/adr/README.md`**, the index: read it first, then open only the ADRs of your subject. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
@@ -37,6 +37,17 @@ Multi-context repo (presence of `CONTEXT-MAP.md` at the root):
         ├── CONTEXT.md
         └── docs/adr/
 ```
+
+## Writing an ADR
+
+- About one page, roughly 600 words at most: the decision, why, and what was
+  rejected. Evidence and detail go in `docs/research/`.
+- In the same change, add its line to `docs/adr/README.md`, set the state of
+  every ADR it changes, and put a note under that older ADR's title:
+  `> **Amended <date>.** What changed, and the section ([ADR-NNNN](file.md)).`
+- ADRs are not merged, renumbered or renamed, and their section headings stay:
+  the code cites them.
+- `.github/scripts/adr-index.sh` checks the index and the notes.
 
 ## Use the glossary's vocabulary
 
