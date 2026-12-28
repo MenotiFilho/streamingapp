@@ -50,8 +50,8 @@ use crate::title_cache::{
 };
 use crate::title_link::{known_aliases, TitleLink, TitleLinks};
 use crate::title_open::{
-    as_tmdb_identity, as_tmdb_identity_for_season, cache_unmapped_fallback, fallback_source,
-    plan_open, CacheState, FallbackSource, OpenIdKind, OpenPlan,
+    as_tmdb_identity, as_tmdb_identity_for_season, fallback_source, plan_open, CacheState,
+    FallbackSource, OpenIdKind, OpenPlan,
 };
 use crate::tmdb;
 
@@ -1080,7 +1080,7 @@ impl HostView {
     ) -> Result<Answer, ActionError> {
         let (title, from_addon_meta) =
             self.open_fallback_with_source(addon, asked, preview, None, None)?;
-        if cache_unmapped_fallback(None, false, from_addon_meta) {
+        if from_addon_meta {
             self.keep_title(
                 &KeptTitle {
                     title: title.clone(),

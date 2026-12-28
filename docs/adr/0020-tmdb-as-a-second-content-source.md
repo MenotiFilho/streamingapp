@@ -158,8 +158,11 @@ list, and what they cost, is a fact the build gathers — the #48 note covered
 discover, trending and external ids, not TMDB's season endpoints.
 
 Without a key there is no TMDB, so every Title is exactly what the Addon said
-(ADR-0011 unchanged), and `tmdb_refine` is the no-op it already is when no
-credential is held.
+(ADR-0011 unchanged).
+
+A Title read from the Addon because TMDB's record could not be read keeps the
+identity the link gave it. TMDB is not asked a second time in the same read,
+only at a later refresh of that copy.
 
 ## With no key, Discover is a screen that says so
 

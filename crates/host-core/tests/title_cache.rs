@@ -890,3 +890,39 @@ fn a_title_with_no_tmdb_record_costs_one_find_a_read() {
         fetcher.asked()
     );
 }
+
+#[test]
+fn a_fallback_that_is_not_the_addons_meta_is_never_kept_as_unmapped() {
+    let store = Arc::new(InMemoryStore::new());
+    let fetcher = Arc::new(
+        FixtureFetcher::new()
+            .serving(CINEMETA, CINEMETA_MANIFEST)
+            .failing(CINEMETA_MOVIE, FetchError::Status { status: 503 })
+            .serving(TMDB_FIND_MOVIE, r#"{"movie_results":[],"tv_results":[]}"#),
+    );
+    let mut host = host_over(store.clone(), fetcher, clock(), true);
+
+    let from_card = opened(
+        &mut host,
+        action(&json!({
+            "type": "open_title",
+            "addon": "com.linvo.cinemeta",
+            "title": { "type": "movie", "id": "tt0133093" },
+            "preview": {
+                "id": "tt0133093",
+                "type": "movie",
+                "name": "From the card",
+                "poster": null,
+                "posterShape": null,
+                "background": null,
+                "releaseInfo": null,
+                "imdbRating": null,
+                "genres": [],
+                "description": null
+            }
+        })),
+    );
+
+    assert_eq!(from_card.name, "From the card");
+    assert!(store.persisted_titles().is_empty());
+}
