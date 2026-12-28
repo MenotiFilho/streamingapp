@@ -161,15 +161,9 @@ pub struct InvalidAddonId {
 /// hints — are ignored rather than refused, so an Addon that knows more than this
 /// Host does still works.
 ///
-/// Reading a stored one judges its `id` alone, not what [`Manifest::parse`]
-/// judges, and on purpose. The stored shape is the Host's own: a resource
-/// declared by its bare name is written out as an object, a short-form extra as
-/// the long one, so `parse` would refuse rows it produced (an empty name, a
-/// body grown past [`MAX_MANIFEST_BYTES`]), and one refused row stops the Host
-/// from starting. A second set of limits, matched to the stored shape, would
-/// only guard what the Host wrote itself after parsing it. The fields are
-/// public, so a struct literal is not judged either. A manifest from outside
-/// (an Addon, a Data file) goes through `parse`.
+/// Reading a stored one judges its `id` alone: the stored shape is the Host's
+/// own, which [`Manifest::parse`] can refuse, and one refused row would stop the
+/// Host from starting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {

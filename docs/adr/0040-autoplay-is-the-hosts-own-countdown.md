@@ -116,9 +116,9 @@ acts only on a Stream whose Video is an episode.
 A Host that advances on its own must stop before an unattended run goes on all
 night. The Host keeps a counter beside its state: not published, not persisted.
 It goes up by one on each auto-advance, and it goes back to 0 on any client
-Change Action (a pause, a seek, a volume, a play) except those a client sends on
-its own: `look_hint`, which warms a Title, `cover_picture`, and
-`cancel_autoplay`, which the TV app sends as it is left. `autoplay::attends` is
+Change Action (a pause, a seek, a volume, a play) except three: `look_hint`,
+which warms a Title, `cover_picture`, and `cancel_autoplay`, which the TV app
+sends as it is left. `autoplay::attends` is
 that rule, and a pure function.
 
 When an episode ends with a next Video that has aired and the counter at

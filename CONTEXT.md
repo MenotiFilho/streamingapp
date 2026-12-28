@@ -297,8 +297,8 @@ Autoplay's hold after three auto-advances in a row with nobody touching
 anything: the Host publishes `unattended_limit` for the episode it would have
 played, with no countdown, and only a play — **Keep watching** — moves on.
 Pausing, seeking, changing the volume or another Change from a client counts as
-being there and starts the count again, except those a client also sends on its
-own, a cancel of Autoplay among them (#319, ADR-0040).
+being there and starts the count again, except three: the look hint, the
+covering of the picture and a cancel of Autoplay (#319, ADR-0040).
 
 **Library**:
 The collection of Titles held in the owner's Stremio account. A Title is saved to
