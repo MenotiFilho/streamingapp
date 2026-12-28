@@ -928,7 +928,7 @@ fn a_fallback_that_is_not_the_addons_meta_is_never_kept_as_unmapped() {
 }
 
 /// Read a film ahead through its Addon, and say whether a hint an hour later
-/// reads it again.
+/// reads it again. A minute before, none does.
 fn read_again_after_an_hour(fetcher: FixtureFetcher, key: bool) -> bool {
     let clock = clock();
     let fetcher = fetcher
@@ -944,7 +944,11 @@ fn read_again_after_an_hour(fetcher: FixtureFetcher, key: bool) -> bool {
     host.dispatch(hint()).expect("a look hint is taken");
     host.drain();
 
-    clock.tick(60 * 60 * 1000);
+    clock.tick(59 * 60 * 1000);
+    host.dispatch(hint()).expect("a look hint is taken");
+    assert_eq!(host.drain().ran, 0, "still fresh at 59 minutes");
+
+    clock.tick(60 * 1000);
     host.dispatch(hint()).expect("a look hint is taken");
     host.drain().ran == 1
 }
