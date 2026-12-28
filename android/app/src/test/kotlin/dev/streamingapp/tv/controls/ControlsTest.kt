@@ -61,6 +61,27 @@ class ControlsTest {
     private val countdown = Autoplay.Countdown("S1 E2", 10.0, 10.0)
     private val still = Autoplay.StillWatching("S1 E2")
 
+    // The app was left.
+
+    @Test
+    fun `a play key just after the app was left and shown again does not step to the next episode`() {
+        ended(countdown)
+        controls.left()
+        press(Key.PLAY)
+        press(Key.PLAY_PAUSE)
+        press(Key.OK)
+        assertEquals(emptyList<TvAction>(), sent)
+    }
+
+    @Test
+    fun `what Autoplay still asks is answered again once it is read again`() {
+        ended(still)
+        controls.left()
+        controls.snapshot(series.copy(state = PlayState.ENDED, autoplay = still), now)
+        press(Key.OK)
+        assertEquals(listOf(TvAction.NEXT_EPISODE), sent)
+    }
+
     // Hold and resume.
 
     @Test
