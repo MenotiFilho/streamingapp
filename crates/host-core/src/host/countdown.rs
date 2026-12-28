@@ -102,7 +102,7 @@ impl Host {
             CountdownEffect::Keep => {}
             CountdownEffect::End => {
                 self.autoplay = None;
-                self.looking = None;
+                self.drop_read();
                 self.advancing = None;
             }
             CountdownEffect::Arm => {
@@ -146,6 +146,12 @@ impl Host {
             finished,
             view: self.view(),
         });
+    }
+
+    /// Stop waiting for the list, and do not ask for one not yet asked for.
+    pub(super) fn drop_read(&mut self) {
+        self.looking = None;
+        self.countdown_due = None;
     }
 
     /// The read the last change or tick left to be done, if it left one.

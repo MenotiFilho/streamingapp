@@ -1524,7 +1524,7 @@ impl Host {
         // came back to life — ends the countdown instead (ADR-0040).
         let mut countdown_ended = false;
         if !self.state.playback().has_ended() {
-            self.looking = None;
+            self.drop_read();
         }
         if let Some(pending) = &self.autoplay {
             if observation.state != PlaybackState::Ended {
@@ -1635,7 +1635,7 @@ impl Host {
         // change lock, and the end is told with what was found.
         if reached_the_end {
             self.autoplay = None;
-            self.looking = None;
+            self.drop_read();
             self.plan_countdown(Some(before));
         }
 
@@ -2631,7 +2631,7 @@ impl Host {
         self.disarm_preview();
         self.let_go_held_torrent();
         self.autoplay = None;
-        self.looking = None;
+        self.drop_read();
         self.advancing = None;
         self.recovering = false;
         self.stream += 1;

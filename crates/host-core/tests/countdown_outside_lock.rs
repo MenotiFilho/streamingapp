@@ -298,7 +298,8 @@ fn a_late_answer_starts_nothing_once_the_owner_moved_on() {
         fixture.take(leave);
         fixture.answer(gate);
 
-        fixture.tick();
+        // No tick: the Player still reports `Ended`, which would end a new
+        // Stream and start a read of its own.
         assert!(fixture.snapshot().playback.autoplay.is_none());
     }
 }
@@ -311,6 +312,20 @@ fn cancelling_while_the_list_is_read_tells_the_end_at_once() {
     let response = fixture.take(simple("cancel_autoplay"));
     assert_eq!(response.snapshots[0].playback.state, PlaybackState::Ended,);
     fixture.answer(gate);
+}
+
+#[test]
+fn a_read_dropped_before_it_started_is_never_made() {
+    let fixture = fixture();
+    fixture.take(set_autoplay(false));
+    fixture.end();
+
+    fixture.take(set_autoplay(true));
+    fixture.take(simple("cancel_autoplay"));
+    fixture.tick();
+    fixture.door.wait_for_background_plays();
+
+    assert_eq!(fixture.web.asks(), 0);
 }
 
 #[test]
@@ -391,7 +406,7 @@ fn the_unattended_limit_is_the_count_as_the_episode_ended() {
         fixture.clock.tick(AUTOPLAY_COUNTDOWN_MS);
         fixture.tick();
         fixture.door.wait_for_background_plays();
-        fixture.tick();
+        // Before the tick, so the new Stream is not seen as ended too.
         fixture.reports(PlaybackState::Playing);
         fixture.tick();
         fixture.reports(PlaybackState::Ended);
