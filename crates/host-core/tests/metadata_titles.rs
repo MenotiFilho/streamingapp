@@ -20,6 +20,7 @@ const CARDS: &str = "org.example.cards";
 const SOURCE_SERIES: &str = "https://source.example/meta/series/tmdb%3A1396.json";
 const SOURCE_SERIES_TT: &str = "https://source.example/meta/series/tt0903747.json";
 const SOURCE_MOVIE: &str = "https://source.example/meta/movie/tmdb%3A603.json";
+const CARDS_SERIES_TT: &str = "https://cards.example/meta/series/tt0903747.json";
 const SOURCE_MOVIE_TT: &str = "https://source.example/meta/movie/tt0133093.json";
 const CARDS_MOVIE_TT: &str = "https://cards.example/meta/movie/tt0133093.json";
 const STREAM_E1: &str = "https://source.example/stream/series/tmdb%3A1396%3A1%3A1.json";
@@ -417,6 +418,36 @@ fn a_series_with_no_videos_is_tmdbs() {
     let title = open(&mut bench.host, "series", "tmdb:1396");
 
     assert_eq!(title.name, "Breaking Bad");
+}
+
+#[test]
+fn a_record_only_the_source_names_keys_the_addons_copy_read_ahead() {
+    // No `/find` address is served: the source's answer is the whole link.
+    let nothing_to_show = series_body(Vec::new(), "Ended");
+    let fetcher = Arc::new(
+        fetcher()
+            .serving(SOURCE_SERIES_TT, nothing_to_show.clone())
+            .serving(SOURCE_SERIES, nothing_to_show)
+            .serving(CARDS_SERIES_TT, series())
+            .failing(TMDB_TV, FetchError::Status { status: 404 }),
+    );
+    let mut bench = chosen(fetcher);
+
+    send(
+        &mut bench.host,
+        json!({
+            "type": "look_hint",
+            "addon": CARDS,
+            "title": {"type": "series", "id": "tt0903747"},
+        }),
+    );
+    bench.host.drain();
+
+    let kept = bench.store.persisted_titles();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].title.key, TitleKey::Tmdb { id: 1396 });
+    assert_eq!(kept[0].title.id, "tt0903747");
+    assert_eq!(kept[0].source, TitleSource::Addon);
 }
 
 #[test]

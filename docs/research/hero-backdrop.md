@@ -16,9 +16,8 @@ on — TMDB discovery, its response shape, and the TMDB ↔ Addon id bridge), AD
 published), ADR-0011 (opening a Title reads only the fields it acts on), and
 ADR-0005 (clients browse independently).
 
-*Note (#585):* `tmdb_refine`, named below, has since been removed. A Title read
-from the Addon keeps the identity the link gave, and TMDB is not asked a second
-time in the same read.
+*Note (#585):* `tmdb_refine`, named below, has since been removed. What the Host
+does in its place is in ADR-0020.
 
 ## Sources, and what each one is
 

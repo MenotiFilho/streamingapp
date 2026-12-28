@@ -926,3 +926,54 @@ fn a_fallback_that_is_not_the_addons_meta_is_never_kept_as_unmapped() {
     assert_eq!(from_card.name, "From the card");
     assert!(store.persisted_titles().is_empty());
 }
+
+/// Read a film ahead through its Addon, and say whether a hint an hour later
+/// reads it again.
+fn read_again_after_an_hour(fetcher: FixtureFetcher, key: bool) -> bool {
+    let clock = clock();
+    let fetcher = fetcher
+        .serving(CINEMETA, CINEMETA_MANIFEST)
+        .serving(CINEMETA_MOVIE, MOVIE_BODY);
+    let mut host = host_over(
+        Arc::new(InMemoryStore::new()),
+        Arc::new(fetcher),
+        clock.clone(),
+        key,
+    );
+    let hint = || look_hint("com.linvo.cinemeta", "movie", "tt0133093");
+    host.dispatch(hint()).expect("a look hint is taken");
+    host.drain();
+
+    clock.tick(60 * 60 * 1000);
+    host.dispatch(hint()).expect("a look hint is taken");
+    host.drain().ran == 1
+}
+
+#[test]
+fn a_copy_kept_because_tmdb_failed_is_read_again_after_an_hour() {
+    let down = || FetchError::Status { status: 503 };
+
+    let find = FixtureFetcher::new().failing(TMDB_FIND_MOVIE, down());
+    assert!(read_again_after_an_hour(find, true), "/find failed");
+
+    let details = FixtureFetcher::new()
+        .serving(TMDB_FIND_MOVIE, TMDB_FIND_MOVIE_BODY)
+        .failing(TMDB_MOVIE_603, down());
+    assert!(
+        read_again_after_an_hour(details, true),
+        "the details failed"
+    );
+}
+
+#[test]
+fn a_title_tmdb_has_no_record_of_stays_fresh_past_an_hour() {
+    let none =
+        FixtureFetcher::new().serving(TMDB_FIND_MOVIE, r#"{"movie_results":[],"tv_results":[]}"#);
+
+    assert!(!read_again_after_an_hour(none, true));
+}
+
+#[test]
+fn an_addons_title_read_with_no_key_stays_fresh_past_an_hour() {
+    assert!(!read_again_after_an_hour(FixtureFetcher::new(), false));
+}

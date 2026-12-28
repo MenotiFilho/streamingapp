@@ -12,9 +12,8 @@ Issue #48, child of #47 (the new-UI map). Read with `CONTEXT.md` (*Title*,
 ADR-0010 (the catalog request path), ADR-0011 (opening a Title), ADR-0009 (the
 Fetcher and the TMDB credential), ADR-0016 §2 (credentials in the secret store).
 
-*Note (#585):* `tmdb_refine`, named below, has since been removed. A Title read
-from the Addon keeps the identity the link gave, and TMDB is not asked a second
-time in the same read.
+*Note (#585):* `tmdb_refine`, named below, has since been removed. What the Host
+does in its place is in ADR-0020.
 
 ## Sources, and what each one is
 

@@ -182,7 +182,9 @@ pub(crate) struct KeptTitle {
     source: TitleSource,
     status: Option<tmdb::SeriesStatus>,
     next_episode: Option<tmdb::NextEpisode>,
-    /// Whether it was read in the Metadata source's place (ADR-0054).
+    /// Whether it stands in for a read that could not be had: from TMDB in
+    /// the Metadata source's place (ADR-0054), or from the Addon while TMDB
+    /// cannot answer (ADR-0020).
     fallback: bool,
 }
 
@@ -1674,26 +1676,31 @@ impl HostView {
         // The record `/find` or the source names for an IMDb id, kept in case
         // only the Addon can describe it.
         let mut named = None;
+        // TMDB or the source could not answer, which having no record is not.
+        let mut unanswered = false;
         if let Some(kind) = tmdb::Kind::parse(&asked.r#type) {
             // A season link with no key gets here with its record already known.
             let record = match known_tmdb {
                 Some(id) => Some((id, None)),
                 None if id_kind == OpenIdKind::Imdb => {
-                    let linked = self.link_imdb(kind, &asked.id).ok().flatten();
+                    let linked = self.link_imdb(kind, &asked.id);
+                    unanswered = linked.is_err();
+                    let linked = linked.ok().flatten();
                     named = linked.as_ref().map(|(id, _)| *id);
                     linked
                 }
                 None => None,
             };
             if let Some((id, read)) = record {
-                if let Some(read) = read.or_else(|| self.read_discovered(id, kind, cached).ok()) {
-                    return Ok(read);
+                match read.map_or_else(|| self.read_discovered(id, kind, cached), Ok) {
+                    Ok(read) => return Ok(read),
+                    Err(_) => unanswered = true,
                 }
             }
         }
 
         let configured = self.addons.iter().find(|held| held.id() == addon).cloned();
-        let (mut title, source, status, next_episode) = match configured {
+        let mut title = match configured {
             Some(configured) if !configured.is_enabled() => {
                 return Err(ActionError::AddonDisabled {
                     id: addon.as_str().to_owned(),
@@ -1716,7 +1723,7 @@ impl HostView {
                 if let Some(id) = named.filter(|_| self.tmdb_credential().is_some()) {
                     fetched.key = TitleKey::Tmdb { id: id.0 };
                 }
-                (fetched, TitleSource::Addon, None, None)
+                fetched
             }
             None => {
                 let id = cached.and_then(|title| match &title.key {
@@ -1741,10 +1748,13 @@ impl HostView {
         title.videos = meta::ordered_videos(&title.videos);
         Ok(KeptTitle {
             title,
-            source,
-            status,
-            next_episode,
-            fallback: self.metadata_source().is_some(),
+            source: TitleSource::Addon,
+            status: None,
+            next_episode: None,
+            // Ages the copy, so what could not be read is asked for again soon.
+            // With no key there was nothing to fail.
+            fallback: self.metadata_source().is_some()
+                || (unanswered && self.tmdb_credential().is_some()),
         })
     }
 
