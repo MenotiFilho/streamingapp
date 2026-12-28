@@ -24,18 +24,25 @@ struct Add {
     command: (&'static str, Vec<String>),
 }
 
+/// The adds mpv gave up on, for the file it numbers `entry`.
+#[derive(Default)]
+struct Failures {
+    entry: i64,
+    count: usize,
+}
+
 /// The thread, and what it has to say.
 pub(crate) struct Adding {
     queue: Option<Sender<Add>>,
-    /// The file the last failures were for, and how many there were.
-    failed: Arc<Mutex<(i64, usize)>>,
+    /// Only the last file's failures are kept.
+    failed: Arc<Mutex<Failures>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Adding {
     pub(crate) fn start(mpv: Arc<Mpv>) -> Self {
         let (queue, adds) = mpsc::channel::<Add>();
-        let failed = Arc::new(Mutex::new((0, 0)));
+        let failed = Arc::new(Mutex::new(Failures::default()));
         let counted = failed.clone();
         let thread = thread::spawn(move || {
             for Add { entry, command } in adds {
@@ -43,10 +50,10 @@ impl Adding {
                 let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
                 if mpv.command(name, &arguments).is_err() {
                     let mut failed = counted.lock().expect("nothing panics while counting");
-                    if failed.0 != entry {
-                        *failed = (entry, 0);
+                    if failed.entry != entry {
+                        *failed = Failures { entry, count: 0 };
                     }
-                    failed.1 += 1;
+                    failed.count += 1;
                 }
             }
         });
@@ -67,8 +74,8 @@ impl Adding {
     /// How many adds to the file `entry` mpv gave up on.
     pub(crate) fn failed(&self, entry: i64) -> usize {
         let failed = self.failed.lock().expect("nothing panics while counting");
-        if failed.0 == entry {
-            failed.1
+        if failed.entry == entry {
+            failed.count
         } else {
             0
         }
@@ -76,6 +83,9 @@ impl Adding {
 
     /// Wait for the thread. The caller has told mpv to quit, which aborts the
     /// add under way and refuses the rest.
+    ///
+    /// Joined although a DNS lookup cannot be aborted: a detached thread would
+    /// keep mpv alive past the window it draws in (`wid`).
     pub(crate) fn finish(&mut self) {
         self.queue = None;
         if let Some(thread) = self.thread.take() {

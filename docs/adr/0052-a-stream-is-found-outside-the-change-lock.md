@@ -102,7 +102,8 @@ subtitle's server, so `host-mpv` runs it on one thread of its own:
   not wait for them.
 
 The switch still waits for every file to land or fail, so a silent server delays
-it by up to mpv's `network-timeout` (90 s) for each such file. On Android the app
+it by up to mpv's `network-timeout` (90 s) for each such file. Being added one
+at a time, the files behind it also wait that long before they load. On Android the app
 fetches each file itself and reports no failures.
 
 `add_addon`, `sign_in_stremio` and the episode list read when a Stream ends (the
