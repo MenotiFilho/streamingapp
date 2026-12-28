@@ -69,8 +69,9 @@ pub const MAX_EXTRAS: usize = 32;
 /// string, so a value containing `&` or `=` is encoded rather than read as
 /// another parameter.
 ///
-/// Reading one goes through [`Extra::parse`]. The fields are public, so a
-/// struct literal or [`Extra::of`] is not judged.
+/// Reading one goes through [`Extra::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal or
+/// [`Extra::of`] is not judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "UnjudgedExtra")]
 pub struct Extra {
@@ -215,8 +216,9 @@ pub struct InvalidExtra {
 /// `type` of its own — the variant — and a second one beside it would be the
 /// same JSON key twice.
 ///
-/// Reading one goes through [`CatalogRef::parse`]. The fields are public, so a
-/// struct literal is not judged.
+/// Reading one goes through [`CatalogRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "UnjudgedPair")]
 pub struct CatalogRef {
@@ -255,8 +257,9 @@ impl CatalogRef {
 /// two are never the same request. Kept a type of its own so that a message about
 /// a Title does not name a catalog.
 ///
-/// Reading one goes through [`TitleRef::parse`]. The fields are public, so a
-/// struct literal is not judged.
+/// Reading one goes through [`TitleRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "UnjudgedPair")]
 pub struct TitleRef {
@@ -296,8 +299,9 @@ impl TitleRef {
 /// so that a message about a Video does not name a Title, and a Video is the
 /// unit both Streams and Watch progress are keyed by.
 ///
-/// Reading one goes through [`VideoRef::parse`]. The fields are public, so a
-/// struct literal is not judged.
+/// Reading one goes through [`VideoRef::parse`], except as an Action's field, which
+/// `Action::validate` judges. The fields are public, so a struct literal is not
+/// judged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "UnjudgedPair")]
 pub struct VideoRef {
