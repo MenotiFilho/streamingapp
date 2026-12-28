@@ -54,6 +54,12 @@ class MainActivity : Activity() {
         Keeper.start(this)
     }
 
+    // HOME, or another app they opened: said at once, unlike the stop.
+    override fun onUserLeaveHint() {
+        HostProcess.leaving()
+        super.onUserLeaveHint()
+    }
+
     // Stopped, not merely paused or unfocused, is "left": HOME, another app, the screensaver, sleep.
     override fun onStop() {
         HostProcess.left()

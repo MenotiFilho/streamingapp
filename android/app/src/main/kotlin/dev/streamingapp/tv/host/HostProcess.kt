@@ -105,6 +105,16 @@ object HostProcess {
         }
     }
 
+    /**
+     * The person chose to leave. Android stops the screen most of a second
+     * later, long enough for a countdown to run out and the next episode to
+     * open behind the home screen: Autoplay is cancelled now.
+     */
+    fun leaving() {
+        if (!up) return
+        Thread(::cancelAutoplay, "leaving").start()
+    }
+
     /** The app is left: playback is held. The Host stays up. */
     fun left() {
         if (!up) return
@@ -112,8 +122,12 @@ object HostProcess {
         // A thread of its own: the workers may all be busy, and the system may kill what was left.
         Thread({
             pausingOnLeave(signal)?.let { HostBridge.dispatch(it.envelope()) }
-            cancellingOnLeave(playing(HostBridge.snapshot()))?.let { HostBridge.dispatch(it.envelope()) }
+            cancelAutoplay()
         }, "leaving").start()
+    }
+
+    private fun cancelAutoplay() {
+        cancellingOnLeave(playing(HostBridge.snapshot()))?.let { HostBridge.dispatch(it.envelope()) }
     }
 
     /** A Remote plays while the app is not shown, where Android still lets it open (#556). */
