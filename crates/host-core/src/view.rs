@@ -775,8 +775,7 @@ impl HostView {
     }
 
     /// The TMDB record a Title is opened from, and the season an anime id is
-    /// linked to. Opening and every read ahead of it ask this, so they read the
-    /// same record. It takes the links because `Host` asks it too.
+    /// linked to. It takes the links because `Host` asks it too.
     pub(crate) fn opening_record(
         links: &Mutex<TitleLinks>,
         r#type: &str,
@@ -790,6 +789,25 @@ impl HostView {
             }),
             _ => (links.tmdb_for(r#type, id), None),
         }
+    }
+
+    /// The record a read ahead asks for: the one the Title opens from, except
+    /// a season link with nothing to read records with. That leaves the Addon,
+    /// whose kept copy is what the open falls back on.
+    pub(crate) fn read_ahead_record(
+        links: &Mutex<TitleLinks>,
+        r#type: &str,
+        id: &str,
+        reads_records: impl FnOnce() -> bool,
+    ) -> Option<tmdb::TmdbId> {
+        let (record, season) = Self::opening_record(links, r#type, id);
+        record.filter(|_| season.is_none() || reads_records())
+    }
+
+    fn record_to_read_ahead(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
+        Self::read_ahead_record(&self.title_links, r#type, id, || {
+            self.tmdb_credential().is_some() || self.metadata_source().is_some()
+        })
     }
 
     /// Look up a kept whole-title IMDb link for a TMDB record.
@@ -1524,7 +1542,7 @@ impl HostView {
             Some(addon) => {
                 // If a TMDB link is already known (or the id is `tmdb:`), warm
                 // TMDB's record directly regardless of the source Addon's state.
-                let (linked, _) = Self::opening_record(&self.title_links, &title.r#type, &title.id);
+                let linked = self.record_to_read_ahead(&title.r#type, &title.id);
                 if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&title.r#type)) {
                     let cached = self.cached_for_tmdb(id, kind, now);
                     if cached.as_ref().is_some_and(|cached| cached.is_fresh(now)) {
@@ -1627,7 +1645,7 @@ impl HostView {
         let replacing = job.key.clone();
         let read = match &job.work {
             Work::Addon { addon, asked } => {
-                let (linked, _) = Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
+                let linked = self.record_to_read_ahead(&asked.r#type, &asked.id);
                 if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&asked.r#type)) {
                     self.read_discovered(id, kind, job.answered.as_ref())
                 } else {
