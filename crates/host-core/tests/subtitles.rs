@@ -549,7 +549,10 @@ fn a_tmdb_keyed_video_is_asked_by_imdb_id_of_subtitles_declaring_no_prefixes() {
         {"name":"stream","types":["movie","series"],"idPrefixes":["tt","tmdb:"]},
         {"name":"subtitles","types":["movie","series"]}
     ]"#;
-    let empty_list = r#"[{"name":"subtitles","types":["movie","series"],"idPrefixes":[]}]"#;
+    // The resource's own empty list wins over the manifest's top-level one, so
+    // that key follows the resources here.
+    let empty_list = r#"[{"name":"subtitles","types":["movie","series"],"idPrefixes":[]}],
+        "idPrefixes":["tmdb:"]"#;
     for resources in [beside_stream, r#"["subtitles"]"#, empty_list] {
         assert_eq!(
             subtitles_asked_of(resources, "series", "tmdb:1396:1:1", TMDB_EXTERNAL_BB),

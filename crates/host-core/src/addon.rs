@@ -505,9 +505,9 @@ impl Manifest {
     /// the protocol reads as "every id" and which the per-Addon id bridge asks
     /// with the IMDb id (ADR-0020).
     ///
-    /// An explicit empty list is the one place the two readings part: `answers`
-    /// takes it as "every id", as the protocol says, and the bridge treats it as
-    /// declaring nothing, which it asks with the IMDb id.
+    /// [`Manifest::answers`] differs where a resource has no list under a
+    /// non-empty top-level one: it takes every id, and this returns the
+    /// top-level list.
     pub fn declared_prefixes(&self, resource: &str) -> Option<&[String]> {
         let resource = self
             .resources

@@ -2,7 +2,8 @@
 
 > **Amended 2026-12-28.** "An Addon that declares neither is simply not asked"
 > no longer covers one that declares **no id prefixes at all** for the resource
-> (none on the resource or the manifest, or an empty list). It is asked, for
+> (none on the resource or the manifest, or an empty list, which on the
+> resource wins over a top-level one). It is asked, for
 > Streams and for subtitles, with the IMDb id, `tt…` or `tt…:<s>:<e>`, and not
 > asked where TMDB gives none. In the protocol no `idPrefixes` is every id of
 > the declared types, so such an Addon was silently never asked about a
