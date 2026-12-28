@@ -836,11 +836,7 @@ impl Host {
     /// can answer, TMDB's record where it cannot and the Title is TMDB's.
     fn whole_read_work(&self, probe: &TitleProbe, cached: Option<&CachedTitle>) -> Option<Work> {
         // A kept link wins regardless of the source Addon's state (ADR-0048).
-        let linked = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .tmdb_for(&probe.r#type, &probe.id);
+        let (linked, _) = HostView::opening_record(&self.title_links, &probe.r#type, &probe.id);
         if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&probe.r#type)) {
             return Some(Work::Discovered { id, kind });
         }

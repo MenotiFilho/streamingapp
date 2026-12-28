@@ -774,6 +774,24 @@ impl HostView {
             .tmdb_for(r#type, id)
     }
 
+    /// The TMDB record a Title is opened from, and the season an anime id is
+    /// linked to. Opening and every read ahead of it ask this, so they read the
+    /// same record. It takes the links because `Host` asks it too.
+    pub(crate) fn opening_record(
+        links: &Mutex<TitleLinks>,
+        r#type: &str,
+        id: &str,
+    ) -> (Option<tmdb::TmdbId>, Option<u32>) {
+        let links = links.lock().expect("the title links are not poisoned");
+        match OpenIdKind::of(r#type, id) {
+            OpenIdKind::Tmdb(id) => (Some(id), None),
+            OpenIdKind::Anime => links.link_for(r#type, id).map_or((None, None), |link| {
+                (tmdb::TmdbId::from_number(link.tmdb_id), link.tmdb_season)
+            }),
+            _ => (links.tmdb_for(r#type, id), None),
+        }
+    }
+
     /// Look up a kept whole-title IMDb link for a TMDB record.
     fn imdb_link_for(&self, kind: tmdb::Kind, id: tmdb::TmdbId) -> Option<String> {
         self.title_links
@@ -865,17 +883,8 @@ impl HostView {
     ) -> Result<Answer, ActionError> {
         let now = self.clock.now_millis();
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
-        let (kept_link, kept_season) = match id_kind {
-            OpenIdKind::Anime => match self.anime_link_for(&asked.r#type, &asked.id) {
-                Some(link) => (tmdb::TmdbId::from_number(link.tmdb_id), link.tmdb_season),
-                None => (None, None),
-            },
-            _ => (self.tmdb_link_for(&asked.r#type, &asked.id), None),
-        };
-        let known_tmdb = match id_kind {
-            OpenIdKind::Tmdb(id) => Some(id),
-            _ => kept_link,
-        };
+        let (known_tmdb, kept_season) =
+            Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
         let kind = tmdb::Kind::parse(&asked.r#type);
         let tmdb_cached = known_tmdb
             .zip(kind)
@@ -900,7 +909,7 @@ impl HostView {
                 .is_fresh_miss(&asked.r#type, &asked.id, now);
         let plan = plan_open(
             id_kind,
-            kept_link,
+            known_tmdb,
             has_key,
             self.arm_enabled,
             arm_miss_fresh,
@@ -1515,10 +1524,7 @@ impl HostView {
             Some(addon) => {
                 // If a TMDB link is already known (or the id is `tmdb:`), warm
                 // TMDB's record directly regardless of the source Addon's state.
-                let linked = match OpenIdKind::of(&title.r#type, &title.id) {
-                    OpenIdKind::Tmdb(id) => Some(id),
-                    _ => self.tmdb_link_for(&title.r#type, &title.id),
-                };
+                let (linked, _) = Self::opening_record(&self.title_links, &title.r#type, &title.id);
                 if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&title.r#type)) {
                     let cached = self.cached_for_tmdb(id, kind, now);
                     if cached.as_ref().is_some_and(|cached| cached.is_fresh(now)) {
@@ -1621,10 +1627,7 @@ impl HostView {
         let replacing = job.key.clone();
         let read = match &job.work {
             Work::Addon { addon, asked } => {
-                let linked = match OpenIdKind::of(&asked.r#type, &asked.id) {
-                    OpenIdKind::Tmdb(id) => Some(id),
-                    _ => self.tmdb_link_for(&asked.r#type, &asked.id),
-                };
+                let (linked, _) = Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
                 if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&asked.r#type)) {
                     self.read_discovered(id, kind, job.answered.as_ref())
                 } else {
@@ -1697,11 +1700,7 @@ impl HostView {
         cached: Option<&Title>,
     ) -> Result<KeptTitle, ActionError> {
         let id_kind = OpenIdKind::of(&asked.r#type, &asked.id);
-        let kept_link = self.tmdb_link_for(&asked.r#type, &asked.id);
-        let known_tmdb = match id_kind {
-            OpenIdKind::Tmdb(id) => Some(id),
-            _ => kept_link,
-        };
+        let (known_tmdb, _) = Self::opening_record(&self.title_links, &asked.r#type, &asked.id);
         if let (Some(id), Some(kind)) = (known_tmdb, tmdb::Kind::parse(&asked.r#type)) {
             if let Ok(read) = self.read_discovered(id, kind, cached) {
                 return Ok(read);
