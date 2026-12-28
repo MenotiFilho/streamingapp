@@ -30,7 +30,7 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
-use crate::host::{account, addon_sync, library_write, Drained, Host, Planned};
+use crate::host::{account, addon_sync, carry_out, drain_queue, migrate_watch, Drained, Host};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
@@ -173,31 +173,7 @@ impl HostDoor {
             // asked between two locks, and only this caller waits for it
             // (ADR-0022, ADR-0052).
             let planned = self.host.lock().expect(POISONED).plan(validated);
-            let result = planned.and_then(|planned| match planned {
-                Planned::Done(response) => Ok(response),
-                Planned::Resolve(job) => {
-                    let resolved = job.resolve();
-                    self.host.lock().expect(POISONED).finish(resolved)
-                }
-                Planned::Code(job) => {
-                    let created = job.create();
-                    self.host.lock().expect(POISONED).finish_code(created)
-                }
-                Planned::Library(job) => library_write::run(&*self.host, *job),
-                Planned::AddonPreview(job) => {
-                    let read = job.read();
-                    Ok(self.host.lock().expect(POISONED).finish_addon_preview(read))
-                }
-                Planned::AddAddon(job) => {
-                    let fetched = job.fetch();
-                    self.host.lock().expect(POISONED).finish_add_addon(fetched)
-                }
-                Planned::SignIn(job) => {
-                    let answered = job.login();
-                    let mut host = self.host.lock().expect(POISONED);
-                    host.finish_password_sign_in(answered)
-                }
-            });
+            let result = planned.and_then(|planned| carry_out(&*self.host, planned));
             change_log(claimed, started.elapsed(), outcome(&result, "applied"));
             result
         }
@@ -234,52 +210,14 @@ impl HostDoor {
     /// write that moved Continue watching publishes one Snapshot, under the
     /// lock again — the fetch itself never held it (#277).
     pub fn drain(&self) -> Drained {
-        let (candidates, jobs, view) = {
-            let mut host = self.host.lock().expect(POISONED);
-            host.begin_drain()
-        };
-        if candidates.is_empty() && jobs.is_empty() {
-            return Drained::nothing();
-        }
-        let resolved_links = !candidates.is_empty();
-        if resolved_links {
-            view.resolve_watch_links(&candidates);
-        }
-        let (ran, jobs_changed) = if jobs.is_empty() {
-            (0, false)
-        } else {
-            view.drain(jobs)
-        };
-        let snapshot = if resolved_links || jobs_changed {
-            let mut host = self.host.lock().expect(POISONED);
-            let migrated_changed = if resolved_links {
-                host.commit_watch_migration()
-            } else {
-                false
-            };
-            (migrated_changed || jobs_changed).then(|| host.cache_changed())
-        } else {
-            None
-        };
-        Drained { ran, snapshot }
+        drain_queue(&*self.host)
     }
 
     /// Run one Watch progress migration pass off the change lock (#418):
     /// resolves missing TMDB/ARM links with the lock released, then re-acquires
     /// the lock to merge against live Watch progress and commit atomically.
     pub fn migrate_watch(&self) -> Option<Snapshot> {
-        let (candidates, view) = {
-            let mut host = self.host.lock().expect(POISONED);
-            host.take_watch_migration_candidates();
-            let candidates = crate::watch_migrate::candidates(host.state_watch());
-            (candidates, host.view())
-        };
-        if candidates.is_empty() {
-            return None;
-        }
-        view.resolve_watch_links(&candidates);
-        let mut host = self.host.lock().expect(POISONED);
-        host.commit_watch_migration().then(|| host.cache_changed())
+        migrate_watch(&*self.host)
     }
 
     /// The state as it stands — what a client that has just connected, or just

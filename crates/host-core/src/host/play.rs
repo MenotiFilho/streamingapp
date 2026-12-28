@@ -10,9 +10,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::account::Reach;
 use super::addon_sync::{AddonJob, ManifestJob};
 use super::code_sign_in::CodeJob;
-use super::library_write::Wish;
+use super::library_write::{self, Wish};
 use super::password_sign_in::PasswordJob;
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
@@ -108,13 +109,44 @@ pub(crate) enum Planned {
     /// A code to ask Stremio for (ADR-0059).
     Code(Box<CodeJob>),
     /// A save or removal, whose account calls run with the lock released.
-    Library(Box<crate::host::library_write::LibraryJob>),
+    Library(Box<library_write::LibraryJob>),
     /// The account's Addons to read before answering (ADR-0060 §2).
     AddonPreview(Box<AddonJob>),
     /// A manifest to fetch before the Addon is added (ADR-0022).
     AddAddon(Box<ManifestJob>),
     /// A password to take to Stremio (ADR-0022).
     SignIn(Box<PasswordJob>),
+}
+
+/// Ask what a [`Planned`] change still needs from the network and fold in the
+/// answer. The one body behind [`Host::apply`] and the door: every ask is made
+/// between two reaches, so the door never holds the Host's lock across it
+/// (ADR-0022, ADR-0052).
+pub(crate) fn carry_out(mut host: impl Reach, planned: Planned) -> Result<Response, ActionError> {
+    match planned {
+        Planned::Done(response) => Ok(response),
+        Planned::Resolve(job) => {
+            let resolved = job.resolve();
+            host.reach(|host| host.finish(resolved))
+        }
+        Planned::Code(job) => {
+            let created = job.create();
+            host.reach(|host| host.finish_code(created))
+        }
+        Planned::Library(job) => library_write::run(host, *job),
+        Planned::AddonPreview(job) => {
+            let read = job.read();
+            Ok(host.reach(|host| host.finish_addon_preview(read)))
+        }
+        Planned::AddAddon(job) => {
+            let fetched = job.fetch();
+            host.reach(|host| host.finish_add_addon(fetched))
+        }
+        Planned::SignIn(job) => {
+            let answered = job.login();
+            host.reach(|host| host.finish_password_sign_in(answered))
+        }
+    }
 }
 
 /// A planned opening, with everything it reads frozen: run it with no lock held.

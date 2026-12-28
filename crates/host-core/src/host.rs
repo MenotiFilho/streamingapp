@@ -61,9 +61,10 @@ mod password_sign_in;
 mod play;
 mod pull;
 mod subtitles;
+use account::Reach;
 use countdown::{CountdownEffect, CountdownJob, Looking};
 use play::Claims;
-pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
+pub(crate) use play::{carry_out, PlayJob, Resolved as ResolvedPlay};
 use subtitles::SubtitlesJob;
 
 /// How often the Host looks for a caught-up Title whose record is now due: a
@@ -75,6 +76,48 @@ const READ_AHEAD_SCAN_MILLIS: i64 = RUNNING_FRESH_MILLIS;
 /// The least gap between two Torrent statuses reaching the Snapshot: a second,
 /// the engine's own cadence, so a client is not woken by every sample.
 const TORRENT_STATUS_EVERY_MS: i64 = 1_000;
+
+/// [`Host::drain`] and [`crate::HostDoor::drain`]: the Host is reached to take
+/// the jobs and again to publish, never while they are fetched.
+pub(crate) fn drain_queue(mut host: impl Reach) -> Drained {
+    let (candidates, jobs, view) = host.reach(Host::begin_drain);
+    if candidates.is_empty() && jobs.is_empty() {
+        return Drained::nothing();
+    }
+    let resolved_links = !candidates.is_empty();
+    if resolved_links {
+        view.resolve_watch_links(&candidates);
+    }
+    let (ran, jobs_changed) = if jobs.is_empty() {
+        (0, false)
+    } else {
+        view.drain(jobs)
+    };
+    let snapshot = if resolved_links || jobs_changed {
+        host.reach(|host| {
+            let migrated_changed = resolved_links && host.commit_watch_migration();
+            (migrated_changed || jobs_changed).then(|| host.cache_changed())
+        })
+    } else {
+        None
+    };
+    Drained { ran, snapshot }
+}
+
+/// [`Host::migrate_watch`] and [`crate::HostDoor::migrate_watch`]: the links are
+/// looked up with the Host let go.
+pub(crate) fn migrate_watch(mut host: impl Reach) -> Option<Snapshot> {
+    let (candidates, view) = host.reach(|host| {
+        host.watch_migration_pending = false;
+        let candidates = watch_migrate::candidates(host.state.watch());
+        (candidates, host.view())
+    });
+    if candidates.is_empty() {
+        return None;
+    }
+    view.resolve_watch_links(&candidates);
+    host.reach(|host| host.commit_watch_migration().then(|| host.cache_changed()))
+}
 
 /// The Host: its state, and the surface over it.
 ///
@@ -1019,11 +1062,6 @@ impl Host {
         (candidates, self.take_jobs(), self.view())
     }
 
-    /// The live Watch progress slice (used by `HostDoor::migrate_watch`).
-    pub(crate) fn state_watch(&self) -> &[WatchProgress] {
-        self.state.watch()
-    }
-
     /// Take the legacy Watch progress candidates when a migration pass is
     /// pending, clearing the flag so a second drain does not repeat the pass.
     pub(crate) fn take_watch_migration_candidates(&mut self) -> Vec<(String, String)> {
@@ -1076,13 +1114,7 @@ impl Host {
     /// [`crate::HostDoor::migrate_watch`] so link lookups happen off the
     /// change lock; this inline form is for tests and direct callers.
     pub fn migrate_watch(&mut self) -> Option<Snapshot> {
-        self.watch_migration_pending = false;
-        let candidates = watch_migrate::candidates(self.state.watch());
-        if candidates.is_empty() {
-            return None;
-        }
-        self.view().resolve_watch_links(&candidates);
-        self.commit_watch_migration().then(|| self.cache_changed())
+        migrate_watch(self)
     }
 
     /// Run every background job waiting, a bounded fan-out at a time, and
@@ -1095,28 +1127,7 @@ impl Host {
     /// Watch progress migration that moved Continue watching — publishes the
     /// Snapshot once for the whole drain (#277, #418, ADR-0038 §3).
     pub fn drain(&mut self) -> Drained {
-        let (candidates, jobs, view) = self.begin_drain();
-        if candidates.is_empty() && jobs.is_empty() {
-            return Drained::nothing();
-        }
-        let resolved_links = !candidates.is_empty();
-        if resolved_links {
-            view.resolve_watch_links(&candidates);
-        }
-        let (ran, jobs_changed) = if jobs.is_empty() {
-            (0, false)
-        } else {
-            view.drain(jobs)
-        };
-        let migrated_changed = if resolved_links {
-            self.commit_watch_migration()
-        } else {
-            false
-        };
-        Drained {
-            ran,
-            snapshot: (migrated_changed || jobs_changed).then(|| self.cache_changed()),
-        }
+        drain_queue(self)
     }
 
     /// Bump the revision and build the Snapshot a background cache write owes.
@@ -1133,34 +1144,12 @@ impl Host {
     /// Apply one change, publishing the Snapshot it owes and answering where it
     /// also answers.
     ///
-    /// A direct caller is serialized by `&mut self`. The door takes the same
-    /// steps itself, so that what [`Planned`] asks the network for runs with
-    /// the change lock released (ADR-0022, ADR-0052).
+    /// A direct caller is serialized by `&mut self`. The door carries out the
+    /// same plan, so that what [`play::Planned`] asks the network for runs with the
+    /// change lock released (ADR-0022, ADR-0052).
     pub fn apply(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
-        match self.plan(validated)? {
-            Planned::Done(response) => Ok(response),
-            Planned::Resolve(job) => {
-                let resolved = job.resolve();
-                self.finish(resolved)
-            }
-            Planned::Code(job) => {
-                let created = job.create();
-                self.finish_code(created)
-            }
-            Planned::Library(job) => library_write::run(self, *job),
-            Planned::AddonPreview(job) => {
-                let read = job.read();
-                Ok(self.finish_addon_preview(read))
-            }
-            Planned::AddAddon(job) => {
-                let fetched = job.fetch();
-                self.finish_add_addon(fetched)
-            }
-            Planned::SignIn(job) => {
-                let answered = job.login();
-                self.finish_password_sign_in(answered)
-            }
-        }
+        let planned = self.plan(validated)?;
+        carry_out(self, planned)
     }
 
     /// Fold one resolved change into the state, keep what it left behind, and
