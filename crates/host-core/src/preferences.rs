@@ -865,6 +865,14 @@ mod tests {
     }
 
     #[test]
+    fn a_featured_catalog_row_an_earlier_version_stored_still_reads() {
+        let row = r#"{"addon":"org.example.addon","catalog":{"type":"movie","id":"top"}}"#;
+
+        let featured: FeaturedCatalog = serde_json::from_str(row).expect("the stored row reads");
+        assert_eq!(featured.catalog.to_string(), "movie/top");
+    }
+
+    #[test]
     fn language_tags_bcp_47_allows_are_accepted() {
         for tag in ["en", "pt-BR", "zh-Hans-CN", "es-419", "sr-Latn-RS"] {
             assert_eq!(

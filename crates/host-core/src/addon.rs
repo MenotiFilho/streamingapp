@@ -160,6 +160,16 @@ pub struct InvalidAddonId {
 /// yet — `description`, `background`, `addonCatalogs`, the SDK's cache
 /// hints — are ignored rather than refused, so an Addon that knows more than this
 /// Host does still works.
+///
+/// Reading a stored one judges its `id` alone, not what [`Manifest::parse`]
+/// judges, and on purpose. The stored shape is the Host's own: a resource
+/// declared by its bare name is written out as an object, a short-form extra as
+/// the long one, so `parse` would refuse rows it produced (an empty name, a
+/// body grown past [`MAX_MANIFEST_BYTES`]), and one refused row stops the Host
+/// from starting. A second set of limits, matched to the stored shape, would
+/// only guard what the Host wrote itself after parsing it. The fields are
+/// public, so a struct literal is not judged either. A manifest from outside
+/// (an Addon, a Data file) goes through `parse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
@@ -1520,10 +1530,9 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_read_back_from_storage_is_judged_the_same_way_a_fetched_one_is() {
-        // The Host stores its own reading of a manifest. Reading it back goes
-        // through the same judgements, so a value the parser refuses cannot get in
-        // by arriving from the database instead of from the network.
+    fn a_stored_manifest_has_its_addon_id_judged_as_a_fetched_one_does() {
+        // The id is what the Addon is keyed by everywhere above the store, so it
+        // is the one field reading a row back judges.
         let stored = r#"{
             "id": "an id with spaces",
             "name": "Example",
@@ -1538,6 +1547,30 @@ mod tests {
         assert!(
             serde_json::from_str::<Manifest>(stored).is_err(),
             "an Addon id the parser refuses is refused however it arrives"
+        );
+    }
+
+    #[test]
+    fn a_stored_manifest_that_parse_would_refuse_in_its_stored_shape_still_reads() {
+        // A bare resource name and a short-form extra may be empty as fetched;
+        // stored, both are the long form, where `parse` requires a name.
+        let fetched = parsed(
+            &serde_json::json!({
+                "id": "org.example.addon",
+                "name": "Example",
+                "version": "1.0.0",
+                "resources": [""],
+                "types": ["movie"],
+                "catalogs": [{ "type": "movie", "id": "top", "extraSupported": [""] }],
+            })
+            .to_string(),
+        );
+        let stored = serde_json::to_string(&fetched).expect("a manifest serializes");
+
+        assert!(Manifest::parse(&stored).is_err());
+        assert_eq!(
+            serde_json::from_str::<Manifest>(&stored).expect("and the Host reads its own row"),
+            fetched
         );
     }
 

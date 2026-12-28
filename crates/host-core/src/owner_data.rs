@@ -16,7 +16,7 @@ use crate::preferences::{
     TorrentCache, UpNextPlayback,
 };
 use crate::progress::{TitleCard, TitleStub, WatchProgress};
-use crate::request::{CatalogRef, TitleRef, VideoRef};
+use crate::request::{CatalogRef, TitleRef, UnjudgedPair, VideoRef};
 use crate::secret::{CredentialKind, TmdbKey};
 use crate::title_link::TitleLink;
 use crate::tmdb::TmdbId;
@@ -201,11 +201,6 @@ impl FiledPreferences {
 
     fn judged(self) -> Result<Preferences, DataFileError> {
         let field = |name: &str| invalid(format!("preferences.{name}"));
-        if let Some(featured) = &self.featured_catalog {
-            CatalogRef::parse(&featured.catalog.r#type, &featured.catalog.id)
-                .map_err(|_| field("featuredCatalog"))?;
-        }
-
         Ok(Preferences::from_stored(
             LanguageList::parse(&self.subtitle_languages)
                 .map_err(|_| field("subtitleLanguages"))?,
@@ -357,6 +352,14 @@ fn shaped<T: serde::de::DeserializeOwned>(
         .ok_or_else(|| invalid(field))
 }
 
+/// Whether this is a `{type}/{id}` pair that `T` refuses, rather than something
+/// that is not a pair at all.
+fn refused_pair<T: TryFrom<UnjudgedPair>>(value: &Value) -> bool {
+    UnjudgedPair::deserialize(value)
+        .ok()
+        .is_some_and(|pair| T::try_from(pair).is_err())
+}
+
 /// A list of the document, no longer than `limit`, each item with its name.
 fn listed(
     value: Option<Value>,
@@ -384,24 +387,22 @@ fn addon(field: &str, item: Value) -> Result<Addon, DataFileError> {
 
 fn entry(field: &str, item: Value) -> Result<WatchProgress, DataFileError> {
     let wrong = |name: &str| invalid(format!("{field}.{name}"));
-    // A Title `parse` refuses fails the whole shape: asked again here so that
-    // the refusal still names it.
+    // A Title or a Video `parse` refuses fails the whole shape: asked again here
+    // so that the refusal still names it.
     let refused_title = item
         .get("title")
         .and_then(|title| TitleCard::deserialize(title).ok())
         .is_some_and(|card| TitleStub::parse(&card).is_err());
-    let filed: WatchProgress =
-        shaped(Some(item), field).map_err(
-            |whole| {
-                if refused_title {
-                    wrong("title")
-                } else {
-                    whole
-                }
-            },
-        )?;
-    let video =
-        VideoRef::parse(&filed.video.r#type, &filed.video.id).map_err(|_| wrong("video"))?;
+    let refused_video = item.get("video").is_some_and(refused_pair::<VideoRef>);
+    let filed: WatchProgress = shaped(Some(item), field).map_err(|whole| {
+        if refused_title {
+            wrong("title")
+        } else if refused_video {
+            wrong("video")
+        } else {
+            whole
+        }
+    })?;
     let below_zero = |seconds: Option<f64>| seconds.is_some_and(|seconds| seconds < 0.0);
     if below_zero(filed.position) {
         return Err(wrong("position"));
@@ -420,7 +421,7 @@ fn entry(field: &str, item: Value) -> Result<WatchProgress, DataFileError> {
         return Err(wrong("updatedAt"));
     }
 
-    Ok(WatchProgress { video, ..filed })
+    Ok(filed)
 }
 
 fn title_link(field: &str, item: Value) -> Result<TitleLink, DataFileError> {
@@ -490,8 +491,16 @@ impl DataFile {
             return Err(invalid("appVersion"));
         }
         let exported_at: i64 = shaped(document.remove("exportedAt"), "exportedAt")?;
-        let preferences =
-            shaped::<FiledPreferences>(document.remove("preferences"), "preferences")?.judged()?;
+        let filed = document.remove("preferences");
+        // As for a Watch progress entry: a refused Catalog is still named.
+        let refused_catalog = filed
+            .as_ref()
+            .and_then(|filed| filed.pointer("/featuredCatalog/catalog"))
+            .is_some_and(refused_pair::<CatalogRef>);
+        if refused_catalog {
+            return Err(invalid("preferences.featuredCatalog"));
+        }
+        let preferences = shaped::<FiledPreferences>(filed, "preferences")?.judged()?;
 
         let mut ids: HashSet<AddonId> = HashSet::new();
         let addons = listed(document.remove("addons"), "addons", MAX_ITEMS)?
