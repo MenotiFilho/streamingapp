@@ -218,15 +218,20 @@ pub fn on_ended(next: Option<Video>, now_millis: i64, unattended: u32) -> Outcom
 /// unattended count.
 ///
 /// Any Change does — a pause, a seek, a volume, a play — and the questions a
-/// client asks to draw a screen are not Changes. Two Changes are exceptions,
+/// client asks to draw a screen are not Changes. Three Changes are exceptions,
 /// sent by a client on its own whether or not anybody is looking: the look hint
-/// warming a Title (ADR-0038 §3), and the covering of the picture, which the
-/// window also says as its controls hide (#432).
+/// warming a Title (ADR-0038 §3), the covering of the picture, which the window
+/// also says as its controls hide (#432), and the cancel of Autoplay, which the
+/// TV app sends as it is left (#582). A person who cancels loses nothing by it:
+/// whatever counts down again takes a play or Autoplay switched on, and each
+/// resets the count.
 pub(crate) fn attends(action: &ValidatedAction) -> bool {
     !action.is_question()
         && !matches!(
             action,
-            ValidatedAction::LookHint { .. } | ValidatedAction::CoverPicture { .. }
+            ValidatedAction::LookHint { .. }
+                | ValidatedAction::CoverPicture { .. }
+                | ValidatedAction::CancelAutoplay
         )
 }
 
@@ -485,20 +490,21 @@ mod tests {
     }
 
     #[test]
-    fn any_change_counts_as_somebody_being_there_but_a_look_hint() {
+    fn any_change_counts_as_somebody_being_there_but_what_a_client_says_on_its_own() {
         for body in [
             r#"{"type":"seek","target":{"kind":"to","seconds":1.0}}"#,
             r#"{"type":"set_paused","paused":true}"#,
             r#"{"type":"set_volume","level":40.0}"#,
             r#"{"type":"next_episode"}"#,
             r#"{"type":"switch_stream","addon":"community.example","stream":{"name":null,"description":null,"playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"},"filename":null,"bingeGroup":null}}"#,
-            r#"{"type":"cancel_autoplay"}"#,
             r#"{"type":"set_autoplay","autoplay":true}"#,
             r#"{"type":"stop_playback"}"#,
         ] {
             assert!(attends(&change(body)), "{body}");
         }
 
+        // The TV app says this on its own as it is left (#582).
+        assert!(!attends(&change(r#"{"type":"cancel_autoplay"}"#)));
         // The window says this on its own as the OSD comes and goes (#432).
         assert!(!attends(&change(
             r#"{"type":"cover_picture","bottom":0.0}"#

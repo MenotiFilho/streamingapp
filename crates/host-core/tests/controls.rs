@@ -118,7 +118,7 @@ fn report() -> Observation {
 
 fn track(id: i64, kind: TrackKind, language: &str, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind,
         language: Some(language.to_owned()),
         title: None,
@@ -204,7 +204,7 @@ fn selected(playback: &host_core::PlaybackSnapshot, id: i64) -> bool {
     playback
         .tracks
         .iter()
-        .find(|track| track.id == TrackId(id))
+        .find(|track| track.id == TrackId::new(id).unwrap())
         .expect("the report carried this track")
         .selected
 }
@@ -263,8 +263,8 @@ fn selecting_a_track_moves_the_hosts_own_record_and_nothing_else() {
     assert_eq!(
         controls(&fixture.player),
         vec![
-            Telling::AudioTrack(TrackId(3)),
-            Telling::SubtitleTrack(Some(TrackId(2))),
+            Telling::AudioTrack(TrackId::new(3).unwrap()),
+            Telling::SubtitleTrack(Some(TrackId::new(2).unwrap())),
             Telling::SubtitleTrack(None),
         ]
     );

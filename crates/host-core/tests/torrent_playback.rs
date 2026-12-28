@@ -872,7 +872,7 @@ fn paused_at(fixture: &mut Fixture, position: f64) {
 
 fn audio_track(id: i64, language: &str, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind: TrackKind::Audio,
         language: Some(language.to_owned()),
         title: None,
@@ -1325,7 +1325,7 @@ fn an_audio_track_change_on_a_released_torrent_reopens_it_first_then_applies() {
         fixture
             .player
             .tellings()
-            .contains(&Telling::AudioTrack(TrackId(2))),
+            .contains(&Telling::AudioTrack(TrackId::new(2).unwrap())),
         "and the Player is told the choice once it is open"
     );
 }

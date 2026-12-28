@@ -424,6 +424,12 @@ fn what_an_action_would_refuse_the_file_is_refused_for_naming_the_field_only() {
         invalid("preferences.subtitleLanguages"),
     );
     refused(
+        &tampered(|file| {
+            file["preferences"]["featuredCatalog"]["catalog"]["id"] = json!(format!("{MARKER} x"))
+        }),
+        invalid("preferences.featuredCatalog"),
+    );
+    refused(
         &tampered(|file| file["preferences"]["torrentCache"] = json!(MARKER)),
         invalid("preferences"),
     );

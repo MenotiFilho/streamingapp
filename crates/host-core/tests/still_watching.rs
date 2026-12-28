@@ -328,13 +328,39 @@ fn cancel_autoplay_dismisses_the_hold_and_switching_autoplay_on_arms_a_countdown
     );
     assert!(snapshot.preferences.autoplay, "the preference is kept");
 
-    // The cancel was a Change, so the count is reset and this is not held again.
+    // Switching it on is somebody being there: the count is reset, so no hold.
     dispatch(
         &mut fixture,
         serde_json::json!({ "type": "set_autoplay", "autoplay": true }),
     );
     let on = fixture.host.sample().expect("the countdown is published");
     assert!(is_counting_down(&on));
+}
+
+#[test]
+fn a_cancel_that_found_nothing_is_not_somebody_being_there() {
+    let mut fixture = a_host();
+    start(&mut fixture, 1);
+    for _ in 1..=3 {
+        reach_the_end(&mut fixture);
+        let_it_run_out(&mut fixture);
+    }
+    // The fourth episode has ended and the Host has not looked yet: what a
+    // client sends as it is left finds nothing to cancel.
+    fixture.player.now_reporting(Observation {
+        state: PlaybackState::Ended,
+        position: Some(2820.0),
+        duration: Some(2820.0),
+        ..Observation::idle()
+    });
+
+    dispatch(
+        &mut fixture,
+        serde_json::json!({ "type": "cancel_autoplay" }),
+    );
+    let ended = fixture.host.sample().expect("reaching the end is a change");
+
+    assert_eq!(phase(&ended), Some(&AutoplayPhase::UnattendedLimit {}));
 }
 
 #[test]

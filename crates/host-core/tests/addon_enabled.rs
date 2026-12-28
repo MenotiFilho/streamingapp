@@ -89,7 +89,7 @@ fn subtitle(id: &str, url: &str, language: &str) -> Subtitle {
 
 fn audio_track() -> Track {
     Track {
-        id: TrackId(1),
+        id: TrackId::new(1).unwrap(),
         kind: TrackKind::Audio,
         language: Some("eng".to_owned()),
         title: None,

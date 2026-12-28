@@ -28,9 +28,16 @@ class LeavingTest {
     }
 
     @Test
+    fun `nor one the Host has yet to tell, whatever its Snapshot says meanwhile`() {
+        // It goes on saying the Stream plays while it looks (ADR-0040).
+        for (snapshot in listOf(null, Playing(), Playing(state = PlayState.PLAYING))) {
+            assertEquals(TvAction.CANCEL_AUTOPLAY, cancellingOnLeave(snapshot))
+        }
+    }
+
+    @Test
     fun `what waits for an answer is left as it was`() {
-        assertNull(cancellingOnLeave(null))
-        assertNull(cancellingOnLeave(Playing()))
         assertNull(cancellingOnLeave(Playing(autoplay = Autoplay.StillWatching("S1 E2"))))
+        assertNull(cancellingOnLeave(Playing(autoplay = Autoplay.NoStream("nothing"))))
     }
 }

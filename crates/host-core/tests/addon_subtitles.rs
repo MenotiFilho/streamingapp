@@ -126,7 +126,7 @@ impl Fixture {
                 Telling::AddSubtitle { title, .. } => {
                     Some(format!("+{}", title.unwrap_or_default()))
                 }
-                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.0)),
+                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.get())),
                 Telling::SubtitleTrack(None) => Some("s-".to_owned()),
                 _ => None,
             })
@@ -136,7 +136,7 @@ impl Fixture {
 
 fn track(id: i64, kind: TrackKind, language: &str, embedded: bool, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind,
         language: Some(language.to_owned()),
         title: None,

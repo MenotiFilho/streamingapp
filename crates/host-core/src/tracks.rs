@@ -489,7 +489,7 @@ fn place(track: &Track, order: usize) -> i64 {
     if track.embedded {
         order as i64
     } else {
-        track.id.0
+        track.id.get()
     }
 }
 
@@ -611,7 +611,7 @@ mod tests {
 
     fn track(id: i64, kind: TrackKind, tag: Option<&str>) -> Track {
         Track {
-            id: TrackId(id),
+            id: TrackId::new(id).unwrap(),
             kind,
             language: tag.map(str::to_owned),
             title: None,
@@ -944,7 +944,7 @@ mod tests {
     }
 
     fn soundtrack(tracks: &[Track], languages: &[&str]) -> Option<i64> {
-        choose_soundtrack(tracks, &list(languages), None).map(|id| id.0)
+        choose_soundtrack(tracks, &list(languages), None).map(TrackId::get)
     }
 
     #[test]
@@ -1030,19 +1030,19 @@ mod tests {
         let picked = language("ja");
         assert_eq!(
             choose_soundtrack(&tracks, &list(&["pt-BR"]), Some(&picked)),
-            Some(TrackId(3))
+            Some(TrackId::new(3).unwrap())
         );
         // A Hand pick no Track answers falls through to the list.
         let picked = language("de");
         assert_eq!(
             choose_soundtrack(&tracks, &list(&["pt-BR"]), Some(&picked)),
-            Some(TrackId(2))
+            Some(TrackId::new(2).unwrap())
         );
         // And with an empty list it still decides.
         let picked = language("ja");
         assert_eq!(
             choose_soundtrack(&tracks, &LanguageList::empty(), Some(&picked)),
-            Some(TrackId(3))
+            Some(TrackId::new(3).unwrap())
         );
     }
 
@@ -1081,7 +1081,7 @@ mod tests {
     }
 
     fn shows(id: i64) -> SubtitleChoice {
-        SubtitleChoice::Track(TrackId(id))
+        SubtitleChoice::Track(TrackId::new(id).unwrap())
     }
 
     #[test]
