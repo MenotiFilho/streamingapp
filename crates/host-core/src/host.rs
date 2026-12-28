@@ -712,11 +712,10 @@ impl Host {
                 .max_by_key(|entry| entry.updated_at)
                 .expect("a Title's progress is not empty");
             let probe = TitleProbe::from_stub(&latest.title);
-            let (cached, caught_up) = {
+            let cached = self.kept_copy(&probe);
+            let caught_up = {
                 let cache = self.titles.lock().expect("the Title cache is not poisoned");
-                let cached = crate::title_cache::newest_matching(cache.cached(), &probe).cloned();
-                let caught_up = crate::progress::caught_up(&group, cache.cached());
-                (cached, caught_up)
+                crate::progress::caught_up(&group, cache.cached())
             };
 
             // An Unmapped Title has no TMDB record, so it is checked weekly
@@ -762,10 +761,7 @@ impl Host {
             }
             let probe_id = self.library_probe_id(r#type, item.id());
             let probe = TitleProbe::new(None, r#type, &probe_id);
-            let cached = {
-                let cache = self.titles.lock().expect("the Title cache is not poisoned");
-                crate::title_cache::newest_matching(cache.cached(), &probe).cloned()
-            };
+            let cached = self.kept_copy(&probe);
             let due = cached
                 .as_ref()
                 .is_none_or(|held| held.read_ahead_due(false, now));
@@ -832,15 +828,32 @@ impl Host {
         }
     }
 
+    fn record_to_read_ahead(&self, r#type: &str, id: &str) -> Option<tmdb::TmdbId> {
+        HostView::read_ahead_record(&self.title_links, r#type, id, || {
+            matches!(self.secrets.read(CredentialKind::TmdbKey), Ok(Some(_)))
+                || self.state.metadata_source().is_some()
+        })
+    }
+
+    /// The kept copy behind a probe, under its own id or under the record it is
+    /// read ahead from: a season link leaves the two spelled apart.
+    fn kept_copy(&self, probe: &TitleProbe) -> Option<CachedTitle> {
+        let record = self.record_to_read_ahead(&probe.r#type, &probe.id);
+        let cache = self.titles.lock().expect("the Title cache is not poisoned");
+        crate::title_cache::newest_matching(cache.cached(), probe)
+            .or_else(|| {
+                let id = tmdb::video_spelling(record?, None);
+                let probe = TitleProbe::new(None, &probe.r#type, &id);
+                crate::title_cache::newest_matching(cache.cached(), &probe)
+            })
+            .cloned()
+    }
+
     /// The whole-Title read a Title is owed: its Addon's `meta` where an Addon
     /// can answer, TMDB's record where it cannot and the Title is TMDB's.
     fn whole_read_work(&self, probe: &TitleProbe, cached: Option<&CachedTitle>) -> Option<Work> {
         // A kept link wins regardless of the source Addon's state (ADR-0048).
-        let linked = self
-            .title_links
-            .lock()
-            .expect("the title links are not poisoned")
-            .tmdb_for(&probe.r#type, &probe.id);
+        let linked = self.record_to_read_ahead(&probe.r#type, &probe.id);
         if let (Some(id), Some(kind)) = (linked, tmdb::Kind::parse(&probe.r#type)) {
             return Some(Work::Discovered { id, kind });
         }
@@ -1330,20 +1343,39 @@ impl Host {
             .filter(|item| !item.removed())
             .filter_map(|item| {
                 let r#type = item.r#type()?;
+                // Both spellings: a season link leaves the record's copy apart
+                // from the one the Addon kept without a key.
                 let probe_id = self.library_probe_id(r#type, item.id());
-                Some(TitleProbe::new(None, r#type, &probe_id))
+                let own = TitleProbe::new(None, r#type, &probe_id);
+                Some([Some(own), self.record_probe(r#type, item.id())])
             })
+            .flatten()
+            .flatten()
             .collect();
 
         let watch: Vec<TitleProbe> = self
             .state
             .watch()
             .iter()
-            .map(|progress| TitleProbe::from_stub(&progress.title))
+            .flat_map(|progress| {
+                let stub = &progress.title;
+                [
+                    Some(TitleProbe::from_stub(stub)),
+                    self.record_probe(stub.r#type(), stub.id()),
+                ]
+            })
+            .flatten()
             .collect();
         let mut cache = self.titles.lock().expect("the Title cache is not poisoned");
         cache.protect_library(library);
         cache.settle(now, &TitleProtection::holding(watch));
+    }
+
+    /// A probe for the record a kept link opens this id from, where there is one.
+    fn record_probe(&self, r#type: &str, id: &str) -> Option<TitleProbe> {
+        let (record, _) = HostView::opening_record(&self.title_links, r#type, id);
+        let spelled = tmdb::video_spelling(record?, None);
+        Some(TitleProbe::new(None, r#type, &spelled))
     }
 
     /// The account and the key it is signed in with — or nothing, which is a
