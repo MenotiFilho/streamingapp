@@ -507,7 +507,7 @@ mod tests {
 
     fn embedded(id: i64, tag: &str) -> Track {
         Track {
-            id: TrackId(id),
+            id: TrackId::new(id).unwrap(),
             kind: TrackKind::Subtitle,
             language: Some(tag.to_owned()),
             title: None,

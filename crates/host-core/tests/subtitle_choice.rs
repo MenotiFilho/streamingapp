@@ -102,8 +102,8 @@ impl Fixture {
             .tellings()
             .into_iter()
             .filter_map(|telling| match telling {
-                Telling::AudioTrack(id) => Some(format!("a{}", id.0)),
-                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.0)),
+                Telling::AudioTrack(id) => Some(format!("a{}", id.get())),
+                Telling::SubtitleTrack(Some(id)) => Some(format!("s{}", id.get())),
                 Telling::SubtitleTrack(None) => Some("s-".to_owned()),
                 _ => None,
             })
@@ -113,7 +113,7 @@ impl Fixture {
 
 fn audio(id: i64, language: &str, default: bool, selected: bool) -> Track {
     Track {
-        id: TrackId(id),
+        id: TrackId::new(id).unwrap(),
         kind: TrackKind::Audio,
         language: Some(language.to_owned()),
         title: None,
@@ -145,7 +145,7 @@ fn selected_subtitle(snapshot: &Snapshot) -> Option<i64> {
         .tracks
         .iter()
         .find(|track| track.kind == TrackKind::Subtitle && track.selected)
-        .map(|track| track.id.0)
+        .map(|track| track.id.get())
 }
 
 /// English audio and subtitles only, mpv having selected both.

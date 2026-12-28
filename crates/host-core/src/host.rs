@@ -2362,7 +2362,10 @@ impl Host {
         if self.state.playback().knows_track(kind, id) {
             Ok(())
         } else {
-            Err(ActionError::UnknownTrack { control, id: id.0 })
+            Err(ActionError::UnknownTrack {
+                control,
+                id: id.get(),
+            })
         }
     }
 

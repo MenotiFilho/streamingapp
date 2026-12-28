@@ -365,11 +365,11 @@ mod tests {
                 ("seek", vec!["-10".to_owned(), "relative".to_owned()]),
             ),
             (
-                Telling::AudioTrack(TrackId(1)),
+                Telling::AudioTrack(TrackId::new(1).unwrap()),
                 ("set", vec!["aid".to_owned(), "1".to_owned()]),
             ),
             (
-                Telling::SubtitleTrack(Some(TrackId(2))),
+                Telling::SubtitleTrack(Some(TrackId::new(2).unwrap())),
                 ("set", vec!["sid".to_owned(), "2".to_owned()]),
             ),
             (
