@@ -106,8 +106,25 @@ it by up to mpv's `network-timeout` (90 s) for each such file. Being added one
 at a time, the files behind it also wait that long before they load. On Android the app
 fetches each file itself and reports no failures.
 
-`add_addon`, `sign_in_stremio` and the episode list read when a Stream ends (the
-countdown) still hold the lock across their I/O.
+`add_addon` and `sign_in_stremio` still hold the lock across their I/O.
+
+## 6. Autoplay's episode list (amended 2026-12-28, #582)
+
+The list a countdown waits on
+([ADR-0040](0040-autoplay-is-the-hosts-own-countdown.md)) takes the same three
+steps, planned by the tick that sees the episode end, or by switching Autoplay
+on over an ended one, and read on a thread of its own. Each read is numbered,
+and only one is waited for.
+
+- The answer is dropped if, meanwhile, a play was applied, the Stream was
+  stopped or ended by a failure, the Player stopped reporting `Ended`, or
+  Autoplay was cancelled or switched off. Turning it on again reads again.
+- Nothing else drops it, as for a countdown already running: marking something
+  watched, or changing the Addons, leaves it standing.
+- A play still being resolved does not drop it: if that play fails, the
+  countdown is still owed (§3).
+- A read that fails or panics found nothing: the end is told with no countdown,
+  and nothing asks again.
 
 ## Rejected, with reasons
 

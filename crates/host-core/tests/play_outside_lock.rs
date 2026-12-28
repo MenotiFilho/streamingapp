@@ -492,6 +492,8 @@ fn advancing(fixture: &Fixture) -> Held {
     fixture.take(play_direct(1));
     fixture.report(PlaybackState::Playing);
     fixture.report(PlaybackState::Ended);
+    // The episode list is read first, and the countdown starts from its answer.
+    fixture.door.wait_for_background_plays();
     let gate = fixture.web.gates.hold(&episode(2));
     fixture.clock.tick(AUTOPLAY_COUNTDOWN_MS);
     fixture.sample();
@@ -535,6 +537,7 @@ fn autoplay_does_not_start_while_the_owners_play_is_being_resolved() {
     fixture.take(play_direct(1));
     fixture.report(PlaybackState::Playing);
     fixture.report(PlaybackState::Ended);
+    fixture.door.wait_for_background_plays();
     let gate = fixture.engine.gates.hold(HASH);
     let played = fixture.ask(play_torrent(3, HASH));
     gate.wait();

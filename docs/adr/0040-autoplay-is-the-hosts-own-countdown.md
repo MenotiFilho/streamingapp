@@ -26,6 +26,25 @@ that reconnects, carries the `remaining` true at build time.
 One clock means a paired Remote and the window never disagree about when the
 next episode starts, and a Host with no client attached still advances.
 
+### The list is read outside the change lock (amended 2026-12-28, #582)
+
+The next Video comes from the Title's episode list, which is Addon or TMDB I/O.
+It is read with no lock held
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §6), so:
+
+- **The end is told with what follows it.** While the list is read, Snapshots go
+  on saying the state the Stream was in before it ended. A client that saw
+  `ended` with `autoplay: null` would take it as nothing next: the window goes
+  back to the Title page. No new phase or field says "still looking", so the
+  wire contract and the clients stay as they were.
+- **The countdown runs from when it is first published**, not from the end of
+  the episode, and the air date is judged at that moment.
+- **The unattended count is the one at the end of the episode** (§6): something
+  touched while the list is read does not lift the hold.
+- `set_autoplay { autoplay: true }` answers at once, with no countdown; the
+  clock publishes it. The end was already told, so it stays `ended`.
+- `cancel_autoplay` also ends a read that is still out.
+
 ## 2. It is anchored to the injected `Clock` and checked in `sample()`
 
 The Host stores the moment the countdown started on its `Clock` seam. The shell
@@ -71,7 +90,7 @@ third phase and not a case of this one: it is not a failure.
   the preference. With nothing pending it publishes nothing and moves no
   revision, so two clients pressing Cancel together is harmless.
 - `set_autoplay { autoplay: false }` ends it; `set_autoplay { autoplay: true }`
-  while sitting on an ended episode starts one.
+  while sitting on an ended episode starts one, published by the clock.
 - `stop_playback` ends it, and every play Action (`next_episode`,
   `previous_episode`, `play_stream`, `resume`, `play_up_next`) replaces it with
   the new Stream.

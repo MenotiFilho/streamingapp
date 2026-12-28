@@ -70,6 +70,7 @@ impl Host {
             || self.play_pending()
             || self.advancing.is_some()
             || self.autoplay.is_some()
+            || self.looking.is_some()
             || self.recovering
         {
             return Err(DataFileError::Playing);

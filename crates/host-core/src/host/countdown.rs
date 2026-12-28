@@ -6,16 +6,67 @@
 //! anything: the decisions are the pure ones in [`crate::autoplay`], and what
 //! happens here is the Host's own I/O through the seams `next_episode` uses — the
 //! same opening path, with the same continuity and the same commit.
+//!
+//! The episode list is read with no lock held, in the three steps of an opening
+//! (ADR-0052): **planned** under the change lock, read, and **applied** under it
+//! again, only where that read is still the one waited for.
+
+use std::panic::{self, AssertUnwindSafe};
 
 use crate::action::ActionError;
 use crate::autoplay::{self, Outcome, Pending, UpNextEpisode};
 use crate::meta::{self, Video};
-use crate::playback::Episode;
+use crate::playback::{Episode, PlaybackState};
 use crate::request::{TitleRef, VideoRef};
 use crate::snapshot::Snapshot;
 use crate::state::Change;
+use crate::view::HostView;
 
 use super::{EpisodeStep, Host, PlayJob};
+
+/// The read of the episode list the Host is waiting on.
+pub(super) struct Looking {
+    number: u64,
+    stream: u64,
+    /// The unattended count as the read was planned: the limit is judged as
+    /// the episode ends, whatever is touched while the list is read.
+    unattended: u32,
+    /// What Snapshots go on saying until the answer, where the end has not
+    /// been told yet: an end with no countdown beside it reads as nothing next.
+    pub(super) before: Option<PlaybackState>,
+}
+
+/// What to read, with everything it reads frozen.
+pub(crate) struct CountdownJob {
+    number: u64,
+    finished: VideoRef,
+    view: HostView,
+}
+
+/// What the Title's list holds after the episode that ended.
+pub(crate) struct FoundNext {
+    number: u64,
+    finished: VideoRef,
+    next: Option<Video>,
+}
+
+impl CountdownJob {
+    /// Read the list. Holds no lock. A read that fails, or panics, is one that
+    /// found nothing.
+    pub(crate) fn resolve(self) -> FoundNext {
+        let next = panic::catch_unwind(AssertUnwindSafe(|| {
+            self.view
+                .neighbour_video(EpisodeStep::Next, &self.finished)
+                .ok()
+        }))
+        .unwrap_or_default();
+        FoundNext {
+            number: self.number,
+            finished: self.finished,
+            next,
+        }
+    }
+}
 
 /// What a change does to the Autoplay countdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,49 +102,85 @@ impl Host {
             CountdownEffect::Keep => {}
             CountdownEffect::End => {
                 self.autoplay = None;
+                self.looking = None;
                 self.advancing = None;
             }
             CountdownEffect::Arm => {
                 if self.autoplay.is_none() {
-                    self.autoplay = self.countdown_to_next();
+                    self.plan_countdown(None);
                 }
             }
         }
     }
 
-    /// The countdown owed to the episode that has just ended, or nothing.
+    /// Plan the read a countdown waits on, where one is owed to the episode
+    /// that has just ended and none is already out. `before` is what to go on
+    /// saying meanwhile, where the end is not yet told.
     ///
-    /// Only an episode of a series arms one (a film's Video is not an episode),
-    /// only with Autoplay on, and only where the Title's own list has a Video
-    /// after it that has aired ([`autoplay::on_ended`]). The list is the one
-    /// `next_episode` reads, so what counts down is what the Next episode button
-    /// would play (ADR-0040). Asking for it is Addon I/O, like the subtitle
-    /// fallback in the same tick (ADR-0014).
-    pub(super) fn countdown_to_next(&self) -> Option<Pending> {
-        if !self.state.preferences().autoplay() || !self.state.playback().has_ended() {
+    /// Only an episode of a series arms one (a film's Video is not an episode)
+    /// and only with Autoplay on. The list is the one `next_episode` reads, so
+    /// what counts down is what the Next episode button would play (ADR-0040).
+    pub(super) fn plan_countdown(&mut self, before: Option<PlaybackState>) {
+        if self.looking.is_some()
+            || !self.state.preferences().autoplay()
+            || !self.state.playback().has_ended()
+        {
+            return;
+        }
+        let Some(chosen) = self.state.playback().chosen() else {
+            return;
+        };
+        let finished = chosen.now_playing.video.clone();
+        if meta::episode_of(&finished.id).is_none() {
+            return;
+        }
+        self.lookups += 1;
+        self.looking = Some(Looking {
+            number: self.lookups,
+            stream: self.stream,
+            unattended: self.unattended,
+            before,
+        });
+        self.countdown_due = Some(CountdownJob {
+            number: self.lookups,
+            finished,
+            view: self.view(),
+        });
+    }
+
+    /// The read the last change or tick left to be done, if it left one.
+    pub(crate) fn take_countdown_job(&mut self) -> Option<CountdownJob> {
+        self.countdown_due.take()
+    }
+
+    /// Start the countdown the list owes, where the episode that asked is still
+    /// the one waiting, and answer the Snapshot that owes: the countdown, or an
+    /// end that was not told yet. The countdown runs from here, where it is
+    /// first shown, and only to a Video that has aired
+    /// ([`autoplay::on_ended`]).
+    pub(crate) fn finish_countdown(&mut self, found: FoundNext) -> Option<Snapshot> {
+        let looking = self
+            .looking
+            .take_if(|looking| looking.number == found.number)?;
+        if looking.stream != self.stream || !self.state.playback().has_ended() {
             return None;
         }
-        let finished = &self.state.playback().chosen()?.now_playing.video;
-        meta::episode_of(&finished.id)?;
-
         let now = self.clock.now_millis();
-        let neighbour = self
-            .view()
-            .neighbour_video(EpisodeStep::Next, finished)
-            .ok();
-        match autoplay::on_ended(neighbour, now, self.unattended) {
+        let r#type = &found.finished.r#type;
+        self.autoplay = match autoplay::on_ended(found.next, now, looking.unattended) {
             Outcome::Start(video) => {
-                let next = up_next_episode(&finished.r#type, &video)?;
-                Some(Pending::countdown(next, now))
+                up_next_episode(r#type, &video).map(|next| Pending::countdown(next, now))
             }
             // Nobody has touched anything for the whole run: no countdown, and
             // only a play moves on.
-            Outcome::Hold(video) => {
-                let next = up_next_episode(&finished.r#type, &video)?;
-                Some(Pending::unattended_limit(next))
-            }
+            Outcome::Hold(video) => up_next_episode(r#type, &video).map(Pending::unattended_limit),
             Outcome::None => None,
+        };
+        if self.autoplay.is_none() && looking.before.is_none() {
+            return None;
         }
+        self.revision += 1;
+        Some(self.snapshot())
     }
 
     /// The countdown has run out: start finding the next episode. The

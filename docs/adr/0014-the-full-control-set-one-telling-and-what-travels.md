@@ -200,7 +200,8 @@ open.
 asking under the change lock, the Addons are asked with no lock held, and what
 they offered is given to the Player under the lock, only if the Stream that asked
 is still the one open
-([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5).
+([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5). The episode
+list the Autoplay countdown waits on is read the same way (§6 there).
 
 The provider seam carries it: `Provider::subtitles` is one more resource asked of
 the one Addon transport, beside `Provider::streams`. The subtitle URL is a URL,

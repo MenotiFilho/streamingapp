@@ -329,11 +329,12 @@ fn cancel_autoplay_dismisses_the_hold_and_switching_autoplay_on_arms_a_countdown
     assert!(snapshot.preferences.autoplay, "the preference is kept");
 
     // The cancel was a Change, so the count is reset and this is not held again.
-    let on = dispatch(
+    dispatch(
         &mut fixture,
         serde_json::json!({ "type": "set_autoplay", "autoplay": true }),
     );
-    assert!(is_counting_down(&on.snapshots[0]));
+    let on = fixture.host.sample().expect("the countdown is published");
+    assert!(is_counting_down(&on));
 }
 
 #[test]

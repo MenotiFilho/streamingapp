@@ -6,7 +6,7 @@
 //! [`crate::HostView`] under a short lock and resolves outside it, while a change
 //! keeps the exclusive lock for the whole of its I/O — except opening a Stream,
 //! whose finding and serving run between two short locks, and the clock's asking
-//! for Addon subtitles, which does the same (ADR-0052). The
+//! for Addon subtitles and episode lists, which does the same (ADR-0052). The
 //! distinction is
 //! [`ValidatedAction::is_question`](crate::ValidatedAction::is_question),
 //! written down once in `host-core`; no client classifies (ADR-0022). The
@@ -283,19 +283,33 @@ impl HostDoor {
     /// opened — Autoplay's next episode, a restarted engine's Stream — is found
     /// on a thread of its own, so the clock never waits for an Addon, and a
     /// later tick publishes it (ADR-0052). Addon subtitles are asked for the
-    /// same way.
+    /// same way, and so is the episode list a countdown waits on.
     ///
     /// A read of a sign-in code that is due runs the same way (ADR-0059).
     pub fn sample(&self) -> Option<Snapshot> {
-        let ((snapshot, job), subtitles, poll) = {
+        let ((snapshot, job), subtitles, countdown, poll) = {
             let mut host = self.host.lock().expect(POISONED);
             let step = host.sample_step();
-            (step, host.take_subtitles_job(), host.due_code_read())
+            (
+                step,
+                host.take_subtitles_job(),
+                host.take_countdown_job(),
+                host.due_code_read(),
+            )
         };
         if let Some(subtitles) = subtitles {
             self.on_its_own_thread(move |host| {
                 let found = subtitles.resolve();
                 host.lock().expect(POISONED).finish_subtitles(found);
+            });
+        }
+        if let Some(countdown) = countdown {
+            self.on_its_own_thread(move |host| {
+                let found = countdown.resolve();
+                let mut host = host.lock().expect(POISONED);
+                if host.finish_countdown(found).is_some() {
+                    host.owe_snapshot();
+                }
             });
         }
         if let Some(job) = job {

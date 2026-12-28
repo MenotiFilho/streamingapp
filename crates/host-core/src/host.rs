@@ -61,7 +61,7 @@ pub(crate) mod library_write;
 mod play;
 mod pull;
 mod subtitles;
-use countdown::CountdownEffect;
+use countdown::{CountdownEffect, CountdownJob, Looking};
 use play::Claims;
 pub(crate) use play::{Planned, PlayJob, Resolved as ResolvedPlay};
 use subtitles::SubtitlesJob;
@@ -259,6 +259,11 @@ pub struct Host {
     /// time left read off the clock, and never stored, so a restarted Host comes
     /// back with none (ADR-0040).
     autoplay: Option<Pending>,
+    /// The episode list being read for that countdown, the read the last
+    /// change or tick left to be done, and the count they are numbered from.
+    looking: Option<Looking>,
+    countdown_due: Option<CountdownJob>,
+    lookups: u64,
     /// How many episodes in a row Autoplay has started with nobody touching
     /// anything: incremented on each auto-advance, reset by any client Change
     /// but a look hint, and read when an episode ends to decide between a
@@ -476,6 +481,9 @@ impl Host {
             watch_migration_pending,
             read_ahead_scanned_at: None,
             autoplay: None,
+            looking: None,
+            countdown_due: None,
+            lookups: 0,
             unattended: 0,
         };
         // The Titles behind Continue watching are known here, and they are the
@@ -611,6 +619,12 @@ impl Host {
         snapshot.library_revision = self.library_writes;
         snapshot.account_revision = self.account_epoch;
         snapshot.playback.lacks = self.lacks.clone();
+        // An end whose next episode is still being looked for is not told yet.
+        if let Some(before) = self.looking.as_ref().and_then(|looking| looking.before) {
+            if self.state.playback().has_ended() {
+                snapshot.playback.state = before;
+            }
+        }
         snapshot
     }
 
@@ -1435,7 +1449,11 @@ impl Host {
             let found = subtitles.resolve();
             self.finish_subtitles(found);
         }
-        let snapshot = snapshot.or(signed_in);
+        let snapshot = self
+            .take_countdown_job()
+            .and_then(|job| self.finish_countdown(job.resolve()))
+            .or(snapshot)
+            .or(signed_in);
         match job {
             None => snapshot,
             Some(job) => {
@@ -1505,6 +1523,9 @@ impl Host {
         // A report that says the Stream is no longer ended — a Stream that
         // came back to life — ends the countdown instead (ADR-0040).
         let mut countdown_ended = false;
+        if !self.state.playback().has_ended() {
+            self.looking = None;
+        }
         if let Some(pending) = &self.autoplay {
             if observation.state != PlaybackState::Ended {
                 self.autoplay = None;
@@ -1577,6 +1598,7 @@ impl Host {
         }
 
         let was_ended = self.state.playback().has_ended();
+        let before = self.state.playback().state();
         let Some(mut next) = self.state.playback().advanced(&observation) else {
             // Nothing the Player said moved; only the countdown ending can.
             if countdown_ended || status_moved {
@@ -1609,10 +1631,12 @@ impl Host {
         self.note_idle();
 
         // The tick where an episode's Stream becomes `Ended` is the one that
-        // starts the countdown, if one is owed. It is published with the
-        // Snapshot the end itself owes, and not again until it ends.
+        // plans the countdown, if one is owed. The list is read outside the
+        // change lock, and the end is told with what was found.
         if reached_the_end {
-            self.autoplay = self.countdown_to_next();
+            self.autoplay = None;
+            self.looking = None;
+            self.plan_countdown(Some(before));
         }
 
         // Where playback has got to is Watch progress the moment it is worth
@@ -1911,7 +1935,7 @@ impl Host {
             ValidatedAction::CancelAutoplay => {
                 // With nothing counting down there is nothing to say: two
                 // clients pressing Cancel together is harmless.
-                if self.autoplay.is_none() {
+                if self.autoplay.is_none() && self.looking.is_none() {
                     Resolved::Silent
                 } else {
                     Resolved::Change(Change::CancelAutoplay)
@@ -2607,6 +2631,7 @@ impl Host {
         self.disarm_preview();
         self.let_go_held_torrent();
         self.autoplay = None;
+        self.looking = None;
         self.advancing = None;
         self.recovering = false;
         self.stream += 1;

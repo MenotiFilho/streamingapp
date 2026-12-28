@@ -493,12 +493,13 @@ fn turning_autoplay_off_clears_a_running_countdown_and_turning_it_on_arms_one() 
     fixture.clock.tick(10_000);
     assert_eq!(fixture.host.sample(), None, "Wait means wait");
 
-    let on = dispatch(
+    dispatch(
         &mut fixture,
         serde_json::json!({ "type": "set_autoplay", "autoplay": true }),
     );
+    let on = fixture.host.sample().expect("the countdown is published");
     assert_eq!(
-        countdown(&on.snapshots[0]),
+        countdown(&on),
         Some(("tt0903747:1:2".to_owned(), 5.0, 5.0)),
         "on a plain ended state, switching it on starts the countdown"
     );
@@ -513,12 +514,13 @@ fn a_cancelled_countdown_is_started_again_by_switching_autoplay_on_again() {
         serde_json::json!({ "type": "cancel_autoplay" }),
     );
 
-    let on = dispatch(
+    dispatch(
         &mut fixture,
         serde_json::json!({ "type": "set_autoplay", "autoplay": true }),
     );
+    let on = fixture.host.sample().expect("the countdown is published");
 
-    assert!(on.snapshots[0].playback.autoplay.is_some());
+    assert!(on.playback.autoplay.is_some());
 }
 
 #[test]
