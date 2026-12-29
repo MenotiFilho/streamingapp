@@ -1318,9 +1318,12 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
     }
     return (await dispatch(envelope.action)) as T;
   }
+  const query = new URLSearchParams(window.location.search);
   const data = previewDataFile(
     command,
-    new URLSearchParams(window.location.search).get("data"),
+    query.get("data"),
+    previewProfiles(query.get("profiles")),
+    args as Record<string, unknown> | undefined,
   );
   if (data) {
     if ("refusal" in data) {

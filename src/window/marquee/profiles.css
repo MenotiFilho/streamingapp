@@ -204,3 +204,9 @@ html[data-input="navigation"] .mq-pin button.mq-pin-key:focus,
   background: var(--mq-white);
   color: var(--mq-ink);
 }
+
+.mq-pin-ways {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--mq-u) * 16);
+}

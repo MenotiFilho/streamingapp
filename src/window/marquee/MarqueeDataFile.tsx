@@ -3,24 +3,31 @@ import { useEffect, useRef, useState } from "react";
 import {
   DATA_CREDENTIALS_SWITCH,
   DATA_EXPORT,
-  DATA_EXPORTED,
   DATA_EXPORT_ABOUT,
   DATA_EXPORT_PRIVATE,
+  DATA_EXPORT_PROFILES,
+  DATA_PIN_SKIP,
   DATA_IMPORT,
   DATA_IMPORT_ABOUT,
   DATA_IMPORT_QUESTION,
   asDataFileError,
   explainDataFile,
+  exportedNotice,
   importPlan,
   importedNotice,
   localDate,
+  pinNote,
+  pinTitle,
   type DataSummary,
+  type Imported,
+  type PinQuestion,
 } from "../../core/dataFile";
 import { Button } from "../../kit/Button";
 import { Confirm } from "../../kit/Confirm";
 import { ListRow } from "../../kit/ListRow";
 import { useShell } from "../context";
 import { useDataFiles } from "../dataFiles";
+import { MarqueePinEntry } from "./MarqueePinEntry";
 
 /**
  * The question before an import: what the file holds, what it replaces and what
@@ -34,7 +41,7 @@ export function ImportQuestion({
   onClose,
 }: {
   summary: DataSummary;
-  onImported: (previous: string) => void;
+  onImported: (taken: Imported) => void;
   /** A refusal that arrived after the question was left. */
   onRefused: (words: string) => void;
   onClose: () => void;
@@ -68,8 +75,8 @@ export function ImportQuestion({
     setRefusal(null);
     setWorking(true);
     try {
-      const previous = await files.importChosen();
-      onImported(previous);
+      const taken = await files.importChosen();
+      onImported(taken);
       if (open.current) {
         onClose();
       }
@@ -122,6 +129,89 @@ function ImportLevel(props: Omit<Parameters<typeof ImportQuestion>[0], "onClose"
   return <ImportQuestion {...props} onClose={pop} />;
 }
 
+/**
+ * The PINs of an export with the sign-in, one profile at a time: each given or
+ * left out, one try a press. Leaving it any way lets the shell's export go.
+ */
+function ExportPins({
+  questions,
+  onAsked,
+  onStopped,
+}: {
+  questions: PinQuestion[];
+  /** Every question was answered. */
+  onAsked: () => void;
+  /** The export cannot go on. */
+  onStopped: (words: string) => void;
+}) {
+  const files = useDataFiles()!;
+  const { pop } = useShell();
+  const [at, setAt] = useState(0);
+  const open = useRef(true);
+  /** Asked out: the export is not this screen's to drop. */
+  const done = useRef(false);
+
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      queueMicrotask(() => {
+        if (!open.current && !done.current) {
+          void files.forgetExport();
+        }
+      });
+    };
+  }, [files]);
+
+  const question = questions[at]!;
+
+  const next = () => {
+    if (at + 1 < questions.length) {
+      setAt(at + 1);
+    } else {
+      done.current = true;
+      pop();
+      onAsked();
+    }
+  };
+
+  const check = async (pin: string) => {
+    try {
+      await files.checkPin(question.id, pin);
+    } catch (caught: unknown) {
+      const error = asDataFileError(caught);
+      const words = explainDataFile(error, "export");
+      if (open.current && (error.kind === "sign_in_again" || error.kind === "account_changed")) {
+        pop();
+        onStopped(words);
+      }
+      return words;
+    }
+    if (open.current) {
+      next();
+    }
+    return null;
+  };
+
+  return (
+    <div
+      className="mq-profiles"
+      data-region="export-pins"
+      data-kind="branch"
+      data-label={pinTitle(question)}
+    >
+      <MarqueePinEntry
+        key={question.id}
+        title={pinTitle(question)}
+        note={pinNote(question)}
+        check={check}
+        onCancel={pop}
+        skip={{ label: DATA_PIN_SKIP, onSkip: next }}
+      />
+    </div>
+  );
+}
+
 type Said = { ok: boolean; words: string } | null;
 
 function Told({ said }: { said: Said }) {
@@ -158,18 +248,60 @@ export function DataPane() {
     };
   }, []);
 
+  const fail = (caught: unknown) =>
+    setExported({ ok: false, words: explainDataFile(asDataFileError(caught), "export") });
+
+  const write = async (signIn: boolean) => {
+    busy.current = true;
+    try {
+      const report = await files.save(signIn, localDate(new Date()));
+      if (report) {
+        setExported({ ok: true, words: exportedNotice(report) });
+      } else if (signIn) {
+        void files.forgetExport();
+      }
+    } catch (caught: unknown) {
+      fail(caught);
+    }
+    busy.current = false;
+  };
+
   const save = async () => {
     if (busy.current) {
       return;
     }
     busy.current = true;
     setExported(null);
+    if (!withCredentials) {
+      return write(false);
+    }
+    let questions: PinQuestion[];
     try {
-      if (await files.save(withCredentials, localDate(new Date()))) {
-        setExported({ ok: true, words: DATA_EXPORTED });
-      }
+      questions = await files.beginExport();
     } catch (caught: unknown) {
-      setExported({ ok: false, words: explainDataFile(asDataFileError(caught), "export") });
+      fail(caught);
+      busy.current = false;
+      return;
+    }
+    if (!shown.current) {
+      void files.forgetExport();
+    } else if (questions.length === 0) {
+      return write(true);
+    } else {
+      push({
+        id: "export-pins",
+        name: pinTitle(questions[0]!),
+        kind: "overlay",
+        payload: {
+          render: () => (
+            <ExportPins
+              questions={questions}
+              onAsked={() => void write(true)}
+              onStopped={(words) => setExported({ ok: false, words })}
+            />
+          ),
+        },
+      });
     }
     busy.current = false;
   };
@@ -193,8 +325,8 @@ export function DataPane() {
             render: () => (
               <ImportLevel
                 summary={summary}
-                onImported={(previous) =>
-                  setImported({ ok: true, words: importedNotice(previous, summary, "settings") })
+                onImported={(taken) =>
+                  setImported({ ok: true, words: importedNotice(taken, summary, "settings") })
                 }
                 onRefused={(words) => setImported({ ok: false, words })}
               />
@@ -221,6 +353,7 @@ export function DataPane() {
         <h3 className="mq-settings-section-title">Export</h3>
         <p className="mq-settings-note">{DATA_EXPORT_ABOUT}</p>
         <p className="mq-settings-note">{DATA_EXPORT_PRIVATE}</p>
+        <p className="mq-settings-note">{DATA_EXPORT_PROFILES}</p>
         <div className="mq-settings-rows">
           <ListRow
             label={DATA_CREDENTIALS_SWITCH}

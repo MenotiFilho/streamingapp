@@ -219,8 +219,8 @@ export function MarqueeKeyGate() {
         <div ref={questionRef}>
           <ImportQuestion
             summary={asked}
-            onImported={(previous) =>
-              setImportSaid({ ok: true, words: importedNotice(previous, asked, "gate") })
+            onImported={(taken) =>
+              setImportSaid({ ok: true, words: importedNotice(taken, asked, "gate") })
             }
             onRefused={(words) => setImportSaid({ ok: false, words })}
             onClose={() => setAsked(null)}
