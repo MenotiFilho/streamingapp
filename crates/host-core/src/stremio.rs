@@ -108,9 +108,6 @@ pub struct ListedProfile {
     /// Read it through [`ListedProfile::asks_pin`].
     pub has_pin: Option<bool>,
     pub can_manage_addons: Option<bool>,
-    /// The number of one of Stremio's own pictures.
-    pub avatar: Option<u64>,
-    pub gravatar: Option<String>,
 }
 
 impl ListedProfile {
@@ -120,7 +117,7 @@ impl ListedProfile {
     }
 }
 
-// The name and the picture are about a person.
+// The name is about a person.
 impl fmt::Debug for ListedProfile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ListedProfile")
@@ -181,8 +178,6 @@ impl FixtureProfile {
                 name: None,
                 has_pin: None,
                 can_manage_addons: None,
-                avatar: None,
-                gravatar: None,
             },
             pin: None,
         }
