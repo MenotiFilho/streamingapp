@@ -194,7 +194,7 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
                   )}
                   {profile.hasPin ? (
                     <span className="mq-profile-lock">
-                      <Icon name="lock" weight="fill" size="calc(var(--mq-u) * 34)" />
+                      <Icon name="lock" size="calc(var(--mq-u) * 36)" />
                     </span>
                   ) : null}
                 </span>
