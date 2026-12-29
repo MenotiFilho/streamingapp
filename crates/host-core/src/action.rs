@@ -195,14 +195,23 @@ pub enum Action {
     /// Turning it on needs an account, and is answered with what a first sync
     /// would move where there is a choice to make; sent again, it answers that
     /// again. Turning it off forgets the last sync.
-    SetAddonSync { enabled: bool },
+    ///
+    /// `profile` is the Open profile the dialog was drawn for; turning it on
+    /// under another is refused (`profile_changed`).
+    SetAddonSync {
+        enabled: bool,
+        #[serde(default)]
+        profile: Option<ProfileId>,
+    },
     /// The choice a first sync owes. `shown` is the `onlyHere` ids of the
     /// preview the client drew: nothing else is removed from this Host. With no
-    /// choice owed it changes nothing.
+    /// choice owed it changes nothing. `profile` as in `set_addon_sync`.
     ChooseAddonSync {
         choice: FirstSync,
         #[serde(default)]
         shown: Vec<String>,
+        #[serde(default)]
+        profile: Option<ProfileId>,
     },
     /// Sync the Addons now.
     SyncAddons,
@@ -817,8 +826,14 @@ impl Action {
                 pin: pin.filter(|pin| !pin.expose().is_empty()),
             }),
             Action::ProfilesOpened => Ok(ValidatedAction::ProfilesOpened),
-            Action::SetAddonSync { enabled } => Ok(ValidatedAction::SetAddonSync(enabled)),
-            Action::ChooseAddonSync { choice, shown } => {
+            Action::SetAddonSync { enabled, profile } => {
+                Ok(ValidatedAction::SetAddonSync(enabled, profile))
+            }
+            Action::ChooseAddonSync {
+                choice,
+                shown,
+                profile,
+            } => {
                 if shown.len() > MAX_ITEMS {
                     return Err(ActionError::Malformed {
                         detail: "that is more Addons than a preview holds".to_owned(),
@@ -826,6 +841,7 @@ impl Action {
                 }
                 Ok(ValidatedAction::ChooseAddonSync {
                     choice,
+                    profile,
                     shown: shown
                         .iter()
                         .map(|id| AddonId::parse(id))
@@ -1173,8 +1189,9 @@ pub enum ValidatedAction {
         pin: Option<Pin>,
     },
     ProfilesOpened,
-    SetAddonSync(bool),
+    SetAddonSync(bool, Option<ProfileId>),
     ChooseAddonSync {
+        profile: Option<ProfileId>,
         choice: FirstSync,
         shown: Vec<AddonId>,
     },
@@ -1358,7 +1375,7 @@ impl ValidatedAction {
             | Self::ReorderAddon { .. }
             | Self::RemoveAddon(_)
             | Self::SetAddonEnabled { .. }
-            | Self::SetAddonSync(_)
+            | Self::SetAddonSync(..)
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
             | Self::AddonsOpened
@@ -1445,7 +1462,7 @@ impl ValidatedAction {
             | Self::SignOutStremio
             | Self::ChooseProfile { .. }
             | Self::ProfilesOpened
-            | Self::SetAddonSync(_)
+            | Self::SetAddonSync(..)
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
             | Self::AddonsOpened
@@ -1529,7 +1546,7 @@ impl ValidatedAction {
             | Self::SignOutStremio
             | Self::ChooseProfile { .. }
             | Self::ProfilesOpened
-            | Self::SetAddonSync(_)
+            | Self::SetAddonSync(..)
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
             | Self::AddonsOpened

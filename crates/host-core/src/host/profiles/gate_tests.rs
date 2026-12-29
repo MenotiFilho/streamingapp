@@ -339,7 +339,10 @@ fn a_sign_in_by_code_asked_for_is_still_waited_for_after_closing() {
 #[test]
 fn what_the_profile_left_synced_is_not_the_next_ones_to_show() {
     let (mut host, _) = host(EXTRA);
-    act(&mut host, r#"{"type":"set_addon_sync","enabled":true}"#);
+    act(
+        &mut host,
+        &format!(r#"{{"type":"set_addon_sync","enabled":true,"profile":"{EXTRA}"}}"#),
+    );
     host.sync();
     let before = host.snapshot().addon_sync;
     assert!(before.failure.is_some() || before.last_synced.is_some() || before.choice_owed);

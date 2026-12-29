@@ -238,7 +238,8 @@ impl Host {
             tracing::warn!(kind = error.kind(), "the account's owner was not kept");
             return false;
         }
-        if upgraded {
+        // One that may not manage them takes the account's at each opening.
+        if upgraded && !self.addons_restricted() {
             if let Some(profile) = self.profiles.open {
                 self.mark_addons_read(profile);
             }
@@ -420,6 +421,16 @@ impl Host {
         }
         if another {
             next.used_here = [profile].into();
+        }
+
+        // Adopted Addons are the owner's own list: none is read over them, in
+        // the same write that hands them over.
+        let local_addons = match adopt {
+            true => self.store.for_profile(&local).read_addons().map_err(kept)?,
+            false => Vec::new(),
+        };
+        if !local_addons.is_empty() {
+            next.addons_read.insert(profile);
         }
 
         self.store.write_profiles(&pending).map_err(kept)?;

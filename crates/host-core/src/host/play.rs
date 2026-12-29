@@ -375,8 +375,10 @@ impl Host {
                 let job = self.plan_library(Wish::Remove(title))?;
                 return Ok(Planned::Library(Box::new(job)));
             }
-            ValidatedAction::SetAddonSync(true) => {
-                return Ok(Planned::AddonPreview(Box::new(self.plan_addon_sync_on()?)))
+            ValidatedAction::SetAddonSync(true, profile) => {
+                return Ok(Planned::AddonPreview(Box::new(
+                    self.plan_addon_sync_on(profile)?,
+                )))
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,

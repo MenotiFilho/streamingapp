@@ -26,7 +26,7 @@ describe("Addon sync on the Remote", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: ADDON_SYNC_LABELS.confirm }));
     });
-    expect(host.actions).toEqual([{ type: "set_addon_sync", enabled: true }]);
+    expect(host.actions).toEqual([{ type: "set_addon_sync", enabled: true, profile: null }]);
   });
 
   test("tells the Host the page was opened, while on", async () => {

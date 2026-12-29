@@ -35,21 +35,21 @@ describe("the rehearsal's Addon sync", () => {
 
   test("asks for a choice, and Use the account's removes what only the Host had", async () => {
     const host = preview("off");
-    const response = await host.dispatch({ type: "set_addon_sync", enabled: true });
+    const response = await host.dispatch({ type: "set_addon_sync", enabled: true, profile: null });
     const answer = response?.answer;
     if (!answer || !("addon_sync_preview" in answer)) {
       throw new Error("no preview");
     }
     const shown = answer.addon_sync_preview.onlyHere.map((addon) => addon.id);
     expect(shown.length).toBeGreaterThan(0);
-    await host.dispatch({ type: "choose_addon_sync", choice: "use_account", shown });
+    await host.dispatch({ type: "choose_addon_sync", choice: "use_account", shown, profile: null });
     const ids = host.held().addons.map((addon) => addon.id);
     expect(shown.filter((id) => ids.includes(id))).toEqual([]);
     expect(host.held().addonSync).toMatchObject({ choiceOwed: false, running: false });
   });
 
   test("has long lists", async () => {
-    const response = await preview("long").dispatch({ type: "set_addon_sync", enabled: true });
+    const response = await preview("long").dispatch({ type: "set_addon_sync", enabled: true, profile: null });
     const answer = response?.answer;
     expect(answer && "addon_sync_preview" in answer && answer.addon_sync_preview.comingIn.length)
       .toBeGreaterThan(20);

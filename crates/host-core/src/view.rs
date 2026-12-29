@@ -547,7 +547,7 @@ impl HostView {
             | ValidatedAction::ProfilesOpened
             | ValidatedAction::StartStremioCode
             | ValidatedAction::CancelStremioCode
-            | ValidatedAction::SetAddonSync(_)
+            | ValidatedAction::SetAddonSync(..)
             | ValidatedAction::ChooseAddonSync { .. }
             | ValidatedAction::SyncAddons
             | ValidatedAction::AddonsOpened

@@ -240,10 +240,6 @@ fn every_refusal() {
         E::AlreadyPaired => E::AlreadyPaired,
         E::TooManyQuestions { .. } => E::TooManyQuestions { limit: 8 },
     ];
-    // The window does not name this one yet: it goes in with the profile
-    // screen (#598), which takes this line out.
-    let mut refusals = refusals;
-    refusals.retain(|refusal| !matches!(refusal, E::AddonsNotAllowed));
     check("refusals", &refusals);
 }
 

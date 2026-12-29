@@ -189,8 +189,10 @@ impl World {
             .for_profile(&id(MAIN))
             .write_addons(&setup.main_here.iter().map(|n| addon(n)).collect::<Vec<_>>())
             .unwrap();
+        let adopted = (!setup.main_here.is_empty()).then(|| id(MAIN));
         store
             .write_profiles(&ProfileRecord {
+                addons_read: adopted.into_iter().collect(),
                 account: Some(MAIN.to_owned()),
                 owner_known: true,
                 local_adopted: true,
@@ -307,10 +309,15 @@ impl World {
         self.take(json!({ "type": "set_addon_enabled", "addon": name, "enabled": enabled }));
     }
 
+    /// Turn the permission on, as the dialog of whoever is open does.
+    fn turn_on(&self) -> Response {
+        self.take(turn_on(self.door.snapshot().open_profile))
+    }
+
     /// Turn the permission on for whoever is open, and join where asked.
     fn keep_in_step(&self) {
-        self.take(json!({ "type": "set_addon_sync", "enabled": true }));
-        self.take(json!({ "type": "choose_addon_sync", "choice": "join", "shown": [] }));
+        self.turn_on();
+        self.take(join(self.door.snapshot().open_profile));
         assert!(!self.door.snapshot().addon_sync.choice_owed);
     }
 
@@ -390,6 +397,14 @@ fn choose_on(door: &HostDoor, profile: &str) {
     .expect("chosen");
 }
 
+fn turn_on(profile: Option<ProfileId>) -> Value {
+    json!({ "type": "set_addon_sync", "enabled": true, "profile": profile })
+}
+
+fn join(profile: Option<ProfileId>) -> Value {
+    json!({ "type": "choose_addon_sync", "choice": "join", "shown": [], "profile": profile })
+}
+
 fn code(refused: Result<Response, ActionError>) -> &'static str {
     refused.expect_err("refused").kind()
 }
@@ -456,6 +471,7 @@ fn a_failed_first_read_is_tried_at_the_next_opening() {
 
     assert_eq!(w.here(), Vec::<String>::new());
     assert!(!w.marked(KID));
+    assert_eq!(w.door.snapshot().addon_sync.failure, None, "nobody asked");
 
     *w.account.failing_addon_reads.lock().unwrap() = false;
     w.choose(MAIN);
@@ -475,22 +491,66 @@ fn an_empty_answer_is_no_read() {
 }
 
 #[test]
-fn addons_added_after_a_failed_read_are_not_overwritten() {
+fn addons_added_after_a_failed_read_stay_and_the_accounts_are_added() {
     let w = World::new(Setup {
-        kid_there: vec!["a"],
+        kid_there: vec!["a", "x"],
         ..Setup::default()
     });
     *w.account.failing_addon_reads.lock().unwrap() = true;
     w.choose(KID);
-    w.add("x");
+    w.take(json!({ "type": "add_addon", "url": url("elsewhere") }));
+    w.enable("x", false);
+    w.add("b");
     *w.account.failing_addon_reads.lock().unwrap() = false;
 
     w.choose(MAIN);
     w.choose(KID);
 
-    assert_eq!(w.here(), ["x"]);
-    assert!(w.marked(KID), "a profile with Addons of its own is read");
+    assert_eq!(w.here(), ["x", "b", "a"]);
+    assert!(!w.door.snapshot().addons[0].enabled);
+    let stored = w.store.for_profile(&id(KID)).read_addons().unwrap();
+    assert_eq!(stored[0].manifest_url().as_str(), url("elsewhere"));
+    assert!(w.marked(KID));
     assert_eq!(w.writes(), 0);
+}
+
+#[test]
+fn adopted_addons_are_marked_read_as_they_are_taken() {
+    let w = upgraded(&["a"], false);
+    *w.account.failing_addon_reads.lock().unwrap() = true;
+
+    w.door.pull_remote();
+    w.sync();
+    assert!(w.marked(MAIN));
+    w.remove("a");
+    *w.account.failing_addon_reads.lock().unwrap() = false;
+    w.door.pull_remote();
+    w.sync();
+
+    assert_eq!(w.kept(MAIN), Vec::<String>::new(), "removed on purpose");
+}
+
+#[test]
+fn a_first_sign_in_marks_the_local_addons_it_adopts() {
+    let w = World::new(Setup {
+        main_there: vec!["b"],
+        ..Setup::default()
+    });
+    let store = Arc::new(InMemoryStore::new().holding_addons(vec![addon("a")]));
+    let fresh = World::over(
+        store,
+        Arc::new(InMemorySecretStore::new()),
+        w.copies,
+        w.stremio,
+        &[],
+    );
+
+    fresh.take(json!({
+        "type": "sign_in_stremio", "email": "ada@example.org", "password": "secret"
+    }));
+
+    assert!(fresh.marked(MAIN));
+    assert_eq!(fresh.kept(MAIN), ["a"]);
 }
 
 #[test]
@@ -553,7 +613,7 @@ fn a_profile_that_may_not_manage_addons_only_enables_and_disables() {
         json!({ "type": "add_addon", "url": url("c") }),
         json!({ "type": "remove_addon", "id": "a" }),
         json!({ "type": "reorder_addon", "id": "b", "position": 0 }),
-        json!({ "type": "set_addon_sync", "enabled": true }),
+        turn_on(Some(id(KID))),
     ] {
         assert_eq!(
             code(w.dispatch(refused.clone())),
@@ -692,7 +752,7 @@ fn a_choice_owed_and_notices_are_each_profiles() {
 
     w.choose(MAIN);
     assert!(w.door.snapshot().addon_sync.notices.is_empty());
-    w.take(json!({ "type": "set_addon_sync", "enabled": true }));
+    w.turn_on();
     assert!(w.door.snapshot().addon_sync.choice_owed);
 
     // Told again before anything is asked of the account.
@@ -753,7 +813,7 @@ fn a_preview_read_across_a_switch_asks_nobody() {
     let door = w.door.clone();
     w.account.on_read(1, move || choose_on(&door, KID));
 
-    let response = w.take(json!({ "type": "set_addon_sync", "enabled": true }));
+    let response = w.turn_on();
 
     assert!(response.addon_sync_preview().is_none());
     assert!(!w.door.snapshot().addon_sync.choice_owed);
@@ -924,8 +984,8 @@ fn an_upgraded_owner_with_no_addons_is_not_given_the_accounts() {
     w.door.pull_remote();
     w.sync();
     let again = w.restarted();
-    again.door.pull_remote();
-    again.sync();
+    again.choose(MAIN);
+    assert_eq!(again.door.snapshot().open_profile, Some(id(MAIN)));
 
     assert_eq!(again.kept(MAIN), Vec::<String>::new());
     assert_eq!(w.reads(), 0);
@@ -985,7 +1045,7 @@ fn nothing_told_before_a_sign_out_comes_back_with_the_account() {
     w.choose(KID);
     w.take(json!({ "type": "remove_addon", "id": "c" }));
     w.add("a");
-    w.take(json!({ "type": "set_addon_sync", "enabled": true }));
+    w.turn_on();
     assert!(w.door.snapshot().addon_sync.choice_owed);
     // Main is who a password signs in: the KID's is what is set aside.
     w.choose(MAIN);
@@ -1023,4 +1083,188 @@ fn a_right_lost_as_a_sync_runs_stops_its_write() {
 
     assert_eq!(w.writes(), writes);
     assert_eq!(w.kid_there(), ["a"]);
+}
+
+/// MAIN and KID each owe a choice, and MAIN's dialog is still on a screen as
+/// the KID comes in front.
+#[test]
+fn a_choice_drawn_for_another_profile_is_refused() {
+    let w = World::new(Setup {
+        main_here: vec!["a"],
+        main_there: vec!["c"],
+        kid_there: vec!["d"],
+        ..Setup::default()
+    });
+    w.choose(KID);
+    w.add("b");
+    w.turn_on();
+    w.choose(MAIN);
+    w.turn_on();
+    w.choose(KID);
+    let writes = w.writes();
+
+    for stale in [
+        join(Some(id(MAIN))),
+        join(None),
+        turn_on(Some(id(MAIN))),
+        turn_on(None),
+    ] {
+        assert_eq!(
+            code(w.dispatch(stale.clone())),
+            "profile_changed",
+            "{stale}"
+        );
+    }
+    w.sync();
+
+    assert_eq!(w.writes(), writes);
+    assert_eq!(w.kid_there(), ["d"]);
+    assert!(w.door.snapshot().addon_sync.choice_owed);
+}
+
+#[test]
+fn a_profile_that_may_not_manage_addons_loses_none_of_the_data_it_holds() {
+    let w = World::new(Setup {
+        read_only: vec![KID],
+        kid_there: vec!["a", "b"],
+        ..Setup::default()
+    });
+    w.store
+        .for_profile(&id(KID))
+        .write_addons(&[addon("x"), addon("a")])
+        .unwrap();
+
+    w.choose(KID);
+
+    let enabled = |w: &World| -> Vec<(String, bool)> {
+        let addons = w.door.snapshot().addons;
+        addons
+            .iter()
+            .map(|a| (a.id.to_string(), a.enabled))
+            .collect()
+    };
+    let all = [("x", false), ("a", true), ("b", true)].map(|(n, on)| (n.to_owned(), on));
+    assert_eq!(enabled(&w), all, "disabled, never erased");
+
+    // And the openings after keep it, while what the account drops goes.
+    w.enable("x", true);
+    w.stremio.holding_addons_for(id(KID), entries(&["b"]));
+    w.choose(MAIN);
+    w.choose(KID);
+
+    assert_eq!(w.here(), ["x", "b"]);
+    assert_eq!(w.writes(), 0);
+}
+
+#[test]
+fn an_upgrade_does_not_mark_a_profile_that_may_not_manage_addons() {
+    let w = World::new(Setup {
+        read_only: vec![KID],
+        kid_there: vec!["a"],
+        ..Setup::default()
+    });
+    let store = Arc::new(InMemoryStore::new());
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let session = w
+        .stremio
+        .authenticate_profile(MAIN_KEY, id(KID), None)
+        .expect("the KID's key");
+    secrets
+        .write(CredentialKind::StremioAuthKey, &session.auth_key)
+        .unwrap();
+    let upgraded = World::over(store, secrets, w.copies, w.stremio, &[]);
+
+    upgraded.door.pull_remote();
+    upgraded.sync();
+
+    assert_eq!(upgraded.door.snapshot().open_profile, Some(id(KID)));
+    assert!(!upgraded.marked(KID));
+}
+
+#[test]
+fn an_address_that_differs_is_asked_about() {
+    let mut elsewhere = entry("x");
+    elsewhere["transportUrl"] = json!(url("elsewhere"));
+    let w = World::new(Setup {
+        main_here: vec!["x"],
+        ..Setup::default()
+    });
+    w.stremio.replace_addons(vec![elsewhere]);
+    w.choose(MAIN);
+
+    w.turn_on();
+
+    assert!(w.door.snapshot().addon_sync.choice_owed);
+    let stored = w.store.for_profile(&id(MAIN)).read_addons().unwrap();
+    assert_eq!(stored[0].manifest_url().as_str(), url("x"));
+}
+
+#[test]
+fn what_only_this_host_holds_is_asked_about_though_nothing_would_be_sent() {
+    let w = World::new(Setup {
+        main_here: vec!["a", "b"],
+        main_there: vec!["a"],
+        ..Setup::default()
+    });
+    w.stremio.read_only();
+    w.choose(MAIN);
+
+    w.turn_on();
+
+    assert!(w.door.snapshot().addon_sync.choice_owed);
+}
+
+#[test]
+fn a_manifest_of_another_addon_is_not_taken_for_the_entrys() {
+    let mut moved = entry("a");
+    moved["transportUrl"] = json!(url("elsewhere"));
+    let w = World::new(Setup::default());
+    w.stremio.holding_addons_for(id(KID), vec![moved]);
+
+    w.choose(KID);
+
+    assert_eq!(w.here(), ["a"]);
+}
+
+#[test]
+fn an_account_list_that_moves_before_the_write_is_merged_again() {
+    let w = World::new(Setup {
+        main_there: vec!["a"],
+        ..Setup::default()
+    });
+    w.choose(MAIN);
+    w.keep_in_step();
+    let stremio = w.stremio.clone();
+    w.account.on_read(1, move || {
+        stremio.replace_addons(entries(&["a", "d"]));
+    });
+
+    w.add("b");
+
+    let mut there = w.main_there();
+    there.sort();
+    assert_eq!(there, ["a", "b", "d"]);
+}
+
+#[test]
+fn a_right_lost_mid_sync_leaves_nothing_running() {
+    let w = World::new(Setup {
+        kid_there: vec!["a"],
+        ..Setup::default()
+    });
+    w.choose(KID);
+    w.keep_in_step();
+    let (door, stremio) = (w.door.clone(), w.stremio.clone());
+    w.account.on_read(2, move || {
+        stremio.set_profiles(vec![
+            FixtureProfile::new(MAIN),
+            FixtureProfile::new(KID).read_only(),
+            FixtureProfile::new(GUEST),
+        ]);
+        dispatch(&door, json!({ "type": "profiles_opened" })).expect("read again");
+    });
+
+    w.add("b");
+
+    assert!(!w.door.snapshot().addon_sync.running);
 }

@@ -1024,8 +1024,14 @@ export type Action =
   // Keeping the Addons in step (ADR-0060). Turning it on is answered with
   // `addon_sync_preview` while there is a choice to make; sent again, it answers
   // that again. `shown` is the preview's `onlyHere` ids.
-  | { type: "set_addon_sync"; enabled: boolean }
-  | { type: "choose_addon_sync"; choice: "join" | "use_account"; shown: string[] }
+  // `profile` is the `openProfile` the dialog was drawn for.
+  | { type: "set_addon_sync"; enabled: boolean; profile: string | null }
+  | {
+      type: "choose_addon_sync";
+      choice: "join" | "use_account";
+      shown: string[];
+      profile: string | null;
+    }
   | { type: "sync_addons" }
   | { type: "addons_opened" }
   | {

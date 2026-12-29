@@ -158,6 +158,8 @@ describe("the offer after a sign-in", () => {
     expect(offeredAfterSignIn(host({}, false))).toBe(false);
     expect(offeredAfterSignIn({ ...host(), addons: [{ id: "a" } as never] })).toBe(false);
     expect(offeredAfterSignIn(null)).toBe(false);
+    const kid = { id: "p2", name: "Kid", hasPin: false, canManageAddons: false };
+    expect(offeredAfterSignIn({ ...host(), openProfile: "p2", profiles: [kid] })).toBe(false);
   });
 });
 

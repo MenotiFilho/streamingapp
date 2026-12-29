@@ -2110,8 +2110,15 @@ impl Host {
                 self.end_code_wait();
                 Resolved::Silent
             }
-            ValidatedAction::SetAddonSync(false) => Resolved::Change(Change::SetAddonSync(false)),
-            ValidatedAction::ChooseAddonSync { choice, shown } => {
+            ValidatedAction::SetAddonSync(false, _) => {
+                Resolved::Change(Change::SetAddonSync(false))
+            }
+            ValidatedAction::ChooseAddonSync {
+                choice,
+                shown,
+                profile,
+            } => {
+                self.drawn_for(profile)?;
                 if self.choose_addon_sync(choice, shown) {
                     Resolved::Change(Change::SyncAddonsRequested)
                 } else {
@@ -2134,7 +2141,7 @@ impl Host {
                 }
             }
             // Planned, so the account is read with the lock released.
-            ValidatedAction::SetAddonSync(true) => {
+            ValidatedAction::SetAddonSync(true, _) => {
                 return Err(ActionError::Malformed {
                     detail: "turning Addon sync on is planned, not applied".to_owned(),
                 })

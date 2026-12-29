@@ -20,10 +20,11 @@ export type AddonSyncOptions = {
 
 /** The Addon sync section of one screen, in either client. */
 export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions) {
-  const [confirming, setConfirming] = useState(false);
+  // What was drawn, and what was asked, is held with the profile it was for.
+  const [confirming, setConfirming] = useState<{ profile: string | null } | null>(null);
   const [asking, setAsking] = useState(false);
-  const [preview, setPreview] = useState<HeldPreview | null>(null);
-  const [chosen, setChosen] = useState<Answered | null>(null);
+  const [preview, setPreview] = useState<(HeldPreview & { profile: string | null }) | null>(null);
+  const [chosen, setChosen] = useState<(Answered & { profile: string | null }) | null>(null);
   const [again, setAgain] = useState<Again | null>(null);
   const [error, setError] = useState<ActionError | null>(null);
   const busy = useRef(false);
@@ -32,6 +33,7 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
   const on = snapshot?.addonSync.on ?? false;
   const choiceOwed = snapshot?.addonSync.choiceOwed ?? false;
   const running = snapshot?.addonSync.running ?? false;
+  const open = snapshot?.openProfile ?? null;
 
   const send = async (action: Action) => {
     setError(null);
@@ -43,20 +45,25 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
   };
 
   /** Turn it on, or ask again what the first sync would move. */
-  const look = async () => {
+  const look = async (profile: string | null = open) => {
     if (busy.current) {
       return;
     }
     busy.current = true;
     setAsking(true);
     const from = revision;
-    const { response } = await send({ type: "set_addon_sync", enabled: true });
+    const { response } = await send({ type: "set_addon_sync", enabled: true, profile });
     busy.current = false;
     setAsking(false);
     const answer = response?.answer;
     setPreview(
       answer && "addon_sync_preview" in answer
-        ? { preview: answer.addon_sync_preview, from, at: response.snapshots.at(-1)?.revision ?? from }
+        ? {
+            preview: answer.addon_sync_preview,
+            from,
+            at: response.snapshots.at(-1)?.revision ?? from,
+            profile,
+          }
         : null,
     );
   };
@@ -67,12 +74,13 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
     }
     const shown = preview.preview.onlyHere.map((addon) => addon.id);
     const from = revision;
+    const { profile } = preview;
     setPreview(null);
     setAgain(null);
-    setChosen({ from, at: Infinity });
-    const { response } = await send({ type: "choose_addon_sync", choice, shown });
+    setChosen({ from, at: Infinity, profile });
+    const { response } = await send({ type: "choose_addon_sync", choice, shown, profile });
     const at = response?.snapshots.at(-1)?.revision;
-    setChosen(at === undefined ? null : { from, at });
+    setChosen(at === undefined ? null : { from, at, profile });
   };
 
   const toggle = () => {
@@ -80,18 +88,19 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
       return;
     }
     if (!on) {
-      setConfirming((held) => !held);
+      setConfirming((held) => (held ? null : { profile: open }));
       return;
     }
     setPreview(null);
     setChosen(null);
     setAgain(null);
-    void send({ type: "set_addon_sync", enabled: false });
+    void send({ type: "set_addon_sync", enabled: false, profile: open });
   };
 
   const turnOn = () => {
-    setConfirming(false);
-    return look();
+    const drawn = confirming ? confirming.profile : open;
+    setConfirming(null);
+    return look(drawn);
   };
 
   // The Host is done with a choice: where it still owes one, ask again.
@@ -104,11 +113,11 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
       return;
     }
     setChosen(null);
-    if (answer === "arrived" && signedIn && on && choiceOwed) {
+    if (answer === "arrived" && chosen.profile === open && signedIn && on && choiceOwed) {
       setAgain({ failure: snapshot?.addonSync.failure ?? null });
       void look();
     }
-  }, [chosen, revision, running, signedIn, on, choiceOwed]);
+  }, [chosen, revision, running, signedIn, on, choiceOwed, open]);
 
   // What was answered under another account or permission is not kept.
   useEffect(() => {
@@ -116,15 +125,16 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
       return;
     }
     const answer = arrival(revision, preview);
-    if (!signedIn || answer === "dropped" || (answer === "arrived" && !(on && choiceOwed))) {
+    const stale = answer === "arrived" && (!(on && choiceOwed) || preview.profile !== open);
+    if (!signedIn || answer === "dropped" || stale) {
       setPreview(null);
       setAgain(null);
     }
-  }, [preview, revision, signedIn, on, choiceOwed]);
+  }, [preview, revision, signedIn, on, choiceOwed, open]);
 
   useEffect(() => {
     if (on || !signedIn) {
-      setConfirming(false);
+      setConfirming(null);
     }
   }, [on, signedIn]);
 
@@ -140,13 +150,13 @@ export function useAddonSync({ ask, snapshot, visit = false }: AddonSyncOptions)
   }, [visit, snapshot, signedIn, on, ask]);
 
   return {
-    view: addonSyncView({ snapshot, confirming, asking, preview, chosen, again }),
+    view: addonSyncView({ snapshot, confirming: confirming !== null, asking, preview, chosen, again }),
     on,
     notices: signedIn && on ? (snapshot?.addonSync.notices ?? []) : [],
     error: error ? refusalText(error) : null,
     toggle,
     turnOn,
-    cancel: () => setConfirming(false),
+    cancel: () => setConfirming(null),
     look,
     choose,
     dismiss: () => {
