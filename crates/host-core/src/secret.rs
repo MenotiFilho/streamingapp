@@ -162,9 +162,19 @@ impl std::fmt::Debug for Password {
 ///
 /// Nothing is judged about its shape, which is Stremio's; its `Debug` says
 /// nothing, as [`Password`]'s does.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct Pin(String);
+
+// Written out: serde's own refusal of a number or a list repeats it.
+impl<'de> Deserialize<'de> for Pin {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(deserializer) {
+            Ok(serde_json::Value::String(pin)) => Ok(Self(pin)),
+            _ => Err(serde::de::Error::custom("a PIN is text")),
+        }
+    }
+}
 
 impl Pin {
     pub fn new(pin: impl Into<String>) -> Self {

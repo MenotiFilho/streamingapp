@@ -512,7 +512,8 @@ fn signing_in_again_as_the_profile_in_use_asks_again_and_keeps_the_push() {
     )
     .unwrap()
     .with_stremio(world.stremio.clone());
-    host.open_unasked(id(MAIN)).unwrap();
+    host.dispatch(action(json!({ "type": "choose_profile", "profile": MAIN })))
+        .unwrap();
     host.sync();
     host.dispatch(action(play())).unwrap();
     player.now_reporting(Observation::playing(600.0, 3600.0));

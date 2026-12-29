@@ -137,6 +137,8 @@ pub struct HostView {
     /// question resolves, because the question is the only thing that knows
     /// what its cache write did (#274, #277).
     moved: AtomicBool,
+    /// [`Shared::moves`] as this view was frozen.
+    seen: u64,
 }
 
 /// One record read from TMDB: its details, and the seasons the one details
@@ -215,6 +217,7 @@ impl HostView {
             previewer,
             preview_gate,
             seek_preview: given.seek_preview,
+            seen: given.shared.moves(),
             shared: given.shared,
             stremio: given.stremio,
             stremio_key: given.stremio_key,
@@ -262,6 +265,23 @@ impl HostView {
     /// question dispatched without one still refreshes; it just has nobody to
     /// tell (ADR-0038 §2).
     pub(crate) fn ask(
+        &self,
+        validated: ValidatedAction,
+        revisions: Option<&Arc<dyn RevisionSink>>,
+    ) -> Result<Answered, ActionError> {
+        let answered = self.resolve(validated, revisions);
+        // Another profile is in front now: this is nobody's answer.
+        match self.left_behind() {
+            true => Err(ActionError::ProfileChanged),
+            false => answered,
+        }
+    }
+
+    fn left_behind(&self) -> bool {
+        self.shared.moves() != self.seen
+    }
+
+    fn resolve(
         &self,
         validated: ValidatedAction,
         revisions: Option<&Arc<dyn RevisionSink>>,
@@ -422,7 +442,8 @@ impl HostView {
                         .collect::<Vec<_>>(),
                 );
                 let tell = |groups: Vec<AddonStreams>, waiting: &[AddonId]| {
-                    if let Some(sink) = revisions.filter(|_| !waiting.is_empty()) {
+                    let owed = !waiting.is_empty() && !self.left_behind();
+                    if let Some(sink) = revisions.filter(|_| owed) {
                         sink.revise(Answer::StreamsSoFar(StreamsSoFar {
                             video: video.clone(),
                             groups,
@@ -522,6 +543,8 @@ impl HostView {
             | ValidatedAction::SetTmdbKey(_)
             | ValidatedAction::SignInStremio(_)
             | ValidatedAction::SignOutStremio
+            | ValidatedAction::ChooseProfile { .. }
+            | ValidatedAction::ProfilesOpened
             | ValidatedAction::StartStremioCode
             | ValidatedAction::CancelStremioCode
             | ValidatedAction::SetAddonSync(_)
@@ -1580,7 +1603,7 @@ impl HostView {
             .answered
             .as_ref()
             .is_none_or(|answered| read.title != *answered);
-        if news {
+        if news && !self.left_behind() {
             let answer = Answer::Revision(Box::new(read.title));
             for asker in &job.askers {
                 asker.revise(answer.clone());

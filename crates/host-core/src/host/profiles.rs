@@ -260,13 +260,6 @@ impl Host {
         )
     }
 
-    /// Open `profile` with nothing asked of anybody. Choosing one, with its
-    /// PIN, is #596's; until then only the ownership tests call this.
-    #[doc(hidden)]
-    pub fn open_unasked(&mut self, profile: ProfileId) -> Result<(), ActionError> {
-        self.open_in_front(profile)
-    }
-
     /// Put a profile's data in front.
     fn open_in_front(&mut self, profile: ProfileId) -> Result<(), ActionError> {
         self.stop_for_leaving()?;
@@ -323,6 +316,8 @@ impl Host {
         }
         self.shared.library().clear();
         self.addon_sync.reset();
+        self.shared.catalog().clear();
+        self.shared.moved_on();
     }
 
     fn close_if_many(&mut self) -> Result<(), ActionError> {
@@ -517,6 +512,7 @@ impl Host {
     }
 
     fn enter(&mut self, place: Place) {
+        self.shared.moved_on();
         self.store = place.store;
         self.state
             .enter(place.preferences, place.addons, place.watch);
@@ -602,6 +598,9 @@ impl Host {
         Ok(Response::changed(vec![self.snapshot()], None))
     }
 }
+
+mod choose;
+pub(crate) use choose::{relist, ChooseJob, Choosing, ListJob};
 
 #[cfg(test)]
 mod gate_tests;

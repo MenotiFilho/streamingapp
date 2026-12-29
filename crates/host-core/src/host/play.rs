@@ -15,6 +15,7 @@ use super::addon_sync::{AddonJob, ManifestJob};
 use super::code_sign_in::CodeJob;
 use super::library_write::{self, Wish};
 use super::password_sign_in::PasswordJob;
+use super::profiles::{ChooseJob, ListJob};
 use super::{episode_title, playable, EpisodeStep, Host};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::AddonId;
@@ -116,6 +117,10 @@ pub(crate) enum Planned {
     AddAddon(Box<ManifestJob>),
     /// A password to take to Stremio (ADR-0022).
     SignIn(Box<PasswordJob>),
+    /// The profile list to read before the chooser is shown (ADR-0063 §2).
+    Profiles(Box<ListJob>),
+    /// A profile to enter, its PIN with it.
+    Choose(Box<ChooseJob>),
 }
 
 /// Ask what a [`Planned`] change still needs from the network and fold in the
@@ -141,6 +146,14 @@ pub(crate) fn carry_out(mut host: impl Reach, planned: Planned) -> Result<Respon
         Planned::AddAddon(job) => {
             let fetched = job.fetch();
             host.reach(|host| host.finish_add_addon(fetched))
+        }
+        Planned::Profiles(job) => {
+            let read = job.read();
+            Ok(host.reach(|host| host.finish_profiles_opened(read)))
+        }
+        Planned::Choose(job) => {
+            let choice = job.resolve();
+            host.reach(|host| host.finish_choice(choice))
         }
         Planned::SignIn(job) => {
             let answered = job.login();
@@ -344,6 +357,10 @@ impl Host {
             }
             ValidatedAction::AddAddon(url) => {
                 return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url))))
+            }
+            ValidatedAction::ProfilesOpened => return Ok(self.plan_profiles_opened()),
+            ValidatedAction::ChooseProfile { profile, pin } => {
+                return self.plan_choice(profile, pin)
             }
             ValidatedAction::SignInStremio(login) => {
                 return Ok(Planned::SignIn(Box::new(

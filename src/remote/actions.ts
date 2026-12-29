@@ -40,6 +40,8 @@ export const REMOTE_ACTIONS = [
   "set_tmdb_key",
   "sign_in_stremio",
   "sign_out_stremio",
+  "choose_profile",
+  "profiles_opened",
   "start_stremio_code",
   "cancel_stremio_code",
   "set_addon_sync",

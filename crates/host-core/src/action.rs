@@ -21,12 +21,13 @@ use crate::preferences::{
     SubtitleColor, SubtitleScale, TooManyLanguages, TorrentCache, UpNextPlayback,
 };
 use crate::preview::checked_preview_at;
+use crate::profile::ProfileId;
 use crate::progress::{TitleCard, TitleStub};
 use crate::request::{
     as_written, CatalogRef, Extra, InvalidCatalogRef, InvalidTitleRef, InvalidVideoRef, TitleRef,
     VideoRef, MAX_EXTRAS,
 };
-use crate::secret::{InvalidStremioLogin, InvalidTmdbKey, Password, StremioLogin, TmdbKey};
+use crate::secret::{InvalidStremioLogin, InvalidTmdbKey, Password, Pin, StremioLogin, TmdbKey};
 use crate::stream::Stream;
 use crate::tmdb;
 
@@ -179,6 +180,17 @@ pub enum Action {
     /// Forget the account: the `authKey` is taken out, and nothing talks to
     /// Stremio afterwards. Watch progress already merged stays where it is.
     SignOutStremio,
+    /// Choose who is watching, for every client at once (ADR-0063 §2). The PIN
+    /// of a profile that has one is asked at each choice, goes to Stremio once
+    /// and is never kept.
+    ChooseProfile {
+        profile: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pin: Option<Pin>,
+    },
+    /// The chooser is about to be shown: the list is read again, so a PIN added
+    /// in Stremio is asked.
+    ProfilesOpened,
     /// Keep the Addons in step with the Stremio account, or stop (ADR-0060).
     /// Turning it on needs an account, and is answered with what a first sync
     /// would move where there is a choice to make; sent again, it answers that
@@ -561,6 +573,8 @@ action_spellings! {
     Action::SetTmdbKey { .. } => "set_tmdb_key",
     Action::SignInStremio { .. } => "sign_in_stremio",
     Action::SignOutStremio => "sign_out_stremio",
+    Action::ChooseProfile { .. } => "choose_profile",
+    Action::ProfilesOpened => "profiles_opened",
     Action::SetAddonSync { .. } => "set_addon_sync",
     Action::ChooseAddonSync { .. } => "choose_addon_sync",
     Action::SyncAddons => "sync_addons",
@@ -685,6 +699,8 @@ impl Action {
             | Self::SetTmdbKey { .. }
             | Self::SignInStremio { .. }
             | Self::SignOutStremio
+            | Self::ChooseProfile { .. }
+            | Self::ProfilesOpened
             | Self::SetAddonSync { .. }
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
@@ -795,6 +811,13 @@ impl Action {
                 StremioLogin::parse(&email, password.expose())?,
             )),
             Action::SignOutStremio => Ok(ValidatedAction::SignOutStremio),
+            Action::ChooseProfile { profile, pin } => Ok(ValidatedAction::ChooseProfile {
+                profile: ProfileId::parse(&profile)
+                    .filter(|id| *id != ProfileId::local())
+                    .ok_or(ActionError::UnknownProfile)?,
+                pin: pin.filter(|pin| !pin.expose().is_empty()),
+            }),
+            Action::ProfilesOpened => Ok(ValidatedAction::ProfilesOpened),
             Action::SetAddonSync { enabled } => Ok(ValidatedAction::SetAddonSync(enabled)),
             Action::ChooseAddonSync { choice, shown } => {
                 if shown.len() > MAX_ITEMS {
@@ -1146,6 +1169,11 @@ pub enum ValidatedAction {
     SetTmdbKey(TmdbKey),
     SignInStremio(StremioLogin),
     SignOutStremio,
+    ChooseProfile {
+        profile: ProfileId,
+        pin: Option<Pin>,
+    },
+    ProfilesOpened,
     SetAddonSync(bool),
     ChooseAddonSync {
         choice: FirstSync,
@@ -1306,6 +1334,8 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::ChooseProfile { .. }
+            | Self::ProfilesOpened
             | Self::StartStremioCode
             | Self::CancelStremioCode
             | Self::PairDevice { .. }
@@ -1414,6 +1444,8 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::ChooseProfile { .. }
+            | Self::ProfilesOpened
             | Self::SetAddonSync(_)
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
@@ -1496,6 +1528,8 @@ impl ValidatedAction {
             | Self::SetTmdbKey(_)
             | Self::SignInStremio(_)
             | Self::SignOutStremio
+            | Self::ChooseProfile { .. }
+            | Self::ProfilesOpened
             | Self::SetAddonSync(_)
             | Self::ChooseAddonSync { .. }
             | Self::SyncAddons
@@ -1747,6 +1781,28 @@ pub enum ActionError {
     /// (ADR-0063 §2).
     #[error("choose who is watching first")]
     NoProfileOpen,
+    #[error("that profile is not on this account")]
+    UnknownProfile,
+    #[error("enter the profile's PIN")]
+    PinNeeded,
+    /// Whatever Stremio refused a PIN with (ADR-0063 §2).
+    #[error("PIN not accepted")]
+    PinNotAccepted,
+    #[error("could not enter that profile")]
+    ProfileNotEntered,
+    #[error("Stremio could not be reached, and this profile needs it to open")]
+    ProfileNeedsInternet,
+    /// The main profile's key, which switching needs, is missing or dead.
+    #[error("sign in to Stremio again to change profile")]
+    SignInAgainToSwitch,
+    #[error("stop what is playing before changing profile")]
+    SwitchWhilePlaying,
+    /// A second press while the first is still with Stremio: not a second try.
+    #[error("that profile is already being checked")]
+    ProfileCheckRunning,
+    /// The profile changed under a question, which is answered to nobody.
+    #[error("the profile changed while this was being read")]
+    ProfileChanged,
     /// Stremio did not take the sign-in: wrong password, or not reachable. In
     /// Stremio's words and never with what was sent.
     #[error("{detail}")]
@@ -1872,6 +1928,15 @@ impl ActionError {
             Self::SyncUnavailable => "sync_unavailable",
             Self::SignOutWhilePlaying => "sign_out_while_playing",
             Self::NoProfileOpen => "no_profile_open",
+            Self::UnknownProfile => "unknown_profile",
+            Self::PinNeeded => "pin_needed",
+            Self::PinNotAccepted => "pin_not_accepted",
+            Self::ProfileNotEntered => "profile_not_entered",
+            Self::ProfileNeedsInternet => "profile_needs_internet",
+            Self::SignInAgainToSwitch => "sign_in_again_to_switch",
+            Self::SwitchWhilePlaying => "switch_while_playing",
+            Self::ProfileCheckRunning => "profile_check_running",
+            Self::ProfileChanged => "profile_changed",
             Self::Sync { .. } => "sync",
             Self::Library { .. } => "library",
             Self::UnsaveableTitle { .. } => "unsaveable_title",
@@ -3010,6 +3075,8 @@ mod tests {
         r#"{"type":"set_tmdb_key","key":"0123456789abcdef"}"#,
         r#"{"type":"sign_in_stremio","email":"a@example.com","password":"a password"}"#,
         r#"{"type":"sign_out_stremio"}"#,
+        r#"{"type":"choose_profile","profile":"bbbb","pin":"0000"}"#,
+        r#"{"type":"profiles_opened"}"#,
         r#"{"type":"start_stremio_code"}"#,
         r#"{"type":"cancel_stremio_code"}"#,
         r#"{"type":"set_addon_sync","enabled":true}"#,
@@ -3066,6 +3133,8 @@ mod tests {
         "set_tmdb_key",
         "sign_in_stremio",
         "sign_out_stremio",
+        "choose_profile",
+        "profiles_opened",
         "start_stremio_code",
         "cancel_stremio_code",
         "pair_device",
@@ -3422,6 +3491,15 @@ mod tests {
             ActionError::SyncUnavailable,
             ActionError::SignOutWhilePlaying,
             ActionError::NoProfileOpen,
+            ActionError::UnknownProfile,
+            ActionError::PinNeeded,
+            ActionError::PinNotAccepted,
+            ActionError::ProfileNotEntered,
+            ActionError::ProfileNeedsInternet,
+            ActionError::SignInAgainToSwitch,
+            ActionError::SwitchWhilePlaying,
+            ActionError::ProfileCheckRunning,
+            ActionError::ProfileChanged,
             ActionError::Sync {
                 detail: "Stremio refused".to_owned(),
             },

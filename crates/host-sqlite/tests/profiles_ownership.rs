@@ -399,7 +399,7 @@ impl World {
         if after.open.is_none() {
             let used = before.used_here.iter().next().copied();
             let chosen = before.open.or(used).unwrap_or(id(A));
-            host.open_unasked(chosen).expect("chosen");
+            enter(&mut host, chosen);
         }
         host
     }
@@ -493,11 +493,22 @@ impl World {
     }
 }
 
+/// Choose a profile, none of these having a PIN.
+fn enter(host: &mut Host, profile: ProfileId) {
+    let chosen = action(json!({ "type": "choose_profile", "profile": profile.as_str() }));
+    // Where a crash left the owner unsaid, the first press has it asked. What
+    // cannot be chosen stays closed, for the test to see.
+    if host.dispatch(chosen.clone()).is_err() {
+        host.sync();
+        let _ = host.dispatch(chosen);
+    }
+}
+
 /// Answer "who is watching", where the Host asks.
 fn choose(host: &mut Host, profile: ProfileId) {
     let snapshot = host.snapshot();
     if snapshot.open_profile.is_none() && snapshot.profiles.len() >= 2 {
-        host.open_unasked(profile).expect("chosen");
+        enter(host, profile);
         host.sync();
     }
 }

@@ -176,6 +176,9 @@ pub(crate) struct BackgroundQueue {
     title_pulls: VecDeque<TitleRef>,
     /// The app came to the front.
     returned: bool,
+    /// The profile list is owed a read: at start and on return. It is the
+    /// account's, so no switch drops it.
+    relist: bool,
 }
 
 impl BackgroundQueue {
@@ -247,6 +250,15 @@ impl BackgroundQueue {
 
     pub(crate) fn came_back(&mut self) {
         self.returned = true;
+        self.relist = true;
+    }
+
+    pub(crate) fn owe_relist(&mut self) {
+        self.relist = true;
+    }
+
+    pub(crate) fn take_relist(&mut self) -> bool {
+        std::mem::take(&mut self.relist)
     }
 
     pub(crate) fn take_return(&mut self) -> bool {

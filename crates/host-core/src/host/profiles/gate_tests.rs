@@ -1,6 +1,12 @@
 //! What a list read again does to the profile in use, and what was asked under
 //! it (#595). Reading it again is the next ticket's, so it is handed in here.
 
+use crate::action::ActionError;
+use crate::addon::{Addon, Manifest, ManifestUrl};
+use crate::background::{FixtureRevisions, RevisionSink};
+use crate::catalog::CacheHints;
+use crate::meta::TitleKey;
+use crate::request::TitleRef;
 use std::sync::Arc;
 
 use super::*;
@@ -11,13 +17,23 @@ use crate::playback::Telling;
 use crate::response::Answer;
 use crate::{
     FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, FixtureStremio,
-    InMemorySecretStore, InMemoryStore, LibraryEntry, SecretStore,
+    InMemorySecretStore, InMemoryStore, SecretStore,
 };
 
 const MAIN: &str = "aaaa";
 const EXTRA: &str = "bbbb";
 const THIRD: &str = "cccc";
 const ADDON: &str = "https://added.example.org/manifest.json";
+
+const MANIFEST: &str = r#"{"id":"org.example.added","name":"Added","version":"1.0.0",
+    "resources":["meta","stream"],"types":["movie"],"catalogs":[]}"#;
+
+fn added() -> Addon {
+    Addon::new(
+        ManifestUrl::parse(ADDON).unwrap(),
+        Manifest::parse(MANIFEST).unwrap(),
+    )
+}
 
 fn id(raw: &str) -> ProfileId {
     ProfileId::parse(raw).unwrap()
@@ -70,13 +86,12 @@ fn host_playing(open: &str) -> (Host, Arc<FixtureStremio>, Arc<FixturePlayer>) {
     let player = Arc::new(FixturePlayer::new());
     let mut host = Host::new(
         Arc::new(store),
-        Arc::new(FixtureFetcher::new().serving(
-            ADDON,
-            r#"{"id":"org.example.added","name":"Added","version":"1.0.0",
-                "resources":["meta"],"types":["movie"],"catalogs":[]}"#,
+        Arc::new(FixtureFetcher::new().serving(ADDON, MANIFEST).serving(
+            "https://added.example.org/meta/movie/tt9000001.json",
+            r#"{"meta":{"id":"tt9000001","type":"movie","name":"Theirs"}}"#,
         )),
         Arc::new(secrets),
-        Arc::new(FixtureProvider::new()),
+        Arc::new(FixtureProvider::new().offering("org.example.added", Vec::new())),
         player.clone(),
         Arc::new(FixtureClock::new()),
     )
@@ -170,13 +185,10 @@ fn a_library_answer_begun_before_keeps_nothing() {
     host.shared.library().clear();
 
     host.close().unwrap();
-    let answered = view.ask(action(r#"{"type":"library"}"#), None).unwrap();
+    let answered = view.ask(action(r#"{"type":"library"}"#), None);
 
     assert!(stremio.calls().contains(&"library_meta".to_owned()));
-    let Answer::Library(library) = answered.answer else {
-        panic!("not a Library");
-    };
-    assert_eq!(library.entries, Vec::<LibraryEntry>::new());
+    assert_eq!(answered.unwrap_err(), ActionError::ProfileChanged);
     let cache: std::sync::MutexGuard<'_, LibraryCache> = host.shared.library();
     assert!(cache.entries().is_empty());
 }
@@ -389,4 +401,64 @@ fn started_closed_the_local_places_watch_progress_is_anothers_too() {
     .unwrap();
 
     assert_eq!(closed.others_watch.len(), 1);
+}
+
+#[test]
+fn closing_forgets_the_pages_the_addons_answered() {
+    let (mut host, _) = host(MAIN);
+    let page = "https://added.example.org/catalog/movie/top.json";
+    host.shared
+        .catalog()
+        .keep(page, 0, Vec::new(), CacheHints::default());
+
+    host.close().unwrap();
+
+    assert!(host.shared.catalog().fresh(page).is_none());
+    assert!(host.shared.catalog().when_stale(page).is_none());
+}
+
+#[test]
+fn streams_found_after_closing_are_told_to_nobody() {
+    let (mut host, _) = host(MAIN);
+    let view = host.view_holding(vec![added()], host.profiles.open);
+    let told = Arc::new(FixtureRevisions::new());
+    host.close().unwrap();
+
+    let asked = action(r#"{"type":"find_streams","video":{"type":"movie","id":"tt9000001"}}"#);
+    let sink: Arc<dyn RevisionSink> = told.clone();
+    assert!(view.ask(asked, Some(&sink)).is_err());
+
+    assert!(told.revised().is_empty());
+}
+
+#[test]
+fn a_title_read_again_after_closing_revises_nobody() {
+    for closes in [false, true] {
+        let (mut host, _) = host(MAIN);
+        let view = host.view_holding(vec![added()], host.profiles.open);
+        let told = Arc::new(FixtureRevisions::new());
+        let asked = TitleRef {
+            r#type: "movie".to_owned(),
+            id: "tt9000001".to_owned(),
+        };
+        let job = Job {
+            key: TitleKey::Addon {
+                addon: added().id().clone(),
+                id: asked.id.clone(),
+            },
+            answered: None,
+            work: Work::Addon {
+                addon: added().id().clone(),
+                asked,
+            },
+            askers: vec![told.clone()],
+        };
+        if closes {
+            host.close().unwrap();
+        }
+
+        view.drain(vec![job]);
+
+        assert_eq!(told.revised().is_empty(), closes);
+    }
 }

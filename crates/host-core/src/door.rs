@@ -30,6 +30,7 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
+use crate::host::profiles::relist;
 use crate::host::{account, addon_sync, carry_out, drain_queue, migrate_watch, Drained, Host};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
@@ -311,6 +312,10 @@ impl HostDoor {
             push.map(|job| account::run(&*self.host, job))
         };
         let moved = ran_push.or_else(|| {
+            let owed = self.host.lock().expect(POISONED).take_relist();
+            owed.then(|| relist(&*self.host))
+        });
+        let moved = moved.or_else(|| {
             let job = self.host.lock().expect(POISONED).take_pull();
             job.map(|job| account::run(&*self.host, job))
         });

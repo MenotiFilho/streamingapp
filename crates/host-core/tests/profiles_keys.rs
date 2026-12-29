@@ -182,6 +182,12 @@ impl Fixture {
         self.stremio.keys_seen().split_off(self.seen)
     }
 
+    /// Let the start's own list read go, which main's key may make.
+    fn settle(&mut self) {
+        self.host.sync();
+        self.seen = self.stremio.keys_seen().len();
+    }
+
     fn only_the_extras_key(&self) {
         let sent = self.sent();
         assert!(!sent.is_empty(), "the account was never asked");
@@ -475,6 +481,7 @@ fn a_missing_key_sends_nothing_with_another() {
     let mut seed = Seed::new();
     seed.extra_key = false;
     let mut f = seed.build();
+    f.settle();
 
     everything(&mut f);
 
@@ -484,6 +491,7 @@ fn a_missing_key_sends_nothing_with_another() {
 #[test]
 fn a_refused_key_is_not_replaced_and_not_retried() {
     let mut f = Seed::new().build();
+    f.settle();
     f.stremio.revoking_keys_of(id(EXTRA));
     f.play();
 

@@ -253,7 +253,9 @@ impl Host {
         let mut moved = false;
         // Pushes first: they are short, and a pull downloads the whole Library.
         loop {
-            if let Some(job) = self.take_push().or_else(|| self.take_pull()) {
+            if self.take_relist() {
+                moved |= profiles::relist(&mut *self);
+            } else if let Some(job) = self.take_push().or_else(|| self.take_pull()) {
                 moved |= run(&mut *self, job);
             } else if let Some(job) = self.take_addon_sync() {
                 moved |= addon_sync::run(&mut *self, job);

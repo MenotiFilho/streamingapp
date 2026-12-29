@@ -1012,6 +1012,11 @@ export type Action =
   // credential travels back in a Snapshot.
   | { type: "sign_in_stremio"; email: string; password: string }
   | { type: "sign_out_stremio" }
+  // Who is watching, for every client at once (ADR-0063). `pin` is asked at
+  // each choice of a profile with `hasPin`; `profiles_opened` is sent as the
+  // chooser is about to be shown.
+  | { type: "choose_profile"; profile: string; pin?: string }
+  | { type: "profiles_opened" }
   // Sign in by code (ADR-0059): the answer carries the code, and `stremioHeld`
   // in a later Snapshot says it was approved. Nothing says it was not.
   | { type: "start_stremio_code" }

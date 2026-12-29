@@ -1,0 +1,359 @@
+//! Choosing who is watching (ADR-0063 §2). Stremio is asked with the change
+//! lock released, and what it answered is judged again under it.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use super::super::account::Reach;
+use super::super::play::Planned;
+use super::{identify, listed, Host, Owned};
+use crate::action::ActionError;
+use crate::profile::ProfileId;
+use crate::response::Response;
+use crate::secret::{CredentialKind, Pin};
+use crate::stremio::{ListedProfile, ProfileAuthError, ProfileList, StremioApi, SyncError};
+
+#[derive(Default)]
+pub(crate) struct Choosing {
+    /// The profile chosen last: only its answer is applied.
+    wanted: Option<ProfileId>,
+    /// Those Stremio is being asked about: never twice at once, so that a press
+    /// repeated is not a second PIN try.
+    checking: BTreeSet<ProfileId>,
+}
+
+/// The account's list to read. No `Debug`: it holds keys.
+pub(crate) struct ListJob {
+    stremio: Arc<dyn StremioApi>,
+    /// Any of the account's keys reads the list; tried in turn.
+    keys: Vec<String>,
+    sign_ins: u64,
+    sign_outs: u64,
+}
+
+pub(crate) struct ListRead {
+    sign_ins: u64,
+    sign_outs: u64,
+    read: Read,
+}
+
+enum Read {
+    Listed(ProfileList),
+    Offline,
+    /// Refused or unreadable: the last list stands.
+    Unread,
+}
+
+impl ListJob {
+    fn ask(&self) -> Read {
+        for key in &self.keys {
+            match self.stremio.profiles(key) {
+                Ok(list) => return Read::Listed(list),
+                Err(SyncError::Unreachable { .. }) => return Read::Offline,
+                Err(_) => {}
+            }
+        }
+        Read::Unread
+    }
+
+    pub(crate) fn read(self) -> ListRead {
+        ListRead {
+            read: self.ask(),
+            sign_ins: self.sign_ins,
+            sign_outs: self.sign_outs,
+        }
+    }
+}
+
+/// One choice, with everything it takes off the lock. No `Debug`: it holds the
+/// PIN and keys.
+pub(crate) struct ChooseJob {
+    profile: ProfileId,
+    main: ProfileId,
+    pin: Option<Pin>,
+    list: ListJob,
+    main_key: Option<String>,
+    has_key: bool,
+    used_here: bool,
+    had_pin: bool,
+}
+
+/// How a choice came out. No `Debug`: it holds a key.
+pub(crate) struct Choice {
+    profile: ProfileId,
+    list: ListRead,
+    /// The new key, where Stremio was asked to let the profile in.
+    entered: Result<Option<String>, ActionError>,
+    main_key_dead: bool,
+}
+
+impl ChooseJob {
+    /// The PIN is spent here: it goes to Stremio once, at most, and is dropped.
+    pub(crate) fn resolve(self) -> Choice {
+        let read = self.list.ask();
+        let offline = matches!(read, Read::Offline);
+        let (has_pin, gone) = match &read {
+            Read::Listed(list) if list.main == self.main && names(list, self.main) => {
+                let found = list.profiles.iter().find(|held| held.id == self.profile);
+                (
+                    found.map_or(self.had_pin, ListedProfile::asks_pin),
+                    found.is_none(),
+                )
+            }
+            _ => (self.had_pin, false),
+        };
+        let mut main_key_dead = false;
+        let entered = if gone {
+            Err(ActionError::UnknownProfile)
+        } else if !has_pin && self.has_key {
+            match offline && !self.used_here {
+                true => Err(ActionError::ProfileNeedsInternet),
+                false => Ok(None),
+            }
+        } else if has_pin && self.pin.is_none() {
+            Err(ActionError::PinNeeded)
+        } else if offline {
+            Err(ActionError::ProfileNeedsInternet)
+        } else if let Some(main_key) = &self.main_key {
+            let pin = self.pin.as_ref().filter(|_| has_pin);
+            let stremio = &self.list.stremio;
+            match stremio.authenticate_profile(main_key, self.profile, pin) {
+                // The adapter already refuses a session for anybody else.
+                Ok(session) => Ok(Some(session.auth_key)),
+                Err(ProfileAuthError::Unreachable) => Err(ActionError::ProfileNeedsInternet),
+                // A refusal says nothing of why: main's key is asked about
+                // apart, so a dead one is not told as a wrong PIN.
+                _ => {
+                    main_key_dead = matches!(
+                        stremio.user(main_key),
+                        Err(SyncError::Refused { detail }) if detail.contains("Session does not exist")
+                    );
+                    Err(match (main_key_dead, pin) {
+                        (true, _) => ActionError::SignInAgainToSwitch,
+                        (false, Some(_)) => ActionError::PinNotAccepted,
+                        (false, None) => ActionError::ProfileNotEntered,
+                    })
+                }
+            }
+        } else {
+            Err(ActionError::SignInAgainToSwitch)
+        };
+        Choice {
+            profile: self.profile,
+            list: ListRead {
+                read,
+                sign_ins: self.list.sign_ins,
+                sign_outs: self.list.sign_outs,
+            },
+            entered,
+            main_key_dead,
+        }
+    }
+}
+
+fn names(list: &ProfileList, profile: ProfileId) -> bool {
+    list.profiles.iter().any(|held| held.id == profile)
+}
+
+/// What a start and a return owe, with the lock released: whose the key is,
+/// where a crash left that unsaid, then the list. Answers whether anything a
+/// client sees moved.
+pub(crate) fn relist(mut host: impl Reach) -> bool {
+    let identified = identify(&mut host, false);
+    let listed = host.reach(|host| host.list_job()).is_some_and(|job| {
+        let read = job.read();
+        host.reach(|host| host.take_list(read))
+    });
+    identified || listed
+}
+
+impl Host {
+    /// `None` with no list to keep fresh, or no key to read it with.
+    fn list_job(&self) -> Option<ListJob> {
+        let signed_in = self.state.protection().stremio_held;
+        if !signed_in || !self.profiles.owner_known || self.profiles.list.is_empty() {
+            return None;
+        }
+        // The open profile's own, where it holds one; main's and the rest after.
+        let open = self.profiles.open.map(|open| self.profiles.key_of(open));
+        let keys: Vec<String> = open
+            .into_iter()
+            .chain(
+                self.profiles
+                    .key_slots()
+                    .into_iter()
+                    .filter(|slot| Some(*slot) != open),
+            )
+            .filter_map(|slot| self.secrets.read(slot).ok().flatten())
+            .collect();
+        Some(ListJob {
+            stremio: self.stremio.clone()?,
+            keys,
+            sign_ins: self.sign_ins,
+            sign_outs: self.sign_outs,
+        })
+    }
+
+    pub(crate) fn take_relist(&mut self) -> bool {
+        self.shared.background().take_relist()
+    }
+
+    pub(crate) fn plan_profiles_opened(&self) -> Planned {
+        // Nobody is pulled for while closed, so this is what asks again.
+        if !self.profiles.owner_known {
+            self.shared.background().owe_relist();
+        }
+        match self.list_job() {
+            Some(job) => Planned::Profiles(Box::new(job)),
+            None => Planned::Done(Response::silent()),
+        }
+    }
+
+    pub(crate) fn finish_profiles_opened(&mut self, read: ListRead) -> Response {
+        match self.take_list(read) {
+            true => Response::changed(vec![self.snapshot()], None),
+            false => Response::silent(),
+        }
+    }
+
+    /// Keep what a read found, and answer whether anything a client sees moved.
+    fn take_list(&mut self, read: ListRead) -> bool {
+        let ListRead {
+            sign_ins,
+            sign_outs,
+            read: Read::Listed(list),
+        } = read
+        else {
+            return false;
+        };
+        if sign_ins != self.sign_ins || sign_outs != self.sign_outs {
+            return false;
+        }
+        let before = self.profiles.list.clone();
+        let moved = self.keep_list(Owned {
+            main: list.main,
+            profile: list.main,
+            list: Some(listed(list.main, &list.profiles)),
+        });
+        let changed = moved || before != self.profiles.list;
+        if changed {
+            self.revision += 1;
+        }
+        changed
+    }
+
+    pub(crate) fn plan_choice(
+        &mut self,
+        profile: ProfileId,
+        pin: Option<Pin>,
+    ) -> Result<Planned, ActionError> {
+        let signed_in = self.state.protection().stremio_held;
+        let had_pin = self
+            .profiles
+            .list
+            .iter()
+            .find(|held| held.id == profile)
+            .filter(|_| signed_in)
+            .map(|held| held.has_pin)
+            .ok_or(ActionError::UnknownProfile)?;
+        if self.profiles.open == Some(profile) {
+            self.choosing.wanted = Some(profile);
+            return Ok(Planned::Done(Response::silent()));
+        }
+        if self.busy() {
+            return Err(ActionError::SwitchWhilePlaying);
+        }
+        self.choosing.wanted = Some(profile);
+        if self.choosing.checking.contains(&profile) {
+            return Err(ActionError::ProfileCheckRunning);
+        }
+        // Until Stremio has said whose the key is, no key is anybody's.
+        let main = self
+            .profiles
+            .account
+            .as_deref()
+            .and_then(ProfileId::parse)
+            .filter(|_| self.profiles.owner_known);
+        let Some(main) = main else {
+            self.shared.background().owe_relist();
+            return Err(ActionError::ProfileNeedsInternet);
+        };
+        let list = self.list_job().ok_or(ActionError::SyncUnavailable)?;
+        let held = |slot| self.secrets.read(slot).ok().flatten();
+        let main_key = held(CredentialKind::StremioAuthKey).filter(|_| !self.main_key_dead);
+        let has_key = match self.profiles.key_of(profile) {
+            CredentialKind::StremioAuthKey => main_key.is_some(),
+            own => held(own).is_some(),
+        };
+        self.choosing.checking.insert(profile);
+        Ok(Planned::Choose(Box::new(ChooseJob {
+            profile,
+            main,
+            pin,
+            list,
+            main_key,
+            has_key,
+            used_here: self.profiles.used_here.contains(&profile),
+            had_pin,
+        })))
+    }
+
+    /// Apply a choice, if it is still the one wanted and nothing moved the
+    /// account or started a Stream meanwhile.
+    pub(crate) fn finish_choice(&mut self, choice: Choice) -> Result<Response, ActionError> {
+        let Choice {
+            profile,
+            list,
+            entered,
+            main_key_dead,
+        } = choice;
+        self.choosing.checking.remove(&profile);
+        if list.sign_ins != self.sign_ins || list.sign_outs != self.sign_outs {
+            return Ok(Response::silent());
+        }
+        self.main_key_dead |= main_key_dead;
+        let superseded = self.choosing.wanted != Some(profile);
+        let changed = self.take_list(list) || main_key_dead;
+        let outcome = match superseded {
+            true => Ok(Response::silent()),
+            false => entered.and_then(|key| self.enter_chosen(profile, key)),
+        };
+        // An answer without a Snapshot still owes what the read moved.
+        if changed && outcome.as_ref().map_or(true, |r| r.snapshots.is_empty()) {
+            self.owe_snapshot();
+        }
+        outcome
+    }
+
+    fn enter_chosen(
+        &mut self,
+        profile: ProfileId,
+        key: Option<String>,
+    ) -> Result<Response, ActionError> {
+        if self.profiles.open != Some(profile) {
+            let has_pin = self
+                .profiles
+                .list
+                .iter()
+                .find(|held| held.id == profile)
+                .map(|held| held.has_pin)
+                .ok_or(ActionError::UnknownProfile)?;
+            // A list read while this ran may ask a PIN that was not sent.
+            if has_pin && key.is_none() {
+                return Err(ActionError::PinNeeded);
+            }
+            if self.busy() {
+                return Err(ActionError::SwitchWhilePlaying);
+            }
+            // Main's calls read the signed-in slot: the key that entering main
+            // answered is discarded.
+            let slot = self.profiles.key_of(profile);
+            if let Some(key) = key.filter(|_| slot != CredentialKind::StremioAuthKey) {
+                self.secrets.write(slot, &key).map_err(super::secret)?;
+            }
+            self.open_in_front(profile)?;
+        }
+        self.revision += 1;
+        Ok(Response::changed(vec![self.snapshot()], None))
+    }
+}

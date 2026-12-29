@@ -62,7 +62,7 @@ mod password_sign_in;
 mod play;
 #[cfg(test)]
 mod profile_writes_tests;
-mod profiles;
+pub(crate) mod profiles;
 mod pull;
 mod subtitles;
 use account::Reach;
@@ -279,6 +279,9 @@ pub struct Host {
     /// Whether the signed-in key, the main profile's, is held: asked when it
     /// can move, not at every Snapshot.
     main_key_held: bool,
+    /// Whether Stremio has said that key is no longer a session.
+    main_key_dead: bool,
+    choosing: profiles::Choosing,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
     /// The last of them to be kept, and the account epoch it left.
@@ -560,6 +563,8 @@ impl Host {
             profiles,
             others_watch: Arc::new(others_watch),
             main_key_held,
+            main_key_dead: false,
+            choosing: profiles::Choosing::default(),
             sign_in_ticket: 0,
             password_kept: None,
             code_epoch: started_at,
@@ -577,6 +582,10 @@ impl Host {
             lookups: 0,
             unattended: 0,
         };
+        // A list held is read again at start (ADR-0063 §2).
+        if !host.profiles.list.is_empty() {
+            host.shared.background().owe_relist();
+        }
         // The Titles behind Continue watching are known here, and they are the
         // ones the owner is most likely to open and the ones Up next is drawn
         // from: the queue is filled before any client asks (ADR-0038 §3, #277).
@@ -721,8 +730,9 @@ impl Host {
                 .collect();
         }
         snapshot.open_profile = self.profiles.open.filter(|id| *id != ProfileId::local());
-        snapshot.sign_in_again_to_switch =
-            signed_in && snapshot.profiles.len() >= 2 && !self.main_key_held;
+        snapshot.sign_in_again_to_switch = signed_in
+            && snapshot.profiles.len() >= 2
+            && (!self.main_key_held || self.main_key_dead);
         snapshot.playback.lacks = self.lacks.clone();
         // An end whose next episode is still being looked for is not told yet.
         if let Some(before) = self.looking.as_ref().and_then(|looking| looking.before) {
@@ -1485,6 +1495,7 @@ impl Host {
     fn note_main_key(&mut self) {
         let held = self.secrets.read(CredentialKind::StremioAuthKey);
         self.main_key_held = matches!(held, Ok(Some(_)));
+        self.main_key_dead = false;
     }
 
     /// The profile whose data `store` and `state` hold.
@@ -2122,6 +2133,12 @@ impl Host {
             ValidatedAction::SetAddonSync(true) => {
                 return Err(ActionError::Malformed {
                     detail: "turning Addon sync on is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::ChooseProfile { .. } | ValidatedAction::ProfilesOpened => {
+                return Err(ActionError::Malformed {
+                    detail: "choosing a profile is planned, not applied".to_owned(),
                 })
             }
             // Planned, so Stremio is asked with the lock released.

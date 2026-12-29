@@ -4,6 +4,7 @@
 //!
 //! Held together, take the Title cache, then title links, then ARM misses.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::arm::ArmMisses;
@@ -13,7 +14,7 @@ use crate::library::LibraryCache;
 use crate::title_cache::TitleCache;
 use crate::title_link::TitleLinks;
 
-/// A clone is another handle on the same six, never a copy of them.
+/// A clone is another handle on the same seven, never a copy of them.
 #[derive(Clone)]
 pub(crate) struct Shared {
     catalog: Arc<Mutex<CatalogCache>>,
@@ -22,6 +23,8 @@ pub(crate) struct Shared {
     title_links: Arc<Mutex<TitleLinks>>,
     arm_misses: Arc<Mutex<ArmMisses>>,
     background: Arc<Mutex<BackgroundQueue>>,
+    /// Counts the changes of whose data is in front.
+    moves: Arc<AtomicU64>,
 }
 
 impl Shared {
@@ -34,7 +37,17 @@ impl Shared {
             title_links: Arc::new(Mutex::new(title_links)),
             arm_misses: Arc::new(Mutex::new(arm_misses)),
             background: Arc::default(),
+            moves: Arc::default(),
         }
+    }
+
+    pub(crate) fn moves(&self) -> u64 {
+        self.moves.load(Ordering::SeqCst)
+    }
+
+    /// What was asked until now is answered to nobody.
+    pub(crate) fn moved_on(&self) {
+        self.moves.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Pages the Addons have already answered, so that a re-request inside the
