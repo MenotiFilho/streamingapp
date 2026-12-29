@@ -139,6 +139,7 @@ pub(crate) struct Owner {
     pub(crate) profile: ProfileId,
     /// Which signed-in key it was asked under.
     pub(crate) sign_ins: u64,
+    pub(crate) sign_outs: u64,
 }
 
 // The account id is left out.
@@ -333,6 +334,7 @@ mod tests {
                 account: None,
                 profile,
                 sign_ins,
+                sign_outs: 0,
             },
             r#type: "series".to_owned(),
             title: title.to_owned(),

@@ -8,6 +8,7 @@ use super::{tell_player, Host};
 use crate::owner_data::{
     new_links, newer_watch, write, DataFile, DataFileError, Exported, Holding,
 };
+use crate::profile::ProfileRecord;
 use crate::secret::CredentialKind;
 use crate::snapshot::Snapshot;
 use crate::store::{ProfileData, Replacement};
@@ -23,6 +24,17 @@ fn secret_error(kind: CredentialKind) -> DataFileError {
 }
 
 impl Host {
+    /// Whether a Stream is on or on its way, which what would replace the data
+    /// under it waits for.
+    pub(super) fn busy(&self) -> bool {
+        self.state.playback().is_live()
+            || self.play_pending()
+            || self.advancing.is_some()
+            || self.autoplay.is_some()
+            || self.looking.is_some()
+            || self.recovering
+    }
+
     /// The Data file of what the Host holds. The secret store is read only
     /// when the owner asked for the credentials.
     pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
@@ -63,13 +75,7 @@ impl Host {
         keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
     ) -> Result<Snapshot, DataFileError> {
         let data = DataFile::parse(file)?;
-        if self.state.playback().is_live()
-            || self.play_pending()
-            || self.advancing.is_some()
-            || self.autoplay.is_some()
-            || self.looking.is_some()
-            || self.recovering
-        {
+        if self.busy() {
             return Err(DataFileError::Playing);
         }
         let previous = self.export_data(false)?;
@@ -111,6 +117,24 @@ impl Host {
             .map_err(|error| DataFileError::Store {
                 detail: error.to_string(),
             })?;
+        // Another key may be another account's: nothing is written to it until
+        // Stremio says whose it is, and that is recorded before the key is.
+        let new_key = data.credentials.iter().any(|(kind, value)| {
+            *kind == CredentialKind::StremioAuthKey
+                && !matches!(self.secrets.read(*kind), Ok(Some(held)) if held == *value)
+        });
+        if new_key && self.profiles.owner_known {
+            let next = ProfileRecord {
+                owner_known: false,
+                ..self.profiles.clone()
+            };
+            self.store
+                .write_profiles(&next)
+                .map_err(|error| DataFileError::Store {
+                    detail: error.to_string(),
+                })?;
+            self.profiles = next;
+        }
         let before = self.keep_credentials(&data.credentials)?;
         if let Err(error) = self.store.replace_owner_data(&replacement) {
             self.restore_credentials(&before)?;
@@ -128,12 +152,6 @@ impl Host {
             self.stream += 1;
             self.cover_picture(0.0);
         }
-        let new_sign_in = data.credentials.iter().any(|(kind, value)| {
-            *kind == CredentialKind::StremioAuthKey
-                && !before
-                    .iter()
-                    .any(|(held, old)| held == kind && old.as_ref() == Some(value))
-        });
         tracing::info!(
             addons = imported.0,
             videos = imported.1,
@@ -154,7 +172,7 @@ impl Host {
         tell_player(self.player.as_ref(), self.state.preferences());
         let preferences = self.state.preferences();
         self.tell_torrent_limits(preferences.stream_buffer(), preferences.torrent_cache());
-        if new_sign_in {
+        if new_key {
             // As a sign-in does: what was queued belongs to the account before.
             self.account_epoch += 1;
             self.sign_ins += 1;

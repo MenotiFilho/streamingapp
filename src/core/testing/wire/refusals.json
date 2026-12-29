@@ -252,6 +252,9 @@
     "kind": "sync_unavailable"
   },
   {
+    "kind": "sign_out_while_playing"
+  },
+  {
     "kind": "sync",
     "detail": "text"
   },

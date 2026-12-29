@@ -131,6 +131,9 @@ impl StremioApi for Hooked {
     fn set_addon_collection(&self, key: &str, entries: &[Value]) -> Result<(), SyncError> {
         self.inner.set_addon_collection(key, entries)
     }
+    fn profiles(&self, key: &str) -> Result<host_core::ProfileList, SyncError> {
+        self.inner.profiles(key)
+    }
 }
 
 struct Fixture {
@@ -335,7 +338,8 @@ fn off_makes_no_call_about_addons() {
     f.door.pull_remote();
 
     assert!(!f.status().on, "off for whoever is signed in already");
-    for call in ["user", "addon_collection", "set_addon_collection"] {
+    assert_eq!(f.count("user"), 1, "only the sign-in's own");
+    for call in ["addon_collection", "set_addon_collection"] {
         assert_eq!(f.count(call), 0, "{call}");
     }
 }
@@ -676,7 +680,7 @@ fn turning_it_off_forgets_the_last_sync() {
 }
 
 #[test]
-fn another_account_is_a_first_sync() {
+fn another_account_starts_with_no_addons_and_sends_none() {
     let f = Fixture::in_step(&["a", "b"]);
     let writes = f.writes();
     f.account.as_user("user-2").replace_addons(entries(&["c"]));
@@ -684,8 +688,9 @@ fn another_account_is_a_first_sync() {
     f.sign_in();
     f.sync();
 
-    assert!(f.status().choice_owed);
-    assert_eq!(f.here(), ["a", "b"]);
+    assert!(!f.status().on, "the permission was the other account's");
+    assert_eq!(f.here(), Vec::<String>::new());
+    assert_eq!(f.there(), ["c"]);
     assert_eq!(f.writes(), writes);
 }
 

@@ -482,6 +482,7 @@ const REFUSALS: ActionError[] = [
   { kind: "secret", detail: text },
   { kind: "invalid_stremio_login", detail: text },
   { kind: "sync_unavailable" },
+  { kind: "sign_out_while_playing" },
   { kind: "sync", detail: text },
   { kind: "library", detail: text },
   { kind: "unsaveable_title", title: { type: text, id: text } },

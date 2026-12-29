@@ -102,8 +102,17 @@ impl StremioApi for Account {
     fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
         self.rest.read_code(code)
     }
-    fn user(&self, key: &str) -> Result<host_core::AccountUser, SyncError> {
-        self.rest.user(key)
+    // Every e-mail is one person here: only the keys differ.
+    fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
+        Ok(host_core::AccountUser {
+            id: "user-1".to_owned(),
+            can_manage_addons: true,
+            email: None,
+            avatar: None,
+            profile_name: None,
+            additional_profile: false,
+            main_id: None,
+        })
     }
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
         self.rest.addon_collection(key)

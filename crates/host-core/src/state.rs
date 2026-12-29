@@ -678,6 +678,24 @@ impl State {
         crate::watch_migrate::apply_migration(&mut self.watch, plan);
     }
 
+    /// Another profile's data is in front: its preferences, Addons and Watch
+    /// progress. Nothing may be playing.
+    pub(crate) fn enter(
+        &mut self,
+        preferences: Preferences,
+        addons: Vec<Addon>,
+        watch: Vec<WatchProgress>,
+    ) {
+        self.preferences = preferences;
+        if let Some(limits) = self.limits {
+            limits.fit(&mut self.preferences);
+        }
+        self.addons = addons;
+        self.watch = watch;
+        self.clear_dead_featured();
+        self.hand_pick.stopped();
+    }
+
     /// Take an imported Data file's state (ADR-0055): the preferences and
     /// Addons replaced, the winning Watch progress merged in. A Stream left
     /// ended or failed is let go, so that nothing writes its position over

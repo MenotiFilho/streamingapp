@@ -17,7 +17,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::account::Reach;
-use super::Host;
+use super::{profiles, Host};
 use crate::account_copy::AccountCopies;
 use crate::action::ActionError;
 use crate::addon::{Addon, AddonId, Manifest, ManifestUrl};
@@ -245,8 +245,12 @@ enum Commit {
 
 /// Run one sync, and answer whether what a client sees moved.
 pub(crate) fn run(mut host: impl Reach, job: AddonJob) -> bool {
-    let end = attempt(&mut host, &job);
-    host.reach(|host| host.finish_addon_sync(&job, end))
+    let identified = profiles::identify(&mut host, false);
+    let end = match host.reach(|host| host.profiles.owner_known) {
+        true => attempt(&mut host, &job),
+        false => failed(UNREACHABLE),
+    };
+    host.reach(|host| host.finish_addon_sync(&job, end)) || identified
 }
 
 fn attempt(host: &mut impl Reach, job: &AddonJob) -> End {

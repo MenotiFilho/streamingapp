@@ -7,7 +7,7 @@
 use serde_json::Value;
 
 use super::account::{account_ids, account_spelling, is_of_title, order_for, Reach, Start};
-use super::Host;
+use super::{profiles, Host};
 use crate::action::ActionError;
 use crate::background::Owner;
 use crate::progress::{TitleStub, WatchProgress};
@@ -38,27 +38,33 @@ impl Wish {
 pub(crate) struct LibraryJob {
     wish: Wish,
     epoch: u64,
-    owner: Owner,
-    start: Start,
+    /// Whose it is and what it is made with, where the Host knew the owner when
+    /// it was asked.
+    planned: Option<(Owner, Start)>,
 }
 
 impl Host {
     pub(crate) fn plan_library(&mut self, wish: Wish) -> Result<LibraryJob, ActionError> {
+        if self.account().is_none() {
+            return Err(ActionError::SyncUnavailable);
+        }
         let epoch = self.account_epoch;
-        let owner = self.owner().ok_or(ActionError::SyncUnavailable)?;
-        let start = self.begin_sync(epoch).ok_or(ActionError::SyncUnavailable)?;
+        let planned = self.owner().zip(self.begin_sync(epoch));
         Ok(LibraryJob {
             wish,
             epoch,
-            owner,
-            start,
+            planned,
         })
     }
 }
 
 /// Make the write. A sign-out or another sign-in meanwhile drops the result,
 /// whatever it was.
-pub(crate) fn run(mut host: impl Reach, job: LibraryJob) -> Result<Response, ActionError> {
+pub(crate) fn run(mut host: impl Reach, mut job: LibraryJob) -> Result<Response, ActionError> {
+    if job.planned.is_none() {
+        profiles::identify(&mut host, false);
+        job.planned = host.reach(|host| host.owner().zip(host.begin_sync(job.epoch)));
+    }
     let written = write(&mut host, &job);
     host.reach(|host| {
         if host.account_epoch != job.epoch {
@@ -74,7 +80,12 @@ pub(crate) fn run(mut host: impl Reach, job: LibraryJob) -> Result<Response, Act
 
 /// Read, decide and write, answering the documents written.
 fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionError> {
-    let start = &job.start;
+    // No owner known: nothing is written.
+    let Some((owner, start)) = &job.planned else {
+        return Err(ActionError::Library {
+            detail: "Stremio could not be reached; nothing was written".to_owned(),
+        });
+    };
     let wanted = job.wish.title();
     let (r#type, title) = (wanted.r#type.as_str(), wanted.id.as_str());
     let mut ids = account_ids(start, r#type, title);
@@ -99,8 +110,8 @@ fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionEr
     // Read with the time, so that a pause after this is newer than the write.
     let read = host.reach(|host| {
         let held = host
-            .stands(&job.owner)
-            .then(|| host.watch_of(job.start.profile))
+            .stands(owner)
+            .then(|| host.watch_of(start.profile))
             .flatten()?;
         Some({
             let watch: Vec<WatchProgress> = held

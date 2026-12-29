@@ -351,6 +351,7 @@ fn described(user: &Value, id: &str, can_manage_addons: bool) -> AccountUser {
         avatar: text(&user["avatar"]).or_else(|| text(&own["gravatar"])),
         profile_name: text(&own["name"]).filter(|name| name != UNNAMED_PROFILE),
         additional_profile: text(&user["parent_id"]).is_some(),
+        main_id: text(&user["parent_id"]),
     }
 }
 

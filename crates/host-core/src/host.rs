@@ -62,6 +62,7 @@ mod password_sign_in;
 mod play;
 #[cfg(test)]
 mod profile_writes_tests;
+mod profiles;
 mod pull;
 mod subtitles;
 use account::Reach;
@@ -265,6 +266,10 @@ pub struct Host {
     account_epoch: u64,
     /// Moves when the signed-in key does, and only then.
     sign_ins: u64,
+    /// Moves at each sign-out: what was asked before one never stands again.
+    sign_outs: u64,
+    /// The profile the local place was given to, and the sign-ins at the time.
+    adopted: Option<(u64, ProfileId)>,
     /// What is kept about the account's profiles. Its open one says whose data
     /// `store` and `state` hold, and whose key account calls use.
     profiles: ProfileRecord,
@@ -509,6 +514,8 @@ impl Host {
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
             sign_ins: 0,
+            sign_outs: 0,
+            adopted: None,
             profiles,
             others_watch: Arc::new(others_watch),
             sign_in_ticket: 0,
@@ -1315,6 +1322,7 @@ impl Host {
             self.shared.library().clear();
         }
         if signing_out {
+            self.sign_outs += 1;
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
             self.shared.titles().protect_library(Vec::new());
@@ -1830,19 +1838,6 @@ impl Host {
         )
     }
 
-    /// Keep the `authKey` a sign-in answered with, by password or by code: it
-    /// goes straight to where credentials live.
-    fn keep_stremio_key(&mut self, key: &str) -> Result<Change, ActionError> {
-        self.secrets
-            .write(CredentialKind::StremioAuthKey, key)
-            .map_err(|error| ActionError::Secret {
-                detail: error.to_string(),
-            })?;
-        Ok(Change::SignInStremio {
-            backend: self.secrets.backend(),
-        })
-    }
-
     /// Turn a validated change into the change it will make.
     ///
     /// This is where a change's I/O under the lock happens: a credential is
@@ -2022,14 +2017,6 @@ impl Host {
                     backend: self.secrets.backend(),
                 })
             }
-            ValidatedAction::SignOutStremio => {
-                self.secrets
-                    .remove(CredentialKind::StremioAuthKey)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::SignOutStremio)
-            }
             ValidatedAction::CancelStremioCode => {
                 self.end_code_wait();
                 Resolved::Silent
@@ -2067,6 +2054,12 @@ impl Host {
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            // Its own way: the data in front may change with it.
+            ValidatedAction::SignOutStremio => {
+                return Err(ActionError::Malformed {
+                    detail: "signing out is its own change".to_owned(),
                 })
             }
             // Planned, so the manifest is fetched with the lock released.

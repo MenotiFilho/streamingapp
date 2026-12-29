@@ -389,6 +389,9 @@ impl Host {
 
     /// A change that opens nothing that has to be found first.
     fn apply_now(&mut self, validated: ValidatedAction) -> Result<Response, ActionError> {
+        if matches!(validated, ValidatedAction::SignOutStremio) {
+            return self.sign_out();
+        }
         let (change, answer) = match self.change(validated)? {
             super::Resolved::Change(change) => (change, None),
             // The one Action that both changes state and answers the client that

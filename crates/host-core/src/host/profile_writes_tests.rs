@@ -61,6 +61,7 @@ fn fixture() -> Fixture {
     store
         .write_profiles(&ProfileRecord {
             account: Some(MAIN.to_owned()),
+            owner_known: true,
             open: Some(id(EXTRA)),
             ..ProfileRecord::default()
         })

@@ -216,6 +216,7 @@ fn every_refusal() {
         E::Secret { .. } => E::Secret { detail: text() },
         E::InvalidStremioLogin(_) => E::InvalidStremioLogin(InvalidStremioLogin { detail: "text" }),
         E::SyncUnavailable => E::SyncUnavailable,
+        E::SignOutWhilePlaying => E::SignOutWhilePlaying,
         E::Sync { .. } => E::Sync { detail: text() },
         E::Library { .. } => E::Library { detail: text() },
         E::UnsaveableTitle { .. } => E::UnsaveableTitle { title: TitleRef { r#type: text(), id: text() } },

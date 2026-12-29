@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use super::profiles::{read_owner, Owned};
 use super::Host;
 use crate::action::ActionError;
 use crate::response::Response;
@@ -24,16 +25,21 @@ pub(crate) struct PasswordAnswered {
     ticket: u64,
     account_epoch: u64,
     code_ticket: u64,
-    key: Result<String, SyncError>,
+    signed_in: Result<(String, Owned), SyncError>,
 }
 
 impl PasswordJob {
     /// The password is spent here: it goes to Stremio and is dropped.
     pub(crate) fn login(self) -> PasswordAnswered {
+        let signed_in = self
+            .stremio
+            .login(&self.login.email, self.login.password.expose())
+            .and_then(|key| {
+                let owned = read_owner(self.stremio.as_ref(), &key)?;
+                Ok((key, owned))
+            });
         PasswordAnswered {
-            key: self
-                .stremio
-                .login(&self.login.email, self.login.password.expose()),
+            signed_in,
             ticket: self.ticket,
             account_epoch: self.account_epoch,
             code_ticket: self.code_ticket,
@@ -62,7 +68,7 @@ impl Host {
         &mut self,
         answered: PasswordAnswered,
     ) -> Result<Response, ActionError> {
-        let key = answered.key.map_err(|error| ActionError::Sync {
+        let (key, owned) = answered.signed_in.map_err(|error| ActionError::Sync {
             detail: error.to_string(),
         })?;
         let epoch = self.account_epoch;
@@ -83,12 +89,11 @@ impl Host {
                 })
             };
         }
-        let change = self.keep_stremio_key(&key)?;
         // A code asked for after this password is the later sign-in: its wait
         // goes on under the account this one makes.
         let code_started_since =
             self.code_ticket != answered.code_ticket && self.code_epoch == epoch;
-        let response = self.commit(change, None)?;
+        let response = self.sign_in(&key, owned)?;
         self.password_kept = Some((answered.ticket, self.account_epoch));
         if code_started_since {
             self.code_epoch = self.account_epoch;

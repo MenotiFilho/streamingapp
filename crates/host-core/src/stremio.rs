@@ -228,6 +228,8 @@ pub struct AccountUser {
     pub profile_name: Option<String>,
     /// The key is for a profile under another account (`parent_id`).
     pub additional_profile: bool,
+    /// That account's main `_id`.
+    pub main_id: Option<String>,
 }
 
 impl fmt::Debug for AccountUser {
@@ -531,6 +533,7 @@ impl FixtureStremio {
             avatar: None,
             profile_name: listed.and_then(|listed| listed.name.clone()),
             additional_profile: true,
+            main_id: Some(self.main_id()),
         }
     }
 
@@ -816,6 +819,7 @@ impl StremioApi for FixtureStremio {
             avatar: described.avatar.clone(),
             profile_name: described.profile_name.clone(),
             additional_profile: described.additional_profile,
+            main_id: None,
         })
     }
 
@@ -905,6 +909,7 @@ impl StremioApi for FixtureStremio {
                 avatar: None,
                 profile_name: name,
                 additional_profile,
+                main_id: None,
             }
         };
         Ok(ProfileSession { auth_key, user })

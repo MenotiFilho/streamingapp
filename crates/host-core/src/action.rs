@@ -1662,6 +1662,9 @@ pub enum ActionError {
     /// This Host was built without a way to reach Stremio's account service.
     #[error("this Host has no Stremio account sync")]
     SyncUnavailable,
+    /// Signing out would hide the data under a Stream (ADR-0063 §4).
+    #[error("stop what is playing before signing out")]
+    SignOutWhilePlaying,
     /// Stremio did not take the sign-in: wrong password, or not reachable. In
     /// Stremio's words and never with what was sent.
     #[error("{detail}")]
@@ -1785,6 +1788,7 @@ impl ActionError {
             Self::Secret { .. } => "secret",
             Self::InvalidStremioLogin(_) => "invalid_stremio_login",
             Self::SyncUnavailable => "sync_unavailable",
+            Self::SignOutWhilePlaying => "sign_out_while_playing",
             Self::Sync { .. } => "sync",
             Self::Library { .. } => "library",
             Self::UnsaveableTitle { .. } => "unsaveable_title",
@@ -3250,6 +3254,7 @@ mod tests {
                 detail: "not a login",
             }),
             ActionError::SyncUnavailable,
+            ActionError::SignOutWhilePlaying,
             ActionError::Sync {
                 detail: "Stremio refused".to_owned(),
             },

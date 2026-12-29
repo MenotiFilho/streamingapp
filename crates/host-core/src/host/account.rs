@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use super::pull::run_title_pull;
-use super::{addon_sync, Host};
+use super::{addon_sync, profiles, Host};
 use crate::background::{Owner, Push, SyncJob};
 use crate::profile::ProfileId;
 use crate::progress::{finished, TitleCard, TitleStub, WatchProgress};
@@ -50,11 +50,15 @@ impl Reach for &mut Host {
 
 /// Run one piece of sync, and answer whether it moved Watch progress.
 pub(crate) fn run(mut host: impl Reach, job: SyncJob) -> bool {
-    match job {
+    // Nothing is sent, and nothing merged, before Stremio has said whose the
+    // key is.
+    let identified = profiles::identify(&mut host, matches!(job, SyncJob::Pull { .. }));
+    let moved = match job {
         SyncJob::Push(push) => run_push(&mut host, &push),
         SyncJob::Pull { epoch } => run_pull(&mut host, epoch),
         SyncJob::TitlePull { epoch, title } => run_title_pull(&mut host, epoch, &title),
-    }
+    };
+    moved || identified
 }
 
 /// What a piece of sync carries off the lock.
@@ -310,7 +314,7 @@ impl Host {
             .shared
             .background()
             .push_owners()
-            .map(|owner| owner.profile)
+            .map(|owner| self.resolved(owner).profile)
             .collect();
         account
             || waiting
@@ -331,6 +335,7 @@ impl Host {
             account: self.profiles.account.clone(),
             profile: self.profiles.open?,
             sign_ins: self.sign_ins,
+            sign_outs: self.sign_outs,
         })
     }
 
@@ -338,20 +343,45 @@ impl Host {
     /// profile's own key is not moved by signing in again; the signed-in key is.
     /// Signed out, no profile's is.
     pub(super) fn stands(&self, owner: &Owner) -> bool {
+        let owner = self.resolved(owner);
         self.state.protection().stremio_held
+            && self.profiles.owner_known
+            && owner.sign_outs == self.sign_outs
             && owner.account == self.profiles.account
             && (self.profiles.key_of(owner.profile) != CredentialKind::StremioAuthKey
                 || owner.sign_ins == self.sign_ins)
     }
 
+    /// A write asked for before the Host knew its owner is the adopting
+    /// profile's.
+    fn resolved(&self, owner: &Owner) -> Owner {
+        match self.adopted {
+            Some((sign_ins, profile))
+                if owner.account.is_none()
+                    && owner.sign_ins == sign_ins
+                    && owner.profile == ProfileId::local() =>
+            {
+                Owner {
+                    account: self.profiles.account.clone(),
+                    profile,
+                    ..owner.clone()
+                }
+            }
+            _ => owner.clone(),
+        }
+    }
+
     /// Begin a write owed to `owner`, in use or not.
     fn begin_write(&mut self, owner: &Owner) -> Option<Start> {
         self.stands(owner)
-            .then(|| self.start_for(owner.profile))
+            .then(|| self.start_for(self.resolved(owner).profile))
             .flatten()
     }
 
     pub(super) fn start_for(&self, profile: ProfileId) -> Option<Start> {
+        if !self.profiles.owner_known {
+            return None;
+        }
         let (stremio, key) = self.account_of(profile)?;
         let view = if profile == self.data_profile() {
             self.view()

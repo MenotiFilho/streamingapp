@@ -714,10 +714,10 @@ fn a_library_answer_from_the_account_before_does_not_come_back() {
     assert_eq!(names(&during), Vec::<String>::new());
 
     // The next account's read fails, so only the cache can speak.
-    stremio.rest.failing_library();
     door.dispatch(action(json!({ "type": "sign_in_stremio",
         "email": "ada@example.org", "password": "secret" })))
         .expect("signing in");
+    stremio.rest.failing_library();
     let after = door.dispatch(action(json!({ "type": "library" }))).unwrap();
     assert_eq!(names(&after), Vec::<String>::new());
 }

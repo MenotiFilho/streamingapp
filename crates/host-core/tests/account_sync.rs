@@ -101,8 +101,8 @@ impl StremioApi for Account {
         unimplemented!("no test here signs in by code")
     }
 
-    fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
-        unimplemented!("not used here")
+    fn user(&self, key: &str) -> Result<host_core::AccountUser, SyncError> {
+        self.inner.user(key)
     }
 
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
@@ -405,8 +405,8 @@ fn a_failed_sync_changes_nothing_and_the_next_one_runs() {
     f.play(VIDEO);
     f.watching(300.0, OLDER + 10);
     f.act(json!({ "type": "stop_playback" }));
-    f.account.inner.failing_library();
     f.sign_in();
+    f.account.inner.failing_library();
 
     let synced = f.door.sync();
     assert_eq!(synced.ran, 1);
