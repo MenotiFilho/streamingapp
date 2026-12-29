@@ -356,7 +356,7 @@ export function explain(error: ActionError): string {
     case "profile_needs_internet":
       return "Stremio could not be reached, and this profile needs it to open.";
     case "sign_in_again_to_switch":
-      return "Sign in to Stremio again to change profile.";
+      return "Sign in to Stremio again to switch profile.";
     case "switch_while_playing":
       return "Stop what is playing before changing profile.";
     case "profile_check_running":

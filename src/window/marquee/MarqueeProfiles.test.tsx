@@ -1,3 +1,4 @@
+import { ADDONS_RESTRICTED } from "../../core/profileGate";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -407,5 +408,6 @@ describe("a profile that may not manage Addons", () => {
     expect(screen.queryAllByRole("button", { name: "Remove" })).toHaveLength(offered);
     expect(screen.queryAllByRole("button", { name: "Move down" })).toHaveLength(offered);
     expect(screen.queryAllByTestId("add-addon-submit")).toHaveLength(offered);
+    expect(screen.queryAllByText(ADDONS_RESTRICTED)).toHaveLength(1 - offered);
   });
 });

@@ -232,7 +232,8 @@ function Told({ said }: { said: Said }) {
 
 /** Settings' Your data: Export and Import (ADR-0055). */
 export function DataPane() {
-  const { push } = useShell();
+  const { push, snapshot } = useShell();
+  const hasAccount = snapshot?.protection.stremioHeld ?? false;
   // Drawn only where `windowSettingsCategories` or the gate offers it.
   const files = useDataFiles()!;
   const [withCredentials, setWithCredentials] = useState(false);
@@ -354,7 +355,7 @@ export function DataPane() {
         <h3 className="mq-settings-section-title">Export</h3>
         <p className="mq-settings-note">{DATA_EXPORT_ABOUT}</p>
         <p className="mq-settings-note">{DATA_EXPORT_PRIVATE}</p>
-        <p className="mq-settings-note">{DATA_EXPORT_PROFILES}</p>
+        {hasAccount ? <p className="mq-settings-note">{DATA_EXPORT_PROFILES}</p> : null}
         <div className="mq-settings-rows">
           <ListRow
             label={DATA_CREDENTIALS_SWITCH}
@@ -384,6 +385,13 @@ export function DataPane() {
           </Button>
         </div>
         <Told said={imported} />
+        {imported ? (
+          <div className="mq-settings-actions">
+            <Button kind="ghost" size="md" onClick={() => setImported(null)}>
+              Dismiss
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

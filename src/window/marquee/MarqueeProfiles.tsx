@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { explain, type ActionError } from "../../core/errors";
-import { entryIndex, profileLabel } from "../../core/profileGate";
+import { choiceRefusal, entryIndex, profileLabel } from "../../core/profileGate";
 import { accountInitials } from "../../core/stremioAccount";
 import type { Profile } from "../../core/wire";
 import { Button } from "../../kit/Button";
@@ -22,12 +22,6 @@ import "./profiles.css";
 
 type View = { kind: "tiles" } | { kind: "pin"; profile: Profile } | { kind: "signin" };
 
-/** Another client's choice, or a try already on its way: nothing to tell. */
-const UNSAID: readonly ActionError["kind"][] = ["profile_changed", "profile_check_running"];
-
-const refusalWords = (error: ActionError | null) =>
-  error && !UNSAID.includes(error.kind) ? explain(error) : null;
-
 /**
  * *Who's watching?* (ADR-0063 §2). A choice that lands moves the open profile,
  * which draws the window afresh, so there is nothing to do here on success.
@@ -43,7 +37,7 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
   const [checking, setChecking] = useState<string | null>(null);
   const trying = useRef(false);
   const [refused, setRefused] = useState<ActionError | null>(null);
-  const [imported] = useImportNotice();
+  const [imported, setImported] = useImportNotice();
   const last = useRef<string | null>(null);
 
   useEffect(() => {
@@ -82,6 +76,13 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
     }
   }, [gone]);
 
+  // What the chooser said of an import was on screen when the profile was chosen.
+  const seen = () => {
+    if (!onClose) {
+      setImported(null);
+    }
+  };
+
   const choose = async (profile: Profile) => {
     if (trying.current) {
       return;
@@ -98,6 +99,9 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
       const { error } = await ask({ type: "choose_profile", profile: profile.id });
       trying.current = false;
       setChecking(null);
+      if (!error) {
+        seen();
+      }
       if (error?.kind === "pin_needed") {
         setView({ kind: "pin", profile });
       } else {
@@ -108,14 +112,17 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
 
   const checkPin = async (profile: Profile, pin: string) => {
     const { error } = await ask({ type: "choose_profile", profile: profile.id, pin });
+    if (!error) {
+      seen();
+    }
     if (error?.kind === "sign_in_again_to_switch") {
       setRefused(error);
       setView({ kind: "tiles" });
     }
-    return refusalWords(error);
+    return choiceRefusal(error);
   };
 
-  const words = refusalWords(refused);
+  const words = choiceRefusal(refused);
   const offerSignIn = signInAgain || refused?.kind === "sign_in_again_to_switch";
 
   return (
@@ -167,9 +174,14 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
         <>
           <h1 className="mq-profiles-title">Who's watching?</h1>
           {imported && !onClose ? (
-            <p className="mq-profiles-note" role="status">
-              {imported.words}
-            </p>
+            <>
+              <p className="mq-profiles-note" role="status">
+                {imported.words}
+              </p>
+              <Button kind="ghost" size="md" onClick={() => setImported(null)}>
+                Dismiss
+              </Button>
+            </>
           ) : null}
           <div
             className="mq-profiles-row"

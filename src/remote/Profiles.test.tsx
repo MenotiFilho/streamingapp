@@ -1,3 +1,4 @@
+import { ADDONS_RESTRICTED } from "../core/profileGate";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -615,4 +616,11 @@ describe("what the phone says about the Addons of a profile", () => {
 
     expect(screen.queryByTestId("remote-addon-sync")).toBeNull();
   });
+});
+
+test("a profile that may not manage Addons is told why on their page", async () => {
+  await start(open("c", 2, { profiles: [ana, caio] }));
+  await press(screen.getByRole("button", { name: "Addons" }));
+
+  expect(screen.getByText(ADDONS_RESTRICTED)).toBeInTheDocument();
 });

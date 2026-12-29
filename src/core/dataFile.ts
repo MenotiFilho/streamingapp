@@ -81,6 +81,7 @@ export type DataFileError =
   | { kind: "credential_not_restored"; credential: string }
   | { kind: "pin_not_accepted" }
   | { kind: "needs_internet" }
+  | { kind: "list_unread" }
   | { kind: "sign_in_again" }
   | { kind: "account_changed" }
   | { kind: "check_running" }
@@ -102,6 +103,7 @@ const KINDS: readonly string[] = [
   "credential_not_restored",
   "pin_not_accepted",
   "needs_internet",
+  "list_unread",
   "sign_in_again",
   "account_changed",
   "check_running",
@@ -162,7 +164,9 @@ export function explainDataFile(
     case "credential_not_restored":
       return `The import failed. Something did change: the ${credentialWords(error.credential)} could not be put back, so it may now be the one from the file. Everything else is as it was. Import again, or set it again under Credentials in Settings.`;
     case "pin_not_accepted":
-      return "That PIN was not accepted.";
+      return "PIN not accepted.";
+    case "list_unread":
+      return "Stremio's profile list could not be read, and this device may hold more than one profile's data. Nothing was saved. Try again later, or export with the switch off.";
     case "needs_internet":
       return "Stremio could not be reached, and the Stremio sign-in is not exported without it. Nothing was saved. Try again, or export with the switch off.";
     case "sign_in_again":

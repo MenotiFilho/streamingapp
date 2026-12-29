@@ -9,7 +9,7 @@ import {
 } from "../../core/addons";
 import { ADDON_OFF_HERE, ADDON_REMOVED_THERE, keptInStep } from "../../core/addonSync";
 import { explain, type ActionError } from "../../core/errors";
-import { mayManageAddons } from "../../core/profileGate";
+import { ADDONS_RESTRICTED, mayManageAddons } from "../../core/profileGate";
 import {
   addonDetailsFacts,
   addonMovingIntent,
@@ -244,7 +244,7 @@ export function MarqueeAddons() {
           </Button>
         </form>
       ) : (
-        <p className="mq-settings-note">This profile cannot change its Addons.</p>
+        <p className="mq-settings-note">{ADDONS_RESTRICTED}</p>
       )}
 
       {addStatus ? (

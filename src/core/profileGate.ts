@@ -62,6 +62,10 @@ export function mayManageAddons(snapshot: Snapshot | null): boolean {
   return open?.canManageAddons !== false;
 }
 
+/** Said on the Addons page of a profile that may not manage them. */
+export const ADDONS_RESTRICTED =
+  "The account does not let this profile add, remove or reorder Addons.";
+
 /** Stremio names only the main profile "Master Profile", which the Host sends as none. */
 export function profileLabel(profile: Profile): string {
   return profile.name.trim() || "Main profile";

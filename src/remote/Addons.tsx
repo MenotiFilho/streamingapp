@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { addOutcomeAfter, addRequest, addStatusText } from "../core/addons";
 import { ADDON_OFF_HERE, keptInStep } from "../core/addonSync";
 import { explain, type ActionError } from "../core/errors";
-import { mayManageAddons } from "../core/profileGate";
+import { ADDONS_RESTRICTED, mayManageAddons } from "../core/profileGate";
 import {
   addonDetailsFacts,
   addonReorderTarget,
@@ -167,7 +167,9 @@ export function Addons({ session, state, push }: AddonsProps) {
                 onClick={() => void submitAdd()}
               />
             </form>
-          ) : null}
+          ) : (
+            <p className="mq-remote-inline-status">{ADDONS_RESTRICTED}</p>
+          )}
 
           {status ? (
             <p role="status" className="mq-remote-inline-status">

@@ -7,6 +7,7 @@ import {
   DATA_EXPORT,
   DATA_EXPORTED,
   DATA_GATE_IMPORT,
+  DATA_EXPORT_PROFILES,
   DATA_IMPORT,
   DATA_IMPORT_QUESTION,
   DATA_PIN_SKIP,
@@ -15,6 +16,7 @@ import {
   importedNotice,
   type DataSummary,
 } from "../../core/dataFile";
+import { explain } from "../../core/errors";
 import type { HostLink } from "../../core/link";
 import { NOTHING } from "../../core/testing/snapshot";
 import type { Snapshot } from "../../core/wire";
@@ -384,7 +386,7 @@ describe("an import that closes the profile it was asked from", () => {
     openProfile: "m",
   };
 
-  test("says what it left out on the chooser, and again in Settings", async () => {
+  async function importedOnTheChooser() {
     const taken = { previous: "/data/previous-data.json", hidden: 2, apart: false };
     const host = fakeLink(signedIn);
     const shell = fakeShell({
@@ -405,10 +407,63 @@ describe("an import that closes the profile it was asked from", () => {
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.getByTestId("profiles")).toBeInTheDocument();
 
-    act(() => host.publish({ ...signedIn, revision: 3 }));
+    return { host, words };
+  }
+
+  const backToYourData = async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Your data" }));
+  };
+
+  test("says what it left out on the chooser, and again in Settings until dismissed", async () => {
+    const { host, words } = await importedOnTheChooser();
+
+    act(() => host.publish({ ...signedIn, revision: 3 }));
+    await backToYourData();
     expect(await screen.findByText(words)).toBeInTheDocument();
+    fireEvent.click(button("Dismiss"));
+
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+    act(() => host.publish({ ...signedIn, openProfile: null, revision: 4 }));
+    await screen.findByTestId("profiles");
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+
+  test("dismissed on the chooser, it is gone there", async () => {
+    const { words } = await importedOnTheChooser();
+
+    fireEvent.click(button("Dismiss"));
+
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+
+  test("is over once a profile is chosen under it", async () => {
+    const { host, words } = await importedOnTheChooser();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Marina/ }));
+    await act(async () => {});
+    act(() => host.publish({ ...signedIn, openProfile: "a", revision: 3 }));
+    await backToYourData();
+
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+});
+
+describe("what is said of profiles", () => {
+  test.each([
+    [false, 0],
+    [true, 1],
+  ])("with an account: %s, said %i times", async (stremioHeld, said) => {
+    const host = fakeLink({ ...HELD, protection: { ...HELD.protection, stremioHeld } });
+    render(<MarqueeEntry client={host.link} dataFiles={fakeShell({}).files} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Your data" }));
+
+    expect(screen.queryAllByText(DATA_EXPORT_PROFILES)).toHaveLength(said);
+  });
+
+  test("a refused PIN is said as everywhere else", () => {
+    expect(explainDataFile({ kind: "pin_not_accepted" })).toBe(explain({ kind: "pin_not_accepted" }));
   });
 });
 
