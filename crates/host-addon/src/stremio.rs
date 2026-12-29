@@ -4,7 +4,10 @@
 //! This implements [`host_core::StremioApi`] using `ureq`, with the same
 //! native TLS and platform certificates as [`crate::HttpFetcher`].
 
-use host_core::{AccountUser, CodeRead, LibraryMeta, SignInCode, StremioApi, SyncError};
+use host_core::{
+    AccountUser, CodeRead, LibraryMeta, ListedProfile, Pin, ProfileAuthError, ProfileId,
+    ProfileList, ProfileSession, SignInCode, StremioApi, SyncError,
+};
 use serde_json::Value;
 
 use crate::{default_agent, MAX_BODY_BYTES};
@@ -205,6 +208,77 @@ fn library_meta_from(value: &Value) -> Result<Vec<LibraryMeta>, SyncError> {
 /// What Stremio calls a main profile nobody has named.
 const UNNAMED_PROFILE: &str = "Master Profile";
 
+/// Read the profiles off `getUser`'s answer. An odd shape is no list at all: a
+/// shorter one would hide somebody.
+fn profiles_from(value: &Value) -> Result<ProfileList, SyncError> {
+    let unreadable = || SyncError::Malformed {
+        detail: "getUser answered an unreadable profile list".to_owned(),
+    };
+    let user = &value["result"];
+    let id = |text: &str| ProfileId::parse(text).ok_or_else(unreadable);
+    let key_of = id(user["_id"].as_str().ok_or_else(unreadable)?)?;
+    let main = match &user["parent_id"] {
+        Value::Null => key_of,
+        Value::String(parent) if parent.is_empty() => key_of,
+        Value::String(parent) => id(parent)?,
+        _ => return Err(unreadable()),
+    };
+    let held = match &user["premiumPrefs"] {
+        Value::Null => &Value::Null,
+        Value::Object(prefs) => prefs.get("userProfiles").unwrap_or(&Value::Null),
+        _ => return Err(unreadable()),
+    };
+    let profiles = match held {
+        Value::Null => Vec::new(),
+        Value::Object(entries) => entries
+            .iter()
+            .map(|(key, entry)| {
+                let entry = entry.as_object().ok_or_else(unreadable)?;
+                let field = |name: &str| entry.get(name).filter(|value| !value.is_null());
+                let text = |name: &str| {
+                    field(name)
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.is_empty())
+                        .map(str::to_owned)
+                };
+                Ok(ListedProfile {
+                    id: id(key)?,
+                    name: text("name").filter(|name| name != UNNAMED_PROFILE),
+                    has_pin: field("hasPin").and_then(Value::as_bool),
+                    // Said, but not as a yes or a no, permits nothing.
+                    can_manage_addons: field("canManageAddons")
+                        .map(|flag| flag.as_bool().unwrap_or(false)),
+                    avatar: field("avatar").and_then(Value::as_u64),
+                    gravatar: text("gravatar"),
+                })
+            })
+            .collect::<Result<_, SyncError>>()?,
+        _ => return Err(unreadable()),
+    };
+    Ok(ProfileList {
+        main,
+        key_of,
+        profiles,
+    })
+}
+
+/// Read `authenticateProfile`'s answer: the key and user of the profile asked
+/// for, or a refusal. Nothing of what Stremio wrote is kept of one.
+fn session_from(body: &[u8], asked: ProfileId) -> Option<ProfileSession> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    if !value["error"].is_null() {
+        return None;
+    }
+    let auth_key = value["result"]["authKey"]
+        .as_str()
+        .filter(|key| !key.is_empty())?;
+    let user = user_from(&serde_json::json!({ "result": value["result"]["user"] })).ok()?;
+    (user.id == asked.as_str()).then(|| ProfileSession {
+        auth_key: auth_key.to_owned(),
+        user,
+    })
+}
+
 /// Read `getUser`'s answer: the `_id`, and
 /// `premiumPrefs.userProfiles[<_id>].canManageAddons`, true when absent, as
 /// stremio-core reads it. Anything of another shape is no answer.
@@ -393,6 +467,49 @@ impl StremioApi for HttpStremio {
         }
         Ok(())
     }
+
+    fn profiles(&self, auth_key: &str) -> Result<ProfileList, SyncError> {
+        let body = serde_json::json!({ "type": "GetUser", "authKey": auth_key });
+        profiles_from(&self.post("getUser", &body)?)
+    }
+
+    fn authenticate_profile(
+        &self,
+        main_key: &str,
+        profile_id: ProfileId,
+        pin: Option<&Pin>,
+    ) -> Result<ProfileSession, ProfileAuthError> {
+        let body = serde_json::json!({
+            "type": "AuthenticateProfile",
+            "authKey": main_key,
+            "profileId": profile_id.as_str(),
+            "pin": pin.map_or("", Pin::expose),
+        });
+        let url = format!(
+            "{}/premiumPrefs/authenticateProfile",
+            self.endpoint.trim_end_matches('/')
+        );
+        // Not `post`: it quotes Stremio, and takes a cut-off answer for a bad one.
+        let failed = |error| match error {
+            ureq::Error::StatusCode(_) | ureq::Error::BodyExceedsLimit(_) => {
+                ProfileAuthError::Refused
+            }
+            _ => ProfileAuthError::Unreachable,
+        };
+        let answer = self
+            .agent
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .send(body.to_string().as_str())
+            .map_err(failed)?
+            .into_body()
+            .into_with_config()
+            .limit(MAX_BODY_BYTES)
+            .read_to_vec()
+            .map_err(failed)?;
+
+        session_from(&answer, profile_id).ok_or(ProfileAuthError::Refused)
+    }
 }
 
 #[cfg(test)]
@@ -478,23 +595,259 @@ mod tests {
 
     /// A server on this machine that answers one request and says what it was.
     fn answering(body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        answering_status("200 OK", body)
+    }
+
+    fn answering_status(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
         let endpoint = format!("http://{}", listener.local_addr().expect("an address"));
         let served = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("a request");
-            let mut request = [0; 1024];
-            let read = stream.read(&mut request).expect("readable");
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            // Headers and body may arrive apart.
+            loop {
+                let read = stream.read(&mut chunk).expect("readable");
+                request.extend_from_slice(&chunk[..read]);
+                let text = String::from_utf8_lossy(&request);
+                let whole = text.split_once("\r\n\r\n").is_some_and(|(head, sent)| {
+                    let length = head.lines().find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())?
+                    });
+                    sent.len() >= length.unwrap_or(0)
+                });
+                if whole || read == 0 {
+                    break;
+                }
+            }
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .expect("writable");
-            String::from_utf8_lossy(&request[..read]).into_owned()
+            String::from_utf8_lossy(&request).into_owned()
         });
         (endpoint, served)
+    }
+
+    const PROFILE: &str = "bbbbbbbbbbbbbbbbbbbbbbbb";
+    const MAIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    const EXTRA: &str = r#"{"result":{"authKey":"PROFILEKEY","user":{
+        "_id":"bbbbbbbbbbbbbbbbbbbbbbbb","parent_id":"aaaaaaaaaaaaaaaaaaaaaaaa"}}}"#;
+
+    fn profile() -> ProfileId {
+        ProfileId::parse(PROFILE).expect("an id")
+    }
+
+    fn enter(endpoint: String, pin: Option<&Pin>) -> Result<ProfileSession, ProfileAuthError> {
+        HttpStremio::new()
+            .with_endpoint(endpoint)
+            .authenticate_profile("MAINKEY", profile(), pin)
+    }
+
+    #[test]
+    fn a_profile_is_entered_with_the_main_key_its_id_and_its_pin() {
+        for (pin, sent) in [(Some(Pin::new("7391")), "7391"), (None, "")] {
+            let (endpoint, served) = answering(EXTRA);
+
+            let session = enter(endpoint, pin.as_ref()).expect("let in");
+
+            assert_eq!(session.auth_key, "PROFILEKEY");
+            assert_eq!(session.user.id, PROFILE);
+            assert!(session.user.additional_profile);
+            let request = served.join().expect("served");
+            assert!(
+                request.starts_with("POST /premiumPrefs/authenticateProfile "),
+                "{request}"
+            );
+            let (_, body) = request.split_once("\r\n\r\n").expect("a body");
+            assert_eq!(
+                serde_json::from_str::<Value>(body).expect("JSON"),
+                serde_json::json!({
+                    "type": "AuthenticateProfile",
+                    "authKey": "MAINKEY",
+                    "profileId": PROFILE,
+                    "pin": sent,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn any_answer_but_the_profiles_key_and_user_is_one_plain_refusal() {
+        for (status, body) in [
+            (
+                "200 OK",
+                r#"{"error":{"message":"wrong pin 7391 for MAINKEY","code":1}}"#,
+            ),
+            ("200 OK", r#"{"error":"Session does not exist"}"#),
+            ("403 Forbidden", r#"{"error":"no"}"#),
+            ("401 Unauthorized", ""),
+            ("500 Internal Server Error", ""),
+            ("200 OK", "<html>"),
+            ("200 OK", "{}"),
+            ("200 OK", r#"{"result":{"authKey":"PROFILEKEY"}}"#),
+            (
+                "200 OK",
+                r#"{"result":{"authKey":"","user":{"_id":"bbbbbbbbbbbbbbbbbbbbbbbb"}}}"#,
+            ),
+            // Somebody else than the profile asked for.
+            (
+                "200 OK",
+                r#"{"result":{"authKey":"PROFILEKEY","user":{"_id":"cccc"}}}"#,
+            ),
+        ] {
+            let (endpoint, served) = answering_status(status, body);
+
+            let refused = enter(endpoint, Some(&Pin::new("7391")));
+
+            assert_eq!(refused, Err(ProfileAuthError::Refused), "{status} {body}");
+            served.join().expect("served");
+        }
+    }
+
+    #[test]
+    fn nothing_answering_is_unreachable_and_not_a_refusal() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a port")
+            .port();
+        let endpoint = format!("http://127.0.0.1:{port}");
+
+        assert_eq!(
+            enter(endpoint.clone(), None),
+            Err(ProfileAuthError::Unreachable)
+        );
+        assert!(matches!(
+            HttpStremio::new()
+                .with_endpoint(endpoint)
+                .profiles("MAINKEY"),
+            Err(SyncError::Unreachable { .. })
+        ));
+    }
+
+    #[test]
+    fn a_session_says_neither_its_key_nor_the_pin() {
+        let (endpoint, served) = answering(EXTRA);
+        let session = enter(endpoint, Some(&Pin::new("7391"))).expect("let in");
+        served.join().expect("served");
+
+        let said = format!("{session:?}");
+
+        assert!(
+            !said.contains("PROFILEKEY") && !said.contains("7391"),
+            "{said}"
+        );
+    }
+
+    /// The shape seen on a real account (research, stremio-account-api §10).
+    const LIST: &str = r#"{"result":{"_id":"aaaaaaaaaaaaaaaaaaaaaaaa","premiumPrefs":{"userProfiles":{
+        "aaaaaaaaaaaaaaaaaaaaaaaa":{"name":"Master Profile","hasPin":false,"canManageAddons":true,"avatar":3},
+        "bbbbbbbbbbbbbbbbbbbbbbbb":{"name":"Bea","hasPin":true,"canManageAddons":true,"avatar":1},
+        "cccccccccccccccccccccccc":{"name":"Cid","hasPin":false,"canManageAddons":false}}}}}"#;
+
+    #[test]
+    fn the_profile_list_is_read_from_get_user() {
+        let (endpoint, served) = answering(LIST);
+
+        let list = HttpStremio::new()
+            .with_endpoint(endpoint)
+            .profiles("MAINKEY")
+            .expect("a list");
+
+        assert!(served.join().expect("served").starts_with("POST /getUser "));
+        assert_eq!((list.main.as_str(), list.key_of.as_str()), (MAIN, MAIN));
+        let [main, bea, cid] = &list.profiles[..] else {
+            panic!("three profiles: {list:?}");
+        };
+        assert_eq!((main.name.as_deref(), main.avatar), (None, Some(3)));
+        assert_eq!(
+            (bea.name.as_deref(), bea.has_pin),
+            (Some("Bea"), Some(true))
+        );
+        assert_eq!(
+            (cid.avatar, cid.has_pin, cid.can_manage_addons),
+            (None, Some(false), Some(false))
+        );
+    }
+
+    fn listed(user: Value) -> Result<ProfileList, SyncError> {
+        profiles_from(&serde_json::json!({ "result": user }))
+    }
+
+    #[test]
+    fn an_extras_answer_names_main_by_its_parent() {
+        let list = listed(serde_json::json!({"_id": PROFILE, "parent_id": MAIN})).expect("a list");
+
+        assert_eq!((list.main.as_str(), list.key_of.as_str()), (MAIN, PROFILE));
+        assert!(list.asked_by_additional_profile());
+        assert!(list.profiles.is_empty());
+    }
+
+    #[test]
+    fn what_an_entry_does_not_say_stays_unsaid_and_asks_for_a_pin() {
+        for entry in [
+            serde_json::json!({}),
+            serde_json::json!({"hasPin": null, "name": 3, "avatar": "x", "gravatar": ""}),
+            serde_json::json!({"hasPin": "false"}),
+        ] {
+            let list = listed(serde_json::json!({
+                "_id": MAIN,
+                "premiumPrefs": {"userProfiles": {MAIN: entry}}
+            }))
+            .expect("a list");
+
+            let profile = &list.profiles[0];
+            assert!(profile.asks_pin());
+            assert_eq!(
+                (
+                    profile.has_pin,
+                    &profile.name,
+                    profile.avatar,
+                    &profile.gravatar
+                ),
+                (None, &None, None, &None)
+            );
+            assert_eq!(profile.can_manage_addons, None);
+        }
+    }
+
+    #[test]
+    fn a_permission_of_another_shape_is_not_taken_for_one() {
+        let list = listed(serde_json::json!({
+            "_id": MAIN,
+            "premiumPrefs": {"userProfiles": {MAIN: {"canManageAddons": "yes"}}}
+        }))
+        .expect("a list");
+
+        assert_eq!(list.profiles[0].can_manage_addons, Some(false));
+    }
+
+    #[test]
+    fn an_answer_of_another_shape_is_no_list_rather_than_a_shorter_one() {
+        for user in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({"_id": "has space"}),
+            serde_json::json!({"_id": MAIN, "parent_id": 7}),
+            serde_json::json!({"_id": MAIN, "premiumPrefs": []}),
+            serde_json::json!({"_id": MAIN, "premiumPrefs": {"userProfiles": []}}),
+            serde_json::json!({"_id": MAIN, "premiumPrefs": {"userProfiles": {MAIN: 1}}}),
+            serde_json::json!({"_id": MAIN, "premiumPrefs": {"userProfiles": {"no id": {}}}}),
+        ] {
+            assert!(
+                matches!(listed(user.clone()), Err(SyncError::Malformed { .. })),
+                "{user}"
+            );
+        }
     }
 
     #[test]
