@@ -34,7 +34,8 @@ means closed. On the desktop, time away never closes it.
 The Host keeps main's key, which switching needs, and one per profile used.
 Every account call uses the key of the Open profile, or of the profile that owns
 a queued write; main's otherwise only lists and enters profiles. A Host signed
-in on another profile holds no main key, and must sign in again to switch.
+in on another profile holds no main key, and must sign in again to enter a
+profile with a PIN or never used here.
 
 ## 4. Whose data it is
 
