@@ -715,3 +715,31 @@ fn with_one_profile_nothing_is_kept_and_nothing_closes() {
     assert_eq!(world.open(), Some(id(MAIN)));
     assert!(!door.return_to_screen());
 }
+
+#[test]
+fn a_wire_publication_after_a_frozen_half_hour_shows_nobodys_data() {
+    for connected in [false, true] {
+        let world = World::new(record());
+        let door = world.watching(MAIN);
+        let code = door.snapshot().pairing_code.as_str().to_owned();
+        let paired = door
+            .dispatch(action(
+                json!({ "type": "pair_device", "code": code, "name": "Phone" }),
+            ))
+            .expect("paired");
+        let Some(host_core::Answer::Paired { device, .. }) = paired.answer else {
+            panic!("a pairing answers with the device");
+        };
+        door.left_screen();
+        world.clock.tick(HALF_HOUR);
+
+        let told = match connected {
+            true => door.connected(&device.id),
+            false => door.new_pairing_code(),
+        }
+        .expect("every client is told");
+
+        assert_eq!(told.open_profile, None);
+        assert!(told.addons.is_empty() && told.watch_progress.is_empty());
+    }
+}

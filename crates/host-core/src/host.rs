@@ -1278,6 +1278,7 @@ impl Host {
     /// see. The queue's fetch runs outside this lock, so the door calls this
     /// once the drain has finished (ADR-0022).
     pub(crate) fn cache_changed(&mut self) -> Snapshot {
+        self.judge_away();
         self.revision += 1;
         self.snapshot()
     }
@@ -1584,8 +1585,11 @@ impl Host {
 
     /// Apply what a tick's job found, which no client is waiting for.
     pub(crate) fn finish_on_the_clock(&mut self, resolved: ResolvedPlay) -> Option<Snapshot> {
-        match self.finish(resolved) {
-            Ok(mut response) => response.snapshots.pop(),
+        let finished = self.finish(resolved);
+        // Looked up with the Host let go: the time may have passed meanwhile.
+        self.judge_away();
+        match finished {
+            Ok(mut response) => response.snapshots.pop().map(|_| self.snapshot()),
             Err(error) => {
                 tracing::warn!(
                     kind = error.kind(),

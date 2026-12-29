@@ -448,12 +448,16 @@ impl HostDoor {
     /// A connection was accepted as this Device: the Snapshot to publish, if
     /// the date was kept (#459).
     pub fn connected(&self, device: &DeviceId) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).connected(device)
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.connected(device)
     }
 
     /// Show another Pairing code (#460).
     pub fn new_pairing_code(&self) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).new_pairing_code()
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.new_pairing_code()
     }
 
     /// The device a presented token belongs to, or nothing (#31).
