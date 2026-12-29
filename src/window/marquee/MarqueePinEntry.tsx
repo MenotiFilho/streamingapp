@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../../kit/Button";
+import { ignoreHeldPress } from "../../kit/heldPress";
 import { useBackCloses } from "../backTrap";
 import { focusAndReveal } from "../reveal";
 import "./profiles.css";
@@ -85,6 +86,10 @@ export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps
       }
       if (/^[0-9]$/.test(event.key)) {
         event.preventDefault();
+        // A held key types its digit once.
+        if (event.repeat) {
+          return;
+        }
         typed.current.add(event.key);
         // So that OK or Enter sends what was typed rather than another digit.
         focusAndReveal(unlock.current);
@@ -118,12 +123,7 @@ export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps
       data-region="pin-entry"
       data-kind="branch"
       data-label="PIN"
-      // A held OK is one press.
-      onKeyDown={(event) => {
-        if (event.repeat && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-        }
-      }}
+      onKeyDown={ignoreHeldPress}
     >
       <h1 className="mq-profiles-title">{title}</h1>
 

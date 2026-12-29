@@ -83,6 +83,9 @@ const tile = async (name: string) => screen.findByRole("button", { name: new Reg
 const chooser = () => screen.queryByTestId("profiles");
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const key = (name: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key: name });
+/** Whether a repeat of a held key is let through to press the control again. */
+const heldPresses = (control: HTMLElement) =>
+  ["Enter", " "].map((name) => fireEvent.keyDown(control, { key: name, repeat: true }));
 
 let skip: boolean | undefined;
 beforeAll(() => {
@@ -146,6 +149,13 @@ describe("Who's watching?", () => {
     expect(await screen.findByTestId("shell-frame")).toBeInTheDocument();
   });
 
+  test("takes a held OK on a tile as one press", async () => {
+    open(signedIn());
+    const ana = await tile("Ana");
+    expect(heldPresses(ana)).toEqual([false, false]);
+    expect(fireEvent.keyDown(ana, { key: "Enter" })).toBe(true);
+  });
+
   test.each<ActionError>([
     { kind: "unknown_profile" },
     { kind: "profile_needs_internet" },
@@ -172,6 +182,18 @@ describe("Who's watching?", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     },
   );
+
+  test("forgets the refusal once signed in again", async () => {
+    const host = open(signedIn({ signInAgainToSwitch: true }));
+    host.refuses({ kind: "sign_in_again_to_switch" });
+    await act(async () => fireEvent.click(await tile("Ana")));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    host.publish({ signInAgainToSwitch: false });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
+  });
 
   test("offers to sign in again where the Host holds no key for switching", async () => {
     const host = open(signedIn({ signInAgainToSwitch: true }));
@@ -250,6 +272,26 @@ describe("the PIN", () => {
     expect(screen.queryByTestId("pin-entry")).not.toBeInTheDocument();
   });
 
+  test("goes back to the profiles where only signing in again will do", async () => {
+    const host = await atPin();
+    host.refuses({ kind: "sign_in_again_to_switch" });
+    press("1");
+    await act(async () => press("Unlock"));
+
+    expect(screen.queryByTestId("pin-entry")).not.toBeInTheDocument();
+    expect(button("Sign in again")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      explain({ kind: "sign_in_again_to_switch" }),
+    );
+  });
+
+  test("leaves where its profile is taken away", async () => {
+    const host = await atPin();
+    host.publish({ profiles: [MAIN, ANA] });
+    await waitFor(() => expect(screen.queryByTestId("pin-entry")).not.toBeInTheDocument());
+    expect(await tile("Ana")).toBeInTheDocument();
+  });
+
   test("is asked where the Host says a PIN is needed after all", async () => {
     const host = open(signedIn());
     host.refuses({ kind: "pin_needed" });
@@ -282,6 +324,27 @@ describe("Switch profile", () => {
 
     await waitFor(() => expect(chooser()).not.toBeInTheDocument());
     await waitFor(() => expect(entry()).toHaveFocus());
+  });
+
+  test("takes a held OK on the entry as one press", async () => {
+    await atHome();
+    expect(heldPresses(entry()!)).toEqual([false, false]);
+    expect(fireEvent.keyDown(entry()!, { key: "Enter" })).toBe(true);
+  });
+
+  test("is not left by either Back while a choice is checked", async () => {
+    const host = await atHome();
+    const answer = host.waits();
+    fireEvent.click(entry()!);
+    fireEvent.click(await tile("Main profile"));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    press("Back");
+
+    expect(chooser()).toBeInTheDocument();
+    await answer();
+    press("Back");
+    await waitFor(() => expect(chooser()).not.toBeInTheDocument());
   });
 
   test("closes, sending nothing, where the profile in use is pressed", async () => {

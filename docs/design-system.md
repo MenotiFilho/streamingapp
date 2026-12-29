@@ -300,7 +300,7 @@ corners-out; monitor (picture), closed-captioning, waveform, queue (streams), st
 (episodes), gauge (speed), list-numbers (chapters), pulse (details); arrow-left,
 caret-down, caret-right, x, check, plus, minus, info, arrow-up, arrow-down, trash,
 dots-six-vertical (drag handle), minus-circle; warning, users, hard-drive,
-globe-simple, download-simple, key, device-mobile, film-slate, sliders-horizontal,
+globe-simple, download-simple, key, lock-simple, device-mobile, film-slate, sliders-horizontal,
 arrow-clockwise; cell-signal, wifi and battery for the phone's status bar only.
 
 ## 8. Component anatomy
@@ -378,7 +378,7 @@ measurements below are its own.
 TMDB key gate, where the account has two or more profiles and none is open.
 
 - **Profiles**: one tile each, a 176 circle of initials (no pictures) over the
-  name, up to six on a line, more wrapping. A key mark says a PIN will be asked.
+  name, up to six on a line, more wrapping. A lock mark says a PIN will be asked.
   A profile with no name is *Main profile*. Focus is white with ink and grows 8%;
   the profile in use carries a lavender ring. It opens on that one, else the
   first. Its line under the tiles holds its place: *Checking…*, or the refusal.
@@ -389,7 +389,8 @@ TMDB key gate, where the account has two or more profiles and none is open.
 - **Switch profile**: the initials of the profile in use, in the rail under
   the destinations, clear of the docked transport. It opens the same screen over the page, with Back. While
   something plays or is paused it only says to stop first.
-- No blur and no motion but the tile's scale.
+- No blur. The only motion is the tile's scale and the ring of the tile being
+  checked, and under reduced motion both are still.
 
 ### Hero
 

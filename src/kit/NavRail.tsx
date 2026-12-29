@@ -4,6 +4,7 @@ import { DESTINATIONS, type Destination } from "../core/destinations";
 import { BrandMark } from "./BrandMark";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
+import { ignoreHeldPress } from "./heldPress";
 import type { IconName } from "./icons";
 import { NavItem } from "./NavItem";
 import { railTransition } from "./railMotion";
@@ -79,7 +80,7 @@ export function NavRail({
         ))}
       </ul>
       {profile ? (
-        <div className="mq-nav-rail-profile">
+        <div className="mq-nav-rail-profile" onKeyDown={ignoreHeldPress}>
           <NavItem
             mark={profile.initials}
             label="Switch profile"

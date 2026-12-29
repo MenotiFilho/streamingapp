@@ -39,7 +39,8 @@
   max-width: 100%;
 }
 
-.mq-profile {
+/* Each button rule names its screen, to outrank `.mq-root button`. */
+.mq-profiles button.mq-profile {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -78,12 +79,11 @@
   bottom: 0;
   display: grid;
   place-items: center;
-  width: calc(var(--mq-u) * 48);
-  height: calc(var(--mq-u) * 48);
+  width: calc(var(--mq-u) * 64);
+  height: calc(var(--mq-u) * 64);
   border-radius: 50%;
   background: var(--mq-surface);
   color: var(--mq-white);
-  font-size: calc(var(--mq-u) * 26);
 }
 
 .mq-profile-name {
@@ -95,8 +95,8 @@
   white-space: nowrap;
 }
 
-html[data-input="navigation"] .mq-profile:focus,
-.mq-profile:focus-visible {
+html[data-input="navigation"] .mq-profiles button.mq-profile:focus,
+.mq-profiles button.mq-profile:focus-visible {
   color: var(--mq-white);
 }
 
@@ -175,7 +175,7 @@ html[data-input="navigation"] .mq-profile:focus .mq-profile-face,
   flex-direction: column;
 }
 
-.mq-pin-key {
+.mq-pin button.mq-pin-key {
   width: calc(var(--mq-u) * 120);
   height: calc(var(--mq-u) * 80);
   border: 0;
@@ -189,18 +189,18 @@ html[data-input="navigation"] .mq-profile:focus .mq-profile-face,
   outline: none;
 }
 
-.mq-pin-key-small {
+.mq-pin button.mq-pin-key-small {
   font-size: var(--mq-text-control);
 }
 
-.mq-pin-key-primary {
+.mq-pin button.mq-pin-key-primary {
   background: var(--mq-accent);
   color: var(--mq-ink);
 }
 
-html[data-input="navigation"] .mq-pin-key:focus,
-.mq-pin-key:focus-visible,
-.mq-pin-key:hover {
+html[data-input="navigation"] .mq-pin button.mq-pin-key:focus,
+.mq-pin button.mq-pin-key:focus-visible,
+.mq-pin button.mq-pin-key:hover {
   background: var(--mq-white);
   color: var(--mq-ink);
 }

@@ -5,6 +5,7 @@ import { entryIndex, profileLabel } from "../../core/profileGate";
 import { accountInitials } from "../../core/stremioAccount";
 import type { Profile } from "../../core/wire";
 import { Button } from "../../kit/Button";
+import { ignoreHeldPress } from "../../kit/heldPress";
 import { IconButton } from "../../kit/IconButton";
 import { Icon } from "../../kit/icons";
 import { BackTrapContext, useBackCloses, type BackTrap } from "../backTrap";
@@ -168,6 +169,7 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
             data-region="profiles-row"
             data-kind="row"
             data-label="Profiles"
+            onKeyDown={ignoreHeldPress}
           >
             {profiles.map((profile) => (
               <button
@@ -192,7 +194,7 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
                   )}
                   {profile.hasPin ? (
                     <span className="mq-profile-lock">
-                      <Icon name="key" />
+                      <Icon name="lock" weight="fill" size="calc(var(--mq-u) * 34)" />
                     </span>
                   ) : null}
                 </span>

@@ -603,6 +603,42 @@ describe("when the open profile changes", () => {
     expect(session.library).toBe(library);
   });
 
+  test("a store kept from the last person asks nothing", async () => {
+    const host = fakeHost({ held: as(1, "a") });
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    const { library } = session;
+    host.publish(as(2, "b"));
+    const sent = host.actions.length;
+
+    await library.read();
+
+    expect(host.actions).toHaveLength(sent);
+  });
+
+  test("nothing of the last person's is left waiting or told", async () => {
+    const video = { type: "movie", id: "tt1" };
+    const host = fakeHost({ held: as(1, "a"), answer: () => deferred<Response>().promise });
+    let tell!: (soFar: StreamsSoFar) => void;
+    host.link.onStreams = (handler) => {
+      tell = handler;
+      return () => {};
+    };
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    void session.ask({ type: "find_streams", video });
+    tell({ video, groups: [{ addon: "one", streams: [], failure: null }], waiting: [] });
+
+    host.publish(as(2, "b"));
+
+    expect(session.getState().pending.size).toBe(0);
+    const heard: StreamsSoFar[] = [];
+    session.onStreams((soFar) => heard.push(soFar));
+    expect(heard).toEqual([]);
+  });
+
   test("a question asked for the last person is neither joined nor alerted", async () => {
     const asked: Array<Deferred<Response>> = [];
     const host = fakeHost({
