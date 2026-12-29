@@ -870,6 +870,13 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   and the TMDB logo and attribution notice. Back, Escape, and gamepad B do
   nothing; window chrome (fullscreen, close) stays live on the desktop. All
   colours, radii, glass, and type come from existing `--mq-*` tokens.
+- **Who's watching?** *(#600.)* In place of every destination, with no tab bar or
+  strip, where the window would ask (§8): 104 circles of initials in two columns,
+  a lock on one with a PIN. The PIN has a screen of its own with a dot for each
+  digit and keys of the page's own, 68px tall: no field, so the browser has
+  nothing to show, keep or fill. A held key is one press, and Back waits while a
+  choice is checked. **Switch profile** is the first row of Settings, naming the
+  profile in use; while something plays or is paused it only says to stop first.
 - **Remote devices** is a Settings leaf, not a seventh destination.
 - **A device row**, in both clients, says the name and, under it, *Paired 12 Nov
   2026 · Last connected today* (*yesterday*, or a date). A device that has not

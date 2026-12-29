@@ -2,6 +2,7 @@
  * Who is watching (ADR-0063), as a client decides it from a Snapshot.
  */
 
+import { explain, type ActionError } from "./errors";
 import type { Profile, Snapshot } from "./wire";
 
 /** An older Host sends none. */
@@ -71,4 +72,12 @@ export function entryIndex(profiles: readonly Profile[], open: string | null): n
     0,
     profiles.findIndex((profile) => profile.id === open),
   );
+}
+
+/** Another client's choice, or a try already on its way: nothing to tell. */
+const UNSAID: readonly ActionError["kind"][] = ["profile_changed", "profile_check_running"];
+
+/** What is said of a refused choice. */
+export function choiceRefusal(error: ActionError | null): string | null {
+  return error && !UNSAID.includes(error.kind) ? explain(error) : null;
 }

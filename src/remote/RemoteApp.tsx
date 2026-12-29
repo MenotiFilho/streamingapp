@@ -8,6 +8,7 @@ import { isTypingTarget, keyIntent } from "../core/input";
 import type { HostLink } from "../core/link";
 import type { NewLevel } from "../core/navigation";
 import { pageAttrs } from "../core/pageLayout";
+import { profileGate } from "../core/profileGate";
 import { watching } from "../core/playback";
 import { useNavigation, type NavigationReads } from "../core/react/useNavigation";
 import { useSession } from "../core/react/useSession";
@@ -37,6 +38,8 @@ import { Addons } from "./Addons";
 import { Discover } from "./Discover";
 import { Home } from "./Home";
 import { Library } from "./Library";
+import { ProfileChooser } from "./Profiles";
+import { BackHold } from "./backHold";
 import { PlayerStrip } from "./Player";
 import { Search } from "./Search";
 import { Settings } from "./Settings";
@@ -75,8 +78,6 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
   const linkState = useSyncExternalStore(subscribe, read, read);
   const { session, state } = useSession(link);
 
-  const nav = useNavigation<RemotePayload>();
-
   // Kept here so a code is remembered across the gate coming and going.
   const sentCodes = useRef(new Set<string>());
 
@@ -86,21 +87,6 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
       setEverPaired(true);
     }
   }, [linkState.kind]);
-
-  // Set-up goes on to the account once this phone has given the key.
-  const gate = linkState.kind === "ready" ? tmdbGate(state.snapshot) : "waiting";
-  const stremioHeld = state.snapshot?.protection.stremioHeld ?? false;
-  const keyAsked = useRef(false);
-  useEffect(() => {
-    if (gate === "gate") {
-      keyAsked.current = true;
-    } else if (gate === "ready" && keyAsked.current) {
-      keyAsked.current = false;
-      if (!stremioHeld) {
-        nav.push(stremioSignInLevel());
-      }
-    }
-  }, [gate, stremioHeld, nav]);
 
   return <div className="mq-root mq-remote-root">{renderLinkState()}</div>;
 
@@ -122,35 +108,63 @@ export function RemoteApp({ link, scannedCode = "" }: RemoteAppProps) {
       case "closed":
         return <RemoteNotice title="Not connected" note={linkState.reason} />;
       case "ready":
-        return tmdbGate(state.snapshot) === "gate" ? (
-          <TmdbKeyGate session={session} />
-        ) : (
-          <RemoteRoom
-            session={session}
-            nav={nav}
-            sessionState={state}
-            device={linkState.device}
-            reconnecting={false}
-          />
-        );
       case "reconnecting":
-        return everPaired ? (
-          tmdbGate(state.snapshot) === "gate" ? (
-            <TmdbKeyGate session={session} />
-          ) : (
-            <RemoteRoom
-              session={session}
-              nav={nav}
-              sessionState={state}
-              device={null}
-              reconnecting
-            />
-          )
-        ) : (
-          <RemoteNotice title="Connecting" note="Waiting for the Host…" />
+        if (linkState.kind === "reconnecting" && !everPaired) {
+          return <RemoteNotice title="Connecting" note="Waiting for the Host…" />;
+        }
+        // Another profile's Remote is a new one: no Level or screen carries over.
+        return (
+          <PairedRemote
+            key={state.person}
+            session={session}
+            sessionState={state}
+            device={linkState.kind === "ready" ? linkState.device : null}
+            reconnecting={linkState.kind === "reconnecting"}
+          />
         );
     }
   }
+}
+
+function PairedRemote({
+  session,
+  sessionState,
+  device,
+  reconnecting,
+}: {
+  session: Session;
+  sessionState: SessionState;
+  device: DeviceSummary | null;
+  reconnecting: boolean;
+}) {
+  const nav = useNavigation<RemotePayload>();
+
+  // Set-up goes on to the account once this phone has given the key.
+  const gate = reconnecting ? "waiting" : tmdbGate(sessionState.snapshot);
+  const stremioHeld = sessionState.snapshot?.protection.stremioHeld ?? false;
+  const keyAsked = useRef(false);
+  useEffect(() => {
+    if (gate === "gate") {
+      keyAsked.current = true;
+    } else if (gate === "ready" && keyAsked.current) {
+      keyAsked.current = false;
+      if (!stremioHeld) {
+        nav.push(stremioSignInLevel());
+      }
+    }
+  }, [gate, stremioHeld, nav]);
+
+  return tmdbGate(sessionState.snapshot) === "gate" ? (
+    <TmdbKeyGate session={session} />
+  ) : (
+    <RemoteRoom
+      session={session}
+      nav={nav}
+      sessionState={sessionState}
+      device={device}
+      reconnecting={reconnecting}
+    />
+  );
 }
 
 function PairingGate({
@@ -354,6 +368,10 @@ function RemoteRoom({
   device: DeviceSummary | null;
   reconnecting: boolean;
 }) {
+  const backHeld = useRef(false);
+  // With nobody open there is nothing but the question and what it pushes.
+  const nobody = profileGate(sessionState.snapshot);
+
   useEffect(() => {
     armSentinel(window.history, true);
   }, [nav.state]);
@@ -361,7 +379,11 @@ function RemoteRoom({
   useEffect(() => {
     const onPop = () => {
       if (decideHistory(window.history.state, true, nav.canGoBack) === "back") {
-        nav.back();
+        if (backHeld.current) {
+          armSentinel(window.history, true);
+        } else {
+          nav.back();
+        }
       }
     };
     window.addEventListener("popstate", onPop);
@@ -371,7 +393,7 @@ function RemoteRoom({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const intent = keyIntent(event.key, isTypingTarget(event.target));
-      if (intent === "back" && nav.canGoBack) {
+      if (intent === "back" && nav.canGoBack && !backHeld.current) {
         event.preventDefault();
         nav.back();
       }
@@ -404,7 +426,7 @@ function RemoteRoom({
   const showDestination = level === null || (sheetOpen && under === null);
   const isPlayerTop =
     level?.payload.kind === "player" || level?.payload.kind === "sheet";
-  const showTabBar = !isPlayerTop;
+  const showTabBar = !isPlayerTop && !nobody;
   const shownLevels = drawn.filter((held) => held === level || held === under);
 
   const surface = pageSurface(nav.destination, level?.payload.kind ?? null);
@@ -434,6 +456,7 @@ function RemoteRoom({
   }, [nav, hostPlayback, playback, failed]);
 
   return (
+    <BackHold.Provider value={backHeld}>
     <div className="mq-remote-room" {...pageAttrs(surface)}>
       <div className="mq-remote-viewport">
         {reconnecting ? (
@@ -444,7 +467,9 @@ function RemoteRoom({
         ) : null}
 
         <main className="mq-remote-screen">
-          {showDestination ? (
+          {showDestination && nobody ? (
+            <ProfileChooser session={session} state={sessionState} push={nav.push} />
+          ) : showDestination ? (
             <div inert={sheetOpen || undefined} aria-hidden={sheetOpen || undefined}>
               <RemoteDestination
                 destination={nav.destination}
@@ -499,6 +524,7 @@ function RemoteRoom({
         ) : null}
       </div>
     </div>
+    </BackHold.Provider>
   );
 }
 
@@ -551,7 +577,8 @@ function RemoteNotice({ title, note }: { title: string; note: string }) {
 }
 
 function RemoteRefusal({ error }: { error: ActionError | null }) {
-  if (!error) {
+  // Another client changed the profile under the question: nothing to tell.
+  if (!error || error.kind === "profile_changed") {
     return null;
   }
   return (

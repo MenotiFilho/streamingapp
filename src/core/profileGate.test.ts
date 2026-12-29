@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { NOTHING } from "./testing/snapshot";
 import {
+  choiceRefusal,
   entryIndex,
   mayManageAddons,
   personChanged,
@@ -94,5 +95,14 @@ describe("what a profile may do", () => {
     expect(entryIndex([ana, beto], "b")).toBe(1);
     expect(entryIndex([ana, beto], null)).toBe(0);
     expect(entryIndex([ana, beto], "gone")).toBe(0);
+  });
+});
+
+describe("what is said of a refused choice", () => {
+  test("another client's choice and a try already running are not", () => {
+    expect(choiceRefusal(null)).toBeNull();
+    expect(choiceRefusal({ kind: "profile_changed" })).toBeNull();
+    expect(choiceRefusal({ kind: "profile_check_running" })).toBeNull();
+    expect(choiceRefusal({ kind: "pin_not_accepted" })).toBe("PIN not accepted.");
   });
 });

@@ -1684,3 +1684,152 @@ html[data-input="navigation"] .mq-root .mq-ph.mq-remote-more-card:focus,
   font-size: 13px;
   color: var(--mq-text-faint);
 }
+
+/* --------------------------------------------------------------------------
+ * Who's watching? (ADR-0063): the profiles, and the PIN's own keys
+ * -------------------------------------------------------------------------- */
+
+.mq-remote-profiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 16px;
+  padding: 8px 0;
+}
+
+.mq-remote-root .mq-remote-profile {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--mq-text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mq-remote-profile:active .mq-remote-profile-face {
+  background: var(--mq-surface-2);
+}
+
+.mq-remote-profile-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--mq-surface);
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--mq-white);
+}
+
+.mq-remote-profile[aria-current="true"] .mq-remote-profile-face {
+  box-shadow: 0 0 0 3px var(--mq-accent);
+}
+
+.mq-remote-profile-lock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--mq-surface-2);
+}
+
+.mq-remote-profile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mq-remote-profiles-note {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mq-text-muted);
+}
+
+.mq-remote-pin {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px 16px 0;
+}
+
+.mq-remote-pin-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.mq-remote-pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--mq-text-muted);
+}
+
+.mq-remote-pin-dot[data-filled="true"] {
+  border-color: var(--mq-white);
+  background: var(--mq-white);
+}
+
+/* Holds its place, so a refusal does not move the keys from under a finger. */
+.mq-remote-pin-said {
+  display: grid;
+  align-content: center;
+  justify-self: stretch;
+  min-height: 56px;
+}
+
+.mq-remote-pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: min(100%, 320px);
+}
+
+.mq-remote-root .mq-remote-pin-key {
+  height: 68px;
+  border: 0;
+  border-radius: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--mq-surface);
+  color: var(--mq-white);
+  font: inherit;
+  font-size: 28px;
+  font-weight: 700;
+  cursor: pointer;
+  /* Two quick presses on one key are two digits, not a zoom. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mq-remote-root .mq-remote-pin-key:active {
+  background: var(--mq-surface-2);
+}
+
+.mq-remote-root .mq-remote-pin-key[data-kind="small"] {
+  background: none;
+}
+
+.mq-remote-root .mq-remote-pin-key[data-kind="primary"] {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  font-size: 15px;
+}

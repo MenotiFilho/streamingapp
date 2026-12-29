@@ -24,6 +24,7 @@ import {
   torrentCacheRequest,
 } from "../core/controls";
 import { explain, type ActionError } from "../core/errors";
+import { playingNow, profileLabel, switchable } from "../core/profileGate";
 import { down, rows, tick, untick, up, type LanguageKind } from "../core/languageList";
 import {
   FOLLOW_THE_FILE,
@@ -93,6 +94,7 @@ import {
   signInRequest,
   signOutLevel,
 } from "./settingsScreen";
+import { profilesLevel } from "./Profiles";
 import { useStremioAccount } from "../core/react/useStremioAccount";
 import { accountView } from "../core/stremioAccount";
 import { AccountIdentity } from "../kit/AccountIdentity";
@@ -120,6 +122,15 @@ function categoryIcon(id: SettingsCategoryId): IconName {
 
 export function Settings({ state, push }: SettingsProps) {
   const snapshot = state.snapshot;
+  const openProfile = switchable(snapshot)
+    ? snapshot?.profiles.find((profile) => profile.id === snapshot.openProfile)
+    : undefined;
+  const [stopFirst, setStopFirst] = useState(false);
+  const playing = playingNow(snapshot?.playback);
+  // Said for this playback only.
+  if (stopFirst && !playing) {
+    setStopFirst(false);
+  }
   const ledger = snapshot ? protectionLedger(snapshot.protection) : null;
   const pairedCount = snapshot?.devices.length ?? 0;
 
@@ -154,6 +165,22 @@ export function Settings({ state, push }: SettingsProps) {
         </p>
       ) : (
         <div className="mq-remote-body">
+          {openProfile ? (
+            <div className="mq-remote-list-card" data-testid="settings-switch-profile">
+              <PhoneListRow
+                kind="value"
+                icon="users"
+                label="Switch profile"
+                value={profileLabel(openProfile)}
+                onPress={() => (playing ? setStopFirst(true) : push(profilesLevel()))}
+              />
+            </div>
+          ) : null}
+          {stopFirst && playing ? (
+            <p role="alert" className="mq-remote-inline-error">
+              {explain({ kind: "switch_while_playing" })}
+            </p>
+          ) : null}
           <div className="mq-remote-list-card">
             {SETTINGS_CATEGORIES.map((category) => (
               <div key={category.id} data-testid={`settings-category-${category.id}`}>
