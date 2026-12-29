@@ -716,9 +716,9 @@ impl State {
     pub(crate) fn hold(&mut self, kind: CredentialKind) {
         match kind {
             CredentialKind::TmdbKey => self.protection.tmdb_held = true,
-            CredentialKind::StremioAuthKey => self.protection.stremio_held = true,
-            // Nothing keeps one yet (#593).
-            CredentialKind::ProfileAuthKey(_) => {}
+            CredentialKind::StremioAuthKey | CredentialKind::ProfileAuthKey(_) => {
+                self.protection.stremio_held = true;
+            }
         }
     }
 

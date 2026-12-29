@@ -8,7 +8,6 @@ use super::{tell_player, Host};
 use crate::owner_data::{
     new_links, newer_watch, write, DataFile, DataFileError, Exported, Holding,
 };
-use crate::profile::ProfileId;
 use crate::secret::CredentialKind;
 use crate::snapshot::Snapshot;
 use crate::store::{ProfileData, Replacement};
@@ -97,7 +96,7 @@ impl Host {
         let replacement = Replacement {
             device: next.preferences().clone(),
             profiles: vec![ProfileData {
-                profile: ProfileId::local(),
+                profile: self.data_profile(),
                 preferences: next.preferences().clone(),
                 addons: next.addons().to_vec(),
                 watch: winners,
@@ -158,9 +157,12 @@ impl Host {
         if new_sign_in {
             // As a sign-in does: what was queued belongs to the account before.
             self.account_epoch += 1;
+            self.sign_ins += 1;
             self.library_writes += 1;
             self.pulled = Default::default();
-            self.shared.background().clear_sync();
+            self.shared
+                .background()
+                .clear_sync(|owner| self.stands(owner));
             self.shared.library().clear();
             self.shared.titles().protect_library(Vec::new());
             self.queue_pull();

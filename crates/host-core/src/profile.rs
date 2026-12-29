@@ -6,6 +6,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::secret::CredentialKind;
+
 const MAX_PROFILE_ID: usize = 64;
 
 /// The id a set of data is stored under: an Account profile's `_id`, or the one
@@ -111,6 +113,28 @@ impl Default for ProfileRecord {
             addons_read: BTreeSet::new(),
             left_at: None,
         }
+    }
+}
+
+impl ProfileRecord {
+    /// Where the key of this profile's account calls is held: main's and the
+    /// local place's is the signed-in one.
+    pub(crate) fn key_of(&self, profile: ProfileId) -> CredentialKind {
+        if profile == ProfileId::local() || self.account.as_deref() == Some(profile.as_str()) {
+            CredentialKind::StremioAuthKey
+        } else {
+            CredentialKind::ProfileAuthKey(profile)
+        }
+    }
+
+    /// Every profile a key of its own may be held for. The secret store cannot
+    /// be listed.
+    pub(crate) fn key_holders(&self) -> BTreeSet<ProfileId> {
+        let mut ids: BTreeSet<ProfileId> = self.list.iter().map(|profile| profile.id).collect();
+        ids.extend(self.used_here.iter().copied());
+        ids.extend(self.open);
+        ids.remove(&ProfileId::local());
+        ids
     }
 }
 

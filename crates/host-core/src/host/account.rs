@@ -13,9 +13,11 @@ use serde_json::Value;
 
 use super::pull::run_title_pull;
 use super::{addon_sync, Host};
-use crate::background::{Push, SyncJob};
+use crate::background::{Owner, Push, SyncJob};
+use crate::profile::ProfileId;
 use crate::progress::{finished, TitleCard, TitleStub, WatchProgress};
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
+use crate::secret::CredentialKind;
 use crate::shared::Shared;
 use crate::snapshot::Snapshot;
 use crate::stremio::StremioApi;
@@ -59,6 +61,8 @@ pub(crate) fn run(mut host: impl Reach, job: SyncJob) -> bool {
 pub(super) struct Start {
     pub(super) stremio: Arc<dyn StremioApi>,
     pub(super) key: String,
+    /// Whose Watch progress and Addons this is, and whose key `key` is.
+    pub(super) profile: ProfileId,
     /// [`Host::account_writes`].
     writes: Arc<Mutex<()>>,
     /// Watch progress and the time as the sync began: what tells an entry that
@@ -76,7 +80,7 @@ impl Start {
 }
 
 fn run_push(host: &mut impl Reach, push: &Push) -> bool {
-    let Some(start) = host.reach(|host| host.begin_sync(push.epoch)) else {
+    let Some(start) = host.reach(|host| host.begin_write(&push.owner)) else {
         return false;
     };
     let (r#type, title) = (push.r#type.as_str(), push.title.as_str());
@@ -120,15 +124,19 @@ fn run_push(host: &mut impl Reach, push: &Push) -> bool {
     let order = order_for(&start, &push.watch, &account_id, remote.as_ref());
 
     let merged = host.reach(|host| {
-        (host.account_epoch == push.epoch).then(|| {
+        let watch = host
+            .stands(&push.owner)
+            .then(|| host.watch_of(start.profile))
+            .flatten()?;
+        Some({
             // What comes in is merged with the Watch progress as it is now;
             // what goes out is what was owed.
-            let merged = host.merged_title(
-                Some(r#type),
-                title,
-                &account_id,
+            let merged = merge_for_account(
+                &entries_of(&watch, Some(r#type), title),
                 remote.as_ref(),
                 order.as_deref(),
+                &account_id,
+                host.clock.now_millis(),
             );
             let owed = merge_for_account(
                 &push.watch,
@@ -212,8 +220,11 @@ impl Host {
         if self.stremio.is_none() || watch.is_empty() {
             return;
         }
+        let Some(owner) = self.owner() else {
+            return;
+        };
         let push = Push {
-            epoch: self.account_epoch,
+            owner,
             r#type: r#type.to_owned(),
             title: title.to_owned(),
             watch,
@@ -294,26 +305,79 @@ impl Host {
                 self.queue_push(&r#type, &id);
             }
         }
+        // Another profile's push may be waiting, with a key of its own.
+        let waiting: Vec<ProfileId> = self
+            .shared
+            .background()
+            .push_owners()
+            .map(|owner| owner.profile)
+            .collect();
         account
+            || waiting
+                .into_iter()
+                .any(|profile| self.account_of(profile).is_some())
     }
 
     pub(super) fn begin_sync(&mut self, epoch: u64) -> Option<Start> {
         if self.account_epoch != epoch {
             return None;
         }
-        let (stremio, key) = self.account()?;
+        self.start_for(self.profiles.open?)
+    }
+
+    /// Whose a write asked for now is; nobody's with no profile open.
+    pub(super) fn owner(&self) -> Option<Owner> {
+        Some(Owner {
+            account: self.profiles.account.clone(),
+            profile: self.profiles.open?,
+            sign_ins: self.sign_ins,
+        })
+    }
+
+    /// Whether the key a write was asked under is still its profile's. A
+    /// profile's own key is not moved by signing in again; the signed-in key is.
+    pub(super) fn stands(&self, owner: &Owner) -> bool {
+        owner.account == self.profiles.account
+            && (self.profiles.key_of(owner.profile) != CredentialKind::StremioAuthKey
+                || owner.sign_ins == self.sign_ins)
+    }
+
+    /// Begin a write owed to `owner`, in use or not.
+    fn begin_write(&mut self, owner: &Owner) -> Option<Start> {
+        self.stands(owner)
+            .then(|| self.start_for(owner.profile))
+            .flatten()
+    }
+
+    fn start_for(&self, profile: ProfileId) -> Option<Start> {
+        let (stremio, key) = self.account_of(profile)?;
+        let view = if profile == self.data_profile() {
+            self.view()
+        } else {
+            self.view_holding(self.store.for_profile(&profile).read_addons().ok()?)
+        };
         Some(Start {
             stremio,
             key,
+            profile,
             writes: self.account_writes.clone(),
-            watch: self.state.watch().to_vec(),
+            watch: self.watch_of(profile)?,
             at: self.clock.now_millis(),
-            view: self.view(),
+            view,
             shared: self.shared.clone(),
         })
     }
 
-    fn commit_pull(
+    /// The profile's Watch progress: held where it is in use, else in the store.
+    pub(super) fn watch_of(&self, profile: ProfileId) -> Option<Vec<WatchProgress>> {
+        if profile == self.data_profile() {
+            Some(self.state.watch().to_vec())
+        } else {
+            self.store.for_profile(&profile).read_watch_progress().ok()
+        }
+    }
+
+    pub(super) fn commit_pull(
         &mut self,
         epoch: u64,
         start: &Start,
@@ -321,7 +385,7 @@ impl Host {
         parsed: &[RemoteItem],
         orders: &HashMap<String, Vec<String>>,
     ) -> bool {
-        if self.account_epoch != epoch {
+        if self.account_epoch != epoch || self.profiles.open != Some(start.profile) {
             return false;
         }
         let now = self.clock.now_millis();
@@ -418,30 +482,65 @@ impl Host {
     /// keeps its own position: only the watched mark is taken. A store that
     /// refuses one has lost that write and not the merge: the next one will
     /// find the account still newer.
+    ///
+    /// Entries of a profile that is not in use are written to its own rows, and
+    /// move nothing a client sees.
     fn adopt_synced(&mut self, entries: Vec<WatchProgress>, start: &Start) -> bool {
+        if start.profile != self.data_profile() {
+            self.adopt_parked(entries, start);
+            return false;
+        }
         let mut moved = false;
-        for mut entry in entries {
+        for entry in entries {
             let loaded = self
                 .state
                 .playback()
                 .chosen()
                 .is_some_and(|chosen| chosen.now_playing.video == entry.video);
             let live = self.state.watch().iter().find(|w| w.video == entry.video);
-            if let Some(live) = live {
-                if loaded || (live.updated_at >= start.at && !start.watch.contains(live)) {
-                    if live.watched || !entry.watched {
-                        continue;
-                    }
-                    entry = live.clone();
-                    entry.watched = true;
-                }
-            }
+            let Some(entry) = adopted(entry, live, loaded, start) else {
+                continue;
+            };
             let _ = self.store.write_watch_progress(&entry);
             self.state.merge_watch(entry);
             moved = true;
         }
         moved
     }
+
+    fn adopt_parked(&self, entries: Vec<WatchProgress>, start: &Start) {
+        let store = self.store.for_profile(&start.profile);
+        let Ok(held) = store.read_watch_progress() else {
+            return;
+        };
+        for entry in entries {
+            let live = held.iter().find(|w| w.video == entry.video);
+            if let Some(entry) = adopted(entry, live, false, start) {
+                let _ = store.write_watch_progress(&entry);
+            }
+        }
+    }
+}
+
+/// What to keep of a merged entry beside the one held now: the held one's
+/// position where the Video is loaded or moved while the sync ran, taking only
+/// the watched mark, and `None` where that leaves nothing to write.
+fn adopted(
+    mut entry: WatchProgress,
+    live: Option<&WatchProgress>,
+    loaded: bool,
+    start: &Start,
+) -> Option<WatchProgress> {
+    if let Some(live) = live {
+        if loaded || (live.updated_at >= start.at && !start.watch.contains(live)) {
+            if live.watched || !entry.watched {
+                return None;
+            }
+            entry = live.clone();
+            entry.watched = true;
+        }
+    }
+    Some(entry)
 }
 
 /// Every entry the Host has in one Title.

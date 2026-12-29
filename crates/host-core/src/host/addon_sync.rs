@@ -26,6 +26,7 @@ use crate::addon_sync::{
     FirstSync, NoAccountList, Notice, NoticeReason, Preview, Step, SyncInput, Synced, SyncedList,
 };
 use crate::fetcher::Fetcher;
+use crate::profile::ProfileId;
 use crate::response::{Answer, Response};
 use crate::snapshot::AddonSyncSnapshot;
 use crate::state::Change;
@@ -81,6 +82,8 @@ impl Runtime {
 pub(crate) struct AddonJob {
     generation: u64,
     account_epoch: u64,
+    /// Whose Addons these are, and whose key `key` is.
+    profile: ProfileId,
     stremio: Arc<dyn StremioApi>,
     key: String,
     fetcher: Arc<dyn Fetcher>,
@@ -131,32 +134,49 @@ fn access(user: &AccountUser) -> AccountAccess {
 
 /// An Addon being added, its manifest to be fetched with no lock held.
 pub(crate) struct ManifestJob {
+    account_epoch: u64,
     url: ManifestUrl,
     fetcher: Arc<dyn Fetcher>,
 }
 
 impl ManifestJob {
-    pub(crate) fn fetch(self) -> Result<Addon, ActionError> {
-        let (_, manifest) = fetch_addon(self.fetcher.as_ref(), &self.url)?;
-        Ok(Addon::new(self.url, manifest))
+    pub(crate) fn fetch(self) -> FetchedAddon {
+        let addon = fetch_addon(self.fetcher.as_ref(), &self.url)
+            .map(|(_, manifest)| Addon::new(self.url, manifest));
+        FetchedAddon {
+            account_epoch: self.account_epoch,
+            addon,
+        }
     }
+}
+
+/// What [`ManifestJob::fetch`] found, and under which account it was asked.
+pub(crate) struct FetchedAddon {
+    account_epoch: u64,
+    addon: Result<Addon, ActionError>,
 }
 
 impl Host {
     pub(crate) fn plan_add_addon(&self, url: ManifestUrl) -> ManifestJob {
         ManifestJob {
+            account_epoch: self.account_epoch,
             url,
             fetcher: self.fetcher.clone(),
         }
     }
 
     /// Add the Addon to the list as it stands now, not as it stood when it was
-    /// asked for.
+    /// asked for. One asked for under an account that has changed since is not
+    /// added: the list is another's.
     pub(crate) fn finish_add_addon(
         &mut self,
-        fetched: Result<Addon, ActionError>,
+        fetched: FetchedAddon,
     ) -> Result<Response, ActionError> {
-        self.commit(Change::AddAddon(Box::new(fetched?)), None)
+        let addon = fetched.addon?;
+        if fetched.account_epoch != self.account_epoch {
+            return Ok(Response::silent());
+        }
+        self.commit(Change::AddAddon(Box::new(addon)), None)
     }
 }
 
@@ -404,6 +424,7 @@ impl Host {
         Some(AddonJob {
             generation: self.addon_sync.generation,
             account_epoch: self.account_epoch,
+            profile: self.profiles.open?,
             stremio,
             key,
             fetcher: self.fetcher.clone(),
@@ -500,6 +521,7 @@ impl Host {
     fn addon_job_stands(&self, job: &AddonJob) -> bool {
         job.generation == self.addon_sync.generation
             && job.account_epoch == self.account_epoch
+            && self.profiles.open == Some(job.profile)
             && self.state.preferences().addon_sync()
     }
 

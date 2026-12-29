@@ -69,6 +69,12 @@ use crate::tmdb;
 pub(crate) struct HostViewShared {
     pub(crate) shared: Shared,
     pub(crate) stremio: Option<Arc<dyn StremioApi>>,
+    /// Where the Open profile's key is held; `None` with no profile open.
+    pub(crate) stremio_key: Option<CredentialKind>,
+    /// The Library cache's generation when this view was frozen.
+    pub(crate) library_generation: u64,
+    /// The Watch progress of the profiles not in use.
+    pub(crate) others_watch: Arc<Vec<WatchProgress>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     pub(crate) arm_enabled: bool,
     /// Whether the Player has a Seek preview at all.
@@ -109,6 +115,9 @@ pub struct HostView {
     /// `authKey` is a Host that does not read the room; the key itself is read
     /// from the secret store at the moment of the ask (ADR-0029).
     stremio: Option<Arc<dyn StremioApi>>,
+    stremio_key: Option<CredentialKind>,
+    library_generation: u64,
+    others_watch: Arc<Vec<WatchProgress>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     arm_enabled: bool,
     /// The chosen Metadata source, frozen with this view.
@@ -205,6 +214,9 @@ impl HostView {
             seek_preview: given.seek_preview,
             shared: given.shared,
             stremio: given.stremio,
+            stremio_key: given.stremio_key,
+            library_generation: given.library_generation,
+            others_watch: given.others_watch,
             arm_enabled: given.arm_enabled,
             metadata_source: given.metadata_source,
             clock: given.clock,
@@ -1836,6 +1848,7 @@ impl HostView {
         let probes = self
             .watch
             .iter()
+            .chain(self.others_watch.iter())
             .flat_map(|progress| {
                 let mut out = vec![TitleProbe::from_stub(&progress.title)];
                 // Any link, a season's too: progress can stay under an anime id.
@@ -2078,15 +2091,17 @@ impl HostView {
         Some(tmdb::Credential::parse(&key))
     }
 
+    /// The Open profile's key, read at the moment of the ask.
+    fn stremio_key(&self) -> Result<String, ActionError> {
+        self.stremio_key
+            .and_then(|kind| self.secrets.read(kind).ok().flatten())
+            .ok_or(ActionError::SyncUnavailable)
+    }
+
     /// Who the account is, read anew each time it is asked (#555).
     fn stremio_account(&self) -> Result<StremioAccount, ActionError> {
         let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-        let key = self
-            .secrets
-            .read(CredentialKind::StremioAuthKey)
-            .ok()
-            .flatten()
-            .ok_or(ActionError::SyncUnavailable)?;
+        let key = self.stremio_key()?;
         match stremio.user(&key) {
             Ok(user) => Ok(StremioAccount::of(user)),
             Err(error) => Err(account::refusal(&error)),
@@ -2103,12 +2118,7 @@ impl HostView {
     /// has, so the room can say "could not refresh" without saying "empty".
     fn library(&self) -> Result<Library, ActionError> {
         let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-        let key = self
-            .secrets
-            .read(CredentialKind::StremioAuthKey)
-            .ok()
-            .flatten()
-            .ok_or(ActionError::SyncUnavailable)?;
+        let key = self.stremio_key()?;
 
         let since = self.shared.library().mark();
         let mut meta = match stremio.library_meta(&key) {
@@ -2135,6 +2145,14 @@ impl HostView {
         match fetched {
             Ok(mut items) => {
                 let mut cache = self.shared.library();
+                // The account changed while it was asked: none of it is kept.
+                if cache.generation() != self.library_generation {
+                    drop(cache);
+                    return Ok(Library {
+                        entries: self.library_cards(),
+                        failure: None,
+                    });
+                }
                 cache.drop_overtaken(since, &mut items, &mut meta);
                 if plan.all || !plan.ids.is_empty() {
                     cache.keep(items, &meta);

@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::addon::AddonId;
 use crate::meta::{Title, TitleKey};
+use crate::profile::ProfileId;
 use crate::progress::WatchProgress;
 use crate::request::TitleRef;
 use crate::response::Answer;
@@ -121,15 +122,33 @@ pub(crate) struct Job {
 /// One Title whose Watch progress is owed to the account.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Push {
-    /// Which signing in this was queued under: a result for another account
-    /// than the one held now is dropped.
-    pub(crate) epoch: u64,
+    pub(crate) owner: Owner,
     pub(crate) r#type: String,
     pub(crate) title: String,
     /// The Title's entries as they stood when the push became owed: what the
     /// account is told. A Stream that replaces another starts a newer, blank
     /// entry before the push runs, and that is not what was left (#315).
     pub(crate) watch: Vec<WatchProgress>,
+}
+
+/// Whose a write is, named when it is asked for and not when it runs.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Owner {
+    /// The account's main `_id`, where the Host knew it.
+    pub(crate) account: Option<String>,
+    pub(crate) profile: ProfileId,
+    /// Which signed-in key it was asked under.
+    pub(crate) sign_ins: u64,
+}
+
+// The account id is left out.
+impl std::fmt::Debug for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Owner")
+            .field("profile", &self.profile)
+            .field("sign_ins", &self.sign_ins)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One piece of account sync.
@@ -187,14 +206,15 @@ impl BackgroundQueue {
         self.jobs.push(job);
     }
 
-    /// Queue one push. One waits per Title, the newest. A push already taken is
-    /// no longer waiting, and what arrives after it queues again.
+    /// Queue one push. One waits per profile and Title, the newest. A push
+    /// already taken is no longer waiting, and what arrives after it queues
+    /// again.
     pub(crate) fn enqueue_push(&mut self, push: Push) {
-        match self
-            .pushes
-            .iter_mut()
-            .find(|held| held.r#type == push.r#type && held.title == push.title)
-        {
+        match self.pushes.iter_mut().find(|held| {
+            held.owner.profile == push.owner.profile
+                && held.r#type == push.r#type
+                && held.title == push.title
+        }) {
             Some(held) => *held = push,
             None => self.pushes.push_back(push),
         }
@@ -236,9 +256,15 @@ impl BackgroundQueue {
         self.pull.is_some() || self.returned || !self.title_pulls.is_empty()
     }
 
-    /// Drop the sync queued for an account that is no longer held.
-    pub(crate) fn clear_sync(&mut self) {
-        self.pushes.clear();
+    /// Whose pushes are waiting.
+    pub(crate) fn push_owners(&self) -> impl Iterator<Item = &Owner> {
+        self.pushes.iter().map(|push| &push.owner)
+    }
+
+    /// Drop the sync queued for a key that is no longer held, keeping the
+    /// pushes `stands` says still have theirs.
+    pub(crate) fn clear_sync(&mut self, stands: impl Fn(&Owner) -> bool) {
+        self.pushes.retain(|push| stands(&push.owner));
         self.pull = None;
         self.title_pulls.clear();
         self.returned = false;
@@ -297,9 +323,17 @@ mod tests {
         }
     }
 
-    fn push(epoch: u64, title: &str) -> Push {
+    fn push(sign_ins: u64, title: &str) -> Push {
+        push_of(ProfileId::local(), sign_ins, title)
+    }
+
+    fn push_of(profile: ProfileId, sign_ins: u64, title: &str) -> Push {
         Push {
-            epoch,
+            owner: Owner {
+                account: None,
+                profile,
+                sign_ins,
+            },
             r#type: "series".to_owned(),
             title: title.to_owned(),
             watch: Vec::new(),
@@ -316,6 +350,17 @@ mod tests {
         assert_eq!(queue.take_push(), Some(push(2, "tt1")));
         assert_eq!(queue.take_push(), Some(push(1, "tt2")));
         assert_eq!(queue.take_push(), None);
+    }
+
+    #[test]
+    fn two_profiles_pushes_for_one_title_both_wait() {
+        let other = ProfileId::parse("bbbb").expect("a profile id");
+        let mut queue = BackgroundQueue::default();
+        queue.enqueue_push(push(1, "tt1"));
+        queue.enqueue_push(push_of(other, 1, "tt1"));
+
+        assert_eq!(queue.take_push(), Some(push(1, "tt1")));
+        assert_eq!(queue.take_push(), Some(push_of(other, 1, "tt1")));
     }
 
     #[test]

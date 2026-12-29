@@ -97,7 +97,7 @@ impl Host {
         parsed: &[RemoteItem],
         orders: &HashMap<String, Vec<String>>,
     ) -> bool {
-        if self.account_epoch != epoch {
+        if self.account_epoch != epoch || self.profiles.open != Some(start.profile) {
             return false;
         }
         let mut moved = self.merge_pulled(start, parsed, orders);

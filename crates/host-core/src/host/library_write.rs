@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::account::{account_ids, account_spelling, is_of_title, order_for, Reach, Start};
 use super::Host;
 use crate::action::ActionError;
+use crate::background::Owner;
 use crate::progress::{TitleStub, WatchProgress};
 use crate::request::TitleRef;
 use crate::response::Response;
@@ -37,14 +38,21 @@ impl Wish {
 pub(crate) struct LibraryJob {
     wish: Wish,
     epoch: u64,
+    owner: Owner,
     start: Start,
 }
 
 impl Host {
     pub(crate) fn plan_library(&mut self, wish: Wish) -> Result<LibraryJob, ActionError> {
         let epoch = self.account_epoch;
+        let owner = self.owner().ok_or(ActionError::SyncUnavailable)?;
         let start = self.begin_sync(epoch).ok_or(ActionError::SyncUnavailable)?;
-        Ok(LibraryJob { wish, epoch, start })
+        Ok(LibraryJob {
+            wish,
+            epoch,
+            owner,
+            start,
+        })
     }
 }
 
@@ -90,10 +98,12 @@ fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionEr
         .collect();
     // Read with the time, so that a pause after this is newer than the write.
     let read = host.reach(|host| {
-        (host.account_epoch == job.epoch).then(|| {
-            let watch: Vec<WatchProgress> = host
-                .state
-                .watch()
+        let held = host
+            .stands(&job.owner)
+            .then(|| host.watch_of(job.start.profile))
+            .flatten()?;
+        Some({
+            let watch: Vec<WatchProgress> = held
                 .iter()
                 .filter(|entry| {
                     let id = entry.title.id();

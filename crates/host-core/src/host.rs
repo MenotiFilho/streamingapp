@@ -25,6 +25,7 @@ use crate::preferences::{FeaturedCatalog, Language, Preferences, StreamBuffer, T
 use crate::preview::{
     preview_ceiling, NoPreviewer, PreviewCeiling, Previewer, PREVIEW_BITRATE_GRACE_MS,
 };
+use crate::profile::{ProfileId, ProfileRecord};
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::provider::Provider;
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
@@ -59,6 +60,8 @@ mod data;
 pub(crate) mod library_write;
 mod password_sign_in;
 mod play;
+#[cfg(test)]
+mod profile_writes_tests;
 mod pull;
 mod subtitles;
 use account::Reach;
@@ -260,6 +263,14 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// Moves when the signed-in key does, and only then.
+    sign_ins: u64,
+    /// What is kept about the account's profiles. Its open one says whose data
+    /// `store` and `state` hold, and whose key account calls use.
+    profiles: ProfileRecord,
+    /// The Watch progress of the profiles not in use, whose Titles are kept
+    /// from eviction with the rest (ADR-0038).
+    others_watch: Arc<Vec<WatchProgress>>,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
     /// The last of them to be kept, and the account epoch it left.
@@ -406,6 +417,19 @@ impl Host {
         // the Host opens knowing no key is held, and finds out when one is
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
+        let profiles = store.read_profiles()?;
+        let data_profile = profiles.open.unwrap_or_else(ProfileId::local);
+        let store = store.for_profile(&data_profile);
+        let any_key = held(CredentialKind::StremioAuthKey)
+            || profiles
+                .key_holders()
+                .into_iter()
+                .any(|id| held(CredentialKind::ProfileAuthKey(id)));
+        let others_watch = store
+            .read_all_watch_progress()?
+            .into_iter()
+            .filter_map(|(id, entry)| (id != data_profile).then_some(entry))
+            .collect();
         let watch = store.read_watch_progress()?;
         let started_at = clock.now_millis() as u64;
         // The Titles the last run kept, loaded before any question can ask: the
@@ -425,7 +449,7 @@ impl Host {
             Protection {
                 backend: secrets.backend(),
                 tmdb_held: held(CredentialKind::TmdbKey),
-                stremio_held: held(CredentialKind::StremioAuthKey),
+                stremio_held: any_key,
             },
             watch,
             store.read_devices()?,
@@ -484,6 +508,9 @@ impl Host {
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
+            sign_ins: 0,
+            profiles,
+            others_watch: Arc::new(others_watch),
             sign_in_ticket: 0,
             password_kept: None,
             code_epoch: started_at,
@@ -693,8 +720,13 @@ impl Host {
     /// helpers (a resume, an episode step) takes a view of its own and stays
     /// serialized around the change itself.
     pub fn view(&self) -> HostView {
+        self.view_holding(self.state.addons().to_vec())
+    }
+
+    /// [`Host::view`] with another profile's Addons.
+    fn view_holding(&self, addons: Vec<Addon>) -> HostView {
         HostView::new(
-            self.state.addons().to_vec(),
+            addons,
             self.fetcher.clone(),
             self.provider.clone(),
             self.secrets.clone(),
@@ -703,6 +735,9 @@ impl Host {
             HostViewShared {
                 shared: self.shared.clone(),
                 stremio: self.stremio.clone(),
+                stremio_key: self.profiles.open.map(|id| self.profiles.key_of(id)),
+                library_generation: self.shared.library().generation(),
+                others_watch: self.others_watch.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
                 arm_enabled: self.state.preferences().arm_enabled(),
                 metadata_source: self.state.preferences().metadata_source().cloned(),
@@ -1269,9 +1304,12 @@ impl Host {
         }
         if account_changed {
             self.account_epoch += 1;
+            self.sign_ins += 1;
             self.library_writes += 1;
             self.pulled = pull::Pulled::default();
-            self.shared.background().clear_sync();
+            self.shared
+                .background()
+                .clear_sync(|owner| self.stands(owner));
             self.shared.library().clear();
         }
         if signing_out {
@@ -1319,6 +1357,7 @@ impl Host {
             .state
             .watch()
             .iter()
+            .chain(self.others_watch.iter())
             .flat_map(|progress| {
                 let stub = &progress.title;
                 [
@@ -1346,13 +1385,23 @@ impl Host {
     /// The key is read at the moment of use and dropped with the call, like the
     /// TMDB key: it reaches neither state nor a Snapshot.
     fn account(&self) -> Option<(Arc<dyn StremioApi>, String)> {
+        self.account_of(self.profiles.open?)
+    }
+
+    /// The same for one profile's own calls, with its key and no other.
+    fn account_of(&self, profile: ProfileId) -> Option<(Arc<dyn StremioApi>, String)> {
         let stremio = self.stremio.clone()?;
         let key = self
             .secrets
-            .read(CredentialKind::StremioAuthKey)
+            .read(self.profiles.key_of(profile))
             .ok()
             .flatten()?;
         Some((stremio, key))
+    }
+
+    /// The profile whose data `store` and `state` hold.
+    fn data_profile(&self) -> ProfileId {
+        self.profiles.open.unwrap_or_else(ProfileId::local)
     }
 
     fn library_probe_id(&self, r#type: &str, id: &str) -> String {
