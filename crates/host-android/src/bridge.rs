@@ -179,7 +179,7 @@ impl Bridge {
         let Some(up) = self.up.get() else {
             return false;
         };
-        let changed = up.host.on_screen();
+        let changed = up.host.return_to_screen();
         up.host.came_back();
         changed
     }
@@ -271,7 +271,8 @@ pub fn guarded<T>(fallback: impl FnOnce() -> T, run: impl FnOnce() -> T) -> T {
 mod tests {
     use std::sync::Mutex;
 
-    use host_core::ActionError;
+    use host_core::{AccountProfile, ActionError, ProfileId, ProfileRecord, Store};
+    use host_sqlite::SqliteStore;
     use serde_json::{json, Value};
 
     use super::*;
@@ -304,6 +305,30 @@ mod tests {
         }
     }
 
+    fn a_tv_left(data_dir: &std::path::Path, millis: i64) {
+        let profile = |id: char, main| AccountProfile {
+            id: ProfileId::parse(&id.to_string().repeat(24)).unwrap(),
+            name: String::new(),
+            has_pin: false,
+            can_manage_addons: true,
+            main,
+        };
+        let record = ProfileRecord {
+            account: Some("a".repeat(24)),
+            owner_known: true,
+            local_adopted: true,
+            list: vec![profile('a', true), profile('b', false)],
+            open: Some(profile('b', false).id),
+            left_at: Some(Moment { boot: 1, millis }),
+            ..ProfileRecord::default()
+        };
+        std::fs::create_dir_all(data_dir).unwrap();
+        SqliteStore::open(data_dir.join("host.sqlite3"))
+            .unwrap()
+            .write_profiles(&record)
+            .unwrap();
+    }
+
     fn config(directory: &std::path::Path) -> String {
         json!({
             "dataDir": directory.join("data"),
@@ -311,6 +336,7 @@ mod tests {
             "version": "0.0.0",
             "deviceName": null,
             "memoryBytes": 1_000_000_000u64,
+            "bootCount": 1,
         })
         .to_string()
     }
@@ -359,6 +385,9 @@ mod tests {
     fn the_host_comes_up_once_takes_actions_and_tells_the_app() {
         let directory = tempfile::tempdir().unwrap();
         let app = Arc::new(App::default());
+        // A TV with two profiles, one of them open and left this moment.
+        *app.since_boot.lock().unwrap() = Some(100_000);
+        a_tv_left(&directory.path().join("data"), 100_000);
         let second = Arc::new(App::default());
         let bridge = Bridge::new();
 
@@ -392,6 +421,19 @@ mod tests {
         let revision = answer(&bridge.snapshot())["revision"].as_u64().unwrap();
         assert!(app.published.lock().unwrap().contains(&revision));
         assert!(second.commands.lock().unwrap().is_empty());
+
+        let after = |minutes: i64| {
+            *app.since_boot.lock().unwrap().as_mut().unwrap() += minutes * 60_000;
+        };
+        let open = || answer(&bridge.snapshot())["openProfile"].clone();
+        assert!(!bridge.came_back());
+        for (minutes, changed) in [(29, false), (30, true)] {
+            assert_ne!(open(), Value::Null);
+            bridge.left();
+            after(minutes);
+            assert_eq!(bridge.came_back(), changed, "{minutes} minutes");
+        }
+        assert_eq!(open(), Value::Null);
 
         bridge.shutdown();
     }

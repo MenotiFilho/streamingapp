@@ -189,8 +189,8 @@ impl HostDoor {
 
     /// The TV app's screen is back: whether whose data is in front changed
     /// while it was gone.
-    pub fn on_screen(&self) -> bool {
-        self.host.lock().expect(POISONED).on_screen()
+    pub fn return_to_screen(&self) -> bool {
+        self.host.lock().expect(POISONED).return_to_screen()
     }
 
     /// [`HostDoor::dispatch_asking`] for a paired client, whose asking is what

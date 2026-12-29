@@ -272,8 +272,8 @@ impl HostHandle {
 
     /// The TV app's screen is back: whether whose data is in front changed
     /// while it was gone.
-    pub fn on_screen(&self) -> bool {
-        self.0.door.on_screen()
+    pub fn return_to_screen(&self) -> bool {
+        self.0.door.return_to_screen()
     }
 
     /// [`HostHandle::dispatch_asking`] for a paired client.

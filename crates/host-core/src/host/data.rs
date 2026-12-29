@@ -27,12 +27,13 @@ impl Host {
     /// Whether a Stream is on or on its way, which what would replace the data
     /// under it waits for.
     pub(super) fn busy(&self) -> bool {
-        self.state.playback().is_live()
-            || self.play_pending()
-            || self.advancing.is_some()
-            || self.autoplay.is_some()
-            || self.looking.is_some()
-            || self.recovering
+        self.state.playback().is_live() || self.on_its_way() || self.autoplay.is_some()
+    }
+
+    /// Whether something is still being found, read or served again for a
+    /// Stream.
+    pub(super) fn on_its_way(&self) -> bool {
+        self.play_pending() || self.advancing.is_some() || self.looking.is_some() || self.recovering
     }
 
     /// The Data file of what the Host holds. The secret store is read only

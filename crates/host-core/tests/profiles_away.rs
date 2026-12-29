@@ -177,7 +177,7 @@ impl World {
     /// The app on screen with a profile chosen.
     fn watching(&self, profile: &str) -> HostDoor {
         let door = self.start();
-        door.on_screen();
+        door.return_to_screen();
         door.dispatch(action(choose(profile))).expect("chosen");
         settle(&door);
         door
@@ -301,7 +301,7 @@ fn a_shorter_absence_goes_straight_back() {
     let before = door.snapshot();
 
     world.pass(&door, HALF_HOUR - 1);
-    let changed = door.on_screen();
+    let changed = door.return_to_screen();
 
     assert!(!changed);
     assert_eq!(door.snapshot(), before);
@@ -317,7 +317,7 @@ fn a_return_after_a_frozen_half_hour_closes_before_anything_is_answered() {
     let door = world.leave_paused();
     world.clock.tick(HALF_HOUR);
 
-    let changed = door.on_screen();
+    let changed = door.return_to_screen();
 
     assert!(changed);
     assert_eq!(world.open(), None);
@@ -337,7 +337,7 @@ fn a_return_says_whether_somebody_else_is_in_front() {
     remote(&door, choose(MAIN)).expect("a phone chooses");
 
     assert!(
-        door.on_screen(),
+        door.return_to_screen(),
         "closed by the tick, then chosen by a phone"
     );
     assert_eq!(world.open(), Some(id(MAIN)));
@@ -355,7 +355,7 @@ fn a_playing_stream_is_never_stopped_and_the_half_hour_counts_from_its_end() {
 
     assert_eq!(state(&door), PlaybackState::Playing);
     assert_eq!(world.open(), Some(id(OPEN)));
-    assert!(!door.on_screen(), "nor on a return");
+    assert!(!door.return_to_screen(), "nor on a return");
     assert_eq!(world.player.stopped(), 0);
 
     door.left_screen();
@@ -393,7 +393,7 @@ fn an_opening_nobody_was_there_to_see_is_closed_on_a_return() {
     door.left_screen();
     world.clock.tick(HALF_HOUR);
 
-    assert!(door.on_screen());
+    assert!(door.return_to_screen());
 
     assert_eq!(world.open(), None);
 }
@@ -476,6 +476,85 @@ fn a_signed_out_tv_keeps_its_local_place_open() {
     assert_eq!(world.left(), None);
 }
 
+/// Left paused at 1500, then at 1700 with the store already refusing writes,
+/// and half an hour gone.
+fn overdue_with_a_store_that_refuses(world: &World) -> HostDoor {
+    let door = world.leave_paused();
+    world.store.failing_writes();
+    world.report(&door, paused(1700.0));
+    world.clock.tick(HALF_HOUR);
+    door
+}
+
+#[test]
+fn a_close_the_store_refuses_draws_nothing_of_the_person() {
+    let world = World::new(record());
+    let door = overdue_with_a_store_that_refuses(&world);
+
+    assert!(door.return_to_screen(), "nothing drawn before is shown");
+
+    let shown = door.snapshot();
+    assert_eq!(shown.open_profile, None);
+    assert!(shown.watch_progress.is_empty());
+    assert_eq!(shown.playback.state, PlaybackState::Idle);
+    for asked in [a_change(), a_question(), play()] {
+        let refused = remote(&door, asked.clone()).expect_err("refused");
+        assert_eq!(refused, ActionError::NoProfileOpen, "{asked}");
+        let refused = door.dispatch(action(asked)).expect_err("refused");
+        assert_eq!(refused, ActionError::NoProfileOpen);
+    }
+}
+
+#[test]
+fn a_close_the_store_refuses_is_tried_again_and_loses_no_position() {
+    let world = World::new(record());
+    let door = overdue_with_a_store_that_refuses(&world);
+    let told = door.sample().expect("every client is told");
+    assert_eq!(told.open_profile, None);
+    // Nothing the Player says of the Stream being left moves it.
+    world.report(&door, paused(100.0));
+    world.report(&door, Observation::idle());
+    remote(&door, a_question()).expect_err("still refused");
+    door.left_screen();
+
+    world.store.working_writes();
+    world.pass(&door, 250);
+
+    assert_eq!(world.open(), None, "without another half hour");
+    assert_eq!(world.position(OPEN, "tt0000009"), Some(1700.0));
+    settle(&door);
+    assert!(world.pushed(OPEN, "tt0000009"));
+}
+
+#[test]
+fn a_late_close_on_screen_leaves_a_tv_that_is_on_screen() {
+    let world = World::new(record());
+    let door = overdue_with_a_store_that_refuses(&world);
+    door.return_to_screen();
+    world.store.working_writes();
+    world.pass(&door, 250);
+    assert_eq!(world.open(), None);
+
+    door.dispatch(action(choose(MAIN))).expect("chosen");
+    world.pass(&door, 2 * HALF_HOUR);
+
+    assert_eq!(world.open(), Some(id(MAIN)));
+    assert_eq!(world.left(), None);
+}
+
+#[test]
+fn a_restart_after_a_refused_close_keeps_nothing_open() {
+    let world = World::new(record());
+    let door = overdue_with_a_store_that_refuses(&world);
+    door.return_to_screen();
+    world.store.working_writes();
+    // Left again before any retry: that is no short absence.
+    door.left_screen();
+    drop(door);
+
+    assert_eq!(world.start().snapshot().open_profile, None);
+}
+
 #[test]
 fn what_a_client_is_greeted_with_is_judged_first() {
     let world = World::new(record());
@@ -493,7 +572,7 @@ fn what_a_client_is_greeted_with_is_judged_first() {
 fn a_restart_soon_after_leaving_keeps_the_profile_open_and_asks_no_pin() {
     let world = World::new(record());
     let door = world.start();
-    door.on_screen();
+    door.return_to_screen();
     door.dispatch(action(json!({
         "type": "choose_profile", "profile": LOCKED, "pin": PIN
     })))
@@ -505,7 +584,7 @@ fn a_restart_soon_after_leaving_keeps_the_profile_open_and_asks_no_pin() {
     let door = world.start();
 
     assert_eq!(door.snapshot().open_profile, Some(id(LOCKED)));
-    assert!(!door.on_screen());
+    assert!(!door.return_to_screen());
     assert_eq!(door.snapshot().open_profile, Some(id(LOCKED)));
 }
 
@@ -547,7 +626,7 @@ fn a_host_killed_on_screen_asks_again() {
     let door = world.watching(OPEN);
     door.left_screen();
     world.pass(&door, MINUTE);
-    door.on_screen();
+    door.return_to_screen();
     drop(door);
 
     let door = world.start();
@@ -614,7 +693,7 @@ fn a_computer_never_closes_while_running() {
     remote(&door, a_question()).expect("answered");
 
     assert_eq!(world.open(), Some(id(OPEN)));
-    assert!(!door.on_screen());
+    assert!(!door.return_to_screen());
     drop(door);
     assert_eq!(world.start().snapshot().open_profile, None, "as before");
 }
@@ -625,7 +704,7 @@ fn with_one_profile_nothing_is_kept_and_nothing_closes() {
     alone.list = vec![listed(MAIN, false)];
     let world = World::new(alone);
     let door = world.start();
-    door.on_screen();
+    door.return_to_screen();
     door.left_screen();
     assert_eq!(world.left(), None);
 
@@ -634,5 +713,5 @@ fn with_one_profile_nothing_is_kept_and_nothing_closes() {
 
     assert_eq!(world.left(), None);
     assert_eq!(world.open(), Some(id(MAIN)));
-    assert!(!door.on_screen());
+    assert!(!door.return_to_screen());
 }

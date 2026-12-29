@@ -323,6 +323,8 @@ pub struct Host {
     unattended: u32,
     /// The TV app off screen (ADR-0063 §2); never a computer's.
     away: Option<away::Away>,
+    /// The profile left should be closed and the store has refused it.
+    overdue: bool,
 }
 
 /// What one look at the background queue did.
@@ -597,6 +599,7 @@ impl Host {
             lookups: 0,
             unattended: 0,
             away,
+            overdue: false,
         };
         // A list held is read again at start (ADR-0063 §2).
         if !host.profiles.list.is_empty() {
@@ -745,7 +748,10 @@ impl Host {
                 })
                 .collect();
         }
-        snapshot.open_profile = self.profiles.open.filter(|id| *id != ProfileId::local());
+        snapshot.open_profile = self
+            .profiles
+            .open
+            .filter(|id| *id != ProfileId::local() && !self.overdue);
         snapshot.sign_in_again_to_switch = signed_in
             && snapshot.profiles.len() >= 2
             && (!self.main_key_held || self.main_key_dead);
@@ -1506,7 +1512,7 @@ impl Host {
     /// Whether nobody is chosen: `state` then holds nobody's data, and
     /// `store` is the local place, for what is the device's.
     pub(super) fn closed(&self) -> bool {
-        self.profiles.open.is_none()
+        self.profiles.open.is_none() || self.overdue
     }
 
     fn note_main_key(&mut self) {
@@ -1594,6 +1600,11 @@ impl Host {
     }
 
     fn tick(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
+        // What the Player says of a Stream being left must not move its
+        // position before the close is kept.
+        if self.overdue {
+            return (None, None);
+        }
         let drained = self.drain_torrent_reports();
         if let Some(sentence) = drained.ending {
             return (Some(self.end_with_failure(sentence)), None);

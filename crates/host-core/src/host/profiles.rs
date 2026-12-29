@@ -312,7 +312,8 @@ impl Host {
     /// asked under the profile left is dropped. Its writes owed to the account
     /// stay queued, under its own key.
     pub(super) fn close(&mut self) -> Result<(), ActionError> {
-        if self.closed() {
+        // Not `closed`, which a close still owed also says.
+        if self.profiles.open.is_none() {
             return Ok(());
         }
         self.stop_for_leaving()?;
@@ -325,6 +326,7 @@ impl Host {
         self.store.write_profiles(&next).map_err(kept)?;
         self.addon_sync.leave(self.profiles.open);
         self.profiles = next;
+        self.overdue = false;
         self.store = local;
         self.state.close(preferences);
         self.drop_what_was_asked();
@@ -559,6 +561,7 @@ impl Host {
     }
 
     fn enter(&mut self, place: Place) {
+        self.overdue = false;
         self.shared.moved_on();
         self.store = place.store;
         self.state
