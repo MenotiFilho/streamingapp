@@ -1585,11 +1585,11 @@ impl Host {
 
     /// Apply what a tick's job found, which no client is waiting for.
     pub(crate) fn finish_on_the_clock(&mut self, resolved: ResolvedPlay) -> Option<Snapshot> {
-        let finished = self.finish(resolved);
-        // Looked up with the Host let go: the time may have passed meanwhile.
+        // Looked up with the Host let go: a TV's time may have passed
+        // meanwhile, and what was found is then nobody's to play.
         self.judge_away();
-        match finished {
-            Ok(mut response) => response.snapshots.pop().map(|_| self.snapshot()),
+        match self.finish(resolved) {
+            Ok(mut response) => response.snapshots.pop(),
             Err(error) => {
                 tracing::warn!(
                     kind = error.kind(),

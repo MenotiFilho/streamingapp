@@ -12,6 +12,7 @@ use std::sync::Arc;
 use super::*;
 use crate::action::{Action, ACTION_VERSION};
 use crate::background::{Job, Work};
+use crate::host::play::Planned;
 use crate::library::LibraryCache;
 use crate::playback::Telling;
 use crate::response::Answer;
@@ -117,14 +118,19 @@ fn read_again(host: &mut Host, list: &[&str]) -> bool {
     })
 }
 
+fn playing() -> &'static str {
+    r#"{"type":"play_stream",
+            "video":{"type":"movie","id":"tt9000009"},"addon":"org.example.added",
+            "title":{"addon":null,"id":"tt9000009","type":"movie","name":"A Film","poster":null},
+            "stream":{"name":null,"description":null,"filename":null,"bingeGroup":null,
+            "playback":{"kind":"direct","url":"https://stream.example.org/x.mkv"}}}"#
+}
+
 fn play(host: &mut Host) {
     host.dispatch(
         Action::parse(&format!(
-            r#"{{"version":{ACTION_VERSION},"action":{{"type":"play_stream",
-            "video":{{"type":"movie","id":"tt9000009"}},"addon":"org.example.added",
-            "title":{{"addon":null,"id":"tt9000009","type":"movie","name":"A Film","poster":null}},
-            "stream":{{"name":null,"description":null,"filename":null,"bingeGroup":null,
-            "playback":{{"kind":"direct","url":"https://stream.example.org/x.mkv"}}}}}}}}"#
+            r#"{{"version":{ACTION_VERSION},"action":{}}}"#,
+            playing()
         ))
         .unwrap(),
     )
@@ -491,4 +497,22 @@ fn a_title_read_again_after_closing_revises_nobody() {
 
         assert_eq!(told.revised().is_empty(), closes);
     }
+}
+
+#[test]
+fn what_a_tick_found_after_the_half_hour_is_not_played() {
+    let (mut host, _, player) = host_playing(MAIN);
+    let clock = Arc::new(FixtureClock::new().on_tv());
+    host.clock = clock.clone();
+    let Planned::Resolve(job) = host.plan(action(playing())).unwrap() else {
+        panic!("a play is resolved");
+    };
+    host.left_screen();
+    clock.tick(30 * 60_000);
+
+    let told = host.finish_on_the_clock(job.resolve());
+
+    assert!(told.is_none());
+    assert_eq!(host.profiles.open, None);
+    assert!(player.opened().is_empty());
 }

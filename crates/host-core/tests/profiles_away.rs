@@ -7,8 +7,8 @@ use host_core::{
     FixturePlayer, FixtureProfile, FixtureProvider, FixtureStremio, Host, HostDoor,
     InMemoryAccountCopies, InMemorySecretStore, InMemoryStore, LanguageList, Manifest, ManifestUrl,
     Moment, Observation, PlaybackState, Preferences, ProfileId, ProfileRecord, Response,
-    SecretStore, SinceBoot, Snapshot, Store, TitleCard, TitleStub, VideoRef, WatchProgress,
-    ACTION_VERSION,
+    SecretStore, SinceBoot, Snapshot, Store, TitleCard, TitleLink, TitleStub, TmdbId, VideoRef,
+    WatchProgress, ACTION_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -742,4 +742,22 @@ fn a_wire_publication_after_a_frozen_half_hour_shows_nobodys_data() {
         assert_eq!(told.open_profile, None);
         assert!(told.addons.is_empty() && told.watch_progress.is_empty());
     }
+}
+
+#[test]
+fn a_migration_finishing_after_a_frozen_half_hour_shows_nobodys_data() {
+    let world = World::new(record());
+    world
+        .store
+        .for_profile(&id(MAIN))
+        .write_title_link(&TitleLink::whole("movie", "tt9000001", TmdbId(603)))
+        .unwrap();
+    let door = world.watching(MAIN);
+    door.left_screen();
+    world.clock.tick(HALF_HOUR);
+
+    let told = door.migrate_watch().expect("every client is told");
+
+    assert_eq!(told.open_profile, None);
+    assert!(told.watch_progress.is_empty());
 }
