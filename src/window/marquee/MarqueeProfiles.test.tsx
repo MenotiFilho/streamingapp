@@ -422,3 +422,28 @@ describe("a profile that may not manage Addons", () => {
     expect(screen.queryAllByText(ADDONS_RESTRICTED)).toHaveLength(1 - offered);
   });
 });
+
+describe("a profile's picture", () => {
+  const pictured = (name: string) => `https://pictures.example.org/${name}.png`;
+  const shown = (control: HTMLElement) => control.querySelector("img")?.getAttribute("src") ?? null;
+  const profiles = [{ ...ANA, picture: pictured("ana") }, { ...BETO, picture: pictured("beto") }];
+
+  test("is on its own tile, and the name is still what the tile is called", async () => {
+    open(signedIn({ profiles }));
+
+    expect(shown(await tile("Ana"))).toBe(pictured("ana"));
+    expect(shown(await tile("Beto"))).toBe(pictured("beto"));
+    expect(await tile("Ana")).toHaveAccessibleName("Ana");
+  });
+
+  test("is on the rail for the profile in use, and changes with it", async () => {
+    const host = open(signedIn({ profiles, openProfile: "a" }));
+    await screen.findByTestId("shell-frame");
+    const entry = () => screen.getByRole("button", { name: /, switch profile$/ });
+    expect(shown(entry())).toBe(pictured("ana"));
+
+    host.publish({ openProfile: "b" });
+
+    await waitFor(() => expect(shown(entry())).toBe(pictured("beto")));
+  });
+});

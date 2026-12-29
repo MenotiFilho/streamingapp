@@ -3,6 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { Avatar } from "./Avatar";
 import { AddonRow, versionLabel, type AddonRowProps } from "./AddonRow";
 import { CategoryItem } from "./CategoryItem";
 import { Confirm } from "./Confirm";
@@ -874,4 +875,42 @@ describe("the rows that take one press", () => {
     rerender(<EmptyState title="Nothing here" body="Nothing to do." />);
     expect(screen.queryByRole("button")).toBeNull();
   });
+});
+
+describe("the avatar", () => {
+  const drawn = (src: string | null) => {
+    const { container } = render(<Avatar src={src} initials="AD" className="x" />);
+    return { container, picture: () => container.querySelector("img") };
+  };
+
+  test("asks for its picture without saying where from, and is nothing to a reader", () => {
+    const { container, picture } = drawn("https://pictures.example.org/a.png");
+
+    expect(picture()).toHaveAttribute("src", "https://pictures.example.org/a.png");
+    expect(picture()).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(picture()).toHaveAttribute("alt", "");
+    expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("shows the initials until the picture has loaded", () => {
+    const { container, picture } = drawn("https://pictures.example.org/a.png");
+    expect(container).toHaveTextContent("AD");
+
+    fireEvent.load(picture()!);
+
+    expect(container).not.toHaveTextContent("AD");
+  });
+
+  test.each([null, "https://pictures.example.org/gone.png"])(
+    "keeps the initials with no picture to show: %s",
+    (src) => {
+      const { container, picture } = drawn(src);
+      if (picture()) {
+        fireEvent.error(picture()!);
+      }
+
+      expect(container).toHaveTextContent("AD");
+      expect(picture()).not.toBeInTheDocument();
+    },
+  );
 });

@@ -7,6 +7,7 @@ import type { Profile } from "../../core/wire";
 import { Button } from "../../kit/Button";
 import { ignoreHeldPress } from "../../kit/heldPress";
 import { IconButton } from "../../kit/IconButton";
+import { Avatar } from "../../kit/Avatar";
 import { Icon } from "../../kit/icons";
 import { BackTrapContext, useBackCloses, type BackTrap } from "../backTrap";
 import { useImportNotice } from "../importNotice";
@@ -209,7 +210,11 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
                   {checking === profile.id ? (
                     <span className="mq-wait" />
                   ) : (
-                    accountInitials(profileLabel(profile))
+                    <Avatar
+                      className="mq-avatar-fill"
+                      src={profile.picture ?? null}
+                      initials={accountInitials(profileLabel(profile))}
+                    />
                   )}
                   {profile.hasPin ? (
                     <span className="mq-profile-lock">

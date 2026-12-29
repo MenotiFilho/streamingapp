@@ -105,6 +105,8 @@ html[data-input="navigation"] .mq-profile:focus .mq-profile-face,
 .mq-profile:hover .mq-profile-face {
   background: var(--mq-white);
   color: var(--mq-ink);
+  /* A picture covers the fill, so the ring is what says where focus is. */
+  box-shadow: 0 0 0 calc(var(--mq-u) * 6) var(--mq-white);
   transform: scale(1.08);
 }
 

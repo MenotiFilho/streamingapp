@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 
 import { DESTINATIONS, type Destination } from "../core/destinations";
+import { Avatar } from "./Avatar";
 import { BrandMark } from "./BrandMark";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
@@ -19,7 +20,12 @@ const DESTINATION_ICONS: Record<Destination, IconName> = {
 };
 
 /** The way to another profile: the one in use, by its initials and, open, its name. */
-export type ProfileEntry = { name: string; initials: string; onPress: () => void };
+export type ProfileEntry = {
+  name: string;
+  initials: string;
+  picture?: string | null;
+  onPress: () => void;
+};
 
 export type NavRailProps = {
   /** Labels over a near-opaque panel, with the screen behind dimmed. */
@@ -82,7 +88,13 @@ export function NavRail({
       {profile ? (
         <div className="mq-nav-rail-profile" onKeyDown={ignoreHeldPress}>
           <NavItem
-            mark={profile.initials}
+            mark={
+              <Avatar
+                className="mq-avatar-fill"
+                src={profile.picture ?? null}
+                initials={profile.initials}
+              />
+            }
             label={profile.name}
             name={`${profile.name}, switch profile`}
             expanded={expanded}

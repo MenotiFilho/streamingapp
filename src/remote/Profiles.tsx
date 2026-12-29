@@ -14,6 +14,7 @@ import { choiceRefusal, profileLabel } from "../core/profileGate";
 import type { Session, SessionState } from "../core/session";
 import { accountInitials } from "../core/stremioAccount";
 import type { Profile } from "../core/wire";
+import { Avatar } from "../kit/Avatar";
 import { ignoreHeldPress } from "../kit/heldPress";
 import { Icon } from "../kit/icons";
 import { PhoneHeader } from "../kit/phone/PhoneHeader";
@@ -130,7 +131,11 @@ export function ProfileChooser({
                 {checking === profile.id ? (
                   <span className="mq-wait" />
                 ) : (
-                  accountInitials(profileLabel(profile))
+                  <Avatar
+                    className="mq-avatar-fill"
+                    src={profile.picture ?? null}
+                    initials={accountInitials(profileLabel(profile))}
+                  />
                 )}
                 {profile.hasPin ? (
                   <span className="mq-remote-profile-lock">

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 import { navIconWeight } from "./controlIcons";
 import { useShownFocus } from "./controlsFocus";
@@ -10,8 +10,8 @@ export type NavItemProps = Omit<
   "children" | "aria-label" | "aria-current"
 > & {
   icon?: IconName;
-  /** Initials in the icon's place. */
-  mark?: string;
+  /** Initials or a picture in the icon's place. */
+  mark?: ReactNode;
   /** What is drawn when expanded, and the accessible name unless `name` is given. */
   label: string;
   /** The accessible name, where `label` does not say what the press does. */

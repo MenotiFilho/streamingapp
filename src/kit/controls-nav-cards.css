@@ -461,6 +461,7 @@ html[data-input="navigation"] .mq-nav-item:focus,
 }
 
 .mq-nav-item .mq-nav-item-mark {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;

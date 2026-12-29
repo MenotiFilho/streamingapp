@@ -345,6 +345,7 @@ function ShellWindow({ session, state }: SessionReads) {
               openProfile && {
                 name: profileLabel(openProfile),
                 initials: accountInitials(profileLabel(openProfile)),
+                picture: openProfile.picture,
                 onPress: switchProfile,
               }
             }

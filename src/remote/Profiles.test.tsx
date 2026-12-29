@@ -624,3 +624,11 @@ test("a profile that may not manage Addons is told why on their page", async () 
 
   expect(screen.getByText(ADDONS_RESTRICTED)).toBeInTheDocument();
 });
+
+test("each tile on the phone shows its profile's picture, under the same name", async () => {
+  const picture = "https://pictures.example.org/ana.png";
+  await start(snapshot({ profiles: [{ ...ana, picture }, beto] }));
+
+  expect(tile("Ana").querySelector("img")?.getAttribute("src")).toBe(picture);
+  expect(tile("Ana")).toHaveAccessibleName("Ana");
+});
