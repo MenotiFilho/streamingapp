@@ -696,7 +696,7 @@ impl State {
         self.hand_pick.stopped();
     }
 
-    /// Nobody is chosen: no Addon, no Watch progress and no Stream. The
+    /// Nobody is chosen: no Addon and no Watch progress. The
     /// preferences are held only so that writing the device's half keeps the
     /// rest as it was; no Snapshot says them.
     pub(crate) fn close(&mut self, preferences: Preferences) {
@@ -706,8 +706,6 @@ impl State {
         }
         self.addons.clear();
         self.watch.clear();
-        self.hand_pick.stopped();
-        self.playback = PlaybackSession::idle();
     }
 
     /// Take an imported Data file's state (ADR-0055): the preferences and

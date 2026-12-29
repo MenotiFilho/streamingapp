@@ -10,7 +10,7 @@ use host_core::{
     Preferences, ProfileId, ProfileRecord, SecretStore, Snapshot, Store, TitleCard, TitleStub,
     VideoRef, WatchProgress, ACTION_VERSION,
 };
-use host_core::{CachedTitle, Title, TitleKey, TitleSource, MAX_CACHED_TITLES};
+use host_core::{CachedTitle, Observation, Title, TitleKey, TitleSource, MAX_CACHED_TITLES};
 use serde_json::{json, Value};
 
 const MAIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -483,6 +483,147 @@ fn no_kept_title_is_evicted_with_none_open() {
     host.pull_remote();
 
     assert_eq!(world.store.persisted_titles().len(), MAX_CACHED_TITLES + 3);
+}
+
+fn play() -> Value {
+    json!({
+        "type": "play_stream",
+        "video": { "type": "movie", "id": "tt9000009" },
+        "addon": "org.example.hidden",
+        "title": { "addon": null, "id": "tt9000009", "type": "movie",
+                   "name": "A Film", "poster": null },
+        "stream": { "name": "1080p", "playback":
+            { "kind": "direct", "url": "https://stream.example.org/x.mkv" } },
+    })
+}
+
+#[test]
+fn signing_in_again_as_the_profile_in_use_asks_again_and_keeps_the_push() {
+    let world = World::new(record(two()), &[MAIN, EXTRA]);
+    let player = Arc::new(FixturePlayer::new());
+    let clock = Arc::new(FixtureClock::new().at(AT));
+    let mut host = Host::new(
+        world.store.clone(),
+        Arc::new(FixtureFetcher::new()),
+        world.secrets.clone(),
+        Arc::new(FixtureProvider::new()),
+        player.clone(),
+        clock.clone(),
+    )
+    .unwrap()
+    .with_stremio(world.stremio.clone());
+    host.open_unasked(id(MAIN)).unwrap();
+    host.sync();
+    host.dispatch(action(play())).unwrap();
+    player.now_reporting(Observation::playing(600.0, 3600.0));
+    clock.set(AT + 10_000);
+    host.sample();
+    let pushed = |world: &World| {
+        let calls = world.stremio.calls();
+        calls.iter().filter(|call| *call == "put_library").count()
+    };
+    let before = pushed(&world);
+
+    let answered = host
+        .dispatch(action(json!({ "type": "sign_in_stremio",
+            "email": "ada@example.org", "password": "secret" })))
+        .unwrap();
+
+    assert_eq!(world.open(), None);
+    for snapshot in &answered.snapshots {
+        shows_nothing_personal(snapshot);
+    }
+    host.sync();
+    assert!(pushed(&world) > before, "the stop's push was dropped");
+}
+
+#[test]
+fn a_read_that_names_nobody_or_not_main_keeps_the_list_held() {
+    for read in [Vec::new(), vec![FixtureProfile::new(EXTRA)]] {
+        let world = World::new(record(two()), &[MAIN, EXTRA]);
+        let mut host = world.start();
+        world.stremio.set_profiles(read);
+
+        sign_in(&mut host);
+
+        assert!(world.store.read_profiles().unwrap().list == two());
+        assert_eq!(world.open(), None);
+        shows_nothing_personal(&host.snapshot());
+    }
+}
+
+#[test]
+fn a_data_files_sign_in_after_a_sign_out_of_two_asks_and_says_so() {
+    let one = World::new(record(vec![listed(MAIN, "Ada", false)]), &[MAIN]);
+    let file = one.start().export_data(true).unwrap();
+    let mut seeded = record(two());
+    seeded.open = Some(ProfileId::local());
+    let world = World::signed_out(seeded, &[MAIN, EXTRA]);
+    let mut host = world.start();
+
+    host.import_data(file.as_bytes(), |_| Ok(())).unwrap();
+    assert!(
+        host.snapshot().profiles.is_empty(),
+        "whose it is is unknown"
+    );
+    let published = host.pull_remote();
+
+    assert_eq!(world.open(), None);
+    let published = published.expect("the close is published");
+    assert_eq!(published.open_profile, None);
+    shows_nothing_personal(&published);
+}
+
+#[test]
+fn a_host_closed_with_its_owner_unknown_stays_closed_once_it_is_learned() {
+    let mut cut_short = record(two());
+    cut_short.owner_known = false;
+    let world = World::new(cut_short, &[MAIN, EXTRA]);
+    let mut host = world.start();
+    assert_eq!(world.open(), None);
+
+    host.pull_remote();
+
+    assert!(world.store.read_profiles().unwrap().owner_known);
+    assert_eq!(world.open(), None);
+}
+
+#[test]
+fn signing_in_with_mains_key_ends_the_need_to_sign_in_again() {
+    let world = World::signed_out(record(two()), &[MAIN, EXTRA]);
+    world
+        .secrets
+        .write(CredentialKind::ProfileAuthKey(id(EXTRA)), "fixture-extra")
+        .unwrap();
+    let mut host = world.start();
+    assert!(host.snapshot().sign_in_again_to_switch);
+
+    sign_in(&mut host);
+
+    assert!(!host.snapshot().sign_in_again_to_switch);
+}
+
+#[test]
+fn a_device_setting_changed_at_the_gate_keeps_the_featured_catalog() {
+    let world = World::new(record(two()), &[MAIN, EXTRA]);
+    let local = world.store.for_profile(&ProfileId::local());
+    let mut preferences = local.read_preferences().unwrap();
+    let featured: host_core::FeaturedCatalog = serde_json::from_value(json!({
+        "addon": "org.example.hidden",
+        "catalog": { "type": "movie", "id": "top" },
+    }))
+    .unwrap();
+    preferences.set_featured_catalog(Some(featured.clone()));
+    local.write_preferences(&preferences).unwrap();
+    let mut host = world.start();
+
+    take(
+        &mut host,
+        json!({ "type": "set_torrent_cache", "megabytes": 4000 }),
+    );
+
+    let kept = local.read_preferences().unwrap();
+    assert_eq!(kept.featured_catalog(), Some(&featured));
 }
 
 fn cached(n: usize) -> CachedTitle {

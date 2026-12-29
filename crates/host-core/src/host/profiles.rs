@@ -59,10 +59,9 @@ pub(super) fn read_owner(stremio: &dyn StremioApi, key: &str) -> Result<Owned, S
     })
 }
 
-/// The list as the record keeps it, main included even where Stremio names
-/// nobody.
+/// The list as Stremio names it.
 fn listed(main: ProfileId, profiles: &[ListedProfile]) -> Vec<AccountProfile> {
-    let mut list: Vec<AccountProfile> = profiles
+    profiles
         .iter()
         .map(|held| AccountProfile {
             id: held.id,
@@ -71,21 +70,34 @@ fn listed(main: ProfileId, profiles: &[ListedProfile]) -> Vec<AccountProfile> {
             can_manage_addons: held.can_manage_addons.unwrap_or(true),
             main: held.id == main,
         })
-        .collect();
-    if !list.iter().any(|held| held.main) {
-        let alone = list.is_empty();
-        list.insert(
-            0,
-            AccountProfile {
-                id: main,
-                name: String::new(),
-                has_pin: !alone,
-                can_manage_addons: true,
-                main: true,
-            },
-        );
+        .collect()
+}
+
+/// The list to keep. A read without main says nothing against one already held;
+/// with none held, main stands in it even where Stremio does not name it.
+fn with_main(
+    main: ProfileId,
+    mut list: Vec<AccountProfile>,
+    held: bool,
+) -> Option<Vec<AccountProfile>> {
+    if list.iter().any(|profile| profile.main) {
+        return Some(list);
     }
-    list
+    if held {
+        return None;
+    }
+    let alone = list.is_empty();
+    list.insert(
+        0,
+        AccountProfile {
+            id: main,
+            name: String::new(),
+            has_pin: !alone,
+            can_manage_addons: true,
+            main: true,
+        },
+    );
+    Some(list)
 }
 
 /// One profile's data, read before the Host moves to it.
@@ -175,8 +187,11 @@ impl Host {
             .is_some_and(|account| account != owned.main.as_str());
         let before = self.data_profile();
         // Learning an owner mid-use asks nobody to choose: that waits for the
-        // next start. Another account, or a Host already closed, does.
-        let asks = another || self.closed();
+        // next start. Another account does, and so does a Host with its
+        // account's data out of sight: already closed, or hidden by a sign-out.
+        let in_use = !self.closed();
+        let hidden = before == ProfileId::local() && self.profiles.local_adopted;
+        let asks = another || hidden;
         let taken = self.take_owner(&job.key, owned).and_then(|()| {
             // As a sign-in does, where what was in front was another account's.
             match another {
@@ -199,7 +214,7 @@ impl Host {
             tracing::warn!(kind = error.kind(), "the account's owner was not kept");
             return false;
         }
-        another && before != self.data_profile()
+        (another && before != self.data_profile()) || (in_use && self.closed())
     }
 
     /// Keep a list read again, and answer whether the data in front changed.
@@ -207,7 +222,11 @@ impl Host {
     /// not. A list that only grew waits for the next start.
     fn keep_list(&mut self, owned: Owned) -> bool {
         let same = self.profiles.account.as_deref() == Some(owned.main.as_str());
-        let (true, Some(list)) = (same, owned.list) else {
+        let held = !self.profiles.list.is_empty();
+        let list = owned
+            .list
+            .and_then(|list| with_main(owned.main, list, held));
+        let (true, Some(list)) = (same, list) else {
             return false;
         };
         let listed = |id: ProfileId| list.iter().any(|profile| profile.id == id);
@@ -283,17 +302,12 @@ impl Host {
         self.state.close(preferences);
         self.drop_what_was_asked();
         self.read_others_watch();
-        self.autoplay = None;
-        self.drop_read();
-        self.unattended = 0;
-        self.watch_migration_pending = false;
         tell_player(self.player.as_ref(), self.state.preferences());
         Ok(())
     }
 
     /// What was asked for the profile before is answered to nobody.
     fn drop_what_was_asked(&mut self) {
-        self.stream += 1;
         // A sign-in by code asked for goes on.
         let waiting = self.code_epoch == self.account_epoch;
         self.account_epoch += 1;
@@ -320,20 +334,20 @@ impl Host {
 
     /// Keep a key a sign-in answered with, by password or by code.
     pub(super) fn sign_in(&mut self, key: &str, owned: Owned) -> Result<Response, ActionError> {
-        let signed_in = self.state.protection().stremio_held;
-        let closed = self.closed();
-        let before = (self.profiles.account.clone(), self.data_profile());
         self.take_owner(key, owned)?;
-        // Signing in again as whoever is already in use asks nothing.
-        if !signed_in || closed || before != (self.profiles.account.clone(), self.data_profile()) {
-            self.close_if_many()?;
-        }
-        self.commit(
+        let response = self.commit(
             Change::SignInStremio {
                 backend: self.secrets.backend(),
             },
             None,
-        )
+        )?;
+        // Any sign-in that finds two or more asks at once (ADR-0063 §4). Asked
+        // after the commit, so the push the stop queues is this sign-in's.
+        if self.profiles.list.len() < 2 {
+            return Ok(response);
+        }
+        self.close()?;
+        Ok(Response::changed(vec![self.snapshot()], None))
     }
 
     /// Put `key` where its profile's is held and that profile's data in front.
@@ -371,7 +385,8 @@ impl Host {
         next.local_adopted = true;
         next.open = Some(profile);
         next.signing_out = false;
-        match list {
+        let holds = !another && !before.list.is_empty();
+        match list.and_then(|list| with_main(main, list, holds)) {
             Some(list) => next.list = list,
             None if another => next.list.clear(),
             None => {}
@@ -575,7 +590,6 @@ impl Host {
             tracing::warn!("the sign-out is marked unfinished; the next start ends it");
         }
 
-        self.note_main_key();
         // Committed while the profile signed out of is still in front.
         let committed = self.commit(Change::SignOutStremio, None);
         self.profiles = next;

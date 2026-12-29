@@ -43,6 +43,7 @@ export type DataFileError =
   | { kind: "newer_format"; format: number; supported: number }
   | { kind: "invalid"; field: string }
   | { kind: "playing" }
+  | { kind: "no_profile_open" }
   | { kind: "unreadable"; detail: string }
   | { kind: "unwritable"; detail: string }
   | { kind: "copy"; detail: string }
@@ -58,6 +59,7 @@ const KINDS: readonly string[] = [
   "newer_format",
   "invalid",
   "playing",
+  "no_profile_open",
   "unreadable",
   "unwritable",
   "copy",
@@ -102,6 +104,8 @@ export function explainDataFile(
       return `Part of that file cannot be used (${error.field}). ${unchanged} Export a new file and import that one.`;
     case "playing":
       return `Nothing is imported while something plays. ${unchanged} Stop playback, then import.`;
+    case "no_profile_open":
+      return `Nobody is chosen. ${unchanged} Choose who is watching, then ${doing} again.`;
     case "unreadable":
       return `The file could not be read (${error.detail}). ${unchanged} Check that it is still there, then choose it again.`;
     case "unwritable":

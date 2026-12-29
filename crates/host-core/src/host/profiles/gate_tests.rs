@@ -7,6 +7,7 @@ use super::*;
 use crate::action::{Action, ACTION_VERSION};
 use crate::background::{Job, Work};
 use crate::library::LibraryCache;
+use crate::playback::Telling;
 use crate::response::Answer;
 use crate::{
     FixtureClock, FixtureFetcher, FixturePlayer, FixtureProvider, FixtureStremio,
@@ -43,10 +44,21 @@ fn action(body: &str) -> ValidatedAction {
 
 /// A Host with `open` in use out of the three listed.
 fn host(open: &str) -> (Host, Arc<FixtureStremio>) {
+    let (host, stremio, _) = host_playing(open);
+    (host, stremio)
+}
+
+fn host_playing(open: &str) -> (Host, Arc<FixtureStremio>, Arc<FixturePlayer>) {
     let store = InMemoryStore::new();
     let secrets = InMemorySecretStore::new();
     secrets
         .write(CredentialKind::StremioAuthKey, "fixture-main-key")
+        .unwrap();
+    secrets
+        .write(
+            CredentialKind::ProfileAuthKey(id(EXTRA)),
+            "fixture-extra-key",
+        )
         .unwrap();
     let account =
         FixtureStremio::new().with_account("ada@example.org", "secret", "fixture-main-key");
@@ -55,6 +67,7 @@ fn host(open: &str) -> (Host, Arc<FixtureStremio>) {
         "temp": false, "_mtime": "2020-01-01T00:00:00.000Z",
         "state": {"timeOffset": 0, "duration": 0}
     })]));
+    let player = Arc::new(FixturePlayer::new());
     let mut host = Host::new(
         Arc::new(store),
         Arc::new(FixtureFetcher::new().serving(
@@ -64,7 +77,7 @@ fn host(open: &str) -> (Host, Arc<FixtureStremio>) {
         )),
         Arc::new(secrets),
         Arc::new(FixtureProvider::new()),
-        Arc::new(FixturePlayer::new()),
+        player.clone(),
         Arc::new(FixtureClock::new()),
     )
     .unwrap()
@@ -78,7 +91,7 @@ fn host(open: &str) -> (Host, Arc<FixtureStremio>) {
         open: Some(id(open)),
         ..ProfileRecord::default()
     };
-    (host, stremio)
+    (host, stremio, player)
 }
 
 fn read_again(host: &mut Host, list: &[&str]) -> bool {
@@ -253,4 +266,127 @@ fn a_device_limit_set_after_closing_carries_nothing_of_the_profile() {
 
     let local = host.store.read_preferences().unwrap();
     assert!(local.subtitle_languages().is_empty());
+}
+
+fn act(host: &mut Host, body: &str) {
+    host.dispatch(
+        Action::parse(&format!(
+            r#"{{"version":{ACTION_VERSION},"action":{body}}}"#
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_read_that_names_nobody_or_not_main_changes_nothing() {
+    for read in [&[][..], &[EXTRA][..]] {
+        let (mut host, _) = host(EXTRA);
+
+        assert!(!read_again(&mut host, read));
+
+        let held: Vec<_> = host.profiles.list.iter().map(|held| held.id).collect();
+        assert_eq!(held, [MAIN, EXTRA, THIRD].map(id));
+        assert_eq!(host.profiles.open, Some(id(EXTRA)));
+    }
+}
+
+#[test]
+fn a_sign_in_by_code_asked_for_is_still_waited_for_after_closing() {
+    let (mut host, _) = host(EXTRA);
+    act(&mut host, r#"{"type":"start_stremio_code"}"#);
+
+    assert!(read_again(&mut host, &[MAIN, THIRD]));
+    host.sample();
+
+    assert!(host.code_wait.is_some());
+    assert_eq!(host.code_epoch, host.account_epoch);
+}
+
+#[test]
+fn what_the_profile_left_synced_is_not_the_next_ones_to_show() {
+    let (mut host, _) = host(EXTRA);
+    act(&mut host, r#"{"type":"set_addon_sync","enabled":true}"#);
+    host.sync();
+    let before = host.snapshot().addon_sync;
+    assert!(before.failure.is_some() || before.last_synced.is_some() || before.choice_owed);
+
+    assert!(read_again(&mut host, &[MAIN]));
+
+    let after = host.snapshot().addon_sync;
+    assert_eq!(after.failure, None);
+    assert_eq!(after.last_synced, None);
+    assert!(!after.choice_owed);
+}
+
+#[test]
+fn closing_takes_the_profiles_languages_out_of_the_player() {
+    let (mut host, _, player) = host_playing(EXTRA);
+    act(
+        &mut host,
+        r#"{"type":"set_subtitle_languages","languages":["pt"]}"#,
+    );
+    player.forget();
+
+    host.close().unwrap();
+
+    let told = player.tellings();
+    assert!(
+        told.iter().any(|telling| matches!(
+            telling,
+            Telling::SubtitleLanguages(languages) if languages.is_empty()
+        )),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn closed_the_host_holds_no_addon_and_no_watch_progress_and_all_are_anothers() {
+    let (mut host, _) = host(EXTRA);
+    act(
+        &mut host,
+        &format!(r#"{{"type":"add_addon","url":"{ADDON}"}}"#),
+    );
+    play(&mut host);
+    act(&mut host, r#"{"type":"stop_playback"}"#);
+
+    host.close().unwrap();
+
+    assert!(host.state.addons().is_empty());
+    assert!(host.state.watch().is_empty());
+    assert!(host
+        .others_watch
+        .iter()
+        .any(|one| one.video.id == "tt9000009"));
+}
+
+#[test]
+fn started_closed_the_local_places_watch_progress_is_anothers_too() {
+    let (mut seeded, _) = host(EXTRA);
+    play(&mut seeded);
+    act(&mut seeded, r#"{"type":"stop_playback"}"#);
+    let entry = seeded.state.watch()[0].clone();
+    let store = InMemoryStore::new();
+    store.write_watch_progress(&entry).unwrap();
+    store
+        .write_profiles(&ProfileRecord {
+            account: Some(MAIN.to_owned()),
+            owner_known: true,
+            list: [MAIN, EXTRA].map(profile).into(),
+            open: Some(id(MAIN)),
+            ..ProfileRecord::default()
+        })
+        .unwrap();
+
+    let closed = Host::new(
+        Arc::new(store),
+        Arc::new(FixtureFetcher::new()),
+        Arc::new(InMemorySecretStore::new()),
+        Arc::new(FixtureProvider::new()),
+        Arc::new(FixturePlayer::new()),
+        Arc::new(FixtureClock::new()),
+    )
+    .unwrap();
+
+    assert_eq!(closed.others_watch.len(), 1);
 }

@@ -163,7 +163,6 @@ impl Host {
             }
         }
 
-        self.note_main_key();
         // A Stream left ended or failed goes, as a stop would take it.
         if self.state.playback().has_stream() {
             let _ = self.player.stop();

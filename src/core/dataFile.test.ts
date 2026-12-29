@@ -34,6 +34,7 @@ const REFUSALS: DataFileError[] = [
   { kind: "copy", detail: "no storage space" },
   { kind: "secret", credential: "TMDB key" },
   { kind: "store", detail: "disk I/O error" },
+  { kind: "no_profile_open" },
 ];
 
 describe("the refusals of a Data file", () => {
@@ -67,6 +68,7 @@ describe("the refusals of a Data file", () => {
     expect(error.kind).toBe("unknown");
     expect(explainDataFile(error)).not.toContain("Nothing was changed");
     expect(asDataFileError({ kind: "playing" })).toEqual({ kind: "playing" });
+    expect(asDataFileError({ kind: "no_profile_open" })).toEqual({ kind: "no_profile_open" });
   });
 });
 
