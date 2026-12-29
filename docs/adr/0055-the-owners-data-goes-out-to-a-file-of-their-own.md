@@ -1,5 +1,13 @@
 # The owner's data goes out to a Data file, and it is the one exception
 
+> **Amended 2026-12-29.** The file is format 2, not 1 (§2). A Host killed
+> part-way through an import, between steps 2 and 3 too, puts the old
+> credentials back at its next start, so all of the previous state stands (§2).
+> A format-1 file that brings another Stremio key waits apart for that key's
+> account; signing out, a newer file or a sign-in to another account leaves it in
+> the signed-out place
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md) §4).
+
 > **Amended 2026-12-28.** A Data file is per Account profile (§2): with the
 > sign-in it asks each PIN and holds the profiles given (and no sign-in without
 > main's PIN), without it the open one.
