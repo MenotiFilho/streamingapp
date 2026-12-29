@@ -410,6 +410,62 @@ fn put_record(connection: &Connection, record: &ProfileRecord) -> Result<(), Sto
         .map_err(StoreError::write)
 }
 
+/// A profile id read back from a row.
+fn stored_profile(id: &str) -> Result<ProfileId, StoreError> {
+    ProfileId::parse(id).ok_or_else(|| StoreError::Read {
+        detail: "a stored row names no profile".to_owned(),
+    })
+}
+
+/// Before the local data moves into `into`: its preferences go if local holds
+/// any, and its Addons line up behind the local ones, those local names gone.
+fn make_way(transaction: &Transaction<'_>, into: &ProfileId) -> Result<(), StoreError> {
+    let local = ProfileId::local();
+    let ids = params![into.as_str(), local.as_str()];
+    transaction
+        .execute(
+            "DELETE FROM profile_preferences WHERE profile = ?1
+             AND EXISTS (SELECT 1 FROM profile_preferences WHERE profile = ?2)",
+            ids,
+        )
+        .map_err(StoreError::write)?;
+    transaction
+        .execute(
+            "DELETE FROM profile_addons WHERE profile = ?1
+             AND id IN (SELECT id FROM profile_addons WHERE profile = ?2)",
+            ids,
+        )
+        .map_err(StoreError::write)?;
+
+    let mut statement = transaction
+        .prepare(
+            "SELECT id FROM profile_addons WHERE profile IN (?1, ?2)
+             ORDER BY profile = ?1, position, rowid",
+        )
+        .map_err(StoreError::write)?;
+    let order = statement
+        .query_map(ids, |row| row.get::<_, String>(0))
+        .map_err(StoreError::write)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(StoreError::write)?;
+    // No id is held twice by now, so each names one row of the two.
+    for (position, id) in order.iter().enumerate() {
+        transaction
+            .execute(
+                "UPDATE profile_addons SET position = ?1
+                 WHERE id = ?2 AND profile IN (?3, ?4)",
+                params![
+                    i64::try_from(position).map_err(StoreError::write)?,
+                    id,
+                    into.as_str(),
+                    local.as_str()
+                ],
+            )
+            .map_err(StoreError::write)?;
+    }
+    Ok(())
+}
+
 /// One profile's Watch progress, or everyone's, most recently written first.
 fn read_watch(
     connection: &Connection,
@@ -421,7 +477,10 @@ fn read_watch(
                         title_poster, title_background, title_logo, position, duration, watched,
                         updated_at, stream_addon, binge_group, dismissed, profile
                  FROM profile_watch WHERE ?1 IS NULL OR profile = ?1
-                 ORDER BY updated_at DESC, rowid",
+                 ORDER BY updated_at DESC,
+                          CASE WHEN ?1 IS NULL THEN profile END,
+                          CASE WHEN ?1 IS NULL THEN video_id END,
+                          rowid",
         )
         .map_err(StoreError::read)?;
     let rows = statement
@@ -514,9 +573,7 @@ fn read_watch(
             })
             .transpose()?;
 
-        let owner = ProfileId::parse(&owner).ok_or_else(|| StoreError::Read {
-            detail: "a stored Watch progress entry names no profile".to_owned(),
-        })?;
+        let owner = stored_profile(&owner)?;
 
         watch.push((
             owner,
@@ -571,6 +628,9 @@ impl Store for SqliteStore {
     fn adopt_local(&self, into: &ProfileId, record: &ProfileRecord) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
+        if *into != ProfileId::local() {
+            make_way(&transaction, into)?;
+        }
         for table in [
             "profile_preferences",
             "profile_addons",
@@ -586,6 +646,23 @@ impl Store for SqliteStore {
         }
         put_record(&transaction, record)?;
         transaction.commit().map_err(StoreError::write)
+    }
+
+    fn read_profile_ids(&self) -> Result<Vec<ProfileId>, StoreError> {
+        let connection = self.locked()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT profile FROM profile_watch
+                 UNION SELECT profile FROM profile_addons
+                 UNION SELECT profile FROM profile_preferences
+                 ORDER BY profile",
+            )
+            .map_err(StoreError::read)?;
+        let ids = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(StoreError::read)?;
+        ids.map(|id| stored_profile(&id.map_err(StoreError::read)?))
+            .collect()
     }
 
     fn read_all_watch_progress(&self) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError> {

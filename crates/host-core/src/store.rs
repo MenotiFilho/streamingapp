@@ -37,10 +37,16 @@ pub trait Store: Send + Sync + 'static {
     fn write_profiles(&self, record: &ProfileRecord) -> Result<(), StoreError>;
 
     /// Give the local profile's data to `into` and write the record, in one
-    /// transaction. Where both hold the same thing the local one wins.
+    /// transaction. The local Addons come first, then those of `into` they do
+    /// not name; any local preference replaces those of `into` as a whole; the
+    /// local Watch progress and merge base win where both hold one.
     fn adopt_local(&self, into: &ProfileId, record: &ProfileRecord) -> Result<(), StoreError>;
 
-    /// Watch progress of every profile, whichever handle asks.
+    /// The profiles that hold Watch progress, Addons or preferences, in order.
+    fn read_profile_ids(&self) -> Result<Vec<ProfileId>, StoreError>;
+
+    /// Watch progress of every profile, whichever handle asks: most recently
+    /// written first, a tie going by profile and then by Video id.
     fn read_all_watch_progress(&self) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError>;
 
     /// The preferences that were persisted, or the defaults when nothing has ever
@@ -475,12 +481,31 @@ impl Store for InMemoryStore {
         Ok(())
     }
 
-    fn read_all_watch_progress(&self) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError> {
+    fn read_profile_ids(&self) -> Result<Vec<ProfileId>, StoreError> {
         Ok(self
             .profiles()
             .iter()
-            .flat_map(|(id, held)| held.watch.iter().map(|entry| (*id, entry.clone())))
+            .filter(|(_, held)| {
+                held.preferences.is_some() || !held.addons.is_empty() || !held.watch.is_empty()
+            })
+            .map(|(id, _)| *id)
             .collect())
+    }
+
+    fn read_all_watch_progress(&self) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError> {
+        let mut all: Vec<(ProfileId, WatchProgress)> = self
+            .profiles()
+            .iter()
+            .flat_map(|(id, held)| held.watch.iter().map(|entry| (*id, entry.clone())))
+            .collect();
+        all.sort_by(|(id, entry), (other_id, other)| {
+            (other.updated_at, id, &entry.video.id).cmp(&(
+                entry.updated_at,
+                other_id,
+                &other.video.id,
+            ))
+        });
+        Ok(all)
     }
 
     fn read_preferences(&self) -> Result<Preferences, StoreError> {

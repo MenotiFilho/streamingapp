@@ -172,15 +172,31 @@ fn keeps_each_profile_apart(store: Arc<dyn Store>) {
     );
     assert_eq!(store.read_synced_addons(), Ok(Some(synced("account-one"))));
 
-    let mut all = store.read_all_watch_progress().expect("all of it");
-    all.sort_by_key(|(_, entry)| entry.updated_at);
+    // Most recently written first; a tie goes by profile, then by Video.
+    other
+        .write_watch_progress(&watch("tt0000003", 3.0, 10))
+        .expect("written");
+    other
+        .write_watch_progress(&watch("tt0000002", 4.0, 10))
+        .expect("written");
     assert_eq!(
-        all,
-        [
-            (ProfileId::local(), watch(shared_video, 1.0, 10)),
+        store.read_all_watch_progress(),
+        Ok(vec![
             (profile("second"), watch(shared_video, 2.0, 20)),
-        ]
+            (ProfileId::local(), watch(shared_video, 1.0, 10)),
+            (profile("second"), watch("tt0000002", 4.0, 10)),
+            (profile("second"), watch("tt0000003", 3.0, 10)),
+        ])
     );
+    other
+        .replace_watch_progress(
+            &[
+                watch("tt0000002", 4.0, 10).video,
+                watch("tt0000003", 3.0, 10).video,
+            ],
+            &[],
+        )
+        .expect("removed");
 
     // A removal stays in its profile too.
     other
@@ -253,11 +269,28 @@ fn keeps_the_record_and_adopts_the_local_data(store: Arc<dyn Store>) {
     store.write_profiles(&none_open).expect("written");
     assert_eq!(store.read_profiles(), Ok(none_open));
 
+    // The profile's own preferences and Addons, one of which local holds too.
+    let mut held = preferences("fr", 3000);
+    held.set_audio_languages(LanguageList::parse(&["fr"]).expect("a list"));
+    held.set_addon_sync(true);
+    other.write_preferences(&held).expect("written");
+    other
+        .write_addons(&[
+            addon("org.example.a", "a"),
+            addon("org.example.shared", "old"),
+            addon("org.example.c", "c"),
+        ])
+        .expect("written");
+    assert_eq!(store.read_profile_ids(), Ok(vec![profile("second")]));
+
     store
         .write_preferences(&preferences("en", 3000))
         .expect("written");
     store
-        .write_addons(&[addon("org.example.shared", "a")])
+        .write_addons(&[
+            addon("org.example.x", "x"),
+            addon("org.example.shared", "a"),
+        ])
         .expect("written");
     store
         .write_watch_progress(&watch("tt0000001", 1.0, 10))
@@ -270,6 +303,11 @@ fn keeps_the_record_and_adopts_the_local_data(store: Arc<dyn Store>) {
         .write_watch_progress(&watch("tt0000002", 2.0, 5))
         .expect("written");
 
+    assert_eq!(
+        store.read_profile_ids(),
+        Ok(vec![ProfileId::local(), profile("second")])
+    );
+
     let adopted = record(profile("second"));
     store
         .adopt_local(&profile("second"), &adopted)
@@ -281,10 +319,18 @@ fn keeps_the_record_and_adopts_the_local_data(store: Arc<dyn Store>) {
     assert_eq!(store.read_watch_progress(), Ok(Vec::new()));
     assert_eq!(store.read_synced_addons(), Ok(None));
     assert_eq!(language(&*other), ["en"]);
-    assert_eq!(
-        other.read_addons(),
-        Ok(vec![addon("org.example.shared", "a")])
-    );
+    // Local's Addons lead; the profile's that do not conflict follow.
+    let merged = vec![
+        addon("org.example.x", "x"),
+        addon("org.example.shared", "a"),
+        addon("org.example.a", "a"),
+        addon("org.example.c", "c"),
+    ];
+    assert_eq!(other.read_addons(), Ok(merged.clone()));
+    // Replaced as a whole: what local never set is not left behind.
+    let taken = other.read_preferences().expect("preferences");
+    assert!(taken.audio_languages().is_empty() && !taken.addon_sync());
+    assert_eq!(store.read_profile_ids(), Ok(vec![profile("second")]));
     assert_eq!(other.read_watch_progress().expect("reads").len(), 2);
     assert_eq!(other.read_synced_addons(), Ok(Some(synced("account-one"))));
 
@@ -294,6 +340,26 @@ fn keeps_the_record_and_adopts_the_local_data(store: Arc<dyn Store>) {
         .expect("adopted");
     assert_eq!(other.read_watch_progress().expect("reads").len(), 2);
     assert_eq!(language(&*other), ["en"]);
+    assert_eq!(other.read_addons(), Ok(merged));
+
+    // Addons alone in the local place leave the profile's preferences be.
+    store
+        .write_addons(&[addon("org.example.y", "y")])
+        .expect("written");
+    store
+        .adopt_local(&profile("second"), &adopted)
+        .expect("adopted");
+    assert_eq!(language(&*other), ["en"]);
+    assert_eq!(other.read_addons().expect("reads").len(), 5);
+
+    // Adopting into the local profile moves and removes nothing.
+    store
+        .write_addons(&[addon("org.example.y", "y")])
+        .expect("written");
+    store
+        .adopt_local(&ProfileId::local(), &adopted)
+        .expect("adopted");
+    assert_eq!(store.read_addons(), Ok(vec![addon("org.example.y", "y")]));
 }
 
 #[test]

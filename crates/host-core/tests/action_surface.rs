@@ -861,6 +861,10 @@ impl Store for CountingStore {
         self.inner.adopt_local(into, record)
     }
 
+    fn read_profile_ids(&self) -> Result<Vec<host_core::ProfileId>, StoreError> {
+        self.inner.read_profile_ids()
+    }
+
     fn read_all_watch_progress(
         &self,
     ) -> Result<Vec<(host_core::ProfileId, host_core::WatchProgress)>, StoreError> {
