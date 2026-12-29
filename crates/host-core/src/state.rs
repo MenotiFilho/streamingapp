@@ -717,6 +717,8 @@ impl State {
         match kind {
             CredentialKind::TmdbKey => self.protection.tmdb_held = true,
             CredentialKind::StremioAuthKey => self.protection.stremio_held = true,
+            // Nothing keeps one yet (#593).
+            CredentialKind::ProfileAuthKey(_) => {}
         }
     }
 

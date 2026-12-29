@@ -11,10 +11,14 @@
 //! A Host built without one of these never calls Stremio, which is what "sync is
 //! off by default and nothing depends on it" means in types.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Mutex;
 
 use serde_json::Value;
+
+use crate::profile::ProfileId;
+use crate::secret::Pin;
 
 /// One entry in the account's `datastoreMeta` index: the library item's `_id`
 /// and the server's mtime in milliseconds since the Unix epoch.
@@ -58,6 +62,162 @@ pub trait StremioApi: Send + Sync + 'static {
 
     /// Replace the account's whole Addon list.
     fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError>;
+
+    /// The account's profiles, as any of its keys may read them. A Stremio
+    /// that knows none refuses, so a caller keeps the list it has.
+    fn profiles(&self, _auth_key: &str) -> Result<ProfileList, SyncError> {
+        Err(SyncError::Refused {
+            detail: "profiles are not offered".to_owned(),
+        })
+    }
+
+    /// Enter a profile, with the main profile's key and `pin` where it has one.
+    fn authenticate_profile(
+        &self,
+        _main_key: &str,
+        _profile_id: ProfileId,
+        _pin: Option<&Pin>,
+    ) -> Result<ProfileSession, ProfileAuthError> {
+        Err(ProfileAuthError::Refused)
+    }
+}
+
+/// The account's profiles, as one read found them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileList {
+    /// The main profile: the asking key's `parent_id`, else its own `_id`.
+    pub main: ProfileId,
+    /// Whose key asked.
+    pub key_of: ProfileId,
+    pub profiles: Vec<ListedProfile>,
+}
+
+impl ProfileList {
+    /// An additional profile's key lists profiles but cannot enter any: only
+    /// main's switches.
+    pub fn asked_by_additional_profile(&self) -> bool {
+        self.key_of != self.main
+    }
+}
+
+/// One entry of the list. Stremio may leave out any of it; `None` is unsaid.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ListedProfile {
+    pub id: ProfileId,
+    pub name: Option<String>,
+    /// Read it through [`ListedProfile::asks_pin`].
+    pub has_pin: Option<bool>,
+    pub can_manage_addons: Option<bool>,
+    /// The number of one of Stremio's own pictures.
+    pub avatar: Option<u64>,
+    pub gravatar: Option<String>,
+}
+
+impl ListedProfile {
+    /// Unsaid counts as having one: a profile is not opened on a guess.
+    pub fn asks_pin(&self) -> bool {
+        self.has_pin != Some(false)
+    }
+}
+
+// The name and the picture are about a person.
+impl fmt::Debug for ListedProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListedProfile")
+            .field("id", &self.id)
+            .field("has_pin", &self.has_pin)
+            .field("can_manage_addons", &self.can_manage_addons)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A profile entered: its own key, and whose it is.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProfileSession {
+    pub auth_key: String,
+    pub user: AccountUser,
+}
+
+impl fmt::Debug for ProfileSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileSession")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a profile was not entered. It carries nothing Stremio said, which might
+/// repeat the PIN or the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ProfileAuthError {
+    /// Stremio answered, with something other than the profile's key.
+    #[error("Stremio did not let this profile in")]
+    Refused,
+    #[error("Stremio could not be reached")]
+    Unreachable,
+}
+
+/// A profile of [`FixtureStremio`]'s account.
+#[derive(Clone)]
+pub struct FixtureProfile {
+    listed: ListedProfile,
+    pin: Option<Pin>,
+}
+
+impl FixtureProfile {
+    /// Unnamed, without a PIN, allowed to manage Addons.
+    pub fn new(id: &str) -> Self {
+        let mut profile = Self::unsaid(id);
+        profile.listed.has_pin = Some(false);
+        profile.listed.can_manage_addons = Some(true);
+        profile
+    }
+
+    /// An entry that carries nothing but its id.
+    pub fn unsaid(id: &str) -> Self {
+        Self {
+            listed: ListedProfile {
+                id: ProfileId::parse(id).expect("a fixture's profile id"),
+                name: None,
+                has_pin: None,
+                can_manage_addons: None,
+                avatar: None,
+                gravatar: None,
+            },
+            pin: None,
+        }
+    }
+
+    pub fn named(mut self, name: &str) -> Self {
+        self.listed.name = Some(name.to_owned());
+        self
+    }
+
+    pub fn pin(mut self, pin: &str) -> Self {
+        self.listed.has_pin = Some(true);
+        self.pin = Some(Pin::new(pin));
+        self
+    }
+
+    pub fn read_only(mut self) -> Self {
+        self.listed.can_manage_addons = Some(false);
+        self
+    }
+}
+
+/// The fixture's profiles, their data and the keys entering them gave out.
+#[derive(Default)]
+struct Profiles {
+    listed: Vec<FixtureProfile>,
+    /// Data of the additional profiles; main's is the account's own.
+    libraries: HashMap<ProfileId, Vec<Value>>,
+    addons: HashMap<ProfileId, Vec<Value>>,
+    /// Each key given out, and whose it is.
+    keys: Vec<(String, ProfileId)>,
+    given: usize,
+    revoked: HashSet<String>,
+    main_key_dead: bool,
+    offline: bool,
 }
 
 /// What the Host needs of `getUser`. Only the first two decide anything; the
@@ -136,8 +296,9 @@ pub enum SyncError {
 ///
 /// A real call is never made from a test: an account that was not set up refuses
 /// the sign-in, and `calls` is what proves a Host with sync off asked nothing.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FixtureStremio {
+    profiles: Mutex<Profiles>,
     account: Option<(String, String, String)>,
     library: Mutex<Vec<Value>>,
     failing: Mutex<bool>,
@@ -153,6 +314,13 @@ pub struct FixtureStremio {
     described: Mutex<Described>,
     user_refusal: Mutex<Option<String>>,
     refusing_writes: Mutex<bool>,
+}
+
+// It holds a password, keys and PINs.
+impl fmt::Debug for FixtureStremio {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FixtureStremio").finish_non_exhaustive()
+    }
 }
 
 /// What [`FixtureStremio`]'s `getUser` says of the person.
@@ -208,7 +376,7 @@ impl FixtureStremio {
         self
     }
 
-    /// Make every library call fail, as a Stremio that is down.
+    /// Make every call with a key fail, as a Stremio that is down.
     pub fn failing_library(&self) -> &Self {
         *self.failing.lock().expect("the fixture is not poisoned") = true;
         self
@@ -242,7 +410,7 @@ impl FixtureStremio {
             .clone()
     }
 
-    /// Every `authKey` a library call carried.
+    /// Every `authKey` a call carried.
     pub fn keys_seen(&self) -> Vec<String> {
         self.keys_seen
             .lock()
@@ -352,6 +520,143 @@ impl FixtureStremio {
             .clone()
     }
 
+    fn additional_user(&self, profile: ProfileId) -> AccountUser {
+        let profiles = self.account_profiles();
+        let listed = profiles
+            .listed
+            .iter()
+            .map(|held| &held.listed)
+            .find(|listed| listed.id == profile);
+        AccountUser {
+            id: profile.as_str().to_owned(),
+            can_manage_addons: listed
+                .and_then(|listed| listed.can_manage_addons)
+                .unwrap_or(true),
+            email: None,
+            avatar: None,
+            profile_name: listed.and_then(|listed| listed.name.clone()),
+            additional_profile: true,
+        }
+    }
+
+    /// The account's profiles. The first is main: its id is the account's, and
+    /// its Library and Addons are the ones `holding` gave.
+    pub fn with_profiles(self, profiles: Vec<FixtureProfile>) -> Self {
+        if let Some(main) = profiles.first() {
+            self.as_user(main.listed.id.as_str());
+        }
+        self.set_profiles(profiles);
+        self
+    }
+
+    /// Change the list, as Stremio's app would between two reads. A profile's
+    /// data and keys stay.
+    pub fn set_profiles(&self, profiles: Vec<FixtureProfile>) {
+        self.account_profiles().listed = profiles;
+    }
+
+    /// Library items an additional profile holds.
+    pub fn holding_for(&self, profile: ProfileId, items: Vec<Value>) -> &Self {
+        self.account_profiles().libraries.insert(profile, items);
+        self
+    }
+
+    /// Addon entries an additional profile holds.
+    pub fn holding_addons_for(&self, profile: ProfileId, entries: Vec<Value>) -> &Self {
+        self.account_profiles().addons.insert(profile, entries);
+        self
+    }
+
+    /// [`FixtureStremio::stored`] for an additional profile.
+    pub fn stored_of(&self, profile: ProfileId) -> Vec<Value> {
+        let profiles = self.account_profiles();
+        profiles
+            .libraries
+            .get(&profile)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// [`FixtureStremio::stored_addons`] for an additional profile.
+    pub fn stored_addons_of(&self, profile: ProfileId) -> Vec<Value> {
+        let profiles = self.account_profiles();
+        profiles.addons.get(&profile).cloned().unwrap_or_default()
+    }
+
+    /// Refuse the signed-in key, and any other of main's; other profiles' keys
+    /// still work.
+    pub fn killing_main_key(&self) -> &Self {
+        self.account_profiles().main_key_dead = true;
+        self
+    }
+
+    /// Refuse the keys a profile has been given so far.
+    pub fn revoking_keys_of(&self, profile: ProfileId) -> &Self {
+        let mut profiles = self.account_profiles();
+        let theirs: Vec<String> = profiles
+            .keys
+            .iter()
+            .filter(|(_, whose)| *whose == profile)
+            .map(|(key, _)| key.clone())
+            .collect();
+        profiles.revoked.extend(theirs);
+        drop(profiles);
+        self
+    }
+
+    /// Lose, or recover, the network: every call is then unreachable.
+    pub fn offline(&self, offline: bool) -> &Self {
+        self.account_profiles().offline = offline;
+        self
+    }
+
+    fn account_profiles(&self) -> std::sync::MutexGuard<'_, Profiles> {
+        self.profiles.lock().expect("the fixture is not poisoned")
+    }
+
+    fn online(&self) -> Result<(), SyncError> {
+        if self.account_profiles().offline {
+            return Err(SyncError::Unreachable {
+                detail: "the fixture is offline".to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    fn main_id(&self) -> String {
+        self.user
+            .lock()
+            .expect("the fixture is not poisoned")
+            .clone()
+            .unwrap_or_else(|| "user-1".to_owned())
+    }
+
+    /// The additional profile a key is for, `None` being main; refused when it
+    /// is nobody's, or dead.
+    fn owner(&self, auth_key: &str) -> Result<Option<ProfileId>, SyncError> {
+        let refused = || SyncError::Refused {
+            detail: "Session does not exist".to_owned(),
+        };
+        let main = self.main_id();
+        let profiles = self.account_profiles();
+        if profiles.revoked.contains(auth_key) {
+            return Err(refused());
+        }
+        let given = profiles.keys.iter().find(|(key, _)| key == auth_key);
+        let whose = match given {
+            Some((_, profile)) if profile.as_str() != main => return Ok(Some(*profile)),
+            Some(_) => None::<ProfileId>,
+            None => match &self.account {
+                Some((_, _, key)) if key == auth_key => None,
+                _ => return Err(refused()),
+            },
+        };
+        match profiles.main_key_dead {
+            true => Err(refused()),
+            false => Ok(whose),
+        }
+    }
+
     fn record(&self, call: &str) {
         self.calls
             .lock()
@@ -359,11 +664,12 @@ impl FixtureStremio {
             .push(call.to_owned());
     }
 
-    fn check(&self, auth_key: &str) -> Result<(), SyncError> {
+    fn check(&self, auth_key: &str) -> Result<Option<ProfileId>, SyncError> {
         self.keys_seen
             .lock()
             .expect("the fixture is not poisoned")
             .push(auth_key.to_owned());
+        self.online()?;
         if *self.failing.lock().expect("the fixture is not poisoned") {
             return Err(SyncError::Unreachable {
                 detail: "the fixture is failing every library call".to_owned(),
@@ -374,11 +680,23 @@ impl FixtureStremio {
                 detail: "Session does not exist".to_owned(),
             });
         }
-        match &self.account {
-            Some((_, _, key)) if key == auth_key => Ok(()),
-            _ => Err(SyncError::Refused {
-                detail: "Session does not exist".to_owned(),
-            }),
+        self.owner(auth_key)
+    }
+
+    /// Run `with` over the Library of the profile a key is for.
+    fn library_of<T>(
+        &self,
+        whose: Option<ProfileId>,
+        with: impl FnOnce(&mut Vec<Value>) -> T,
+    ) -> T {
+        match whose {
+            None => with(&mut self.library.lock().expect("the fixture is not poisoned")),
+            Some(profile) => with(
+                self.account_profiles()
+                    .libraries
+                    .entry(profile)
+                    .or_default(),
+            ),
         }
     }
 }
@@ -386,6 +704,7 @@ impl FixtureStremio {
 impl StremioApi for FixtureStremio {
     fn login(&self, email: &str, password: &str) -> Result<String, SyncError> {
         self.record("login");
+        self.online()?;
         match &self.account {
             Some((known, secret, key)) if known == email && secret == password => Ok(key.clone()),
             _ => Err(SyncError::Refused {
@@ -400,8 +719,8 @@ impl StremioApi for FixtureStremio {
             .lock()
             .expect("the fixture is not poisoned")
             .push(ids.map(|ids| ids.to_vec()));
-        self.check(auth_key)?;
-        let held = self.library.lock().expect("the fixture is not poisoned");
+        let whose = self.check(auth_key)?;
+        let held = self.library_of(whose, |held| held.clone());
         Ok(held
             .iter()
             .filter(|item| {
@@ -417,8 +736,8 @@ impl StremioApi for FixtureStremio {
 
     fn library_meta(&self, auth_key: &str) -> Result<Vec<LibraryMeta>, SyncError> {
         self.record("library_meta");
-        self.check(auth_key)?;
-        let held = self.library.lock().expect("the fixture is not poisoned");
+        let whose = self.check(auth_key)?;
+        let held = self.library_of(whose, |held| held.clone());
         Ok(held
             .iter()
             .filter_map(|item| {
@@ -438,18 +757,20 @@ impl StremioApi for FixtureStremio {
 
     fn put_library(&self, auth_key: &str, items: &[Value]) -> Result<(), SyncError> {
         self.record("put_library");
-        self.check(auth_key)?;
-        let mut held = self.library.lock().expect("the fixture is not poisoned");
-        for item in items {
-            let id = item.get("_id").and_then(Value::as_str);
-            held.retain(|have| have.get("_id").and_then(Value::as_str) != id);
-            held.push(item.clone());
-        }
+        let whose = self.check(auth_key)?;
+        self.library_of(whose, |held| {
+            for item in items {
+                let id = item.get("_id").and_then(Value::as_str);
+                held.retain(|have| have.get("_id").and_then(Value::as_str) != id);
+                held.push(item.clone());
+            }
+        });
         Ok(())
     }
 
     fn create_code(&self) -> Result<SignInCode, SyncError> {
         self.record("create_code");
+        self.online()?;
         let mut codes = self.codes();
         codes.created += 1;
         let code = format!("CD{:02}", codes.created);
@@ -461,6 +782,7 @@ impl StremioApi for FixtureStremio {
 
     fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
         self.record("read_code");
+        self.online()?;
         let mut codes = self.codes();
         codes.reads.push(code.to_owned());
         let nth = codes.reads.len();
@@ -479,7 +801,7 @@ impl StremioApi for FixtureStremio {
 
     fn user(&self, auth_key: &str) -> Result<AccountUser, SyncError> {
         self.record("user");
-        self.check(auth_key)?;
+        let whose = self.check(auth_key)?;
         let refusal = self
             .user_refusal
             .lock()
@@ -488,14 +810,12 @@ impl StremioApi for FixtureStremio {
         if let Some(detail) = refusal {
             return Err(SyncError::Refused { detail });
         }
+        if let Some(profile) = whose {
+            return Ok(self.additional_user(profile));
+        }
         let described = self.described.lock().expect("the fixture is not poisoned");
-        let id = self
-            .user
-            .lock()
-            .expect("the fixture is not poisoned")
-            .clone();
         Ok(AccountUser {
-            id: id.unwrap_or_else(|| "user-1".to_owned()),
+            id: self.main_id(),
             can_manage_addons: !*self.read_only.lock().expect("the fixture is not poisoned"),
             email: described.email.clone(),
             avatar: described.avatar.clone(),
@@ -506,16 +826,19 @@ impl StremioApi for FixtureStremio {
 
     fn addon_collection(&self, auth_key: &str) -> Result<Vec<Value>, SyncError> {
         self.record("addon_collection");
-        self.check(auth_key)?;
+        let whose = self.check(auth_key)?;
         if *self.no_addons.lock().expect("the fixture is not poisoned") {
             return Ok(Vec::new());
         }
-        Ok(self.stored_addons())
+        Ok(match whose {
+            None => self.stored_addons(),
+            Some(profile) => self.stored_addons_of(profile),
+        })
     }
 
     fn set_addon_collection(&self, auth_key: &str, entries: &[Value]) -> Result<(), SyncError> {
         self.record("set_addon_collection");
-        self.check(auth_key)?;
+        let whose = self.check(auth_key)?;
         if *self
             .refusing_writes
             .lock()
@@ -525,7 +848,70 @@ impl StremioApi for FixtureStremio {
                 detail: "the fixture is refusing".to_owned(),
             });
         }
-        self.addons.lock().expect("the fixture is not poisoned").0 = entries.to_vec();
+        match whose {
+            None => self.replace_addons(entries.to_vec()),
+            Some(profile) => {
+                self.holding_addons_for(profile, entries.to_vec());
+            }
+        }
         Ok(())
+    }
+
+    fn profiles(&self, auth_key: &str) -> Result<ProfileList, SyncError> {
+        self.record("profiles");
+        let whose = self.check(auth_key)?;
+        let main = ProfileId::parse(&self.main_id()).expect("a fixture's user id");
+        let listed = &self.account_profiles().listed;
+        Ok(ProfileList {
+            main,
+            key_of: whose.unwrap_or(main),
+            profiles: listed.iter().map(|held| held.listed.clone()).collect(),
+        })
+    }
+
+    fn authenticate_profile(
+        &self,
+        main_key: &str,
+        profile_id: ProfileId,
+        pin: Option<&Pin>,
+    ) -> Result<ProfileSession, ProfileAuthError> {
+        self.record("authenticate_profile");
+        match self.check(main_key) {
+            Ok(None) => {}
+            // An additional profile's key enters nothing.
+            Ok(Some(_)) => return Err(ProfileAuthError::Refused),
+            Err(SyncError::Unreachable { .. }) => return Err(ProfileAuthError::Unreachable),
+            Err(_) => return Err(ProfileAuthError::Refused),
+        }
+        let main = self.main_id();
+        let mut profiles = self.account_profiles();
+        let wanted = profiles
+            .listed
+            .iter()
+            .find(|held| held.listed.id == profile_id)
+            .ok_or(ProfileAuthError::Refused)?;
+        if wanted.pin.is_some() && wanted.pin.as_ref() != pin {
+            return Err(ProfileAuthError::Refused);
+        }
+        let name = wanted.listed.name.clone();
+        let can_manage_addons = wanted.listed.can_manage_addons.unwrap_or(true);
+        profiles.given += 1;
+        let auth_key = format!("fixture-profile-key-{}", profiles.given);
+        profiles.keys.push((auth_key.clone(), profile_id));
+        drop(profiles);
+        let additional_profile = profile_id.as_str() != main;
+        let user = if additional_profile {
+            self.additional_user(profile_id)
+        } else {
+            AccountUser {
+                id: main,
+                can_manage_addons,
+                email: None,
+                avatar: None,
+                profile_name: name,
+                additional_profile,
+            }
+        };
+        Ok(ProfileSession { auth_key, user })
     }
 }

@@ -14,6 +14,8 @@
 //! surface treats them is `host-core`'s; and what reaches a client is the
 //! Snapshot's [`host_core::SecretBackend`] and nothing more.
 
+#[cfg(not(target_os = "android"))]
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -145,9 +147,16 @@ impl SecretStore for KeyringSecretStore {
 }
 
 #[cfg(not(target_os = "android"))]
+/// The service and user of a credential's keyring entry.
+fn entry_name(credential: CredentialKind) -> (&'static str, Cow<'static, str>) {
+    (SERVICE, credential.id())
+}
+
+#[cfg(not(target_os = "android"))]
 /// The keyring entry a credential is filed under.
 fn entry(credential: CredentialKind) -> Result<keyring::Entry, SecretError> {
-    keyring::Entry::new(SERVICE, credential.id()).map_err(|error| SecretError::Read {
+    let (service, user) = entry_name(credential);
+    keyring::Entry::new(service, &user).map_err(|error| SecretError::Read {
         detail: format!(
             "the {kind} could not be opened: {error}",
             kind = credential.label()
@@ -295,7 +304,7 @@ impl SecretStore for FileSecretStore {
         let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut contents = self.contents()?;
         contents.insert(
-            credential.id().to_owned(),
+            credential.id().into_owned(),
             serde_json::Value::String(value.to_owned()),
         );
         self.keep(contents)
@@ -304,7 +313,7 @@ impl SecretStore for FileSecretStore {
     fn read(&self, credential: CredentialKind) -> Result<Option<String>, SecretError> {
         Ok(self
             .contents()?
-            .get(credential.id())
+            .get(credential.id().as_ref())
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned))
     }
@@ -312,7 +321,24 @@ impl SecretStore for FileSecretStore {
     fn remove(&self, credential: CredentialKind) -> Result<(), SecretError> {
         let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut contents = self.contents()?;
-        contents.remove(credential.id());
+        contents.remove(credential.id().as_ref());
         self.keep(contents)
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+
+    /// No keyring runs where the tests do, so the name is what is checked: an
+    /// install's key must stay under it.
+    #[test]
+    fn the_keyring_entry_of_the_stremio_key_keeps_its_name() {
+        let (service, user) = entry_name(CredentialKind::StremioAuthKey);
+
+        assert_eq!(
+            (service, user.as_ref()),
+            ("dev.streamingapp.host", "stremio-auth-key")
+        );
     }
 }

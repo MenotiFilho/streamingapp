@@ -177,8 +177,8 @@ pub use request::{
 pub use response::{Answer, Response, StreamsSoFar, StremioCode};
 pub use search::SearchRow;
 pub use secret::{
-    CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
-    TmdbKey,
+    CredentialKind, InMemorySecretStore, InvalidTmdbKey, Pin, SecretBackend, SecretError,
+    SecretStore, TmdbKey,
 };
 pub use snapshot::{
     AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
@@ -187,7 +187,8 @@ pub use snapshot::{
 pub use store::{InMemoryStore, ProfileData, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{
-    AccountUser, CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError,
+    AccountUser, CodeRead, FixtureProfile, FixtureStremio, LibraryMeta, ListedProfile,
+    ProfileAuthError, ProfileList, ProfileSession, SignInCode, StremioApi, SyncError,
 };
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};

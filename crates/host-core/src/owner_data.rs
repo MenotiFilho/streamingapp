@@ -302,6 +302,8 @@ pub(crate) fn write(holding: Holding<'_>) -> Result<Exported, DataFileError> {
         match kind {
             CredentialKind::TmdbKey => credentials.tmdb_key = held,
             CredentialKind::StremioAuthKey => credentials.stremio_auth_key = held,
+            // A Data file never carries a profile's key (ADR-0063 §5).
+            CredentialKind::ProfileAuthKey(_) => {}
         }
     }
 
