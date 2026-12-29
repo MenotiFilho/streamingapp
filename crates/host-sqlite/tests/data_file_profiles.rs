@@ -55,6 +55,8 @@ struct Accounts {
     pins: Mutex<Vec<(ProfileId, String)>>,
     /// Done while the next PIN's answer is on its way.
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Done while the next profile list is on its way.
+    during_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Accounts {
@@ -70,6 +72,7 @@ impl Accounts {
             unlisted: AtomicBool::new(false),
             pins: Mutex::default(),
             meanwhile: Mutex::default(),
+            during_list: Mutex::default(),
         }
     }
 
@@ -128,6 +131,10 @@ impl StremioApi for Accounts {
     }
     fn profiles(&self, key: &str) -> Result<ProfileList, SyncError> {
         let key = if key == M_NEW_KEY { M_KEY } else { key };
+        let during = self.during_list.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
         if self.unlisted.load(Ordering::SeqCst) {
             self.up()?;
             return Err(SyncError::Malformed {
@@ -2475,15 +2482,10 @@ fn an_owner_whose_list_was_never_read_and_who_is_alone_exports_as_before() {
 
 #[test]
 fn with_no_list_and_a_sign_of_other_profiles_the_refusal_says_why() {
-    for signs in [
-        (|record: &mut ProfileRecord| {
-            record.used_here.insert(id(A));
-        }) as fn(&mut ProfileRecord),
-        // An extra is open: main may have a PIN.
-        |record| {
-            record.open = Some(id(O));
-        },
-    ] {
+    for signs in [(|record: &mut ProfileRecord| {
+        record.used_here.insert(id(A));
+    }) as fn(&mut ProfileRecord)]
+    {
         for (offline, expected) in [
             (true, DataFileError::NeedsInternet),
             (false, DataFileError::ListUnread),
@@ -2554,4 +2556,153 @@ fn a_waiting_file_removes_nothing_from_the_account_and_its_progress_stays_here()
         .stored()
         .iter()
         .all(|item| item["_id"] != "tt0000009"));
+}
+
+#[test]
+fn a_list_of_one_gone_stale_is_read_again_and_its_pins_asked() {
+    let machine = alone();
+    let door = chosen(&machine, false);
+    // Since: main was given a PIN, and there is a second profile.
+    machine.stremio.m.set_profiles(vec![
+        FixtureProfile::new(M).pin(M_PIN),
+        FixtureProfile::new(A),
+    ]);
+
+    let session = door.0.begin_export().unwrap();
+
+    let asked: Vec<ProfileId> = session.questions().iter().map(|one| one.id).collect();
+    assert_eq!(asked, [id(M)]);
+}
+
+#[test]
+fn offline_only_a_list_of_one_without_a_pin_whose_owner_is_known_will_do() {
+    for change in [
+        (|record: &mut ProfileRecord| record.list[0].has_pin = true) as fn(&mut ProfileRecord),
+        |record| record.owner_known = false,
+    ] {
+        let machine = alone();
+        let mut record = machine.read_record();
+        change(&mut record);
+        machine.record(&record);
+        machine.stremio.offline.store(true, Ordering::SeqCst);
+        let door = machine.start();
+
+        assert_eq!(
+            door.0.begin_export().unwrap_err(),
+            DataFileError::NeedsInternet
+        );
+    }
+}
+
+#[test]
+fn main_is_asked_its_pin_though_never_used_here() {
+    let machine = Machine::new(true);
+    machine.fill(A, "pt", "a-file", &[]);
+    let mut record = signed_record(three(true));
+    record.used_here = [id(A)].into();
+    record.addons_read = [id(A)].into();
+    machine.record(&record);
+    machine.key(CredentialKind::StremioAuthKey, M_KEY);
+    let door = machine.start();
+    door.choose(A, Some(A_PIN));
+
+    let session = door.0.begin_export().unwrap();
+
+    assert!(session.questions().iter().any(|one| one.main));
+}
+
+#[test]
+fn with_no_list_a_refused_key_is_said_to_be() {
+    let machine = never_listed(true);
+    machine.stremio.m.killing_main_key();
+    machine.stremio.unlisted.store(true, Ordering::SeqCst);
+    let door = machine.start();
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::SignInAgain
+    );
+}
+
+#[test]
+fn a_list_read_since_ends_an_export_begun_without_one() {
+    let machine = never_listed(true);
+    machine.stremio.unlisted.store(true, Ordering::SeqCst);
+    let door = machine.start();
+    let session = door.0.begin_export().unwrap();
+    machine.stremio.unlisted.store(false, Ordering::SeqCst);
+    door.0.begin_export().unwrap();
+
+    assert_eq!(
+        door.0.export_data(Some(&session)).unwrap_err(),
+        DataFileError::AccountChanged
+    );
+}
+
+#[test]
+fn a_file_still_waiting_for_its_owner_is_a_sign_of_others() {
+    let machine = never_listed(false);
+    let mut record = machine.read_record();
+    record.joining = true;
+    machine.record(&record);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let door = machine.start();
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::NeedsInternet
+    );
+}
+
+#[test]
+fn an_import_the_key_store_will_not_undo_is_a_sign_of_others() {
+    let machine = never_listed(false);
+    let mut record = machine.read_record();
+    record.importing = Some(ImportJournal {
+        slots: vec![(CredentialKind::TmdbKey, false)],
+        owner_known: false,
+        committed: false,
+    });
+    machine.record(&record);
+    machine.key(CredentialKind::TmdbKey, TMDB);
+    machine.keys.stuck.store(0, Ordering::SeqCst);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let door = machine.start();
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::NeedsInternet
+    );
+}
+
+#[test]
+fn another_profiles_data_here_is_a_sign_of_others() {
+    let machine = never_listed(true);
+    machine.fill(A, "pt", "a-file", &[]);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let door = machine.start();
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::NeedsInternet
+    );
+}
+
+#[test]
+fn a_sign_out_while_stremio_is_asked_ends_the_export() {
+    let machine = alone();
+    let door = Arc::new(chosen(&machine, false));
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let leaving = door.clone();
+    *machine.stremio.during_list.lock().unwrap() = Some(Box::new(move || {
+        leaving
+            .0
+            .dispatch(action(json!({ "type": "sign_out_stremio" })))
+            .expect("signed out");
+    }));
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::AccountChanged
+    );
 }

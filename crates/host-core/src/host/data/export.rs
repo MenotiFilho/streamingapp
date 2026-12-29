@@ -85,29 +85,32 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
         Err(DataFileError::NeedsInternet) => false,
         Err(error) => return Err(error),
     };
+    // Taken before Stremio is asked: an account changed meanwhile ends it.
+    let began = host.reach(|host| host.session(Kind::Account));
     let list = host.reach(|host| host.profiles.list.clone());
-    match list.as_slice() {
-        // Nobody's PIN to ask, so Stremio is not needed.
-        [only] if known && !only.has_pin => {
-            return host.reach(|host| {
-                host.export_open()?;
-                Ok(host.session(Kind::Account))
-            })
-        }
-        [] => return unlisted_export(&mut host),
+    let kind = match list.as_slice() {
+        [] => unlisted_export(&mut host)?,
         // Nobody knows whose the key is.
         _ if !known => return Err(why_not(&mut host, DataFileError::NeedsInternet)),
-        _ => {}
-    }
-    fresh_list(&mut host).map_err(|unread| match unread {
-        Unread::Offline => DataFileError::NeedsInternet,
-        Unread::Refused => DataFileError::SignInAgain,
-        Unread::Changed => DataFileError::AccountChanged,
-    })?;
+        _ => {
+            match fresh_list(&mut host) {
+                Ok(()) => {}
+                // With nobody's PIN to ask, the list last read holds offline.
+                Err(Unread::Offline) if matches!(list.as_slice(), [only] if !only.has_pin) => {}
+                Err(Unread::Offline) => return Err(DataFileError::NeedsInternet),
+                Err(Unread::Refused) => return Err(DataFileError::SignInAgain),
+                Err(Unread::Changed) => return Err(DataFileError::AccountChanged),
+            }
+            Kind::Account
+        }
+    };
     host.reach(|host| {
-        host.export_open()?;
+        host.current(&began)?;
+        let mut session = ExportSession { kind, ..began };
+        if kind != Kind::Account {
+            return Ok(session);
+        }
         let held = host.store.read_profile_ids().map_err(store_error)?;
-        let mut session = host.session(Kind::Account);
         session.questions = host
             .profiles
             .list
@@ -128,20 +131,12 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
 
 /// The list was never read, and Stremio just now did not give it. One owner
 /// with nothing here of another profile exports as if there were none.
-fn unlisted_export(host: &mut impl Reach) -> Result<ExportSession, DataFileError> {
-    let (alone, key) = host.reach(|host| {
-        let key = host.held_key(CredentialKind::StremioAuthKey)?;
-        Ok::<_, DataFileError>((!host.signs_of_others()?, key.is_some()))
-    })?;
-    if !(alone && key) {
-        return Err(why_not(host, DataFileError::ListUnread));
-    }
+fn unlisted_export(host: &mut impl Reach) -> Result<Kind, DataFileError> {
+    let others = host.reach(|host| host.signs_of_others())?;
     match why_not(host, DataFileError::ListUnread) {
         DataFileError::SignInAgain => Err(DataFileError::SignInAgain),
-        _ => host.reach(|host| {
-            host.export_open()?;
-            Ok(host.session(Kind::Alone))
-        }),
+        why if others => Err(why),
+        _ => Ok(Kind::Alone),
     }
 }
 
@@ -260,12 +255,7 @@ impl Host {
         let held = self.store.read_profile_ids().map_err(store_error)?;
         Ok(record.joining
             || record.importing.is_some()
-            || held
-                .iter()
-                .chain(&record.used_here)
-                .chain(&record.imported)
-                .chain(&record.open)
-                .any(other))
+            || held.iter().chain(&record.used_here).any(other))
     }
 
     fn held_key(&self, kind: CredentialKind) -> Result<Option<String>, DataFileError> {
