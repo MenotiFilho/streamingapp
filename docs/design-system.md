@@ -377,16 +377,18 @@ measurements below are its own.
 *(#598, ADR-0063.)* A full canvas screen, ahead of the destinations, after the
 TMDB key gate, where the account has two or more profiles and none is open.
 
-- **Profiles**: one tile each, a 176 circle of initials (no pictures) over the
+- **Profiles**: one tile each, a 176 circle with the profile's Stremio picture,
+  its initials until that loads and where it does not, over the
   name, up to six on a line, more wrapping. A lock mark says a PIN will be asked.
-  A profile with no name is *Main profile*. Focus is white with ink and grows 8%;
+  A profile with no name is *Main profile*. Focus is white with ink, a white ring
+  round the picture, and grows 8%;
   the profile in use carries a lavender ring. It opens on that one, else the
   first. Its line under the tiles holds its place: *Checking…*, or the refusal.
 - **PIN**: *PIN for name*, a dot for each digit and never the digit, and a keypad
   of 120×80 keys with *Erase*, *0* and *Unlock*. A keyboard or a remote's number
   keys type too. A refusal clears the dots and puts focus on *1*.
 - While a choice is checked a second press and Back do nothing.
-- **Switch profile**: the initials of the profile in use, in the rail under
+- **Switch profile**: the picture (or initials) of the profile in use, in the rail under
   the destinations, clear of the docked transport; with the rail open, its name
   beside them, cut where too long. It opens the same screen over the page, with Back. While
   something plays or is paused it only says to stop first.
@@ -872,7 +874,7 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   nothing; window chrome (fullscreen, close) stays live on the desktop. All
   colours, radii, glass, and type come from existing `--mq-*` tokens.
 - **Who's watching?** *(#600.)* In place of every destination, with no tab bar or
-  strip, where the window would ask (§8): 104 circles of initials in two columns,
+  strip, where the window would ask (§8): 104 circles of picture or initials in two columns,
   a lock on one with a PIN. The PIN has a screen of its own with a dot for each
   digit and keys of the page's own, 68px tall: no field, so the browser has
   nothing to show, keep or fill. A held key is one press, and Back waits while a

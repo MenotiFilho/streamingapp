@@ -47,6 +47,7 @@ fn profile(raw: &str) -> AccountProfile {
         has_pin: true,
         can_manage_addons: true,
         main: raw == MAIN,
+        picture: None,
     }
 }
 
@@ -115,6 +116,7 @@ fn read_again(host: &mut Host, list: &[&str]) -> bool {
         main: id(MAIN),
         profile: id(MAIN),
         list: Some(list.iter().map(|raw| profile(raw)).collect()),
+        picture: None,
     })
 }
 

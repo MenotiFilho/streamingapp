@@ -297,6 +297,7 @@ const FULL: Complete<Snapshot> = {
       name: "Ada",
       hasPin: true,
       canManageAddons: false,
+      picture: "https://example.com/avatar.png",
     },
   ],
   openProfile: "0123456789abcdef01234567",

@@ -747,6 +747,7 @@ impl Host {
                     name: profile.name.clone(),
                     has_pin: profile.has_pin,
                     can_manage_addons: profile.can_manage_addons,
+                    picture: profile.picture.clone(),
                 })
                 .collect();
         }

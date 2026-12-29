@@ -56,6 +56,7 @@ fn record(open: &str) -> ProfileRecord {
         has_pin: false,
         can_manage_addons: true,
         main,
+        picture: None,
     };
     ProfileRecord {
         account: Some(MAIN.to_owned()),

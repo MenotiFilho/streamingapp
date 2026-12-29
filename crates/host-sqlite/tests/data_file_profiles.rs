@@ -248,6 +248,7 @@ fn listed(raw: &str, name: &str, has_pin: bool) -> AccountProfile {
         has_pin,
         can_manage_addons: true,
         main: raw == M || raw == O,
+        picture: None,
     }
 }
 

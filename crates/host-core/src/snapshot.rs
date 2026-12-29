@@ -143,6 +143,9 @@ pub struct ProfileSnapshot {
     pub name: String,
     pub has_pin: bool,
     pub can_manage_addons: bool,
+    /// An address each client loads for itself; absent, initials are drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 // No name: a Snapshot's Debug output can end up in a log.

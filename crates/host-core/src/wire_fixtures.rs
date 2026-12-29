@@ -457,6 +457,7 @@ fn full_snapshot() -> Snapshot {
             name: "Ada".into(),
             has_pin: true,
             can_manage_addons: false,
+            picture: Some("https://example.com/avatar.png".into()),
         }],
         open_profile: ProfileId::parse("0123456789abcdef01234567"),
         sign_in_again_to_switch: true,

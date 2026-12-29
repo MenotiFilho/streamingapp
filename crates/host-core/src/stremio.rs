@@ -89,6 +89,8 @@ pub struct ProfileList {
     pub main: ProfileId,
     /// Whose key asked.
     pub key_of: ProfileId,
+    /// The account's own picture as Stremio wrote it, where its own key asked.
+    pub account_avatar: Option<String>,
     pub profiles: Vec<ListedProfile>,
 }
 
@@ -108,6 +110,8 @@ pub struct ListedProfile {
     /// Read it through [`ListedProfile::asks_pin`].
     pub has_pin: Option<bool>,
     pub can_manage_addons: Option<bool>,
+    /// The address of the picture, where the profile has one.
+    pub picture: Option<String>,
 }
 
 impl ListedProfile {
@@ -178,6 +182,7 @@ impl FixtureProfile {
                 name: None,
                 has_pin: None,
                 can_manage_addons: None,
+                picture: None,
             },
             pin: None,
         }
@@ -191,6 +196,11 @@ impl FixtureProfile {
     pub fn pin(mut self, pin: &str) -> Self {
         self.listed.has_pin = Some(true);
         self.pin = Some(Pin::new(pin));
+        self
+    }
+
+    pub fn pictured(mut self, address: &str) -> Self {
+        self.listed.picture = Some(address.to_owned());
         self
     }
 
@@ -861,9 +871,19 @@ impl StremioApi for FixtureStremio {
         let whose = self.check(auth_key)?;
         let main = ProfileId::parse(&self.main_id()).expect("a fixture's user id");
         let listed = &self.account_profiles().listed;
+        let account_avatar = match whose {
+            None => self
+                .described
+                .lock()
+                .expect("the fixture is not poisoned")
+                .avatar
+                .clone(),
+            Some(_) => None,
+        };
         Ok(ProfileList {
             main,
             key_of: whose.unwrap_or(main),
+            account_avatar,
             profiles: listed.iter().map(|held| held.listed.clone()).collect(),
         })
     }

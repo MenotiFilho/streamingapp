@@ -51,6 +51,7 @@ fn listed(raw: &str, has_pin: bool) -> AccountProfile {
         has_pin,
         can_manage_addons: true,
         main: raw == MAIN,
+        picture: None,
     }
 }
 

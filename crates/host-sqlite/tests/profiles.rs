@@ -97,6 +97,7 @@ fn record(open: ProfileId) -> ProfileRecord {
                 has_pin: true,
                 can_manage_addons: true,
                 main: true,
+                picture: None,
             },
             AccountProfile {
                 id: profile("second"),
@@ -104,6 +105,7 @@ fn record(open: ProfileId) -> ProfileRecord {
                 has_pin: false,
                 can_manage_addons: false,
                 main: false,
+                picture: None,
             },
         ],
         open: Some(open),

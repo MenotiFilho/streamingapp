@@ -109,7 +109,8 @@
       "id": "0123456789abcdef01234567",
       "name": "Ada",
       "hasPin": true,
-      "canManageAddons": false
+      "canManageAddons": false,
+      "picture": "https://example.com/avatar.png"
     }
   ],
   "openProfile": "0123456789abcdef01234567",

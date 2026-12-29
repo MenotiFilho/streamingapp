@@ -65,7 +65,7 @@ pub(crate) struct CodePolled {
 enum Polled {
     /// Not approved, or Stremio was out of reach: ask again.
     Waiting,
-    Approved(String, Owned),
+    Approved(String, Box<Owned>),
     /// Approved, and Stremio will not say for whom: nothing is kept.
     Refused,
 }
@@ -74,7 +74,7 @@ impl CodePoll {
     pub(crate) fn read(self) -> CodePolled {
         let read = match self.stremio.read_code(&self.code) {
             Ok(CodeRead::Approved(key)) => match read_owner(self.stremio.as_ref(), &key) {
-                Ok(owned) => Polled::Approved(key, owned),
+                Ok(owned) => Polled::Approved(key, Box::new(owned)),
                 Err(SyncError::Unreachable { .. }) => Polled::Waiting,
                 Err(_) => Polled::Refused,
             },
@@ -157,7 +157,7 @@ impl Host {
         }
         let wait = self.code_wait.as_mut()?;
         let (key, owned) = match polled.read {
-            Polled::Approved(key, owned) => (key, owned),
+            Polled::Approved(key, owned) => (key, *owned),
             // A network that hiccups does not end the wait.
             Polled::Waiting => {
                 wait.reading = false;

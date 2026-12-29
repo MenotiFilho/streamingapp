@@ -16,7 +16,8 @@ Metadata source are the device's. A profile switch never marks Titles stale.
 
 Signed in with two or more profiles, the Host starts with none open, and every
 client, a paired Remote included, asks who is watching. The choice is the
-Host's. With none open, no personal data leaves it beyond names. The list is read
+Host's. With none open, no personal data leaves it beyond names and
+pictures. The list is read
 again at start, on return and before anyone is asked, so a PIN added in Stremio
 is asked; offline the last list holds.
 
@@ -28,6 +29,12 @@ A TV app off screen for 30 minutes, with no client acting, closes the profile
 and any paused video, saving it. A shorter absence goes straight back, even if
 the system ended the app. A reboot, or a missing or backwards clock reading,
 means closed. On the desktop, time away never closes it.
+
+Each profile's picture reaches the clients as an address, with none open too,
+beside its name: one of Stremio's twelve, or main's account picture where it has
+no number. Each client asks that site for it, sending no referrer, and draws
+initials until it has it. No picture is bundled or kept in the repository: no
+licence for them was found.
 
 ## 3. Keys
 

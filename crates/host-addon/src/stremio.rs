@@ -14,6 +14,10 @@ use crate::{default_agent, MAX_BODY_BYTES};
 
 const DEFAULT_ENDPOINT: &str = "https://api.strem.io/api";
 
+/// A profile's `avatar` is which of Stremio's twelve pictures it has, as
+/// stremio-web reads it (`useAvatar.ts`). Each client loads it from there.
+const AVATARS: &str = "https://www.stremio.com/images/avatars/avatar-";
+
 /// Where a sign-in code is created and read (ADR-0059 §1).
 const DEFAULT_LINK_ENDPOINT: &str = "https://link.stremio.com/api/v2";
 
@@ -269,14 +273,23 @@ fn profiles_from(value: &Value) -> Result<ProfileList, SyncError> {
                     // Said, but not as a yes or a no, permits nothing.
                     can_manage_addons: field("canManageAddons")
                         .map(|flag| flag.as_bool().unwrap_or(false)),
+                    picture: field("avatar")
+                        .and_then(Value::as_u64)
+                        .filter(|number| *number < 12)
+                        .map(|number| format!("{AVATARS}{number}.png")),
                 })
             })
             .collect::<Result<_, SyncError>>()?,
         _ => return Err(unreadable()),
     };
+    let account_avatar = user["avatar"]
+        .as_str()
+        .filter(|text| key_of == main && !text.is_empty())
+        .map(str::to_owned);
     Ok(ProfileList {
         main,
         key_of,
+        account_avatar,
         profiles,
     })
 }
@@ -540,6 +553,7 @@ impl StremioApi for HttpStremio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -905,6 +919,45 @@ mod tests {
         "aaaaaaaaaaaaaaaaaaaaaaaa":{"name":"Master Profile","hasPin":false,"canManageAddons":true,"avatar":3},
         "bbbbbbbbbbbbbbbbbbbbbbbb":{"name":"Bea","hasPin":true,"canManageAddons":true,"avatar":1},
         "cccccccccccccccccccccccc":{"name":"Cid","hasPin":false,"canManageAddons":false}}}}}"#;
+
+    #[test]
+    fn a_profiles_picture_is_one_of_stremios_twelve_or_none() {
+        for (avatar, number) in [
+            ("0", Some(0)),
+            ("11", Some(11)),
+            ("12", None),
+            ("-1", None),
+            ("1.5", None),
+            ("\"3\"", None),
+            ("null", None),
+        ] {
+            let body = format!(
+                r#"{{"result":{{"_id":"{MAIN}","premiumPrefs":{{"userProfiles":{{
+                "{MAIN}":{{"avatar":{avatar},"gravatar":"https://images.example.org/g.png"}}}}}}}}}}"#
+            );
+            let list = profiles_from(&serde_json::from_str(&body).unwrap()).unwrap();
+
+            let expected =
+                number.map(|n| format!("https://www.stremio.com/images/avatars/avatar-{n}.png"));
+            assert_eq!(list.profiles[0].picture, expected, "{avatar}");
+        }
+    }
+
+    #[test]
+    fn the_accounts_own_picture_is_said_only_by_its_own_key() {
+        let own = "https://images.example.org/a.png";
+        for (parent, said) in [("", Some(own)), (MAIN, None)] {
+            let body = json!({ "result": {
+                "_id": if parent.is_empty() { MAIN } else { "bbbbbbbbbbbbbbbbbbbbbbbb" },
+                "parent_id": parent,
+                "avatar": own,
+            }});
+
+            let list = profiles_from(&body).unwrap();
+
+            assert_eq!(list.account_avatar.as_deref(), said, "{parent}");
+        }
+    }
 
     #[test]
     fn the_profile_list_is_read_from_get_user() {

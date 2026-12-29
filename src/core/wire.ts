@@ -39,6 +39,8 @@ export type Profile = {
   name: string;
   hasPin: boolean;
   canManageAddons: boolean;
+  /** Where each client loads the picture from; absent, initials are drawn. */
+  picture?: string | null;
 };
 
 export type Snapshot = {

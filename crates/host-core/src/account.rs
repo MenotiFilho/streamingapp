@@ -70,7 +70,7 @@ fn text(raw: &str) -> Option<String> {
 }
 
 /// The address comes from outside: `https`, short, or no picture at all.
-fn avatar(raw: &str) -> Option<String> {
+pub(crate) fn avatar(raw: &str) -> Option<String> {
     let url = (raw.len() <= LONGEST_AVATAR)
         .then(|| Url::parse(raw.trim()).ok())
         .flatten()?;

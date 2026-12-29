@@ -685,6 +685,8 @@ fn named(document: &mut serde_json::Map<String, Value>) -> Result<Option<Named>,
             has_pin: filed.has_pin,
             can_manage_addons: filed.can_manage_addons,
             main: filed.main,
+            // Not in the file: the next read of the account fills it in.
+            picture: None,
         })
     })
     .collect::<Result<Vec<_>, _>>()?;

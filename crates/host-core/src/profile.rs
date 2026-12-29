@@ -86,6 +86,8 @@ pub struct AccountProfile {
     pub has_pin: bool,
     pub can_manage_addons: bool,
     pub main: bool,
+    /// The picture's address; a list stored before there were any has none.
+    pub picture: Option<String>,
 }
 
 /// What the Host keeps about the account's profiles, read and written whole.

@@ -165,6 +165,7 @@ impl Tv {
             has_pin: false,
             can_manage_addons: true,
             main: raw == MAIN,
+            picture: None,
         };
         let store = Arc::new(InMemoryStore::new());
         let addon = Addon::new(

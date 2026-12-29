@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use super::account::Reach;
 use super::{tell_player, Host, Resolved};
+use crate::account::avatar;
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::Addon;
 use crate::owner_data::newer_watch;
@@ -21,7 +22,7 @@ use crate::response::Response;
 use crate::secret::{CredentialKind, SecretStore};
 use crate::state::{drop_dead_featured, Change};
 use crate::store::{ProfileData, Replacement, Store, StoreError};
-use crate::stremio::{ListedProfile, StremioApi, SyncError};
+use crate::stremio::{ProfileList, StremioApi, SyncError};
 use crate::watch_migrate;
 
 /// Who Stremio says a key is for.
@@ -30,6 +31,8 @@ pub(crate) struct Owned {
     profile: ProfileId,
     /// `None` where the list could not be read.
     list: Option<Vec<AccountProfile>>,
+    /// The account's own picture: main's, where the list names none.
+    picture: Option<String>,
 }
 
 /// Ask Stremio whose `key` is. Only the owner's id has to be readable: a list
@@ -48,21 +51,24 @@ pub(super) fn read_owner(stremio: &dyn StremioApi, key: &str) -> Result<Owned, S
         Some(main) => named(main)?,
         None => profile,
     };
-    let list = stremio
-        .profiles(key)
-        .ok()
-        .filter(|list| list.main == main)
-        .map(|list| listed(main, &list.profiles));
+    let read = stremio.profiles(key).ok().filter(|list| list.main == main);
     Ok(Owned {
         main,
         profile,
-        list,
+        picture: read.as_ref().and_then(account_picture),
+        list: read.map(|list| listed(main, &list)),
     })
 }
 
-/// The list as Stremio names it.
-fn listed(main: ProfileId, profiles: &[ListedProfile]) -> Vec<AccountProfile> {
-    profiles
+fn account_picture(list: &ProfileList) -> Option<String> {
+    list.account_avatar.as_deref().and_then(avatar)
+}
+
+/// The list as Stremio names it. Main with no picture of its own shows the
+/// account's.
+fn listed(main: ProfileId, list: &ProfileList) -> Vec<AccountProfile> {
+    let account = account_picture(list);
+    list.profiles
         .iter()
         .map(|held| AccountProfile {
             id: held.id,
@@ -71,6 +77,11 @@ fn listed(main: ProfileId, profiles: &[ListedProfile]) -> Vec<AccountProfile> {
             // Main owns the account, and a list may leave the word out.
             can_manage_addons: held.id == main || held.can_manage_addons.unwrap_or(true),
             main: held.id == main,
+            picture: held.picture.clone().or_else(|| {
+                account
+                    .clone()
+                    .filter(|_| held.id == main && list.profiles.len() >= 2)
+            }),
         })
         .collect()
 }
@@ -81,6 +92,7 @@ fn with_main(
     main: ProfileId,
     mut list: Vec<AccountProfile>,
     held: bool,
+    picture: Option<String>,
 ) -> Option<Vec<AccountProfile>> {
     if list.iter().any(|profile| profile.main) {
         return Some(list);
@@ -97,6 +109,9 @@ fn with_main(
             has_pin: !alone,
             can_manage_addons: true,
             main: true,
+            // Alone there is nobody to tell apart, and the account's own
+            // picture stays out of the Snapshot.
+            picture: picture.filter(|_| !alone),
         },
     );
     Some(list)
@@ -275,7 +290,7 @@ impl Host {
         let held = !self.profiles.list.is_empty();
         let list = owned
             .list
-            .and_then(|list| with_main(owned.main, list, held));
+            .and_then(|list| with_main(owned.main, list, held, owned.picture));
         let (true, Some(list)) = (same, list) else {
             return false;
         };
@@ -416,6 +431,7 @@ impl Host {
             main,
             profile,
             list,
+            picture,
         } = owned;
         let before = self.profiles.clone();
         let local = ProfileId::local();
@@ -448,7 +464,7 @@ impl Host {
         next.joining = false;
         next.imported.clear();
         let holds = !another && !before.list.is_empty();
-        match list.and_then(|list| with_main(main, list, holds)) {
+        match list.and_then(|list| with_main(main, list, holds, picture)) {
             Some(list) => next.list = list,
             None if another => next.list.clear(),
             None => {}

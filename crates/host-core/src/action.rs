@@ -3175,6 +3175,7 @@ mod tests {
             has_pin: false,
             can_manage_addons: true,
             main,
+            picture: None,
         };
         store
             .write_profiles(&ProfileRecord {

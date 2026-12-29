@@ -312,6 +312,7 @@ mod tests {
             has_pin: false,
             can_manage_addons: true,
             main,
+            picture: None,
         };
         let record = ProfileRecord {
             account: Some("a".repeat(24)),

@@ -281,10 +281,23 @@ impl Host {
             return false;
         }
         let before = self.profiles.list.clone();
+        let mut read = listed(list.main, &list);
+        // Another profile's key cannot see the account's picture: what was
+        // known of it stands.
+        if list.asked_by_additional_profile() {
+            let kept = before.iter().find(|held| held.main);
+            for main in read.iter_mut().filter(|one| one.main) {
+                main.picture = main
+                    .picture
+                    .take()
+                    .or_else(|| kept.and_then(|held| held.picture.clone()));
+            }
+        }
         let moved = self.keep_list(Owned {
             main: list.main,
             profile: list.main,
-            list: Some(listed(list.main, &list.profiles)),
+            picture: super::account_picture(&list),
+            list: Some(read),
         });
         let changed = moved || before != self.profiles.list;
         if changed {

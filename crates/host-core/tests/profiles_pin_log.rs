@@ -34,6 +34,7 @@ fn record() -> ProfileRecord {
         has_pin,
         can_manage_addons: true,
         main: raw == MAIN,
+        picture: None,
     };
     ProfileRecord {
         account: Some(MAIN.to_owned()),

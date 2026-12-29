@@ -322,6 +322,7 @@ mod tests {
             has_pin: false,
             can_manage_addons: true,
             main,
+            picture: None,
         };
         let clock = Arc::new(FixtureClock::new().on_tv());
         let record = ProfileRecord {
