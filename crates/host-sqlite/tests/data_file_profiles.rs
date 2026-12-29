@@ -49,6 +49,8 @@ struct Accounts {
     m: FixtureStremio,
     o: FixtureStremio,
     offline: AtomicBool,
+    /// Stremio answers, and its profile list cannot be read.
+    unlisted: AtomicBool,
     /// Every PIN sent, with whose it was tried against.
     pins: Mutex<Vec<(ProfileId, String)>>,
     /// Done while the next PIN's answer is on its way.
@@ -65,6 +67,7 @@ impl Accounts {
                 .with_account("bob@example.org", "secret", O_KEY)
                 .with_profiles(vec![FixtureProfile::new(O), FixtureProfile::new(P)]),
             offline: AtomicBool::new(false),
+            unlisted: AtomicBool::new(false),
             pins: Mutex::default(),
             meanwhile: Mutex::default(),
         }
@@ -125,6 +128,12 @@ impl StremioApi for Accounts {
     }
     fn profiles(&self, key: &str) -> Result<ProfileList, SyncError> {
         let key = if key == M_NEW_KEY { M_KEY } else { key };
+        if self.unlisted.load(Ordering::SeqCst) {
+            self.up()?;
+            return Err(SyncError::Malformed {
+                detail: "an odd list".to_owned(),
+            });
+        }
         self.of(key)?.profiles(key)
     }
     fn authenticate_profile(
@@ -2400,4 +2409,149 @@ fn addon_sync_is_not_turned_off_from_a_dialog_of_another_profile() {
     ));
 
     assert!(refused.is_err());
+}
+
+// --- An owner of one profile ---
+
+/// Signed in, with the one profile there is and no PIN on it.
+fn alone() -> Machine {
+    let machine = Machine::new(false);
+    machine.stremio.m.set_profiles(vec![FixtureProfile::new(M)]);
+    machine.fill(M, "pt", "m-file", &[("tt0000001", 100.0, 3_000)]);
+    machine.record(&signed_record(vec![listed(M, "", false)]));
+    machine.key(CredentialKind::StremioAuthKey, M_KEY);
+    machine
+}
+
+/// The same, its list never read.
+fn never_listed(owner_known: bool) -> Machine {
+    if !owner_known {
+        // As an install signed in before there were profiles.
+        let machine = Machine::new(false);
+        machine.stremio.m.set_profiles(vec![FixtureProfile::new(M)]);
+        machine.fill(LOCAL, "pt", "m-file", &[("tt0000001", 100.0, 3_000)]);
+        machine.key(CredentialKind::StremioAuthKey, M_KEY);
+        return machine;
+    }
+    let machine = alone();
+    let mut record = machine.read_record();
+    record.list.clear();
+    record.addons_read.clear();
+    machine.record(&record);
+    machine
+}
+
+fn exports_as_before(machine: &Machine) {
+    let door = machine.start();
+
+    let (file, report) = door.export_with_sign_in(&[]);
+
+    assert_eq!(credentials(&file), json!({ "stremioAuthKey": M_KEY }));
+    assert_eq!(report, ExportReport::default());
+    assert!(DataFile::parse(&file).is_ok());
+    assert!(String::from_utf8(file)
+        .unwrap()
+        .contains("org.example.m-file"));
+}
+
+#[test]
+fn one_profile_without_a_pin_exports_its_sign_in_offline() {
+    let machine = alone();
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    exports_as_before(&machine);
+}
+
+#[test]
+fn an_owner_whose_list_was_never_read_and_who_is_alone_exports_as_before() {
+    for owner_known in [true, false] {
+        for offline in [true, false] {
+            let machine = never_listed(owner_known);
+            machine.stremio.offline.store(offline, Ordering::SeqCst);
+            machine.stremio.unlisted.store(true, Ordering::SeqCst);
+            exports_as_before(&machine);
+        }
+    }
+}
+
+#[test]
+fn with_no_list_and_a_sign_of_other_profiles_the_refusal_says_why() {
+    for signs in [
+        (|record: &mut ProfileRecord| {
+            record.used_here.insert(id(A));
+        }) as fn(&mut ProfileRecord),
+        // An extra is open: main may have a PIN.
+        |record| {
+            record.open = Some(id(O));
+        },
+    ] {
+        for (offline, expected) in [
+            (true, DataFileError::NeedsInternet),
+            (false, DataFileError::ListUnread),
+        ] {
+            let machine = never_listed(true);
+            let mut record = machine.read_record();
+            signs(&mut record);
+            machine.record(&record);
+            machine.stremio.offline.store(offline, Ordering::SeqCst);
+            machine.stremio.unlisted.store(true, Ordering::SeqCst);
+            let door = machine.start();
+
+            assert_eq!(door.0.begin_export().unwrap_err(), expected);
+        }
+    }
+}
+
+#[test]
+fn a_profile_never_used_here_is_not_asked_its_pin() {
+    let machine = Machine::new(true);
+    machine.fill(M, "pt", "m-file", &[]);
+    let mut record = signed_record(three(true));
+    record.used_here = [id(M)].into();
+    record.addons_read = [id(M)].into();
+    machine.record(&record);
+    machine.key(CredentialKind::StremioAuthKey, M_KEY);
+    let door = chosen(&machine, true);
+
+    let session = door.0.begin_export().unwrap();
+    let asked: Vec<ProfileId> = session.questions().iter().map(|one| one.id).collect();
+    let (_, report) = door.export_with_sign_in(&[(M, M_PIN)]);
+
+    assert_eq!(asked, [id(M)]);
+    assert_eq!(report.left_out, Vec::<String>::new());
+}
+
+// --- What the sign-in that takes a waiting file sends the account ---
+
+#[test]
+fn a_waiting_file_removes_nothing_from_the_account_and_its_progress_stays_here() {
+    let machine = same_account();
+    let store = machine.store().for_profile(&id(M));
+    let mut preferences = store.read_preferences().unwrap();
+    preferences.set_addon_sync(true);
+    store.write_preferences(&preferences).unwrap();
+    let theirs = json!({
+        "manifest": serde_json::to_value(addon("account-only").manifest()).unwrap(),
+        "transportUrl": "https://account-only.example.org/manifest.json",
+        "transportName": "",
+        "flags": { "official": false, "protected": false },
+    });
+    machine.stremio.m.replace_addons(vec![theirs.clone()]);
+    let door = waiting(&machine, Some(M));
+    online(&machine);
+
+    door.sign_in("ada@example.org");
+    door.choose(M, None);
+
+    assert_eq!(machine.stremio.m.stored_addons(), [theirs]);
+    assert!(door.snapshot().addon_sync.choice_owed);
+    assert!(machine
+        .data(M)
+        .watch
+        .contains(&("tt0000009".to_owned(), 900)));
+    assert!(machine
+        .stremio
+        .m
+        .stored()
+        .iter()
+        .all(|item| item["_id"] != "tt0000009"));
 }

@@ -62,6 +62,8 @@ pub enum DataFileError {
     PinNotAccepted,
     #[error("Stremio could not be reached")]
     NeedsInternet,
+    #[error("Stremio's profile list could not be read")]
+    ListUnread,
     #[error("sign in again before exporting the Stremio sign-in")]
     SignInAgain,
     #[error("the account changed since the export began")]

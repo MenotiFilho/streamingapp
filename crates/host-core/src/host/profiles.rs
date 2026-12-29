@@ -18,7 +18,7 @@ use crate::preferences::Preferences;
 use crate::profile::{AccountProfile, ProfileId, ProfileRecord};
 use crate::progress::WatchProgress;
 use crate::response::Response;
-use crate::secret::CredentialKind;
+use crate::secret::{CredentialKind, SecretStore};
 use crate::state::{drop_dead_featured, Change};
 use crate::store::{ProfileData, Replacement, Store, StoreError};
 use crate::stremio::{ListedProfile, StremioApi, SyncError};
@@ -156,7 +156,10 @@ pub(super) fn forget_permissions(store: &dyn Store) {
 /// The question the Host owes before it writes to an account.
 struct Identify {
     stremio: Arc<dyn StremioApi>,
-    key: String,
+    /// The signed-in slot first, else the key of a profile: a move of an
+    /// extra's key that a crash cut short leaves it only there.
+    secrets: Arc<dyn SecretStore>,
+    slots: Vec<CredentialKind>,
     sign_ins: u64,
 }
 
@@ -167,8 +170,15 @@ pub(super) fn identify(host: &mut impl Reach, listing: bool) -> bool {
     let Some(job) = host.reach(|host| host.plan_identify(listing)) else {
         return false;
     };
-    let owned = read_owner(job.stremio.as_ref(), &job.key);
-    host.reach(|host| host.finish_identify(job, owned))
+    let Some(key) = job
+        .slots
+        .iter()
+        .find_map(|slot| job.secrets.read(*slot).ok().flatten())
+    else {
+        return false;
+    };
+    let owned = read_owner(job.stremio.as_ref(), &key);
+    host.reach(|host| host.finish_identify(job, &key, owned))
 }
 
 impl Host {
@@ -187,21 +197,20 @@ impl Host {
             return None;
         }
         let stremio = self.stremio.clone()?;
-        // The signed-in slot, else the key of a profile: a move of an extra's
-        // key that a crash cut short leaves it only there.
-        let key = self
-            .profiles
-            .key_slots()
-            .into_iter()
-            .find_map(|slot| self.secrets.read(slot).ok().flatten())?;
         Some(Identify {
             stremio,
-            key,
+            secrets: self.secrets.clone(),
+            slots: self.profiles.key_slots().into_iter().collect(),
             sign_ins: self.sign_ins,
         })
     }
 
-    fn finish_identify(&mut self, job: Identify, owned: Result<Owned, SyncError>) -> bool {
+    fn finish_identify(
+        &mut self,
+        job: Identify,
+        key: &str,
+        owned: Result<Owned, SyncError>,
+    ) -> bool {
         if job.sign_ins != self.sign_ins || !self.state.protection().stremio_held {
             return false;
         }
@@ -227,7 +236,7 @@ impl Host {
         let hidden = before.is_unowned() && self.profiles.local_adopted;
         let joined = self.profiles.joining;
         let asks = another || hidden || joined;
-        let taken = self.take_owner(&job.key, owned).and_then(|()| {
+        let taken = self.take_owner(key, owned).and_then(|()| {
             // As a sign-in does, where what was in front was another account's.
             match another {
                 true => self

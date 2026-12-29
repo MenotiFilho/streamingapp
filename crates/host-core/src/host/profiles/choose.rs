@@ -10,7 +10,7 @@ use super::{identify, listed, Host, Owned};
 use crate::action::ActionError;
 use crate::profile::ProfileId;
 use crate::response::Response;
-use crate::secret::{CredentialKind, Pin};
+use crate::secret::{CredentialKind, Pin, SecretStore};
 use crate::stremio::{ListedProfile, ProfileAuthError, ProfileList, StremioApi, SyncError};
 
 #[derive(Default)]
@@ -25,8 +25,10 @@ pub(crate) struct Choosing {
 /// The account's list to read. No `Debug`: it holds keys.
 pub(crate) struct ListJob {
     stremio: Arc<dyn StremioApi>,
-    /// Any of the account's keys reads the list; tried in turn.
-    keys: Vec<String>,
+    /// Any of the account's keys reads the list; tried in turn. Read from
+    /// these with the lock released.
+    secrets: Arc<dyn SecretStore>,
+    slots: Vec<CredentialKind>,
     sign_ins: u64,
 }
 
@@ -46,8 +48,12 @@ impl ListJob {
     /// Also whether Stremio refused the first key.
     fn ask(&self) -> (Read, bool) {
         let mut first_refused = false;
-        for (index, key) in self.keys.iter().enumerate() {
-            match self.stremio.profiles(key) {
+        let keys = self
+            .slots
+            .iter()
+            .filter_map(|slot| self.secrets.read(*slot).ok().flatten());
+        for (index, key) in keys.enumerate() {
+            match self.stremio.profiles(&key) {
                 Ok(list) => return (Read::Listed(list), first_refused),
                 Err(SyncError::Unreachable { .. }) => return (Read::Offline, first_refused),
                 Err(error) => {
@@ -223,7 +229,7 @@ impl Host {
             return None;
         }
         // `first`, where it is held; main's and the rest after.
-        let keys: Vec<String> = first
+        let slots: Vec<CredentialKind> = first
             .into_iter()
             .chain(
                 self.profiles
@@ -231,11 +237,11 @@ impl Host {
                     .into_iter()
                     .filter(|slot| Some(*slot) != first),
             )
-            .filter_map(|slot| self.secrets.read(slot).ok().flatten())
             .collect();
         Some(ListJob {
             stremio: self.stremio.clone()?,
-            keys,
+            secrets: self.secrets.clone(),
+            slots,
             sign_ins: self.sign_ins,
         })
     }

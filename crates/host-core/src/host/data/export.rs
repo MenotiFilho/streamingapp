@@ -45,6 +45,8 @@ enum Kind {
     /// Only an extra profile's key is held: no PIN can be checked.
     Extra,
     Account,
+    /// Main's key, and no list ever read that names anybody else.
+    Alone,
 }
 
 /// One export with the sign-in asked for, from its questions to its file. It
@@ -77,22 +79,25 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
     if identify(&mut host, true) {
         host.reach(|host| host.owe_snapshot());
     }
-    match host.reach(|host| host.unasked_export()) {
+    let known = match host.reach(|host| host.unasked_export()) {
         Ok(Some(session)) => return Ok(session),
-        Ok(None) => {}
-        // Nobody knows whose the key is: one Stremio refuses is said to be so,
-        // not taken for a network that is down.
-        Err(DataFileError::NeedsInternet) => {
-            let job = host.reach(|host| {
-                let key = host.secrets.read(CredentialKind::StremioAuthKey);
-                host.stremio.clone().zip(key.ok().flatten())
-            });
-            return Err(match job.map(|(stremio, key)| stremio.user(&key)) {
-                Some(Err(SyncError::Refused { .. })) => DataFileError::SignInAgain,
-                _ => DataFileError::NeedsInternet,
-            });
-        }
+        Ok(None) => true,
+        Err(DataFileError::NeedsInternet) => false,
         Err(error) => return Err(error),
+    };
+    let list = host.reach(|host| host.profiles.list.clone());
+    match list.as_slice() {
+        // Nobody's PIN to ask, so Stremio is not needed.
+        [only] if known && !only.has_pin => {
+            return host.reach(|host| {
+                host.export_open()?;
+                Ok(host.session(Kind::Account))
+            })
+        }
+        [] => return unlisted_export(&mut host),
+        // Nobody knows whose the key is.
+        _ if !known => return Err(why_not(&mut host, DataFileError::NeedsInternet)),
+        _ => {}
     }
     fresh_list(&mut host).map_err(|unread| match unread {
         Unread::Offline => DataFileError::NeedsInternet,
@@ -101,12 +106,15 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
     })?;
     host.reach(|host| {
         host.export_open()?;
+        let held = host.store.read_profile_ids().map_err(store_error)?;
         let mut session = host.session(Kind::Account);
         session.questions = host
             .profiles
             .list
             .iter()
-            .filter(|profile| profile.has_pin)
+            // Main's also guards the sign-in; another never used here has
+            // nothing to give.
+            .filter(|one| one.has_pin && (one.main || host.holds(&held, one.id)))
             .map(|profile| PinQuestion {
                 id: profile.id,
                 name: profile.name.clone(),
@@ -116,6 +124,39 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
         session.questions.sort_by_key(|question| !question.main);
         Ok(session)
     })
+}
+
+/// The list was never read, and Stremio just now did not give it. One owner
+/// with nothing here of another profile exports as if there were none.
+fn unlisted_export(host: &mut impl Reach) -> Result<ExportSession, DataFileError> {
+    let (alone, key) = host.reach(|host| {
+        let key = host.held_key(CredentialKind::StremioAuthKey)?;
+        Ok::<_, DataFileError>((!host.signs_of_others()?, key.is_some()))
+    })?;
+    if !(alone && key) {
+        return Err(why_not(host, DataFileError::ListUnread));
+    }
+    match why_not(host, DataFileError::ListUnread) {
+        DataFileError::SignInAgain => Err(DataFileError::SignInAgain),
+        _ => host.reach(|host| {
+            host.export_open()?;
+            Ok(host.session(Kind::Alone))
+        }),
+    }
+}
+
+/// Why the account could not be asked: a key Stremio refuses is said to be so,
+/// not taken for a network that is down. `answering` where Stremio takes it.
+fn why_not(host: &mut impl Reach, answering: DataFileError) -> DataFileError {
+    let job = host.reach(|host| {
+        let key = host.secrets.read(CredentialKind::StremioAuthKey);
+        host.stremio.clone().zip(key.ok().flatten())
+    });
+    match job.map(|(stremio, key)| stremio.user(&key)) {
+        Some(Ok(_)) => answering,
+        Some(Err(SyncError::Refused { .. })) => DataFileError::SignInAgain,
+        _ => DataFileError::NeedsInternet,
+    }
 }
 
 /// Ask Stremio about one PIN, once. The key it answers with is dropped.
@@ -206,6 +247,27 @@ impl Host {
         }
     }
 
+    /// Whether a profile has data here, or has been opened.
+    fn holds(&self, held: &[ProfileId], profile: ProfileId) -> bool {
+        held.contains(&profile) || self.profiles.used_here.contains(&profile)
+    }
+
+    /// Whether anything here speaks of a profile besides the account's main.
+    fn signs_of_others(&self) -> Result<bool, DataFileError> {
+        let record = &self.profiles;
+        let other =
+            |id: &ProfileId| !id.is_unowned() && record.account.as_deref() != Some(id.as_str());
+        let held = self.store.read_profile_ids().map_err(store_error)?;
+        Ok(record.joining
+            || record.importing.is_some()
+            || held
+                .iter()
+                .chain(&record.used_here)
+                .chain(&record.imported)
+                .chain(&record.open)
+                .any(other))
+    }
+
     fn held_key(&self, kind: CredentialKind) -> Result<Option<String>, DataFileError> {
         self.secrets
             .read(kind)
@@ -262,6 +324,15 @@ impl Host {
                     named = Some(vec![self.data_of(open)?]);
                     report.left_out = self.names_of(|profile| profile.id != open);
                 }
+                Kind::Alone => {
+                    // A list read since may ask a PIN.
+                    if !self.profiles.list.is_empty() {
+                        return Err(DataFileError::AccountChanged);
+                    }
+                    let key = self.held_key(CredentialKind::StremioAuthKey)?;
+                    report.sign_in_left_out = key.is_none();
+                    credentials.extend(key.map(|key| (CredentialKind::StremioAuthKey, key)));
+                }
                 Kind::Account => {
                     // By the list as it is now: a PIN added since the question
                     // was not given.
@@ -273,14 +344,12 @@ impl Host {
                     for profile in self.profiles.list.iter().filter(|one| !out(one)) {
                         // One never used here holds nothing to replace another
                         // Host's with.
-                        let used = held.contains(&profile.id)
-                            || self.profiles.used_here.contains(&profile.id);
-                        if used {
+                        if self.holds(&held, profile.id) {
                             profiles.push(self.data_of(profile.id)?);
                         }
                     }
                     named = Some(profiles);
-                    report.left_out = self.names_of(out);
+                    report.left_out = self.names_of(|one| out(one) && self.holds(&held, one.id));
                     report.elsewhere = held
                         .iter()
                         .filter(|id| !id.is_unowned())
