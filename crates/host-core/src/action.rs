@@ -812,9 +812,8 @@ impl Action {
             )),
             Action::SignOutStremio => Ok(ValidatedAction::SignOutStremio),
             Action::ChooseProfile { profile, pin } => Ok(ValidatedAction::ChooseProfile {
-                profile: ProfileId::parse(&profile)
-                    .filter(|id| *id != ProfileId::local())
-                    .ok_or(ActionError::UnknownProfile)?,
+                // The local place is in no list, so it is never chosen.
+                profile: ProfileId::parse(&profile).ok_or(ActionError::UnknownProfile)?,
                 pin: pin.filter(|pin| !pin.expose().is_empty()),
             }),
             Action::ProfilesOpened => Ok(ValidatedAction::ProfilesOpened),

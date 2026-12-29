@@ -4,7 +4,7 @@
 use crate::action::ActionError;
 use crate::addon::{Addon, Manifest, ManifestUrl};
 use crate::background::{FixtureRevisions, RevisionSink};
-use crate::catalog::CacheHints;
+use crate::catalog::{CacheHints, MetaPreview};
 use crate::meta::TitleKey;
 use crate::request::TitleRef;
 use std::sync::Arc;
@@ -407,14 +407,20 @@ fn started_closed_the_local_places_watch_progress_is_anothers_too() {
 fn closing_forgets_the_pages_the_addons_answered() {
     let (mut host, _) = host(MAIN);
     let page = "https://added.example.org/catalog/movie/top.json";
+    let card: MetaPreview = serde_json::from_value(serde_json::json!({
+        "id": "tt9000001", "type": "movie", "name": "Theirs",
+        "poster": null, "posterShape": null, "background": null, "genres": [],
+    }))
+    .unwrap();
     host.shared
         .catalog()
-        .keep(page, 0, Vec::new(), CacheHints::default());
+        .keep(page, 1, vec![card], CacheHints::default());
+    let found = |host: &Host| host.shared.catalog().find_preview("movie", "tt9000001");
+    assert!(found(&host).is_some());
 
     host.close().unwrap();
 
-    assert!(host.shared.catalog().fresh(page).is_none());
-    assert!(host.shared.catalog().when_stale(page).is_none());
+    assert!(found(&host).is_none());
 }
 
 #[test]
