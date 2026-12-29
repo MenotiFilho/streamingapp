@@ -24,7 +24,7 @@ import {
   torrentCacheRequest,
 } from "../core/controls";
 import { explain, type ActionError } from "../core/errors";
-import { playingNow, profileLabel, switchable } from "../core/profileGate";
+import { mayManageAddons, playingNow, profileLabel, switchable } from "../core/profileGate";
 import { down, rows, tick, untick, up, type LanguageKind } from "../core/languageList";
 import {
   FOLLOW_THE_FILE,
@@ -397,7 +397,7 @@ function CredentialsLeaf({
           </form>
         </StremioSignIn>
       )}
-      <AddonSyncOffer session={session} state={state} />
+      {mayManageAddons(snapshot) ? <AddonSyncOffer session={session} state={state} /> : null}
     </div>
   );
 }

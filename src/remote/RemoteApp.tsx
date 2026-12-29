@@ -368,7 +368,7 @@ function RemoteRoom({
   device: DeviceSummary | null;
   reconnecting: boolean;
 }) {
-  const backHeld = useRef(false);
+  const [held, setHeld] = useState(false);
   // With nobody open there is nothing but the question and what it pushes.
   const nobody = profileGate(sessionState.snapshot);
 
@@ -379,7 +379,7 @@ function RemoteRoom({
   useEffect(() => {
     const onPop = () => {
       if (decideHistory(window.history.state, true, nav.canGoBack) === "back") {
-        if (backHeld.current) {
+        if (held) {
           armSentinel(window.history, true);
         } else {
           nav.back();
@@ -388,19 +388,19 @@ function RemoteRoom({
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [nav]);
+  }, [nav, held]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const intent = keyIntent(event.key, isTypingTarget(event.target));
-      if (intent === "back" && nav.canGoBack && !backHeld.current) {
+      if (intent === "back" && nav.canGoBack && !held) {
         event.preventDefault();
         nav.back();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nav]);
+  }, [nav, held]);
 
   const refusal = sessionState.error;
   const hostPlayback = sessionState.snapshot?.playback ?? null;
@@ -456,7 +456,7 @@ function RemoteRoom({
   }, [nav, hostPlayback, playback, failed]);
 
   return (
-    <BackHold.Provider value={backHeld}>
+    <BackHold.Provider value={setHeld}>
     <div className="mq-remote-room" {...pageAttrs(surface)}>
       <div className="mq-remote-viewport">
         {reconnecting ? (
@@ -508,7 +508,7 @@ function RemoteRoom({
 
       <div
         className="mq-remote-dock"
-        inert={sheetOpen || undefined}
+        inert={sheetOpen || held || undefined}
         aria-hidden={sheetOpen || undefined}
       >
         {stripDrawn(drawn) ? (

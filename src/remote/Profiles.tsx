@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { explain, type ActionError } from "../core/errors";
 import type { NewLevel } from "../core/navigation";
+import { addDigit, eraseDigit } from "../core/pinEntry";
 import { choiceRefusal, profileLabel } from "../core/profileGate";
 import type { Session, SessionState } from "../core/session";
 import { accountInitials } from "../core/stremioAccount";
@@ -22,8 +23,8 @@ import { StremioSignInForm } from "./StremioSignInForm";
 import { useBackHold } from "./backHold";
 import type { RemotePayload } from "./levels";
 
-/** As the window's keypad: Stremio's apps use four digits, a longer one fits. */
-const LONGEST = 12;
+/** A connection lost mid-check: nothing is known, and nothing is sent again. */
+const dropped = (what: string) => `The connection dropped, so ${what}. Try again.`;
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -58,6 +59,7 @@ export function ProfileChooser({
   const signInAgain = state.snapshot?.signInAgainToSwitch ?? false;
   const [checking, setChecking] = useState<string | null>(null);
   const [refused, setRefused] = useState<ActionError | null>(null);
+  const [lost, setLost] = useState(false);
   /** Set before the next render, so two presses in one tick are one. */
   const busy = useRef(false);
   useBackHold(checking !== null);
@@ -72,6 +74,7 @@ export function ProfileChooser({
     }
     busy.current = true;
     setRefused(null);
+    setLost(false);
     if (profile.id === open) {
       onClose?.();
       return;
@@ -81,9 +84,11 @@ export function ProfileChooser({
       return;
     }
     setChecking(profile.id);
-    const { error } = await session.ask({ type: "choose_profile", profile: profile.id });
+    const outcome = await session.ask({ type: "choose_profile", profile: profile.id });
+    const { error } = outcome;
     busy.current = false;
     setChecking(null);
+    setLost(outcome.interrupted ?? false);
     if (error?.kind === "pin_needed") {
       push(pinLevel(profile));
     } else {
@@ -91,7 +96,7 @@ export function ProfileChooser({
     }
   };
 
-  const words = choiceRefusal(refused);
+  const words = lost ? dropped("the profile was not changed") : choiceRefusal(refused);
   const offerSignIn = signInAgain || refused?.kind === "sign_in_again_to_switch";
 
   return (
@@ -179,6 +184,7 @@ export function ProfilePin({
   const [digits, setDigits] = useState("");
   const [refused, setRefused] = useState<ActionError | null>(null);
   const [checking, setChecking] = useState(false);
+  const [lost, setLost] = useState(false);
   const trying = useRef(false);
   useBackHold(checking);
 
@@ -196,7 +202,8 @@ export function ProfilePin({
   const add = (digit: string) => {
     if (!trying.current) {
       setRefused(null);
-      setDigits((held) => (held.length < LONGEST ? held + digit : held));
+      setLost(false);
+      setDigits((held) => addDigit(held, digit));
     }
   };
 
@@ -206,7 +213,7 @@ export function ProfilePin({
     }
     trying.current = true;
     setChecking(true);
-    const { error } = await session.ask({
+    const outcome = await session.ask({
       type: "choose_profile",
       profile: profile.id,
       pin: digits,
@@ -214,7 +221,8 @@ export function ProfilePin({
     trying.current = false;
     setChecking(false);
     setDigits("");
-    setRefused(error);
+    setRefused(outcome.error);
+    setLost(outcome.interrupted ?? false);
   };
 
   const digit = (value: string) => (
@@ -229,7 +237,7 @@ export function ProfilePin({
     </button>
   );
 
-  const words = choiceRefusal(refused);
+  const words = lost ? dropped("the PIN was not checked") : choiceRefusal(refused);
 
   return (
     <section className="mq-remote-screen" aria-label="PIN" data-testid="pin-entry">
@@ -239,9 +247,18 @@ export function ProfilePin({
       />
 
       <div className="mq-remote-pin" onKeyDown={ignoreHeldPress}>
-        <div className="mq-remote-pin-dots" role="status" aria-label={`${digits.length} digits entered`}>
+        {/* The count is said, never a digit. */}
+        <div className="mq-remote-pin-dots" role="status">
+          <span className="mq-remote-visually-hidden">
+            {`${digits.length} ${digits.length === 1 ? "digit" : "digits"} entered`}
+          </span>
           {Array.from({ length: Math.max(4, digits.length) }, (_, index) => (
-            <span key={index} className="mq-remote-pin-dot" data-filled={index < digits.length} />
+            <span
+              key={index}
+              className="mq-remote-pin-dot"
+              data-filled={index < digits.length}
+              aria-hidden="true"
+            />
           ))}
         </div>
 
@@ -265,7 +282,7 @@ export function ProfilePin({
             data-focusable
             data-kind="small"
             aria-label="Erase"
-            onClick={() => trying.current || setDigits((held) => held.slice(0, -1))}
+            onClick={() => trying.current || setDigits(eraseDigit)}
           >
             <Icon name="backspace" size={24} />
           </button>

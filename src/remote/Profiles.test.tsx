@@ -56,7 +56,7 @@ const type = async (pin: string) => {
   }
 };
 const unlock = () => screen.getByRole("button", { name: "Unlock" });
-const dots = () => screen.getByRole("status", { name: /digits entered/ }).getAttribute("aria-label");
+const dots = () => screen.getByText(/digits? entered/).closest('[role="status"]')!.textContent;
 const publish = async (host: FakeHost, next: Snapshot) => {
   await act(async () => {
     host.publish(next);
@@ -152,7 +152,7 @@ describe("who is watching, on the phone", () => {
     expect(dots()).toBe("2 digits entered");
     expect(screen.queryByText("70")).toBeNull();
     await press(screen.getByRole("button", { name: "Erase" }));
-    expect(dots()).toBe("1 digits entered");
+    expect(dots()).toBe("1 digit entered");
     expect(choices(host)).toHaveLength(0);
   });
 
@@ -396,11 +396,157 @@ describe("a profile that may not manage Addons", () => {
 
     expect(screen.queryByLabelText(/manifest|addon/i, { selector: "input" })).toBeNull();
     expect(screen.queryByTestId("addons-edit-toggle")).toBeNull();
+    expect(screen.queryByTestId("remote-addon-sync")).toBeNull();
     expect(screen.getByRole("switch", { name: "Use Invented" })).toBeInTheDocument();
 
     await press(screen.getByRole("button", { name: /^Invented/ }));
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move up" })).toBeNull();
     expect(screen.getByRole("switch", { name: "Enabled" })).toBeInTheDocument();
+  });
+
+  test("is not offered to keep Addons in step after signing in either", async () => {
+    await start(open("c", 2, { addons: [] }));
+    await press(screen.getByRole("button", { name: "Settings" }));
+    await press(within(screen.getByTestId("settings-category-credentials")).getByRole("button"));
+
+    expect(screen.queryByTestId("remote-addon-sync")).toBeNull();
+  });
+
+  test("leaves edit mode when the list says it may no longer manage", async () => {
+    const { host } = await start(open("a", 2, { addons: [addon] }));
+    await press(screen.getByRole("button", { name: "Addons" }));
+    await press(screen.getByTestId("addons-edit-toggle"));
+    expect(screen.getByRole("button", { name: /^Remove/ })).toBeInTheDocument();
+
+    await publish(
+      host,
+      open("a", 3, { addons: [addon], profiles: [{ ...ana, canManageAddons: false }, beto] }),
+    );
+
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+});
+
+describe("while a choice is checked in a switch", () => {
+  const switching = async (profile: RegExp | string) => {
+    const held = holding();
+    const started = await start(open("a"), held.respond);
+    await press(screen.getByRole("button", { name: "Settings" }));
+    await press(screen.getByRole("button", { name: /Switch profile/ }));
+    await press(tile(profile));
+    return { ...started, held };
+  };
+  const checkingPin = async () => {
+    const at = await switching("Beto, needs a PIN");
+    await type("12");
+    await press(unlock());
+    return at;
+  };
+  const dockHeld = () => tab("Home")!.closest("[inert]") !== null;
+
+  test("the dock is held, and freed by the answer", async () => {
+    const { held } = await checkingPin();
+    expect(dockHeld()).toBe(true);
+
+    await act(async () => held.release({ kind: "pin_not_accepted" }));
+    expect(dockHeld()).toBe(false);
+  });
+
+  test("Escape and Erase do nothing", async () => {
+    await checkingPin();
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    await press(screen.getByRole("button", { name: "Erase" }));
+
+    expect(screen.getByTestId("pin-entry")).toBeInTheDocument();
+    expect(dots()).toBe("2 digits entered");
+  });
+
+  test("neither the phone's Back nor the header's leaves a choice with no PIN", async () => {
+    await switching("Caio");
+
+    await back();
+    await press(screen.getByRole("button", { name: "Back" }));
+
+    expect(gate()).toBeInTheDocument();
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+  });
+});
+
+describe("what else a choice says", () => {
+  test("no more than twelve digits are taken", async () => {
+    await start(snapshot());
+    await press(tile("Beto, needs a PIN"));
+    await type("1234567890123");
+    expect(dots()).toBe("12 digits entered");
+  });
+
+  test.each([
+    ["under the tiles", false],
+    ["under the PIN", true],
+  ])("a dead key met %s offers to sign in again", async (_, pin) => {
+    await start(snapshot(), refusing({ kind: "sign_in_again_to_switch" }));
+    await press(tile(pin ? "Beto, needs a PIN" : "Ana"));
+    if (pin) {
+      await type("1");
+      await press(unlock());
+    }
+
+    await press(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(screen.getByTestId("remote-profile-sign-in")).toBeInTheDocument();
+  });
+
+  test("a code waited on is not signed in while the Host still holds no key", async () => {
+    const needed = { signInAgainToSwitch: true };
+    const { host } = await start(snapshot(needed), (action) =>
+      action.type === "start_stremio_code"
+        ? {
+            snapshots: [],
+            answer: {
+              stremio_code: { code: "ABCD", link: "https://example.invalid/l", waitSeconds: 300 },
+            },
+          }
+        : { snapshots: [], answer: null },
+    );
+    await press(screen.getByRole("button", { name: "Sign in again" }));
+    await press(screen.getByRole("button", { name: "Sign in with a code" }));
+
+    await publish(host, snapshot({ ...needed, revision: 2 }));
+    expect(screen.queryByText("Signed in to Stremio.")).toBeNull();
+
+    await publish(host, snapshot({ revision: 3 }));
+    expect(screen.queryByTestId("remote-profile-sign-in")).toBeNull();
+  });
+
+  test.each([
+    ["the PIN was not checked", true],
+    ["the profile was not changed", false],
+  ])("a dropped connection says %s, and nothing is sent again", async (words, pin) => {
+    const { host } = await start(snapshot(), refusing({ kind: "interrupted" }));
+    await press(tile(pin ? "Beto, needs a PIN" : "Ana"));
+    if (pin) {
+      await type("12");
+      await press(unlock());
+    }
+
+    expect(screen.getByRole("alert")).toHaveTextContent(`The connection dropped, so ${words}. Try again.`);
+    expect(choices(host)).toHaveLength(1);
+  });
+
+  test("stop first is not said again for the next playback", async () => {
+    const paused = { playback: { ...NOTHING.playback, state: "paused" as const } };
+    const { host } = await start(open("a", 2, paused));
+    await press(screen.getByRole("button", { name: "Settings" }));
+    await press(screen.getByRole("button", { name: /Switch profile/ }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    await publish(host, open("a", 3));
+    await publish(host, open("a", 4, paused));
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

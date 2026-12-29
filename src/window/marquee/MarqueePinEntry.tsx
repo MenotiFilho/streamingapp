@@ -1,13 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { addDigit, eraseDigit } from "../../core/pinEntry";
 import { Button } from "../../kit/Button";
 import { ignoreHeldPress } from "../../kit/heldPress";
 import { useBackCloses } from "../backTrap";
 import { focusAndReveal } from "../reveal";
 import "./profiles.css";
-
-/** Stremio's PINs are four digits in its own apps; a longer one still fits. */
-const LONGEST = 12;
 
 const KEYS = [
   ["1", "2", "3"],
@@ -50,13 +48,13 @@ export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps
   const add = (digit: string) => {
     if (!trying.current) {
       setRefusal(null);
-      setDigits((held) => (held.length < LONGEST ? held + digit : held));
+      setDigits((held) => addDigit(held, digit));
     }
   };
 
   const erase = () => {
     if (!trying.current) {
-      setDigits((held) => held.slice(0, -1));
+      setDigits(eraseDigit);
     }
   };
 

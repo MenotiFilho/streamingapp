@@ -175,7 +175,7 @@ export function Addons({ session, state, push }: AddonsProps) {
             </p>
           ) : null}
 
-          <AddonSync session={session} state={state} visit />
+          {manageable ? <AddonSync session={session} state={state} visit /> : null}
 
           {addons.length === 0 ? (
             <div data-testid="addons-empty">
