@@ -387,7 +387,8 @@ TMDB key gate, where the account has two or more profiles and none is open.
   keys type too. A refusal clears the dots and puts focus on *1*.
 - While a choice is checked a second press and Back do nothing.
 - **Switch profile**: the initials of the profile in use, in the rail under
-  the destinations, clear of the docked transport. It opens the same screen over the page, with Back. While
+  the destinations, clear of the docked transport; with the rail open, its name
+  beside them, cut where too long. It opens the same screen over the page, with Back. While
   something plays or is paused it only says to stop first.
 - No blur. The only motion is the tile's scale and the ring of the tile being
   checked, and under reduced motion both are still.

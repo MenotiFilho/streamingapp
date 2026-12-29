@@ -440,12 +440,24 @@ html[data-input="navigation"] .mq-nav-item:focus,
   opacity: var(--mq-rail-fade, 0);
 }
 
-/* *Switch profile*, apart from the destinations: under them, high enough that
-   the docked transport does not cover it. */
+/* The profile in use, apart from the destinations: under them, high enough that
+   the docked transport does not cover it. The rail passes the pointer through,
+   so each thing to press in it takes it back. */
 .mq-nav-rail-profile {
   position: absolute;
   top: calc(var(--mq-u) * 832);
   left: calc(var(--mq-u) * 32);
+  pointer-events: auto;
+}
+
+/* A profile's name is the owner's own: cut, never widening the rail. */
+.mq-nav-rail-profile .mq-nav-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: calc(var(--mq-u) * 18);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
 }
 
 .mq-nav-item .mq-nav-item-mark {

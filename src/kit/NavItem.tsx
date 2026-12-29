@@ -12,8 +12,10 @@ export type NavItemProps = Omit<
   icon?: IconName;
   /** Initials in the icon's place. */
   mark?: string;
-  /** The destination's name: drawn when expanded, and always the accessible name. */
+  /** What is drawn when expanded, and the accessible name unless `name` is given. */
   label: string;
+  /** The accessible name, where `label` does not say what the press does. */
+  name?: string;
   /** The 280px pill with its label, rather than the 56px circle. */
   expanded?: boolean;
   /** The destination being shown: lavender, and `aria-current="page"`. */
@@ -27,6 +29,7 @@ export function NavItem({
   icon,
   mark,
   label,
+  name,
   expanded = false,
   active = false,
   focused,
@@ -44,7 +47,7 @@ export function NavItem({
       {...focus.focusProps}
       type={type}
       className={cx("mq-nav-item", className)}
-      aria-label={label}
+      aria-label={name ?? label}
       aria-current={active ? "page" : undefined}
       data-focusable
       data-expanded={expanded ? "true" : "false"}

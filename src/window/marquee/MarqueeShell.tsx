@@ -343,6 +343,7 @@ function ShellWindow({ session, state }: SessionReads) {
             dock={docked ? <MarqueeDock /> : null}
             switchProfile={
               openProfile && {
+                name: profileLabel(openProfile),
                 initials: accountInitials(profileLabel(openProfile)),
                 onPress: switchProfile,
               }

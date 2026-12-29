@@ -18,8 +18,8 @@ const DESTINATION_ICONS: Record<Destination, IconName> = {
   settings: "settings",
 };
 
-/** *Switch profile*, drawn as the initials of the profile in use. */
-export type ProfileEntry = { initials: string; onPress: () => void };
+/** The way to another profile: the one in use, by its initials and, open, its name. */
+export type ProfileEntry = { name: string; initials: string; onPress: () => void };
 
 export type NavRailProps = {
   /** Labels over a near-opaque panel, with the screen behind dimmed. */
@@ -83,7 +83,8 @@ export function NavRail({
         <div className="mq-nav-rail-profile" onKeyDown={ignoreHeldPress}>
           <NavItem
             mark={profile.initials}
-            label="Switch profile"
+            label={profile.name}
+            name={`${profile.name}, switch profile`}
             expanded={expanded}
             onClick={profile.onPress}
           />

@@ -307,7 +307,18 @@ describe("Switch profile", () => {
     await screen.findByTestId("shell-frame");
     return host;
   };
-  const entry = () => screen.queryByRole("button", { name: "Switch profile" });
+  const entry = () => screen.queryByRole("button", { name: /, switch profile$/ });
+
+  test("says what it does and whose profile is in use, changing with it", async () => {
+    const host = await atHome();
+    expect(entry()).toHaveAccessibleName("Ana, switch profile");
+    expect(entry()).toHaveTextContent("Ana");
+
+    host.publish({ openProfile: "m" });
+
+    await waitFor(() => expect(entry()).toHaveAccessibleName("Main profile, switch profile"));
+    expect(entry()).toHaveTextContent("Main profile");
+  });
 
   test("is offered only where there is another profile", async () => {
     await atHome({ profiles: [ANA] });

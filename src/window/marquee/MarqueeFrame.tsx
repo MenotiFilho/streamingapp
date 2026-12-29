@@ -44,7 +44,7 @@ export type MarqueeFrameProps = {
   onBack: () => void;
   onBaseIntent?: (intent: Intent) => boolean;
   dock?: ReactNode;
-  /** The rail's *Switch profile*, where there is another profile. */
+  /** The rail's way to another profile, where there is one. */
   switchProfile?: ProfileEntry;
 };
 

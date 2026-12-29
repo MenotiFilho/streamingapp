@@ -496,7 +496,7 @@ describe("an import that closes the profile it was asked from", () => {
     const words = importedNotice(taken, SUMMARY, "settings");
     expect(await screen.findByText(words)).toBeInTheDocument();
 
-    fireEvent.click(button("Switch profile"));
+    fireEvent.click(screen.getByRole("button", { name: /, switch profile$/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^Marina/ }));
     await act(async () => {});
     act(() => host.publish({ ...signedIn, openProfile: "a", revision: 2 }));
