@@ -28,12 +28,10 @@ pub(crate) struct ListJob {
     /// Any of the account's keys reads the list; tried in turn.
     keys: Vec<String>,
     sign_ins: u64,
-    sign_outs: u64,
 }
 
 pub(crate) struct ListRead {
     sign_ins: u64,
-    sign_outs: u64,
     read: Read,
 }
 
@@ -45,22 +43,25 @@ enum Read {
 }
 
 impl ListJob {
-    fn ask(&self) -> Read {
-        for key in &self.keys {
+    /// Also whether Stremio refused the first key.
+    fn ask(&self) -> (Read, bool) {
+        let mut first_refused = false;
+        for (index, key) in self.keys.iter().enumerate() {
             match self.stremio.profiles(key) {
-                Ok(list) => return Read::Listed(list),
-                Err(SyncError::Unreachable { .. }) => return Read::Offline,
-                Err(_) => {}
+                Ok(list) => return (Read::Listed(list), first_refused),
+                Err(SyncError::Unreachable { .. }) => return (Read::Offline, first_refused),
+                Err(error) => {
+                    first_refused |= index == 0 && matches!(error, SyncError::Refused { .. });
+                }
             }
         }
-        Read::Unread
+        (Read::Unread, first_refused)
     }
 
     pub(crate) fn read(self) -> ListRead {
         ListRead {
-            read: self.ask(),
+            read: self.ask().0,
             sign_ins: self.sign_ins,
-            sign_outs: self.sign_outs,
         }
     }
 }
@@ -90,22 +91,27 @@ pub(crate) struct Choice {
 impl ChooseJob {
     /// The PIN is spent here: it goes to Stremio once, at most, and is dropped.
     pub(crate) fn resolve(self) -> Choice {
-        let read = self.list.ask();
+        // The profile's own key is the first asked, where it holds one: one
+        // Stremio refuses is as good as none, and is asked for again.
+        let (read, own_refused) = self.list.ask();
+        let has_key = self.has_key && !own_refused;
         let offline = matches!(read, Read::Offline);
+        // An odd list takes no profile away and no PIN off one, but may add one.
         let (has_pin, gone) = match &read {
-            Read::Listed(list) if list.main == self.main && names(list, self.main) => {
+            Read::Listed(list) => {
                 let found = list.profiles.iter().find(|held| held.id == self.profile);
-                (
-                    found.map_or(self.had_pin, ListedProfile::asks_pin),
-                    found.is_none(),
-                )
+                let asks = found.map(ListedProfile::asks_pin);
+                match list.main == self.main && names(list, self.main) {
+                    true => (asks.unwrap_or(self.had_pin), found.is_none()),
+                    false => (self.had_pin || asks == Some(true), false),
+                }
             }
             _ => (self.had_pin, false),
         };
         let mut main_key_dead = false;
         let entered = if gone {
             Err(ActionError::UnknownProfile)
-        } else if !has_pin && self.has_key {
+        } else if !has_pin && has_key {
             match offline && !self.used_here {
                 true => Err(ActionError::ProfileNeedsInternet),
                 false => Ok(None),
@@ -124,10 +130,8 @@ impl ChooseJob {
                 // A refusal says nothing of why: main's key is asked about
                 // apart, so a dead one is not told as a wrong PIN.
                 _ => {
-                    main_key_dead = matches!(
-                        stremio.user(main_key),
-                        Err(SyncError::Refused { detail }) if detail.contains("Session does not exist")
-                    );
+                    main_key_dead =
+                        matches!(stremio.profiles(main_key), Err(SyncError::Refused { .. }));
                     Err(match (main_key_dead, pin) {
                         (true, _) => ActionError::SignInAgainToSwitch,
                         (false, Some(_)) => ActionError::PinNotAccepted,
@@ -143,7 +147,6 @@ impl ChooseJob {
             list: ListRead {
                 read,
                 sign_ins: self.list.sign_ins,
-                sign_outs: self.list.sign_outs,
             },
             entered,
             main_key_dead,
@@ -160,7 +163,7 @@ fn names(list: &ProfileList, profile: ProfileId) -> bool {
 /// client sees moved.
 pub(crate) fn relist(mut host: impl Reach) -> bool {
     let identified = identify(&mut host, false);
-    let listed = host.reach(|host| host.list_job()).is_some_and(|job| {
+    let listed = host.reach(|host| host.open_list_job()).is_some_and(|job| {
         let read = job.read();
         host.reach(|host| host.take_list(read))
     });
@@ -168,21 +171,25 @@ pub(crate) fn relist(mut host: impl Reach) -> bool {
 }
 
 impl Host {
+    fn open_list_job(&self) -> Option<ListJob> {
+        let open = self.profiles.open.map(|open| self.profiles.key_of(open));
+        self.list_job(open)
+    }
+
     /// `None` with no list to keep fresh, or no key to read it with.
-    fn list_job(&self) -> Option<ListJob> {
+    fn list_job(&self, first: Option<CredentialKind>) -> Option<ListJob> {
         let signed_in = self.state.protection().stremio_held;
         if !signed_in || !self.profiles.owner_known || self.profiles.list.is_empty() {
             return None;
         }
-        // The open profile's own, where it holds one; main's and the rest after.
-        let open = self.profiles.open.map(|open| self.profiles.key_of(open));
-        let keys: Vec<String> = open
+        // `first`, where it is held; main's and the rest after.
+        let keys: Vec<String> = first
             .into_iter()
             .chain(
                 self.profiles
                     .key_slots()
                     .into_iter()
-                    .filter(|slot| Some(*slot) != open),
+                    .filter(|slot| Some(*slot) != first),
             )
             .filter_map(|slot| self.secrets.read(slot).ok().flatten())
             .collect();
@@ -190,7 +197,6 @@ impl Host {
             stremio: self.stremio.clone()?,
             keys,
             sign_ins: self.sign_ins,
-            sign_outs: self.sign_outs,
         })
     }
 
@@ -203,7 +209,7 @@ impl Host {
         if !self.profiles.owner_known {
             self.shared.background().owe_relist();
         }
-        match self.list_job() {
+        match self.open_list_job() {
             Some(job) => Planned::Profiles(Box::new(job)),
             None => Planned::Done(Response::silent()),
         }
@@ -220,13 +226,12 @@ impl Host {
     fn take_list(&mut self, read: ListRead) -> bool {
         let ListRead {
             sign_ins,
-            sign_outs,
             read: Read::Listed(list),
         } = read
         else {
             return false;
         };
-        if sign_ins != self.sign_ins || sign_outs != self.sign_outs {
+        if sign_ins != self.sign_ins {
             return false;
         }
         let before = self.profiles.list.clone();
@@ -278,7 +283,9 @@ impl Host {
             self.shared.background().owe_relist();
             return Err(ActionError::ProfileNeedsInternet);
         };
-        let list = self.list_job().ok_or(ActionError::SyncUnavailable)?;
+        let list = self
+            .list_job(Some(self.profiles.key_of(profile)))
+            .ok_or(ActionError::SyncUnavailable)?;
         let held = |slot| self.secrets.read(slot).ok().flatten();
         let main_key = held(CredentialKind::StremioAuthKey).filter(|_| !self.main_key_dead);
         let has_key = match self.profiles.key_of(profile) {
@@ -308,7 +315,7 @@ impl Host {
             main_key_dead,
         } = choice;
         self.choosing.checking.remove(&profile);
-        if list.sign_ins != self.sign_ins || list.sign_outs != self.sign_outs {
+        if list.sign_ins != self.sign_ins {
             return Ok(Response::silent());
         }
         self.main_key_dead |= main_key_dead;

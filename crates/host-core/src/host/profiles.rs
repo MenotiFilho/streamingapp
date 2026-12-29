@@ -308,7 +308,6 @@ impl Host {
             self.code_epoch = self.account_epoch;
         }
         self.library_writes += 1;
-        self.pulled = Default::default();
         {
             let mut queue = self.shared.background();
             queue.clear_sync(|owner| self.stands(owner));

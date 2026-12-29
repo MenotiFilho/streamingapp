@@ -284,7 +284,7 @@ pub struct Host {
     choosing: profiles::Choosing,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
-    /// The last of them to be kept, and the account epoch it left.
+    /// The last of them to be kept, and the sign-ins it left.
     password_kept: Option<(u64, u64)>,
     /// The account epoch the sign-in by code asked for last is good under.
     code_epoch: u64,
