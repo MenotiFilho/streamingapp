@@ -196,8 +196,8 @@ pub enum Action {
     /// would move where there is a choice to make; sent again, it answers that
     /// again. Turning it off forgets the last sync.
     ///
-    /// `profile` is the Open profile the dialog was drawn for; turning it on
-    /// under another is refused (`profile_changed`).
+    /// `profile` is the Open profile the dialog was drawn for; turning it on or
+    /// off under another is refused (`profile_changed`).
     SetAddonSync {
         enabled: bool,
         #[serde(default)]

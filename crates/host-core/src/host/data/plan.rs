@@ -66,9 +66,9 @@ impl Host {
 
     /// Where an entry of a named file goes. What was in use on a Host with no
     /// account goes into what is in use here.
-    pub(super) fn place_of(&self, named: &Named, entry: ProfileId) -> ProfileId {
+    pub(super) fn place_of(&self, named: &Named, entry: ProfileId, open: ProfileId) -> ProfileId {
         match entry.is_unowned() {
-            true if named.account.is_none() || entry == ProfileId::pending() => self.data_profile(),
+            true if named.account.is_none() || entry == ProfileId::pending() => open,
             true => ProfileId::local(),
             false => entry,
         }
@@ -77,7 +77,7 @@ impl Host {
     pub(super) fn plan_import(&self, data: &DataFile) -> Result<Plan, DataFileError> {
         let record = &self.profiles;
         let mut next = record.clone();
-        let open = self.data_profile();
+        let mut open = self.data_profile();
         let local = ProfileId::local();
         let held_ids: BTreeSet<ProfileId> = self
             .store
@@ -115,6 +115,41 @@ impl Host {
         let mut cleared = Vec::new();
         let mut hidden = 0;
         let mut apart = false;
+
+        // A file newer than one still waiting for its owner takes its turn.
+        let brings_another = brought_main.is_some()
+            && self
+                .secrets
+                .read(CredentialKind::StremioAuthKey)
+                .map_err(|_| secret_error(CredentialKind::StremioAuthKey))?
+                != brought_main;
+        let aside = match record.joining && (data.named.is_some() || brings_another) {
+            true => self.set_aside().map_err(store_error)?,
+            false => None,
+        };
+        if record.joining && (data.named.is_some() || brings_another) {
+            next.joining = false;
+        }
+        if let Some(aside) = &aside {
+            cleared.push(ProfileId::pending());
+            written.insert(local, aside.clone());
+            if next.open == Some(ProfileId::pending()) {
+                next.open = Some(local);
+                open = local;
+            }
+        }
+        // What a place holds before this file.
+        let base_of = |target: ProfileId| match &aside {
+            Some(aside) if target == local => Ok(aside.clone()),
+            Some(_) if target == ProfileId::pending() => Ok(ProfileData {
+                profile: target,
+                preferences: Preferences::new(),
+                addons: Vec::new(),
+                watch: Vec::new(),
+            }),
+            _ => self.data_of(target),
+        };
+
         match &data.named {
             None => {
                 let held = self
@@ -126,7 +161,7 @@ impl Host {
                 // until Stremio says whose it is.
                 let waits = differs && record.local_adopted;
                 let target = if waits { ProfileId::pending() } else { open };
-                let base = self.data_of(target)?;
+                let base = base_of(target)?;
                 let mut preferences = profile_preferences(device.clone(), &base.preferences);
                 if target == open {
                     preferences.set_mode(device.mode());
@@ -167,8 +202,8 @@ impl Host {
                 let mut entries: Vec<&ProfileData> = named.profiles.iter().collect();
                 entries.sort_by_key(|entry| entry.profile.is_unowned());
                 for entry in &entries {
-                    let target = self.place_of(named, entry.profile);
-                    let held = self.data_of(target)?;
+                    let target = self.place_of(named, entry.profile, open);
+                    let held = base_of(target)?;
                     let watch = match data.copy {
                         true => entry.watch.clone(),
                         false => newer_watch(&held.watch, &entry.watch),
@@ -199,8 +234,8 @@ impl Host {
                     // wins where it names that profile.
                     if !record.local_adopted && held_ids.contains(&local) {
                         let target = brought_extra.unwrap_or(account);
-                        let mine = self.data_of(local)?;
-                        let theirs = self.data_of(target)?;
+                        let mine = base_of(local)?;
+                        let theirs = base_of(target)?;
                         let had = held_ids.contains(&target);
                         let mut addons = if had { theirs.addons } else { Vec::new() };
                         let more: Vec<_> = mine
@@ -232,7 +267,9 @@ impl Host {
                                 );
                             }
                         }
-                        cleared.push(local);
+                        if !cleared.contains(&local) {
+                            cleared.push(local);
+                        }
                     }
 
                     // Another account's keys go, every one.
@@ -274,8 +311,9 @@ impl Host {
                     .iter()
                     .filter(|entry| {
                         let empty = entry.addons.is_empty() && entry.watch.is_empty();
-                        !(entry.profile.is_unowned() && empty)
-                            && !reachable.contains(&self.place_of(named, entry.profile))
+                        // An empty entry of the copy of before only empties.
+                        !((entry.profile.is_unowned() || data.copy) && empty)
+                            && !reachable.contains(&self.place_of(named, entry.profile, open))
                     })
                     .count();
             }

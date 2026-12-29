@@ -51,6 +51,8 @@ struct Accounts {
     offline: AtomicBool,
     /// Every PIN sent, with whose it was tried against.
     pins: Mutex<Vec<(ProfileId, String)>>,
+    /// Done while the next PIN's answer is on its way.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Accounts {
@@ -64,6 +66,7 @@ impl Accounts {
                 .with_profiles(vec![FixtureProfile::new(O), FixtureProfile::new(P)]),
             offline: AtomicBool::new(false),
             pins: Mutex::default(),
+            meanwhile: Mutex::default(),
         }
     }
 
@@ -135,6 +138,10 @@ impl StremioApi for Accounts {
                 .lock()
                 .unwrap()
                 .push((profile, pin.expose().to_owned()));
+        }
+        let meanwhile = self.meanwhile.lock().unwrap().take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
         }
         self.of(main_key)
             .map_err(|_| ProfileAuthError::Unreachable)?
@@ -345,7 +352,10 @@ impl Machine {
     fn start_on(&self, clock: Arc<FixtureClock>) -> Door {
         let host = Host::new(
             Arc::new(self.store()),
-            Arc::new(FixtureFetcher::new()),
+            Arc::new(FixtureFetcher::new().serving(
+                "https://api.themoviedb.org/3/configuration?api_key=fixture-tmdb-typed",
+                "{}",
+            )),
             self.keys.clone(),
             Arc::new(FixtureProvider::new()),
             Arc::new(FixturePlayer::new()),
@@ -1999,4 +2009,395 @@ fn a_place_waiting_for_its_owner_is_not_closed_on_a_tv() {
     door.0.return_to_screen();
 
     assert_eq!(machine.read_record().open, Some(ProfileId::pending()));
+}
+
+// --- A file waiting for its key to be identified ---
+
+/// A key Stremio refuses: whose it was can never be learnt.
+const DEAD_KEY: &str = "fixture-dead-key";
+
+/// The account's machine, with another account's place on it too.
+fn waiting_machine() -> Machine {
+    let machine = same_account();
+    machine.fill(O, "ja", "o-here", &[("tt0000021", 21.0, 1_000)]);
+    machine
+}
+
+/// Offline, a format-1 file with a dead key taken over `machine`.
+fn waiting(machine: &Machine, open: Option<&str>) -> Door {
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let door = machine.start();
+    if let Some(open) = open {
+        door.choose(open, None);
+    }
+    door.import(&format_one(Some(DEAD_KEY)));
+    door
+}
+
+fn online(machine: &Machine) {
+    machine.stremio.offline.store(false, Ordering::SeqCst);
+}
+
+/// The waiting file went to the signed-out place and to no account.
+fn set_aside(machine: &Machine) {
+    let record = machine.read_record();
+    assert!(!record.joining);
+    assert_eq!(machine.data("pending").watch, []);
+    assert_eq!(machine.data("pending").addons, Vec::<String>::new());
+    let local = machine.data(LOCAL);
+    assert_eq!(local.addons, ["org.example.old-file".to_owned()]);
+    assert!(local.watch.contains(&("tt0000009".to_owned(), 900)));
+}
+
+#[test]
+fn a_sign_out_keeps_a_waiting_file_from_every_account() {
+    let machine = waiting_machine();
+    let (main, other) = (machine.data(M), machine.data(O));
+    let door = waiting(&machine, Some(M));
+
+    door.take(json!({ "type": "sign_out_stremio" }));
+    // Still in front, now in the signed-out place.
+    assert_eq!(
+        door.snapshot().addons[0].id.as_str(),
+        "org.example.old-file"
+    );
+    online(&machine);
+    door.sign_in("bob@example.org");
+
+    assert_eq!(machine.data(O), other);
+    assert_eq!(machine.data(M), main);
+    set_aside(&machine);
+}
+
+#[test]
+fn a_sign_in_to_another_account_keeps_a_waiting_file_from_it() {
+    let machine = waiting_machine();
+    let (main, other) = (machine.data(M), machine.data(O));
+    let door = waiting(&machine, Some(M));
+    online(&machine);
+
+    door.sign_in("bob@example.org");
+
+    assert_eq!(machine.data(O), other);
+    assert_eq!(machine.data(M), main);
+    set_aside(&machine);
+}
+
+#[test]
+fn a_sign_in_to_the_account_it_waited_on_still_takes_it() {
+    let machine = waiting_machine();
+    let door = waiting(&machine, Some(M));
+    online(&machine);
+
+    door.sign_in("ada@example.org");
+
+    assert_eq!(machine.data(M).addons, ["org.example.old-file".to_owned()]);
+    assert_eq!(machine.data("pending").watch, []);
+}
+
+#[test]
+fn a_sign_out_keeps_a_file_taken_on_a_new_machine_from_the_next_account() {
+    let machine = Machine::new(false);
+    let door = waiting(&machine, None);
+
+    door.take(json!({ "type": "sign_out_stremio" }));
+    online(&machine);
+    door.sign_in("bob@example.org");
+
+    assert_eq!(machine.data(O).addons, Vec::<String>::new());
+    assert_eq!(machine.data(LOCAL), old());
+}
+
+#[test]
+fn a_newer_file_with_the_sign_in_wins_over_a_waiting_one() {
+    for newer in [all_given(false), without_main_key()] {
+        let machine = same_account();
+        let door = waiting(&machine, Some(M));
+        let main = machine.data(M);
+
+        door.import(&newer);
+        online(&machine);
+        door.sync();
+        door.sign_in("ada@example.org");
+
+        let brought = match json_of(&newer)["credentials"].get("stremioAuthKey") {
+            Some(_) => held("pt", &["m-file"], &[("tt0000001", 100), ("tt0000011", 11)]),
+            None => main,
+        };
+        assert_eq!(machine.data(M), brought);
+        assert_eq!(machine.data(A).addons, ["org.example.a-file".to_owned()]);
+        set_aside(&machine);
+    }
+}
+
+#[test]
+fn a_second_waiting_file_takes_the_place_of_the_first() {
+    let machine = same_account();
+    let door = waiting(&machine, Some(M));
+
+    door.import(&format_one(Some("fixture-another-dead-key")));
+
+    assert_eq!(
+        machine.data("pending").watch,
+        [("tt0000009".to_owned(), 900)]
+    );
+    assert_eq!(
+        machine.data(LOCAL).addons,
+        ["org.example.old-file".to_owned()]
+    );
+}
+
+// --- What a signed-out Host leaves out ---
+
+#[test]
+fn signed_out_after_two_an_export_names_what_is_hidden() {
+    let machine = signed_out();
+    let door = machine.start();
+
+    for signs_in in [true, false] {
+        let (_, report) = match signs_in {
+            true => door.export_with_sign_in(&[]),
+            false => door.export(),
+        };
+        assert_eq!(report.left_out, ["", "Marina", "Kids"]);
+        assert_eq!(report.sign_in_left_out, signs_in);
+    }
+}
+
+// --- A key set after an import that could not be undone ---
+
+/// An import over an old TMDB key that could not be put back.
+fn tmdb_not_put_back() -> (Machine, Door) {
+    let machine = same_account();
+    machine.key(CredentialKind::TmdbKey, "fixture-tmdb-old");
+    let door = chosen(&machine, false);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    // One key set aside and the new one written, then nothing more.
+    machine.keys.stuck.store(2, Ordering::SeqCst);
+    fail_the_store(&machine);
+    let refused = door
+        .0
+        .import_data(&all_given(false), |_| Ok(()))
+        .unwrap_err();
+    assert!(
+        matches!(refused, DataFileError::CredentialNotRestored { .. }),
+        "{refused:?}"
+    );
+    machine.keys.stuck.store(i64::MAX, Ordering::SeqCst);
+    mend_the_store(&machine);
+    (machine, door)
+}
+
+fn raw(machine: &Machine) -> rusqlite::Connection {
+    rusqlite::Connection::open(machine.directory.path().join("host.db")).unwrap()
+}
+
+fn fail_the_store(machine: &Machine) {
+    raw(machine)
+        .execute_batch(
+            "CREATE TRIGGER boom BEFORE INSERT ON title_links
+             BEGIN SELECT RAISE(ABORT, 'boom'); END;
+             CREATE TRIGGER bang BEFORE INSERT ON profile_addons
+             BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )
+        .unwrap();
+}
+
+fn mend_the_store(machine: &Machine) {
+    raw(machine)
+        .execute_batch("DROP TRIGGER boom; DROP TRIGGER bang")
+        .unwrap();
+}
+
+#[test]
+fn a_tmdb_key_set_after_a_failed_import_is_not_overwritten_at_the_next_start() {
+    let (machine, door) = tmdb_not_put_back();
+    door.take(json!({ "type": "set_tmdb_key", "key": "fixture-tmdb-typed" }));
+    drop(door);
+
+    after_a_start(&machine);
+
+    assert_eq!(
+        machine.held_key(CredentialKind::TmdbKey).as_deref(),
+        Some("fixture-tmdb-typed")
+    );
+    machine.no_backup_is_left();
+}
+
+// --- Guards ---
+
+#[test]
+fn a_key_half_moved_by_an_import_is_asked_about_to_nobody() {
+    let machine = other_account();
+    let door = chosen_of(&machine, O);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    // Two set aside and all three moved, then nothing more.
+    machine.keys.stuck.store(5, Ordering::SeqCst);
+    fail_the_store(&machine);
+    assert!(door.0.import_data(&all_given(false), |_| Ok(())).is_err());
+    assert_eq!(
+        machine.held_key(CredentialKind::StremioAuthKey).as_deref(),
+        Some(M_KEY)
+    );
+    mend_the_store(&machine);
+    machine.keys.stuck.store(i64::MAX, Ordering::SeqCst);
+    online(&machine);
+
+    door.0.pull_remote();
+    door.sync();
+
+    let record = machine.read_record();
+    assert_eq!(record.account.as_deref(), Some(O));
+    assert!(!record.owner_known);
+}
+
+#[test]
+fn over_an_import_that_cannot_be_finished_another_is_refused() {
+    let (machine, door) = left_unfinished();
+    machine.keys.stuck.store(0, Ordering::SeqCst);
+    let before = machine.everything();
+
+    let refused = door
+        .0
+        .import_data(&format_one(None), |_| panic!("no copy"))
+        .unwrap_err();
+
+    assert!(
+        matches!(refused, DataFileError::Store { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(machine.everything(), before);
+}
+
+#[test]
+fn a_new_key_of_the_same_account_is_identified_before_anything_is_written() {
+    let mut file = json_of(&all_given(false));
+    file["credentials"]["stremioAuthKey"] = json!(M_NEW_KEY);
+    let machine = same_account();
+    let door = chosen(&machine, false);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+
+    door.import(&serde_json::to_vec(&file).unwrap());
+
+    assert!(!machine.read_record().owner_known);
+}
+
+#[test]
+fn addons_brought_by_a_file_are_not_read_over_at_the_profiles_first_opening() {
+    let file = all_given(false);
+    let machine = Machine::new(false);
+    let door = machine.start();
+
+    door.import(&file);
+
+    assert_eq!(
+        machine.read_record().addons_read,
+        BTreeSet::from([id(M), id(A), id(B)])
+    );
+}
+
+#[test]
+fn what_addon_sync_last_saw_is_forgotten_for_a_profile_written() {
+    let file = all_given(false);
+    let machine = same_account();
+    let synced = machine.store().for_profile(&id(A));
+    synced
+        .write_synced_addons(Some(&host_core::SyncedList {
+            account: M.to_owned(),
+            list: Vec::new(),
+        }))
+        .unwrap();
+    let door = chosen(&machine, false);
+
+    door.import(&file);
+
+    assert_eq!(synced.read_synced_addons(), Ok(None));
+}
+
+#[test]
+fn a_sign_out_while_a_pin_is_checked_ends_the_export() {
+    let machine = source(false);
+    let door = Arc::new(chosen(&machine, false));
+    let mut session = door.0.begin_export().unwrap();
+    let leaving = door.clone();
+    *machine.stremio.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        leaving
+            .0
+            .dispatch(action(json!({ "type": "sign_out_stremio" })))
+            .expect("signed out");
+    }));
+
+    let refused = door
+        .0
+        .check_export_pin(&mut session, id(A), Pin::new(A_PIN))
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            refused,
+            DataFileError::AccountChanged | DataFileError::NoProfileOpen
+        ),
+        "{refused:?}"
+    );
+}
+
+// --- Smaller ones ---
+
+#[test]
+fn an_extra_whose_list_was_never_read_exports_a_file_that_is_taken() {
+    let machine = source(false);
+    machine
+        .secrets
+        .remove(CredentialKind::StremioAuthKey)
+        .unwrap();
+    machine.key(CredentialKind::ProfileAuthKey(id(B)), "fixture-b-key");
+    let mut record = signed_record(three(false));
+    record.list.clear();
+    record.open = Some(id(B));
+    machine.record(&record);
+    machine.stremio.offline.store(true, Ordering::SeqCst);
+    let door = machine.start();
+
+    let (file, report) = door.export_with_sign_in(&[]);
+
+    assert!(DataFile::parse(&file).is_ok());
+    assert!(report.sign_in_left_out);
+}
+
+#[test]
+fn a_dead_key_nobody_identified_is_not_called_a_network_failure() {
+    let machine = Machine::new(false);
+    let door = waiting(&machine, None);
+    online(&machine);
+
+    assert_eq!(
+        door.0.begin_export().unwrap_err(),
+        DataFileError::SignInAgain
+    );
+}
+
+#[test]
+fn putting_the_copy_back_counts_no_emptied_profile_as_hidden() {
+    let machine = other_account();
+    let door = chosen_of(&machine, O);
+    let (_, copy) = door.import_keeping(&all_given(false));
+    door.sync();
+    door.choose(M, None);
+
+    let imported = door.import(&copy);
+
+    // The two places that held something; the three that did not are not.
+    assert_eq!(imported.hidden, 2);
+}
+
+#[test]
+fn addon_sync_is_not_turned_off_from_a_dialog_of_another_profile() {
+    let machine = same_account();
+    let door = chosen(&machine, false);
+
+    let refused = door.0.dispatch(action(
+        json!({ "type": "set_addon_sync", "enabled": false, "profile": A }),
+    ));
+
+    assert!(refused.is_err());
 }

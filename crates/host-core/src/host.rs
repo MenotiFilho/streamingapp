@@ -2131,6 +2131,7 @@ impl Host {
                     .map_err(|error| ActionError::Secret {
                         detail: error.to_string(),
                     })?;
+                self.forget_set_aside(CredentialKind::TmdbKey);
                 Resolved::Change(Change::SetTmdbKey {
                     backend: self.secrets.backend(),
                 })
@@ -2139,7 +2140,8 @@ impl Host {
                 self.end_code_wait();
                 Resolved::Silent
             }
-            ValidatedAction::SetAddonSync(false, _) => {
+            ValidatedAction::SetAddonSync(false, profile) => {
+                self.drawn_for(profile)?;
                 Resolved::Change(Change::SetAddonSync(false))
             }
             ValidatedAction::ChooseAddonSync {

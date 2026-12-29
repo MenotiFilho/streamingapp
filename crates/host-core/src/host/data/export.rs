@@ -77,8 +77,22 @@ pub(crate) fn begin_export(mut host: impl Reach) -> Result<ExportSession, DataFi
     if identify(&mut host, true) {
         host.reach(|host| host.owe_snapshot());
     }
-    if let Some(session) = host.reach(|host| host.unasked_export())? {
-        return Ok(session);
+    match host.reach(|host| host.unasked_export()) {
+        Ok(Some(session)) => return Ok(session),
+        Ok(None) => {}
+        // Nobody knows whose the key is: one Stremio refuses is said to be so,
+        // not taken for a network that is down.
+        Err(DataFileError::NeedsInternet) => {
+            let job = host.reach(|host| {
+                let key = host.secrets.read(CredentialKind::StremioAuthKey);
+                host.stremio.clone().zip(key.ok().flatten())
+            });
+            return Err(match job.map(|(stremio, key)| stremio.user(&key)) {
+                Some(Err(SyncError::Refused { .. })) => DataFileError::SignInAgain,
+                _ => DataFileError::NeedsInternet,
+            });
+        }
+        Err(error) => return Err(error),
     }
     fresh_list(&mut host).map_err(|unread| match unread {
         Unread::Offline => DataFileError::NeedsInternet,
@@ -209,9 +223,10 @@ impl Host {
         let mut credentials = Vec::new();
         // `None` where the file is to name nobody.
         let mut named: Option<Vec<ProfileData>> = None;
-        if session.is_none() {
-            // Only the one in use goes: the others that hold something here
-            // are named too.
+        // Signed out, or with the sign-in not asked for, only the one in use
+        // goes.
+        if session.is_none_or(|session| matches!(session.kind, Kind::Device)) {
+            // The others that hold something here are named too.
             let open = self.data_profile();
             let held = self.store.read_profile_ids().map_err(store_error)?;
             report.left_out = self.names_of(|profile| {
@@ -225,12 +240,21 @@ impl Host {
                 credentials.push((CredentialKind::TmdbKey, key));
             }
             match session.kind {
-                Kind::Device => {}
+                // There is none to give.
+                Kind::Device => report.sign_in_left_out = true,
                 Kind::Extra => {
                     let open = self.data_profile();
                     let slot = self.profiles.key_of(open);
+                    // A file cannot say whose an extra's key is with no list
+                    // that names it, and would be refused.
+                    let account = self.profiles.account.as_deref();
+                    let list = &self.profiles.list;
+                    let sayable = list.iter().any(|one| one.id == open && !one.main)
+                        && list
+                            .iter()
+                            .any(|one| one.main && Some(one.id.as_str()) == account);
                     let key = match slot {
-                        CredentialKind::ProfileAuthKey(_) => self.held_key(slot)?,
+                        CredentialKind::ProfileAuthKey(_) if sayable => self.held_key(slot)?,
                         _ => None,
                     };
                     report.sign_in_left_out = key.is_none();
@@ -357,7 +381,7 @@ impl Host {
                 named
                     .profiles
                     .iter()
-                    .map(|entry| self.place_of(named, entry.profile)),
+                    .map(|entry| self.place_of(named, entry.profile, self.data_profile())),
             );
         }
         if self.profiles.account.is_none() && ids.iter().all(|id| *id == open) {

@@ -375,6 +375,13 @@ impl Host {
 
     /// Keep a key a sign-in answered with, by password or by code.
     pub(super) fn sign_in(&mut self, key: &str, owned: Owned) -> Result<Response, ActionError> {
+        // A file still waiting goes only to the account its own key is for,
+        // which a sign-in of another, or after a sign-out, cannot show.
+        let another = (self.profiles.account.as_deref())
+            .is_some_and(|account| account != owned.main.as_str());
+        if another || !self.state.protection().stremio_held {
+            self.drop_join()?;
+        }
         self.take_owner(key, owned)?;
         let response = self.commit(
             Change::SignInStremio {
@@ -524,6 +531,100 @@ impl Host {
             self.queue_addon_sync();
         }
         Ok(())
+    }
+
+    /// The local place as it will be with what waits in the pending one moved
+    /// into it: what it holds of its own stands, the file's other Addons behind
+    /// and the later Watch progress winning. `None` where nothing waits there.
+    pub(super) fn set_aside(&self) -> Result<Option<ProfileData>, StoreError> {
+        // A Host that never had an owner took the file into the local place.
+        if !(self.profiles.joining && self.profiles.local_adopted) {
+            return Ok(None);
+        }
+        let held = self.store.read_profile_ids()?;
+        if !held.contains(&ProfileId::pending()) {
+            return Ok(None);
+        }
+        let waiting = Place::read(self.store.for_profile(&ProfileId::pending()))?;
+        let local = Place::read(self.store.for_profile(&ProfileId::local()))?;
+        let own = held.contains(&ProfileId::local());
+        let mut preferences = match own {
+            true => local.preferences,
+            false => waiting.preferences,
+        };
+        let mut addons = local.addons;
+        let more: Vec<Addon> = waiting
+            .addons
+            .into_iter()
+            .filter(|one| addons.iter().all(|held| held.id() != one.id()))
+            .collect();
+        addons.extend(more);
+        drop_dead_featured(&mut preferences, &addons);
+        Ok(Some(ProfileData {
+            profile: ProfileId::local(),
+            preferences,
+            addons,
+            watch: newer_watch(&local.watch, &waiting.watch),
+        }))
+    }
+
+    /// Stop an imported file waiting for its key's owner: whoever signs in from
+    /// here on cannot be told to be that one. Its data goes to the signed-out
+    /// place, which joins no account. Answers whether anything was waiting.
+    fn drop_join(&mut self) -> Result<bool, ActionError> {
+        if !self.profiles.joining {
+            return Ok(false);
+        }
+        let aside = self.set_aside().map_err(kept)?;
+        let mut next = self.profiles.clone();
+        next.joining = false;
+        next.local_adopted = true;
+        if next.open == Some(ProfileId::pending()) {
+            next.open = Some(ProfileId::local());
+        }
+        match &aside {
+            Some(data) => self.store.replace_owner_data(&Replacement {
+                device: None,
+                cleared: vec![ProfileId::pending()],
+                profiles: vec![data.clone()],
+                title_links: Vec::new(),
+                record: Some(next.clone()),
+            }),
+            None => self.store.write_profiles(&next),
+        }
+        .map_err(kept)?;
+        self.profiles = next;
+        tracing::info!("a file waiting for its owner stays in the signed-out place");
+        if !self.closed() && self.data_profile() == ProfileId::local() {
+            let place = Place::read(self.store.for_profile(&ProfileId::local())).map_err(kept)?;
+            self.enter(place);
+            self.addon_sync.reset();
+        }
+        Ok(true)
+    }
+
+    /// What an import set aside of `slot` is older than what was just written
+    /// there: it is not put back.
+    pub(super) fn forget_set_aside(&mut self, slot: CredentialKind) {
+        let Some(mut journal) = self.profiles.importing.clone() else {
+            return;
+        };
+        if !journal.slots.iter().any(|(named, _)| *named == slot) {
+            return;
+        }
+        journal.slots.retain(|(named, _)| *named != slot);
+        let mut next = self.profiles.clone();
+        next.importing = (!journal.slots.is_empty()).then_some(journal);
+        // The record first: a slot it names with nothing set aside is emptied
+        // at the next start where it held nothing before.
+        if self.store.write_profiles(&next).is_err() {
+            tracing::warn!("an unfinished import could not be told of a new key");
+            return;
+        }
+        self.profiles = next;
+        if self.secrets.remove(slot.before_import()).is_err() {
+            tracing::warn!("a key set aside by an import was not removed");
+        }
     }
 
     /// Move what `from` holds into `into`, with the record. Watch progress is
@@ -743,11 +844,16 @@ impl Host {
         // Committed while the profile signed out of is still in front.
         let committed = self.commit(Change::SignOutStremio, None);
         self.profiles = next;
-        let Some(place) = place else {
+        let entered = place.is_some();
+        if let Some(place) = place {
+            self.enter(place);
+        }
+        let waited = self.drop_join();
+        if !entered && !matches!(waited, Ok(true)) {
             return committed;
-        };
-        self.enter(place);
+        }
         committed?;
+        waited?;
         self.revision += 1;
         Ok(Response::changed(vec![self.snapshot()], None))
     }
