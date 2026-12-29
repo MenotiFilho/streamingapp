@@ -27,6 +27,7 @@ import { Confirm } from "../../kit/Confirm";
 import { ListRow } from "../../kit/ListRow";
 import { useShell } from "../context";
 import { useDataFiles } from "../dataFiles";
+import { useImportNotice } from "../importNotice";
 import { MarqueePinEntry } from "./MarqueePinEntry";
 
 /**
@@ -236,7 +237,7 @@ export function DataPane() {
   const files = useDataFiles()!;
   const [withCredentials, setWithCredentials] = useState(false);
   const [exported, setExported] = useState<Said>(null);
-  const [imported, setImported] = useState<Said>(null);
+  const [imported, setImported] = useImportNotice();
   /** The system's dialog is the one thing open: a second press asks nothing. */
   const busy = useRef(false);
   const shown = useRef(true);

@@ -372,6 +372,46 @@ describe("Import in Settings", () => {
   });
 });
 
+describe("an import that closes the profile it was asked from", () => {
+  const PROFILES = [
+    { id: "m", name: "", hasPin: false, canManageAddons: true },
+    { id: "a", name: "Marina", hasPin: false, canManageAddons: true },
+  ];
+  const signedIn: Snapshot = {
+    ...HELD,
+    protection: { ...HELD.protection, stremioHeld: true },
+    profiles: PROFILES,
+    openProfile: "m",
+  };
+
+  test("says what it left out on the chooser, and again in Settings", async () => {
+    const taken = { previous: "/data/previous-data.json", hidden: 2, apart: false };
+    const host = fakeLink(signedIn);
+    const shell = fakeShell({
+      choose_data_file: SUMMARY,
+      import_data: () => {
+        host.publish({ ...signedIn, openProfile: null, revision: 2 });
+        return taken;
+      },
+    });
+    render(<MarqueeEntry client={host.link} dataFiles={shell.files} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Your data" }));
+    fireEvent.click(button(DATA_IMPORT));
+    await waitFor(() => expect(question()).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole("button", { name: DATA_IMPORT }).at(-1)!);
+    const words = importedNotice(taken, SUMMARY, "settings");
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.getByTestId("profiles")).toBeInTheDocument();
+
+    act(() => host.publish({ ...signedIn, revision: 3 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Your data" }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+});
+
 describe("Import on the key gate", () => {
   async function gate(shell: ReturnType<typeof fakeShell>) {
     const host = fakeLink(NO_KEY);

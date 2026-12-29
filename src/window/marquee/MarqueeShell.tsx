@@ -18,6 +18,7 @@ import { useSession, type SessionReads } from "../../core/react/useSession";
 import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
+import { ImportNoticeContext, type ImportSaid } from "../importNotice";
 import { OnScreenKeyboard } from "../keyboard/OnScreenKeyboard";
 import { PLAYER_LEVEL, type Destination, type ShellLevel, type WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
@@ -38,8 +39,13 @@ const PROFILES_LEVEL = "profiles";
 export function MarqueeShell({ client }: { client?: HostLink }) {
   const link = useMemo(() => client ?? new TauriLink(), [client]);
   const reads = useSession(link);
+  const notice = useState<ImportSaid>(null);
   // Another profile's window is a new one: no Level, focus or choice carries over.
-  return <ShellWindow key={reads.state.person} {...reads} />;
+  return (
+    <ImportNoticeContext value={notice}>
+      <ShellWindow key={reads.state.person} {...reads} />
+    </ImportNoticeContext>
+  );
 }
 
 function ShellWindow({ session, state }: SessionReads) {

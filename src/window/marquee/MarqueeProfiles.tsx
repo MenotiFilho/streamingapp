@@ -9,6 +9,7 @@ import { ignoreHeldPress } from "../../kit/heldPress";
 import { IconButton } from "../../kit/IconButton";
 import { Icon } from "../../kit/icons";
 import { BackTrapContext, useBackCloses, type BackTrap } from "../backTrap";
+import { useImportNotice } from "../importNotice";
 import { useShell } from "../context";
 import { useDevice } from "../device";
 import { focusAndReveal } from "../reveal";
@@ -42,6 +43,7 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
   const [checking, setChecking] = useState<string | null>(null);
   const trying = useRef(false);
   const [refused, setRefused] = useState<ActionError | null>(null);
+  const [imported] = useImportNotice();
   const last = useRef<string | null>(null);
 
   useEffect(() => {
@@ -164,6 +166,11 @@ export function MarqueeProfiles({ onClose }: { onClose?: () => void }) {
       ) : (
         <>
           <h1 className="mq-profiles-title">Who's watching?</h1>
+          {imported && !onClose ? (
+            <p className="mq-profiles-note" role="status">
+              {imported.words}
+            </p>
+          ) : null}
           <div
             className="mq-profiles-row"
             data-region="profiles-row"
