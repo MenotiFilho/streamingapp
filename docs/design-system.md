@@ -300,7 +300,7 @@ corners-out; monitor (picture), closed-captioning, waveform, queue (streams), st
 (episodes), gauge (speed), list-numbers (chapters), pulse (details); arrow-left,
 caret-down, caret-right, x, check, plus, minus, info, arrow-up, arrow-down, trash,
 dots-six-vertical (drag handle), minus-circle; warning, users, hard-drive,
-globe-simple, download-simple, key, lock-simple, device-mobile, film-slate, sliders-horizontal,
+globe-simple, download-simple, key, lock, device-mobile, film-slate, sliders-horizontal,
 arrow-clockwise; cell-signal, wifi and battery for the phone's status bar only.
 
 ## 8. Component anatomy

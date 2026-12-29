@@ -79,8 +79,8 @@
   bottom: 0;
   display: grid;
   place-items: center;
-  width: calc(var(--mq-u) * 64);
-  height: calc(var(--mq-u) * 64);
+  width: calc(var(--mq-u) * 56);
+  height: calc(var(--mq-u) * 56);
   border-radius: 50%;
   background: var(--mq-surface);
   color: var(--mq-white);
