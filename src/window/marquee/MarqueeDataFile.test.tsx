@@ -19,7 +19,7 @@ import {
 import { explain } from "../../core/errors";
 import type { HostLink } from "../../core/link";
 import { NOTHING } from "../../core/testing/snapshot";
-import type { Snapshot } from "../../core/wire";
+import type { Action, Snapshot } from "../../core/wire";
 import { dataFilesOver } from "../dataFiles";
 import type { Transport } from "../transport";
 import { MarqueeEntry } from "./MarqueeEntry";
@@ -378,6 +378,7 @@ describe("an import that closes the profile it was asked from", () => {
   const PROFILES = [
     { id: "m", name: "", hasPin: false, canManageAddons: true },
     { id: "a", name: "Marina", hasPin: false, canManageAddons: true },
+    { id: "p", name: "Paulo", hasPin: true, canManageAddons: true },
   ];
   const signedIn: Snapshot = {
     ...HELD,
@@ -386,9 +387,19 @@ describe("an import that closes the profile it was asked from", () => {
     openProfile: "m",
   };
 
-  async function importedOnTheChooser() {
+  async function importedOnTheChooser(refusing: () => boolean = () => false) {
     const taken = { previous: "/data/previous-data.json", hidden: 2, apart: false };
-    const host = fakeLink(signedIn);
+    const base = fakeLink(signedIn);
+    const host = {
+      ...base,
+      link: {
+        ...base.link,
+        dispatch: (sent: Action) =>
+          sent.type === "choose_profile" && refusing()
+            ? Promise.reject({ kind: "pin_not_accepted" })
+            : base.link.dispatch(sent),
+      },
+    };
     const shell = fakeShell({
       choose_data_file: SUMMARY,
       import_data: () => {
@@ -409,6 +420,15 @@ describe("an import that closes the profile it was asked from", () => {
 
     return { host, words };
   }
+
+  const enterPin = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Paulo/ }));
+    for (const digit of "4821") {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: digit });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    await act(async () => {});
+  };
 
   const backToYourData = async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
@@ -435,6 +455,54 @@ describe("an import that closes the profile it was asked from", () => {
     fireEvent.click(button("Dismiss"));
 
     expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+
+  test("is over once a profile is entered with its PIN under it", async () => {
+    const { host, words } = await importedOnTheChooser();
+
+    await enterPin();
+    act(() => host.publish({ ...signedIn, openProfile: "p", revision: 3 }));
+    await backToYourData();
+
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+
+  test.each(["without a PIN", "with a PIN"])("is kept where a choice %s is refused", async (how) => {
+    let refusing = false;
+    const { host, words } = await importedOnTheChooser(() => refusing);
+    refusing = true;
+
+    if (how === "with a PIN") {
+      await enterPin();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: /^Marina/ }));
+      await act(async () => {});
+    }
+    act(() => host.publish({ ...signedIn, revision: 3 }));
+    await backToYourData();
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  test("is kept by a switch from the rail, where it was not on screen", async () => {
+    const host = fakeLink(signedIn);
+    const taken = { previous: "/data/previous-data.json", hidden: 2, apart: false };
+    const shell = fakeShell({ choose_data_file: SUMMARY, import_data: () => taken });
+    render(<MarqueeEntry client={host.link} dataFiles={shell.files} />);
+    await backToYourData();
+    fireEvent.click(button(DATA_IMPORT));
+    await waitFor(() => expect(question()).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole("button", { name: DATA_IMPORT }).at(-1)!);
+    const words = importedNotice(taken, SUMMARY, "settings");
+    expect(await screen.findByText(words)).toBeInTheDocument();
+
+    fireEvent.click(button("Switch profile"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Marina/ }));
+    await act(async () => {});
+    act(() => host.publish({ ...signedIn, openProfile: "a", revision: 2 }));
+    await backToYourData();
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   test("is over once a profile is chosen under it", async () => {
