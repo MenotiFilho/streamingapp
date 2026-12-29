@@ -1776,6 +1776,9 @@ pub enum ActionError {
     /// Signing out would hide the data under a Stream (ADR-0063 §4).
     #[error("stop what is playing before signing out")]
     SignOutWhilePlaying,
+    /// The Open profile may only enable and disable its Addons (ADR-0063 §4).
+    #[error("this profile may not add, remove or reorder Addons")]
+    AddonsNotAllowed,
     /// Nobody has been chosen, so nothing of anybody's is read or changed
     /// (ADR-0063 §2).
     #[error("choose who is watching first")]
@@ -1926,6 +1929,7 @@ impl ActionError {
             Self::InvalidStremioLogin(_) => "invalid_stremio_login",
             Self::SyncUnavailable => "sync_unavailable",
             Self::SignOutWhilePlaying => "sign_out_while_playing",
+            Self::AddonsNotAllowed => "addons_not_allowed",
             Self::NoProfileOpen => "no_profile_open",
             Self::UnknownProfile => "unknown_profile",
             Self::PinNeeded => "pin_needed",
@@ -3489,6 +3493,7 @@ mod tests {
             }),
             ActionError::SyncUnavailable,
             ActionError::SignOutWhilePlaying,
+            ActionError::AddonsNotAllowed,
             ActionError::NoProfileOpen,
             ActionError::UnknownProfile,
             ActionError::PinNeeded,

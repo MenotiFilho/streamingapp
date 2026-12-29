@@ -439,6 +439,7 @@ impl Host {
             if removed == 0 {
                 profiles.signing_out = false;
                 store.write_profiles(&profiles)?;
+                profiles::forget_permissions(store.as_ref());
             }
         }
         // With two or more, nobody is in use until chosen (ADR-0063 §2). A
@@ -1395,6 +1396,7 @@ impl Host {
             self.shared.library().clear();
         }
         if signing_out {
+            self.addon_sync.forget();
             self.sign_outs += 1;
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
@@ -2033,6 +2035,7 @@ impl Host {
                         position,
                         count,
                     })?;
+                self.may_manage_addons()?;
                 Resolved::Change(Change::ReorderAddon { id, position })
             }
             ValidatedAction::SetFeaturedCatalog { addon, catalog } => {
@@ -2079,6 +2082,7 @@ impl Host {
                         id: id.as_str().to_owned(),
                     });
                 }
+                self.may_manage_addons()?;
                 Resolved::Change(Change::RemoveAddon(id))
             }
             ValidatedAction::SetAddonEnabled { addon, enabled } => {

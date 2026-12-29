@@ -67,7 +67,8 @@ fn listed(main: ProfileId, profiles: &[ListedProfile]) -> Vec<AccountProfile> {
             id: held.id,
             name: held.name.clone().unwrap_or_default(),
             has_pin: held.asks_pin(),
-            can_manage_addons: held.can_manage_addons.unwrap_or(true),
+            // Main owns the account, and a list may leave the word out.
+            can_manage_addons: held.id == main || held.can_manage_addons.unwrap_or(true),
             main: held.id == main,
         })
         .collect()
@@ -131,6 +132,26 @@ fn secret(error: impl std::fmt::Display) -> ActionError {
     }
 }
 
+/// Each profile's permission to keep its Addons in step was for the account
+/// signed out of (ADR-0060), not only the one in front.
+pub(super) fn forget_permissions(store: &dyn Store) {
+    let forget = |id: &ProfileId| -> Result<(), StoreError> {
+        let store = store.for_profile(id);
+        let mut preferences = store.read_preferences()?;
+        if preferences.addon_sync() {
+            preferences.set_addon_sync(false);
+            store.write_preferences(&preferences)?;
+        }
+        store.write_synced_addons(None)
+    };
+    let forgot = store
+        .read_profile_ids()
+        .and_then(|ids| ids.iter().try_for_each(forget));
+    if let Err(error) = forgot {
+        tracing::warn!(%error, "a profile's Addon sync permission was not taken back");
+    }
+}
+
 /// The question the Host owes before it writes to an account.
 struct Identify {
     stremio: Arc<dyn StremioApi>,
@@ -186,6 +207,9 @@ impl Host {
             .as_deref()
             .is_some_and(|account| account != owned.main.as_str());
         let before = self.data_profile();
+        // An install signed in already: the owner's data is the profile's,
+        // whatever it holds, and nothing more is brought to it.
+        let upgraded = !self.profiles.local_adopted;
         // Learning an owner mid-use asks nobody to choose: that waits for the
         // next start. Another account does, and so does a Host with its
         // account's data out of sight: already closed, or hidden by a sign-out.
@@ -213,6 +237,11 @@ impl Host {
         if let Err(error) = taken {
             tracing::warn!(kind = error.kind(), "the account's owner was not kept");
             return false;
+        }
+        if upgraded {
+            if let Some(profile) = self.profiles.open {
+                self.mark_addons_read(profile);
+            }
         }
         (another && before != self.data_profile()) || (in_use && self.closed())
     }
@@ -268,8 +297,11 @@ impl Host {
         next.open = Some(profile);
         next.used_here.insert(profile);
         self.store.write_profiles(&next).map_err(kept)?;
+        let before = self.profiles.open;
         self.profiles = next;
+        self.addon_sync.leave(before);
         self.drop_what_was_asked();
+        self.addon_sync.come_back(profile);
         self.enter(place);
         self.queue_pull();
         Ok(())
@@ -290,6 +322,7 @@ impl Host {
             ..self.profiles.clone()
         };
         self.store.write_profiles(&next).map_err(kept)?;
+        self.addon_sync.leave(self.profiles.open);
         self.profiles = next;
         self.store = local;
         self.state.close(preferences);
@@ -423,6 +456,9 @@ impl Host {
 
         // Pushes queued before anyone knew the owner are this profile's.
         self.adopted = adopt.then_some((self.sign_ins, profile));
+        if from != profile {
+            self.addon_sync.leave(before.open);
+        }
         self.profiles = next;
         self.note_main_key();
         if let Some(handle) = same_data {
@@ -435,6 +471,7 @@ impl Host {
         if from != profile {
             // A sync planned for the place before would never finish.
             self.addon_sync.reset();
+            self.addon_sync.come_back(profile);
             self.queue_addon_sync();
         }
         Ok(())
@@ -584,6 +621,7 @@ impl Host {
         if self.store.write_profiles(&next).is_err() {
             tracing::warn!("the sign-out is marked unfinished; the next start ends it");
         }
+        forget_permissions(self.store.as_ref());
 
         // Committed while the profile signed out of is still in front.
         let committed = self.commit(Change::SignOutStremio, None);

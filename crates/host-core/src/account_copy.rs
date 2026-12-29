@@ -6,7 +6,7 @@ use std::io;
 use std::sync::Mutex;
 
 pub trait AccountCopies: Send + Sync + 'static {
-    /// Keep `list` for the account with this `_id`, readable by its owner
+    /// Keep `list` for the Account profile with this `_id`, readable by its owner
     /// alone. A copy already kept for it stays as it is, and is success.
     fn keep_once(&self, account: &str, list: &[u8]) -> io::Result<()>;
 }

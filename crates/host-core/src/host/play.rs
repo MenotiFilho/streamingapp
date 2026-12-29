@@ -356,7 +356,7 @@ impl Host {
                 return Ok(Planned::Code(Box::new(self.plan_code()?)))
             }
             ValidatedAction::AddAddon(url) => {
-                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url))))
+                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url)?)))
             }
             ValidatedAction::ProfilesOpened => return Ok(self.plan_profiles_opened()),
             ValidatedAction::ChooseProfile { profile, pin } => {
