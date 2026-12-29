@@ -689,6 +689,9 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
             "revision": 1,
             // A count of sign-ins and outs, seeded from the clock (#555).
             "accountRevision": snapshot.account_revision,
+            "profiles": [],
+            "openProfile": serde_json::Value::Null,
+            "signInAgainToSwitch": false,
             "playback": {
                 "state": "idle",
                 "picture": "in_window",
@@ -839,6 +842,38 @@ impl CountingStore {
 }
 
 impl Store for CountingStore {
+    fn for_profile(&self, profile: &host_core::ProfileId) -> Arc<dyn Store> {
+        self.inner.for_profile(profile)
+    }
+
+    fn read_profiles(&self) -> Result<host_core::ProfileRecord, StoreError> {
+        self.inner.read_profiles()
+    }
+
+    fn write_profiles(&self, record: &host_core::ProfileRecord) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.write_profiles(record)
+    }
+
+    fn adopt_local(
+        &self,
+        into: &host_core::ProfileId,
+        record: &host_core::ProfileRecord,
+    ) -> Result<(), StoreError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.adopt_local(into, record)
+    }
+
+    fn read_profile_ids(&self) -> Result<Vec<host_core::ProfileId>, StoreError> {
+        self.inner.read_profile_ids()
+    }
+
+    fn read_all_watch_progress(
+        &self,
+    ) -> Result<Vec<(host_core::ProfileId, host_core::WatchProgress)>, StoreError> {
+        self.inner.read_all_watch_progress()
+    }
+
     fn read_preferences(&self) -> Result<Preferences, StoreError> {
         self.inner.read_preferences()
     }

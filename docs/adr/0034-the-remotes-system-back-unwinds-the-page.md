@@ -1,5 +1,11 @@
 # The phone's Back unwinds the Remote, and the browser's history is a trap of one entry
 
+> **Amended 2026-12-28.** There is no `Press back again to leave` notice, by the
+> owner's decision: it was lost when the page was rebuilt (#216) and stays out.
+> At the foot of the page the first Back is absorbed with nothing shown, and the
+> next one leaves. This changes "Two presses leave, and the first one says so",
+> and the warning named by the smoke test sentence in Consequences.
+
 The served Remote keeps all of its navigation in the page: a destination, a
 stack of Levels, the shared sheet and the Cast Remote, unwound by one `goBack()`
 that `Escape` and `Backspace` already reach — a Level's own `‹ Back` pops that

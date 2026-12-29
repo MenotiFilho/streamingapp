@@ -25,13 +25,14 @@ use crate::preferences::{FeaturedCatalog, Language, Preferences, StreamBuffer, T
 use crate::preview::{
     preview_ceiling, NoPreviewer, PreviewCeiling, Previewer, PREVIEW_BITRATE_GRACE_MS,
 };
+use crate::profile::{ProfileId, ProfileRecord};
 use crate::progress::{ContinueEntry, TitleStub, WatchProgress};
 use crate::provider::Provider;
 use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
 use crate::shared::Shared;
-use crate::snapshot::{Serving, Snapshot};
+use crate::snapshot::{ProfileSnapshot, Serving, Snapshot};
 use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
 use crate::stream::Stream;
@@ -53,12 +54,16 @@ use crate::watch_migrate;
 
 pub(crate) mod account;
 pub(crate) mod addon_sync;
+mod away;
 mod code_sign_in;
 mod countdown;
-mod data;
+pub(crate) mod data;
 pub(crate) mod library_write;
 mod password_sign_in;
 mod play;
+#[cfg(test)]
+mod profile_writes_tests;
+pub(crate) mod profiles;
 mod pull;
 mod subtitles;
 use account::Reach;
@@ -260,9 +265,27 @@ pub struct Host {
     /// a client was answered about the account is asked again (#555), and seeded
     /// from the clock so that a restarted Host does not repeat a number.
     account_epoch: u64,
+    /// Moves when the signed-in key does, and only then.
+    sign_ins: u64,
+    /// Moves at each sign-out: what was asked before one never stands again.
+    sign_outs: u64,
+    /// The profile the local place was given to, and the sign-ins at the time.
+    adopted: Option<(u64, ProfileId)>,
+    /// What is kept about the account's profiles. Its open one says whose data
+    /// `store` and `state` hold, and whose key account calls use.
+    profiles: ProfileRecord,
+    /// The Watch progress of the profiles not in use, whose Titles are kept
+    /// from eviction with the rest (ADR-0038).
+    others_watch: Arc<Vec<WatchProgress>>,
+    /// Whether the signed-in key, the main profile's, is held: asked when it
+    /// can move, not at every Snapshot.
+    main_key_held: bool,
+    /// Whether Stremio has said that key is no longer a session.
+    main_key_dead: bool,
+    choosing: profiles::Choosing,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
-    /// The last of them to be kept, and the account epoch it left.
+    /// The last of them to be kept, and the sign-ins it left.
     password_kept: Option<(u64, u64)>,
     /// The account epoch the sign-in by code asked for last is good under.
     code_epoch: u64,
@@ -298,6 +321,10 @@ pub struct Host {
     /// countdown and the "Still watching?" hold. Never published and never
     /// stored (ADR-0040).
     unattended: u32,
+    /// The TV app off screen (ADR-0063 §2); never a computer's.
+    away: Option<away::Away>,
+    /// The profile left should be closed and the store has refused it.
+    overdue: bool,
 }
 
 /// What one look at the background queue did.
@@ -406,7 +433,56 @@ impl Host {
         // the Host opens knowing no key is held, and finds out when one is
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
-        let watch = store.read_watch_progress()?;
+        let mut profiles = store.read_profiles()?;
+        // An import cut short is undone before any key is read.
+        data::recover_import(store.as_ref(), secrets.as_ref(), &mut profiles)?;
+        // A sign-out that was cut short is finished before anything is asked.
+        if profiles.signing_out {
+            let removed = profiles
+                .key_slots()
+                .into_iter()
+                .filter(|slot| secrets.remove(*slot).is_err())
+                .count();
+            if removed == 0 {
+                profiles.signing_out = false;
+                store.write_profiles(&profiles)?;
+                profiles::forget_permissions(store.as_ref());
+            }
+        }
+        // With two or more, nobody is in use until chosen (ADR-0063 §2). A
+        // sign-out leaves the local place in use, and that stays.
+        // On a TV one left a short while ago stays open, the process ended or
+        // not.
+        let since_boot = clock.since_boot();
+        let short = !crate::away::gone(profiles.left_at, since_boot.moment());
+        let local = ProfileId::local();
+        if profiles.list.len() >= 2 && !profiles.open.is_some_and(ProfileId::is_unowned) {
+            if profiles.open.is_some() && !short {
+                profiles.open = None;
+                // Unwritten, it is still closed, and asked again next start.
+                if store.write_profiles(&profiles).is_err() {
+                    tracing::warn!("that nobody is chosen could not be kept");
+                }
+            }
+        } else if profiles.open.is_none() {
+            let main = profiles.list.iter().find(|profile| profile.main);
+            profiles.open = Some(main.map_or(local, |profile| profile.id));
+        }
+        let data_profile = profiles.open.unwrap_or(local);
+        let store = store.for_profile(&data_profile);
+        // One that could not be finished is signed out all the same.
+        let any_key = !profiles.signing_out && profiles.key_slots().into_iter().any(held);
+        let closed = profiles.open.is_none();
+        // Closed, every profile's Titles are another's, and none is loaded.
+        let others_watch = store
+            .read_all_watch_progress()?
+            .into_iter()
+            .filter_map(|(id, entry)| (closed || id != data_profile).then_some(entry))
+            .collect();
+        let watch = match closed {
+            true => Vec::new(),
+            false => store.read_watch_progress()?,
+        };
         let started_at = clock.now_millis() as u64;
         // The Titles the last run kept, loaded before any question can ask: the
         // Titles behind Watch progress are what the row and Up next are drawn
@@ -419,13 +495,23 @@ impl Host {
         let mut title_links = TitleLinks::load(store.clone())?;
         crate::title_link::learn_from_cache(titles.cached(), &mut title_links);
         let shared = Shared::new(titles, title_links, ArmMisses::load(store.clone())?);
-        let state = State::holding(
+        // Off screen until the app says otherwise: the system may have brought
+        // the process back with no screen.
+        let quiet = match short {
+            true => profiles.left_at,
+            false => since_boot.moment(),
+        };
+        let away = away::Away::since(since_boot, quiet, shared.moves());
+        let mut state = State::holding(
             store.read_preferences()?,
-            store.read_addons()?,
+            match closed {
+                true => Vec::new(),
+                false => store.read_addons()?,
+            },
             Protection {
                 backend: secrets.backend(),
                 tmdb_held: held(CredentialKind::TmdbKey),
-                stremio_held: held(CredentialKind::StremioAuthKey),
+                stremio_held: any_key,
             },
             watch,
             store.read_devices()?,
@@ -433,6 +519,11 @@ impl Host {
             // that was restarted is a Host whose screen nobody was reading.
             PairingCode::generate(),
         );
+        // Holding cleared a Featured catalog whose Addon was not loaded: a
+        // later write of the device's half must not forget it.
+        if closed {
+            state.close(store.read_preferences()?);
+        }
         if let Some(at) = state.preferences().metadata_source_changed_at() {
             shared.titles().source_switched(at);
         }
@@ -442,6 +533,7 @@ impl Host {
         let lacks = player.lacks().to_vec();
         tell_player(player.as_ref(), state.preferences());
         let watch_migration_pending = watch_migrate::has_candidates(state.watch());
+        let main_key_held = held(CredentialKind::StremioAuthKey);
         let mut host = Self {
             store,
             fetcher,
@@ -484,6 +576,14 @@ impl Host {
             stremio: None,
             pulled: pull::Pulled::default(),
             account_epoch: started_at,
+            sign_ins: 0,
+            sign_outs: 0,
+            adopted: None,
+            profiles,
+            others_watch: Arc::new(others_watch),
+            main_key_held,
+            main_key_dead: false,
+            choosing: profiles::Choosing::default(),
             sign_in_ticket: 0,
             password_kept: None,
             code_epoch: started_at,
@@ -500,7 +600,13 @@ impl Host {
             countdown_due: None,
             lookups: 0,
             unattended: 0,
+            away,
+            overdue: false,
         };
+        // A list held is read again at start (ADR-0063 §2).
+        if !host.profiles.list.is_empty() {
+            host.shared.background().owe_relist();
+        }
         // The Titles behind Continue watching are known here, and they are the
         // ones the owner is most likely to open and the ones Up next is drawn
         // from: the queue is filled before any client asks (ADR-0038 §3, #277).
@@ -630,12 +736,37 @@ impl Host {
         );
         snapshot.library_revision = self.library_writes;
         snapshot.account_revision = self.account_epoch;
+        let signed_in = self.state.protection().stremio_held;
+        if self.closed() || (signed_in && self.profiles.owner_known) {
+            snapshot.profiles = self
+                .profiles
+                .list
+                .iter()
+                .map(|profile| ProfileSnapshot {
+                    id: profile.id,
+                    name: profile.name.clone(),
+                    has_pin: profile.has_pin,
+                    can_manage_addons: profile.can_manage_addons,
+                    picture: profile.picture.clone(),
+                })
+                .collect();
+        }
+        snapshot.open_profile = self
+            .profiles
+            .open
+            .filter(|id| !id.is_unowned() && !self.overdue);
+        snapshot.sign_in_again_to_switch = signed_in
+            && snapshot.profiles.len() >= 2
+            && (!self.main_key_held || self.main_key_dead);
         snapshot.playback.lacks = self.lacks.clone();
         // An end whose next episode is still being looked for is not told yet.
         if let Some(before) = self.looking.as_ref().and_then(|looking| looking.before) {
             if self.state.playback().has_ended() {
                 snapshot.playback.state = before;
             }
+        }
+        if self.closed() {
+            snapshot.redact();
         }
         snapshot
     }
@@ -693,8 +824,13 @@ impl Host {
     /// helpers (a resume, an episode step) takes a view of its own and stays
     /// serialized around the change itself.
     pub fn view(&self) -> HostView {
+        self.view_holding(self.state.addons().to_vec(), self.profiles.open)
+    }
+
+    /// [`Host::view`] with another profile's Addons, and its key.
+    fn view_holding(&self, addons: Vec<Addon>, profile: Option<ProfileId>) -> HostView {
         HostView::new(
-            self.state.addons().to_vec(),
+            addons,
             self.fetcher.clone(),
             self.provider.clone(),
             self.secrets.clone(),
@@ -703,6 +839,12 @@ impl Host {
             HostViewShared {
                 shared: self.shared.clone(),
                 stremio: self.stremio.clone(),
+                stremio_key: profile
+                    .filter(|_| self.state.protection().stremio_held)
+                    .map(|id| self.profiles.key_of(id)),
+                closed: self.closed(),
+                library_generation: self.shared.library().generation(),
+                others_watch: self.others_watch.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
                 arm_enabled: self.state.preferences().arm_enabled(),
                 metadata_source: self.state.preferences().metadata_source().cloned(),
@@ -1137,6 +1279,7 @@ impl Host {
     /// see. The queue's fetch runs outside this lock, so the door calls this
     /// once the drain has finished (ADR-0022).
     pub(crate) fn cache_changed(&mut self) -> Snapshot {
+        self.judge_away();
         self.revision += 1;
         self.snapshot()
     }
@@ -1269,12 +1412,17 @@ impl Host {
         }
         if account_changed {
             self.account_epoch += 1;
+            self.sign_ins += 1;
             self.library_writes += 1;
             self.pulled = pull::Pulled::default();
-            self.shared.background().clear_sync();
+            self.shared
+                .background()
+                .clear_sync(|owner| self.stands(owner));
             self.shared.library().clear();
         }
         if signing_out {
+            self.addon_sync.forget();
+            self.sign_outs += 1;
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
             self.shared.titles().protect_library(Vec::new());
@@ -1319,6 +1467,7 @@ impl Host {
             .state
             .watch()
             .iter()
+            .chain(self.others_watch.iter())
             .flat_map(|progress| {
                 let stub = &progress.title;
                 [
@@ -1346,13 +1495,39 @@ impl Host {
     /// The key is read at the moment of use and dropped with the call, like the
     /// TMDB key: it reaches neither state nor a Snapshot.
     fn account(&self) -> Option<(Arc<dyn StremioApi>, String)> {
+        self.account_of(self.profiles.open?)
+    }
+
+    /// The same for one profile's own calls, with its key and no other.
+    fn account_of(&self, profile: ProfileId) -> Option<(Arc<dyn StremioApi>, String)> {
+        // Signed out, a profile's key left behind is not used.
+        if !self.state.protection().stremio_held {
+            return None;
+        }
         let stremio = self.stremio.clone()?;
         let key = self
             .secrets
-            .read(CredentialKind::StremioAuthKey)
+            .read(self.profiles.key_of(profile))
             .ok()
             .flatten()?;
         Some((stremio, key))
+    }
+
+    /// Whether nobody is chosen: `state` then holds nobody's data, and
+    /// `store` is the local place, for what is the device's.
+    pub(super) fn closed(&self) -> bool {
+        self.profiles.open.is_none() || self.overdue
+    }
+
+    fn note_main_key(&mut self) {
+        let held = self.secrets.read(CredentialKind::StremioAuthKey);
+        self.main_key_held = matches!(held, Ok(Some(_)));
+        self.main_key_dead = false;
+    }
+
+    /// The profile whose data `store` and `state` hold.
+    fn data_profile(&self) -> ProfileId {
+        self.profiles.open.unwrap_or_else(ProfileId::local)
     }
 
     fn library_probe_id(&self, r#type: &str, id: &str) -> String {
@@ -1403,6 +1578,7 @@ impl Host {
 
     /// One tick, without resolving what it found has to be opened.
     pub(crate) fn sample_step(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
+        self.judge_away();
         let owed = std::mem::take(&mut self.unpublished);
         let (snapshot, job) = self.tick();
         (snapshot.or_else(|| owed.then(|| self.snapshot())), job)
@@ -1410,6 +1586,9 @@ impl Host {
 
     /// Apply what a tick's job found, which no client is waiting for.
     pub(crate) fn finish_on_the_clock(&mut self, resolved: ResolvedPlay) -> Option<Snapshot> {
+        // Looked up with the Host let go: a TV's time may have passed
+        // meanwhile, and what was found is then nobody's to play.
+        self.judge_away();
         match self.finish(resolved) {
             Ok(mut response) => response.snapshots.pop(),
             Err(error) => {
@@ -1428,6 +1607,11 @@ impl Host {
     }
 
     fn tick(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
+        // What the Player says of a Stream being left must not move its
+        // position before the close is kept.
+        if self.overdue {
+            return (None, None);
+        }
         let drained = self.drain_torrent_reports();
         if let Some(sentence) = drained.ending {
             return (Some(self.end_with_failure(sentence)), None);
@@ -1775,19 +1959,6 @@ impl Host {
         )
     }
 
-    /// Keep the `authKey` a sign-in answered with, by password or by code: it
-    /// goes straight to where credentials live.
-    fn keep_stremio_key(&mut self, key: &str) -> Result<Change, ActionError> {
-        self.secrets
-            .write(CredentialKind::StremioAuthKey, key)
-            .map_err(|error| ActionError::Secret {
-                detail: error.to_string(),
-            })?;
-        Ok(Change::SignInStremio {
-            backend: self.secrets.backend(),
-        })
-    }
-
     /// Turn a validated change into the change it will make.
     ///
     /// This is where a change's I/O under the lock happens: a credential is
@@ -1898,6 +2069,7 @@ impl Host {
                         position,
                         count,
                     })?;
+                self.may_manage_addons()?;
                 Resolved::Change(Change::ReorderAddon { id, position })
             }
             ValidatedAction::SetFeaturedCatalog { addon, catalog } => {
@@ -1944,6 +2116,7 @@ impl Host {
                         id: id.as_str().to_owned(),
                     });
                 }
+                self.may_manage_addons()?;
                 Resolved::Change(Change::RemoveAddon(id))
             }
             ValidatedAction::SetAddonEnabled { addon, enabled } => {
@@ -1963,24 +2136,25 @@ impl Host {
                     .map_err(|error| ActionError::Secret {
                         detail: error.to_string(),
                     })?;
+                self.forget_set_aside(CredentialKind::TmdbKey);
                 Resolved::Change(Change::SetTmdbKey {
                     backend: self.secrets.backend(),
                 })
-            }
-            ValidatedAction::SignOutStremio => {
-                self.secrets
-                    .remove(CredentialKind::StremioAuthKey)
-                    .map_err(|error| ActionError::Secret {
-                        detail: error.to_string(),
-                    })?;
-                Resolved::Change(Change::SignOutStremio)
             }
             ValidatedAction::CancelStremioCode => {
                 self.end_code_wait();
                 Resolved::Silent
             }
-            ValidatedAction::SetAddonSync(false) => Resolved::Change(Change::SetAddonSync(false)),
-            ValidatedAction::ChooseAddonSync { choice, shown } => {
+            ValidatedAction::SetAddonSync(false, profile) => {
+                self.drawn_for(profile)?;
+                Resolved::Change(Change::SetAddonSync(false))
+            }
+            ValidatedAction::ChooseAddonSync {
+                choice,
+                shown,
+                profile,
+            } => {
+                self.drawn_for(profile)?;
                 if self.choose_addon_sync(choice, shown) {
                     Resolved::Change(Change::SyncAddonsRequested)
                 } else {
@@ -2003,15 +2177,27 @@ impl Host {
                 }
             }
             // Planned, so the account is read with the lock released.
-            ValidatedAction::SetAddonSync(true) => {
+            ValidatedAction::SetAddonSync(true, _) => {
                 return Err(ActionError::Malformed {
                     detail: "turning Addon sync on is planned, not applied".to_owned(),
+                })
+            }
+            // Planned, so Stremio is asked with the lock released.
+            ValidatedAction::ChooseProfile { .. } | ValidatedAction::ProfilesOpened => {
+                return Err(ActionError::Malformed {
+                    detail: "choosing a profile is planned, not applied".to_owned(),
                 })
             }
             // Planned, so Stremio is asked with the lock released.
             ValidatedAction::StartStremioCode => {
                 return Err(ActionError::Malformed {
                     detail: "a sign-in by code is planned, not applied".to_owned(),
+                })
+            }
+            // Its own way: the data in front may change with it.
+            ValidatedAction::SignOutStremio => {
+                return Err(ActionError::Malformed {
+                    detail: "signing out is its own change".to_owned(),
                 })
             }
             // Planned, so the manifest is fetched with the lock released.

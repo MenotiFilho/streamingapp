@@ -1,5 +1,14 @@
 # The window's tests assert decisions, not markup
 
+> **Amended 2026-11-27.** The contrast lock is now `src/kit/tokens.test.ts` with
+> `src/kit/contrast.ts`, not the Repertory sheet's (§4), over the palette of
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md).
+
+> **Amended 2026-10-31.** The hand-written Remote page is gone; its suites are
+> component tests under the same rule
+> ([ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md),
+> #216).
+
 Ticket #151 (wayfinder map #143). The repertory redo (#145–#150) replaced the
 client's visual language; #153–#160 replace the surface itself. This decides
 what the window's tests are for while that happens, and afterwards.

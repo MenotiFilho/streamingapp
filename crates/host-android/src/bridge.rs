@@ -4,7 +4,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use host_core::{
-    Action, ActionError, Answer, NoPreviewer, RevisionSink, SecretStore, Snapshot, StoreError,
+    Action, ActionError, Answer, Clock, Moment, NoPreviewer, RevisionSink, SecretStore, SinceBoot,
+    Snapshot, StoreError, SystemClock,
 };
 use host_logging::Logs;
 use host_shell::{HostHandle, Parts, Shell};
@@ -24,6 +25,31 @@ pub trait Callbacks: Send + Sync + 'static {
     fn published(&self, revision: u64);
     /// A revised Answer to an earlier question of this client's.
     fn revised(&self, answer: &str);
+    /// Milliseconds since the device started, sleep included.
+    fn since_boot(&self) -> Option<i64>;
+}
+
+/// Android's clock: the wall's, and the one that counts since the device
+/// started, by which a TV left is judged (ADR-0063 §2).
+struct AndroidClock {
+    app: Arc<dyn Callbacks>,
+    boot: i64,
+}
+
+impl Clock for AndroidClock {
+    fn now_millis(&self) -> i64 {
+        SystemClock.now_millis()
+    }
+
+    fn since_boot(&self) -> SinceBoot {
+        match self.app.since_boot() {
+            Some(millis) => SinceBoot::At(Moment {
+                boot: self.boot,
+                millis,
+            }),
+            None => SinceBoot::Unread,
+        }
+    }
 }
 
 impl Commands for Arc<dyn Callbacks> {
@@ -147,10 +173,21 @@ impl Bridge {
         }
     }
 
-    /// The app is in front again.
-    pub fn came_back(&self) {
+    /// The app is in front again: judged before anything is drawn. Answers
+    /// whether whose data is in front changed while it was away.
+    pub fn came_back(&self) -> bool {
+        let Some(up) = self.up.get() else {
+            return false;
+        };
+        let changed = up.host.return_to_screen();
+        up.host.came_back();
+        changed
+    }
+
+    /// The app's screen is gone.
+    pub fn left(&self) {
         if let Some(up) = self.up.get() {
-            up.host.came_back();
+            up.host.left_screen();
         }
     }
 
@@ -188,6 +225,13 @@ fn bring_up(config: Config, callbacks: Arc<dyn Callbacks>) -> Result<Up, String>
         torrent_engine: config.torrent_engine,
         limits: Some(config.limits),
         modes: config.modes,
+        clock: Arc::new(AndroidClock {
+            app: callbacks.clone(),
+            // Uncounted, no restart is taken for the same start.
+            boot: config
+                .boot_count
+                .unwrap_or_else(|| SystemClock.now_millis()),
+        }),
     };
     let host = HostHandle::open(parts, App(callbacks.clone()))
         .map_err(|error: StoreError| error.to_string())?;
@@ -227,7 +271,8 @@ pub fn guarded<T>(fallback: impl FnOnce() -> T, run: impl FnOnce() -> T) -> T {
 mod tests {
     use std::sync::Mutex;
 
-    use host_core::ActionError;
+    use host_core::{AccountProfile, ActionError, ProfileId, ProfileRecord, Store};
+    use host_sqlite::SqliteStore;
     use serde_json::{json, Value};
 
     use super::*;
@@ -237,6 +282,7 @@ mod tests {
     struct App {
         commands: Mutex<Vec<Value>>,
         published: Mutex<Vec<u64>>,
+        since_boot: Mutex<Option<i64>>,
     }
 
     impl Callbacks for App {
@@ -253,6 +299,35 @@ mod tests {
         }
 
         fn revised(&self, _answer: &str) {}
+
+        fn since_boot(&self) -> Option<i64> {
+            *self.since_boot.lock().unwrap()
+        }
+    }
+
+    fn a_tv_left(data_dir: &std::path::Path, millis: i64) {
+        let profile = |id: char, main| AccountProfile {
+            id: ProfileId::parse(&id.to_string().repeat(24)).unwrap(),
+            name: String::new(),
+            has_pin: false,
+            can_manage_addons: true,
+            main,
+            picture: None,
+        };
+        let record = ProfileRecord {
+            account: Some("a".repeat(24)),
+            owner_known: true,
+            local_adopted: true,
+            list: vec![profile('a', true), profile('b', false)],
+            open: Some(profile('b', false).id),
+            left_at: Some(Moment { boot: 1, millis }),
+            ..ProfileRecord::default()
+        };
+        std::fs::create_dir_all(data_dir).unwrap();
+        SqliteStore::open(data_dir.join("host.sqlite3"))
+            .unwrap()
+            .write_profiles(&record)
+            .unwrap();
     }
 
     fn config(directory: &std::path::Path) -> String {
@@ -262,6 +337,7 @@ mod tests {
             "version": "0.0.0",
             "deviceName": null,
             "memoryBytes": 1_000_000_000u64,
+            "bootCount": 1,
         })
         .to_string()
     }
@@ -281,7 +357,8 @@ mod tests {
 
         assert_eq!(bridge.snapshot(), "");
         bridge.report(r#"{"open":1,"state":"playing"}"#);
-        bridge.came_back();
+        assert!(!bridge.came_back());
+        bridge.left();
         bridge.shutdown();
 
         assert_eq!(answer(&bridge.dispatch("nonsense")), wires("nonsense"));
@@ -309,6 +386,9 @@ mod tests {
     fn the_host_comes_up_once_takes_actions_and_tells_the_app() {
         let directory = tempfile::tempdir().unwrap();
         let app = Arc::new(App::default());
+        // A TV with two profiles, one of them open and left this moment.
+        *app.since_boot.lock().unwrap() = Some(100_000);
+        a_tv_left(&directory.path().join("data"), 100_000);
         let second = Arc::new(App::default());
         let bridge = Bridge::new();
 
@@ -343,7 +423,40 @@ mod tests {
         assert!(app.published.lock().unwrap().contains(&revision));
         assert!(second.commands.lock().unwrap().is_empty());
 
+        let after = |minutes: i64| {
+            *app.since_boot.lock().unwrap().as_mut().unwrap() += minutes * 60_000;
+        };
+        let open = || answer(&bridge.snapshot())["openProfile"].clone();
+        assert!(!bridge.came_back());
+        for (minutes, changed) in [(29, false), (30, true)] {
+            assert_ne!(open(), Value::Null);
+            bridge.left();
+            after(minutes);
+            assert_eq!(bridge.came_back(), changed, "{minutes} minutes");
+        }
+        assert_eq!(open(), Value::Null);
+
         bridge.shutdown();
+    }
+
+    #[test]
+    fn androids_clock_counts_since_the_start_it_is_told_and_says_when_it_cannot_read() {
+        let app = Arc::new(App::default());
+        let clock = AndroidClock {
+            app: app.clone(),
+            boot: 4,
+        };
+
+        assert_eq!(clock.since_boot(), SinceBoot::Unread);
+        *app.since_boot.lock().unwrap() = Some(1_500);
+
+        assert_eq!(
+            clock.since_boot(),
+            SinceBoot::At(Moment {
+                boot: 4,
+                millis: 1_500
+            })
+        );
     }
 
     #[test]

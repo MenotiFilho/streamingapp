@@ -50,6 +50,7 @@ const EXPECTED_ICON_NAMES: readonly IconName[] = [
   "wifi",
   "battery",
   "backspace",
+  "lock",
   "episodes",
   "mute",
   "host",

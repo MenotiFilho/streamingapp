@@ -9,6 +9,8 @@ data class IdleWords(
     val pairingCode: String?,
     val offered: List<String> = emptyList(),
     val chosen: String? = null,
+    /** Two or more Account profiles and none open: a phone has to say who (ADR-0063). */
+    val choosing: Boolean = false,
 )
 
 /** Null before the Host has a Snapshot. */
@@ -22,6 +24,10 @@ fun idleWords(snapshot: String): IdleWords? = try {
         json.word("pairingCode"),
         List(offered?.length() ?: 0) { offered!!.getString(it) },
         mode?.word("chosen"),
+        // Signed out, the Host refuses every choice. An older Host sends neither.
+        (json.optJSONArray("profiles")?.length() ?: 0) >= 2 &&
+            json.isNull("openProfile") &&
+            json.optJSONObject("protection")?.optBoolean("stremioHeld") == true,
     )
 } catch (_: JSONException) {
     null

@@ -1,5 +1,17 @@
 # A control that waits on the Host says so, and cannot be pressed twice
 
+> **Amended 2026-10-31.** The Remote is built from the window's client and
+> shares its pending-press code (§3-4;
+> [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
+
+> **Amended 2026-12-24.** The Snapshot now says one thing is under way:
+> `addonSync.running`, for the Addon account sync that
+> [ADR-0060](0060-addons-are-kept-in-step-with-the-account.md) added.
+
+> **Amended 2026-12-23.** A play no longer holds the change lock while it asks
+> the Addons (§1; [ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md)
+> §1).
+
 Issue #137: a control that waits on an Action looked dead after it was pressed,
 and pressing it twice sent the Action twice. The clearest case was Next episode:
 the Host holds its change lock while it asks the Addons for the Title's list and

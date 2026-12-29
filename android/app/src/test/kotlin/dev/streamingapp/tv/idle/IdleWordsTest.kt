@@ -28,6 +28,25 @@ class IdleWordsTest {
     }
 
     @Test
+    fun `two profiles and none open is someone still to choose, signed in`() {
+        fun choosing(profiles: Int, open: String, held: Boolean) = idleWords(
+            """{"protection":{"stremioHeld":$held},"openProfile":$open,"profiles":[""" +
+                List(profiles) { """{"id":"p$it","name":"Invented"}""" }.joinToString(",") + "]}",
+        )!!.choosing
+
+        assertEquals(true, choosing(2, "null", held = true))
+        assertEquals(false, choosing(2, "\"p0\"", held = true))
+        assertEquals(false, choosing(1, "null", held = true))
+        assertEquals(false, choosing(0, "null", held = true))
+        assertEquals(false, choosing(2, "null", held = false))
+    }
+
+    @Test
+    fun `an older Snapshot without the profiles asks nobody to choose`() {
+        assertEquals(false, idleWords("""{"pairingCode":"A","protection":{"stremioHeld":true}}""")!!.choosing)
+    }
+
+    @Test
     fun `no Snapshot, no words`() {
         assertNull(idleWords(""))
     }

@@ -1,5 +1,14 @@
 # An answer beside the Snapshot, cache hints on the response, and the catalog request path
 
+> **Amended 2026-11-07.** Titles are now kept on disk and served stale while
+> refreshed; pages stay in memory only
+> ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md)
+> §6).
+
+> **Amended 2026-11-27.** The clients now ask the Addons' searchable Catalogs
+> and TMDB together, not one arm or the other
+> ([ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
+
 > **An amendment since this was written.** Ticket #64 made **Search
 > key-gated**, turning the search section below from one rule into two arms.
 > With no TMDB Credential held, `SearchCatalogs` stands exactly as written:
@@ -16,6 +25,17 @@
 > surface shows one kind at a time behind the single-select Movie/Series chips
 > (Movie on landing), while the Velvet surface keeps the two rows. The Action,
 > the answer shape and the per-row paging are unchanged.
+
+> **Amended 2026-11-27.** A disabled Addon's Catalogs are not listed or searched
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
+
+> **Amended 2026-10-16.** TMDB search is a question of its own,
+> `Action::Search`, beside `SearchCatalogs`
+> ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).
+
+> **Amended 2026-12-23.** An answer may be preceded by parts of itself: Streams
+> are told to the asker as each Addon answers
+> ([ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1).
 
 Ticket #23 ("Browse and search the catalogs") is the first ticket that *reads*
 from an Addon rather than configuring one, and the first that has to get something

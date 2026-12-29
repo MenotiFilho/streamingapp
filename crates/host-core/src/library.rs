@@ -99,6 +99,7 @@ pub(crate) struct LibraryCache {
     /// item: a read begun before it must not put the old document back.
     writes: u64,
     written: HashMap<String, u64>,
+    generation: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -162,6 +163,11 @@ impl LibraryCache {
         }
     }
 
+    /// Which account's cache this is: it moves with each [`Self::clear`].
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Record the index the cache was just read against.
     pub(crate) fn set_meta(&mut self, meta: &[LibraryMeta]) {
         self.meta = meta.to_vec();
@@ -212,6 +218,7 @@ impl LibraryCache {
 
     /// Empty the memo: a different account must not inherit this one's Library.
     pub(crate) fn clear(&mut self) {
+        self.generation += 1;
         self.items.clear();
         self.meta.clear();
         self.written.clear();

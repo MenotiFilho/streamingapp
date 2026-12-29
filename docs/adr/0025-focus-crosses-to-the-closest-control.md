@@ -1,5 +1,9 @@
 # Focus crosses to the closest control on that side: #51's anti-leak walls, reversed
 
+> **Amended 2026-10-31.** The Remote no longer has a focus engine of its own;
+> these rules are the window's
+> ([ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md)).
+
 **Superseded in part by ADR-0053** — §3's diagonal row-end crossing is reversed; §1, §2 and §4 stand.
 **Amended 2026-12-24** — Up takes the window's strip last, and Down from it enters the page's first line; see the amendment at the end.
 

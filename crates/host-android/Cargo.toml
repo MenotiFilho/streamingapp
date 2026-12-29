@@ -35,4 +35,5 @@ tracing = { workspace = true }
 jni = { workspace = true }
 
 [dev-dependencies]
+host-sqlite = { workspace = true }
 tempfile = { workspace = true }

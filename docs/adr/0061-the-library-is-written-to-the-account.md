@@ -1,5 +1,10 @@
 # The Library is written to the account, and watching never saves to it
 
+> **Amended 2026-12-28.** "There is still one row and one record, the Host's"
+> (§4) is now one per Account profile, and the pulls at start and signing in
+> happen when a profile opens
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
 Amends [ADR-0029](0029-the-library-is-the-stremio-account-collection.md) §1 and
 [ADR-0016](0016-optional-stremio-account-sync.md) §7 and its 2026-12-20 amendment.

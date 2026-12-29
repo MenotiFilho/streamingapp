@@ -18,8 +18,9 @@ use std::time::Duration;
 use host_addon::{HttpFetcher, HttpStremio};
 use host_core::{
     Action, ActionError, AddonProvider, DataFileError, DeviceId, DeviceLimits, DeviceSummary,
-    DeviceToken, Exported, Host, HostDoor, Mode, Player, Previewer, Response, RevisionSink,
-    SecretStore, Serving, Snapshot, StoreError, TorrentEngine,
+    DeviceToken, ExportReport, ExportSession, Exported, Host, HostDoor, Imported, Mode, Pin,
+    Player, Previewer, ProfileId, Response, RevisionSink, SecretStore, Serving, Snapshot,
+    StoreError, TorrentEngine,
 };
 use host_sqlite::SqliteStore;
 use host_wire::{Broadcast, Server};
@@ -65,6 +66,8 @@ pub struct Parts {
     pub limits: Option<DeviceLimits>,
     /// The modes the app has (ADR-0056 §2); none on a computer.
     pub modes: Vec<Mode>,
+    /// The machine's clock, which says whether it is a TV (ADR-0063 §2).
+    pub clock: Arc<dyn host_core::Clock>,
 }
 
 /// What the shell does that no value says.
@@ -125,7 +128,7 @@ impl HostHandle {
             parts.secrets,
             Arc::new(AddonProvider::new(fetcher)),
             parts.player,
-            Arc::new(host_core::SystemClock),
+            parts.clock,
         )?
         .with_previewer(parts.previewer)
         .with_torrent_engine(torrent_engine)
@@ -240,8 +243,26 @@ impl HostHandle {
     }
 
     /// Write the Data file (ADR-0055).
-    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
-        self.0.door.export_data(with_credentials)
+    pub fn export_data(
+        &self,
+        session: Option<&ExportSession>,
+    ) -> Result<(Exported, ExportReport), DataFileError> {
+        self.0.door.export_data(session)
+    }
+
+    /// Begin an export with the sign-in: the PINs to ask.
+    pub fn begin_export(&self) -> Result<ExportSession, DataFileError> {
+        self.0.door.begin_export()
+    }
+
+    /// Ask Stremio about one PIN.
+    pub fn check_export_pin(
+        &self,
+        session: &mut ExportSession,
+        profile: ProfileId,
+        pin: Pin,
+    ) -> Result<(), DataFileError> {
+        self.0.door.check_export_pin(session, profile, pin)
     }
 
     /// Take a Data file, answering the Snapshot every client is owed.
@@ -249,7 +270,7 @@ impl HostHandle {
         &self,
         file: &[u8],
         keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
-    ) -> Result<Snapshot, DataFileError> {
+    ) -> Result<Imported, DataFileError> {
         self.0.door.import_data(file, keep_previous)
     }
 
@@ -261,6 +282,26 @@ impl HostHandle {
         revisions: Option<Arc<dyn RevisionSink>>,
     ) -> Result<Response, ActionError> {
         self.0.door.dispatch_asking(action, revisions)
+    }
+
+    /// The TV app's screen is gone.
+    pub fn left_screen(&self) {
+        self.0.door.left_screen();
+    }
+
+    /// The TV app's screen is back: whether whose data is in front changed
+    /// while it was gone.
+    pub fn return_to_screen(&self) -> bool {
+        self.0.door.return_to_screen()
+    }
+
+    /// [`HostHandle::dispatch_asking`] for a paired client.
+    pub(crate) fn dispatch_remote(
+        &self,
+        action: Action,
+        revisions: Option<Arc<dyn RevisionSink>>,
+    ) -> Result<Response, ActionError> {
+        self.0.door.dispatch_remote(action, revisions)
     }
 
     /// The window is in front again (#554).
@@ -376,6 +417,7 @@ mod tests {
             torrent_engine: None,
             limits,
             modes: Vec::new(),
+            clock: Arc::new(host_core::SystemClock),
         };
         HostHandle::open(parts, shell).unwrap()
     }

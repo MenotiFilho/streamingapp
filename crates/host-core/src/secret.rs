@@ -12,32 +12,53 @@
 //! owner asks (`Snapshot.protection`), and an implementation that falls back
 //! somewhere else than its caller was told about is a lie told by omission.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use crate::profile::ProfileId;
+
 /// The credential kinds the Host knows a name for.
 ///
-/// One variant today; one per credential the Host learns to hold, so a caller
+/// One variant per credential the Host learns to hold, so a caller
 /// can never ask for a credential the store has no place for under some string
 /// it made up. The name is the kind's, not the value's: the value itself never
 /// appears in a type that outlives the call it was read for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CredentialKind {
     /// The key TMDB wants on its metadata requests.
     TmdbKey,
     /// The `authKey` Stremio's API hands back at sign-in (#30). The account's
     /// password is never a kind: it is sent once and not kept.
     StremioAuthKey,
+    /// The `authKey` of one Account profile, held beside the signed-in one.
+    ProfileAuthKey(ProfileId),
+    /// What the TMDB key slot held before an import, until the import is kept.
+    TmdbKeyBeforeImport,
+    /// The same for the signed-in key.
+    StremioAuthKeyBeforeImport,
+    /// The same for one profile's key.
+    ProfileAuthKeyBeforeImport(ProfileId),
 }
 
 impl CredentialKind {
     /// The id a store holds it under — its own spelling, below the seam.
-    pub fn id(self) -> &'static str {
+    ///
+    /// The first two are what installs already hold theirs under.
+    pub fn id(self) -> Cow<'static, str> {
         match self {
-            Self::TmdbKey => "tmdb-key",
-            Self::StremioAuthKey => "stremio-auth-key",
+            Self::TmdbKey => "tmdb-key".into(),
+            Self::StremioAuthKey => "stremio-auth-key".into(),
+            Self::ProfileAuthKey(profile) => {
+                format!("stremio-profile-key-{}", profile.as_str()).into()
+            }
+            Self::TmdbKeyBeforeImport => "tmdb-key-before-import".into(),
+            Self::StremioAuthKeyBeforeImport => "stremio-auth-key-before-import".into(),
+            Self::ProfileAuthKeyBeforeImport(profile) => {
+                format!("stremio-profile-key-before-import-{}", profile.as_str()).into()
+            }
         }
     }
 
@@ -46,6 +67,20 @@ impl CredentialKind {
         match self {
             Self::TmdbKey => "TMDB key",
             Self::StremioAuthKey => "Stremio auth key",
+            Self::ProfileAuthKey(_) => "Stremio profile key",
+            Self::TmdbKeyBeforeImport => Self::TmdbKey.label(),
+            Self::StremioAuthKeyBeforeImport => Self::StremioAuthKey.label(),
+            Self::ProfileAuthKeyBeforeImport(profile) => Self::ProfileAuthKey(profile).label(),
+        }
+    }
+
+    /// Where an import keeps what this slot held, until it is done.
+    pub(crate) fn before_import(self) -> Self {
+        match self {
+            Self::TmdbKey => Self::TmdbKeyBeforeImport,
+            Self::StremioAuthKey => Self::StremioAuthKeyBeforeImport,
+            Self::ProfileAuthKey(profile) => Self::ProfileAuthKeyBeforeImport(profile),
+            already => already,
         }
     }
 }
@@ -144,6 +179,41 @@ impl Password {
 impl std::fmt::Debug for Password {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Password(<redacted>)")
+    }
+}
+
+/// An Account profile's PIN on its way to Stremio, which checks it. Never kept.
+///
+/// Nothing is judged about its shape, which is Stremio's; its `Debug` says
+/// nothing, as [`Password`]'s does.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Pin(String);
+
+// Written out: serde's own refusal of a number or a list repeats it.
+impl<'de> Deserialize<'de> for Pin {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(deserializer) {
+            Ok(serde_json::Value::String(pin)) => Ok(Self(pin)),
+            _ => Err(serde::de::Error::custom("a PIN is text")),
+        }
+    }
+}
+
+impl Pin {
+    pub fn new(pin: impl Into<String>) -> Self {
+        Self(pin.into())
+    }
+
+    /// The PIN itself, for the one call that sends it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Pin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pin(<redacted>)")
     }
 }
 

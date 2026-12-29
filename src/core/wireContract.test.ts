@@ -291,10 +291,24 @@ const FULL: Complete<Snapshot> = {
   hostVersion: "0.1.0",
   libraryRevision: 2,
   accountRevision: 1_700_000_000_000,
+  profiles: [
+    {
+      id: "0123456789abcdef01234567",
+      name: "Ada",
+      hasPin: true,
+      canManageAddons: false,
+      picture: "https://example.com/avatar.png",
+    },
+  ],
+  openProfile: "0123456789abcdef01234567",
+  signInAgainToSwitch: true,
 };
 
 const MINIMAL: Snapshot = {
   revision: 0,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: {
     state: "idle",
     picture: "nowhere",
@@ -482,6 +496,18 @@ const REFUSALS: ActionError[] = [
   { kind: "secret", detail: text },
   { kind: "invalid_stremio_login", detail: text },
   { kind: "sync_unavailable" },
+  { kind: "sign_out_while_playing" },
+  { kind: "addons_not_allowed" },
+  { kind: "no_profile_open" },
+  { kind: "unknown_profile" },
+  { kind: "pin_needed" },
+  { kind: "pin_not_accepted" },
+  { kind: "profile_not_entered" },
+  { kind: "profile_needs_internet" },
+  { kind: "sign_in_again_to_switch" },
+  { kind: "switch_while_playing" },
+  { kind: "profile_check_running" },
+  { kind: "profile_changed" },
   { kind: "sync", detail: text },
   { kind: "library", detail: text },
   { kind: "unsaveable_title", title: { type: text, id: text } },

@@ -7,11 +7,12 @@ use crate::device::DeviceSummary;
 use crate::limits::DeviceLimits;
 use crate::mode::ModeSnapshot;
 use crate::pairing::PairingCode;
-use crate::playback::{Picture, PlaybackSnapshot};
+use crate::playback::{Picture, PlaybackSession, PlaybackSnapshot};
 use crate::preferences::{
-    FeaturedCatalog, Language, StreamBuffer, SubtitleColor, SubtitleScale, TorrentCache,
-    UpNextPlayback,
+    FeaturedCatalog, Language, Preferences, StreamBuffer, SubtitleColor, SubtitleScale,
+    TorrentCache, UpNextPlayback,
 };
+use crate::profile::ProfileId;
 use crate::progress::{ContinueEntry, ResumeEntry};
 use crate::secret::SecretBackend;
 use crate::state::State;
@@ -49,6 +50,13 @@ pub struct Snapshot {
     /// genuinely shared state the spec names, which is why it is a Snapshot and
     /// not an answer.
     pub playback: PlaybackSnapshot,
+    /// The account's profiles as it last listed them: empty signed out. Names
+    /// are the one thing that travels with none open (ADR-0063 §2).
+    pub profiles: Vec<ProfileSnapshot>,
+    /// The Open profile; `null` with none open, and for the local place.
+    pub open_profile: Option<ProfileId>,
+    /// The Host holds no key of the main profile, which switching needs.
+    pub sign_in_again_to_switch: bool,
     pub preferences: PreferencesSnapshot,
     /// Full mode or Receiver mode (ADR-0056 §2); `null` on a Host with no modes.
     pub mode: Option<ModeSnapshot>,
@@ -125,6 +133,28 @@ pub struct Snapshot {
 
 fn is_zero(count: &u64) -> bool {
     *count == 0
+}
+
+/// One Account profile as a client is told of it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileSnapshot {
+    pub id: ProfileId,
+    pub name: String,
+    pub has_pin: bool,
+    pub can_manage_addons: bool,
+    /// An address each client loads for itself; absent, initials are drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
+// No name: a Snapshot's Debug output can end up in a log.
+impl std::fmt::Debug for ProfileSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProfileSnapshot")
+            .field("has_pin", &self.has_pin)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where a Host answers remote clients, as the shell that bound it found out.
@@ -332,6 +362,9 @@ impl Snapshot {
 
         Self {
             revision,
+            profiles: Vec::new(),
+            open_profile: None,
+            sign_in_again_to_switch: false,
             library_revision: 0,
             account_revision: 0,
             playback,
@@ -397,5 +430,84 @@ impl Snapshot {
             on_windows: serving.is_some_and(|serving| serving.on_windows),
             host_version: host_version.map(str::to_owned),
         }
+    }
+
+    /// Take out everything that is a profile's, for a Host with none open
+    /// (ADR-0063 §2). Every field is named, so that a new one has to be judged
+    /// here.
+    pub(crate) fn redact(&mut self) {
+        let Self {
+            // Counters, the chooser, the device and the machine: these stay.
+            revision: _,
+            library_revision: _,
+            account_revision: _,
+            profiles: _,
+            open_profile: _,
+            sign_in_again_to_switch: _,
+            mode: _,
+            protection: _,
+            devices: _,
+            pairing_code: _,
+            address: _,
+            other_addresses: _,
+            named_address: _,
+            firewall_command: _,
+            on_windows: _,
+            host_version: _,
+            // A profile's.
+            playback,
+            preferences,
+            addons,
+            featured_catalog,
+            metadata_source,
+            addon_sync,
+            continue_watching,
+            watch_progress,
+        } = self;
+        let mut idle = PlaybackSession::idle().snapshot(playback.picture);
+        idle.lacks = std::mem::take(&mut playback.lacks);
+        *playback = idle;
+        preferences.redact();
+        addons.clear();
+        *featured_catalog = None;
+        *metadata_source = MetadataSourceSnapshot {
+            chosen: None,
+            in_effect: None,
+            choices: Vec::new(),
+        };
+        *addon_sync = AddonSyncSnapshot::default();
+        continue_watching.clear();
+        watch_progress.clear();
+    }
+}
+
+impl PreferencesSnapshot {
+    /// The profile's preferences read as their defaults; the device's stay.
+    fn redact(&mut self) {
+        let unset = Preferences::new();
+        let Self {
+            stream_buffer: _,
+            torrent_cache: _,
+            arm_enabled: _,
+            ceilings: _,
+            subtitle_languages,
+            audio_languages,
+            subtitle_color,
+            subtitle_scale,
+            up_next_playback,
+            autoplay,
+            show_addon_text,
+            show_cast,
+            show_more_like_this,
+        } = self;
+        *subtitle_languages = unset.subtitle_languages().to_vec();
+        *audio_languages = unset.audio_languages().to_vec();
+        *subtitle_color = unset.subtitle_color().clone();
+        *subtitle_scale = unset.subtitle_scale();
+        *up_next_playback = unset.up_next_playback();
+        *autoplay = unset.autoplay();
+        *show_addon_text = unset.show_addon_text();
+        *show_cast = unset.show_cast();
+        *show_more_like_this = unset.show_more_like_this();
     }
 }

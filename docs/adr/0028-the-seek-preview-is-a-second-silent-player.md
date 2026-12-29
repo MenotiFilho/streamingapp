@@ -1,5 +1,12 @@
 # The Seek preview is a second, silent Player, and it may only run on a Stream we can afford
 
+> **Amended 2026-12-24.** On Android the Player is Media3, which has no Seek
+> preview ([ADR-0057](0057-on-android-the-player-is-media3.md) §1).
+
+> **Amended 2026-11-18.** The Seek preview is never armed for a torrent Stream
+> ([ADR-0042](0042-the-torrent-engine-is-a-bundled-go-program-the-host-starts.md)
+> §6).
+
 Ticket #140: pointing at the timeline says what time it is and nothing else. A
 poster is metadata and an episode still is somebody's artwork, so the still has
 to come from the Stream itself — and the Stream is a URL a debrid Addon minted,

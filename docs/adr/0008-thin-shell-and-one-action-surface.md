@@ -1,5 +1,12 @@
 # A thin app shell over library crates, and one versioned Action surface
 
+> **Amended 2026-10-15.** A question gets an `Answer` for the client that asked,
+> not a Snapshot field
+> ([ADR-0010](0010-an-answer-beside-the-snapshot-and-the-catalog-request-path.md)).
+
+> **Amended 2026-12-28.** A play the store refuses still stands
+> ([ADR-0062](0062-a-play-the-store-refuses-stands.md)).
+
 The Host's first vertical slice (#21) puts the spine in place that every later
 ticket hangs off, so its shape is a decision rather than an accident.
 

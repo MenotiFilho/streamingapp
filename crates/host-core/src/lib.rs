@@ -56,6 +56,7 @@ mod addon;
 mod addon_sync;
 mod arm;
 mod autoplay;
+mod away;
 mod background;
 mod cache;
 mod catalog;
@@ -79,6 +80,7 @@ mod pairing;
 mod playback;
 mod preferences;
 mod preview;
+mod profile;
 mod progress;
 mod provider;
 mod random;
@@ -120,6 +122,7 @@ pub use addon_sync::{
 };
 pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
+pub use away::{Moment, SinceBoot};
 pub use background::{FixtureRevisions, RevisionSink};
 pub use catalog::{CacheHints, CatalogError, CatalogRow, MetaPreview, Page, MAX_CATALOG_BYTES};
 pub use clock::{Clock, FixtureClock, SystemClock};
@@ -130,6 +133,7 @@ pub use device::{
 pub use discover::DiscoverRow;
 pub use door::HostDoor;
 pub use fetcher::{FetchError, Fetcher, FixtureFetcher};
+pub use host::data::{ExportReport, ExportSession, Imported, PinQuestion};
 pub use host::{Drained, Host};
 pub use library::{Library, LibraryEntry};
 pub use limits::DeviceLimits;
@@ -162,6 +166,7 @@ pub use preview::{
     InvalidPreviewAt, NoPreviewer, PreviewCache, PreviewCeiling, Previewer,
     PREVIEW_BITRATE_GRACE_MS, PREVIEW_BUCKET_SECONDS, PREVIEW_CACHE_FRAMES, PREVIEW_CEILING_BPS,
 };
+pub use profile::{AccountProfile, ImportJournal, ProfileId, ProfileRecord};
 pub use progress::{
     continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
     CREDITS_WINDOW, FINISHED_FRACTION, FINISHED_MAX_TAIL, FINISHED_MIN_TAIL, PROGRESS_EVERY,
@@ -175,17 +180,18 @@ pub use request::{
 pub use response::{Answer, Response, StreamsSoFar, StremioCode};
 pub use search::SearchRow;
 pub use secret::{
-    CredentialKind, InMemorySecretStore, InvalidTmdbKey, SecretBackend, SecretError, SecretStore,
-    TmdbKey,
+    CredentialKind, InMemorySecretStore, InvalidTmdbKey, Pin, SecretBackend, SecretError,
+    SecretStore, TmdbKey,
 };
 pub use snapshot::{
-    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
+    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot, ProfileSnapshot,
     ProtectionSnapshot, Serving, Snapshot,
 };
-pub use store::{InMemoryStore, Replacement, Store, StoreError};
+pub use store::{InMemoryStore, ProfileData, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{
-    AccountUser, CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError,
+    AccountUser, CodeRead, FixtureProfile, FixtureStremio, LibraryMeta, ListedProfile,
+    ProfileAuthError, ProfileList, ProfileSession, SignInCode, StremioApi, SyncError,
 };
 pub use subtitles::{Subtitle, SubtitleError, MAX_FALLBACK_SUBTITLES, MAX_SUBTITLES_BYTES};
 pub use sync::{merge, BitField, Merged, RemoteItem, WatchedField};

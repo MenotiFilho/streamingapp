@@ -122,14 +122,14 @@ fn a_database_at_the_first_schema_upgrades_without_losing_what_it_held() {
     assert_eq!(version, latest_version(MIGRATIONS));
     let kept: String = connection
         .query_row(
-            "SELECT value FROM preferences WHERE key = 'subtitle_languages'",
+            "SELECT value FROM (SELECT key, value FROM device_preferences UNION ALL SELECT key, value FROM profile_preferences) WHERE key = 'subtitle_languages'",
             [],
             |row| row.get(0),
         )
         .expect("the preference written before the upgrade is still there, as a list");
     assert_eq!(kept, r#"["pt-BR"]"#);
     let addons: i64 = connection
-        .query_row("SELECT count(*) FROM addons", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM profile_addons", [], |row| row.get(0))
         .expect("the table the upgrade added is there");
     assert_eq!(addons, 0);
 }
@@ -157,7 +157,7 @@ fn a_database_at_the_sixth_schema_gains_the_title_cache_with_its_rows_intact() {
 
     assert_eq!(version, latest_version(MIGRATIONS));
     let kept: String = connection
-        .query_row("SELECT video_id FROM watch_progress", [], |row| row.get(0))
+        .query_row("SELECT video_id FROM profile_watch", [], |row| row.get(0))
         .expect("the entry written before the upgrade is still there");
     assert_eq!(kept, "tt0903747:1:2");
     let titles: i64 = connection
@@ -237,7 +237,7 @@ fn a_database_at_the_eighth_schema_gains_the_stream_continuity_columns_with_its_
     assert_eq!(version, latest_version(MIGRATIONS));
     let kept: (String, Option<String>, Option<String>) = connection
         .query_row(
-            "SELECT video_id, stream_addon, binge_group FROM watch_progress",
+            "SELECT video_id, stream_addon, binge_group FROM profile_watch",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -273,7 +273,7 @@ fn a_library_written_before_the_addon_became_optional_upgrades_with_its_rows_int
     assert_eq!(version, latest_version(MIGRATIONS));
     let kept: (String, String) = connection
         .query_row(
-            "SELECT video_id, title_addon FROM watch_progress",
+            "SELECT video_id, title_addon FROM profile_watch",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -287,10 +287,10 @@ fn a_library_written_before_the_addon_became_optional_upgrades_with_its_rows_int
     // Addon at all.
     connection
         .execute(
-            "INSERT INTO watch_progress
-                 (video_id, video_type, title_addon, title_id, title_type, title_name,
+            "INSERT INTO profile_watch
+                 (profile, video_id, video_type, title_addon, title_id, title_type, title_name,
                   title_poster, position, duration, watched, updated_at)
-             VALUES ('tmdb:1396:1:1', 'series', NULL, 'tmdb:1396', 'series',
+             VALUES ('local', 'tmdb:1396:1:1', 'series', NULL, 'tmdb:1396', 'series',
                      'Breaking Bad', NULL, NULL, NULL, 0, 2000)",
             [],
         )
@@ -316,7 +316,7 @@ fn a_stored_subtitle_language_becomes_a_one_entry_list_and_the_old_key_is_droppe
     assert_eq!(version, latest_version(MIGRATIONS));
     let rows = |key: &str| -> Vec<String> {
         connection
-            .prepare("SELECT value FROM preferences WHERE key = ?1")
+            .prepare("SELECT value FROM (SELECT key, value FROM device_preferences UNION ALL SELECT key, value FROM profile_preferences) WHERE key = ?1")
             .expect("a query")
             .query_map([key], |row| row.get(0))
             .expect("the rows read")
@@ -341,7 +341,7 @@ fn a_database_with_no_subtitle_language_gains_no_language_rows() {
 
     let languages: i64 = connection
         .query_row(
-            "SELECT count(*) FROM preferences WHERE key LIKE '%language%'",
+            "SELECT count(*) FROM (SELECT key, value FROM device_preferences UNION ALL SELECT key, value FROM profile_preferences) WHERE key LIKE '%language%'",
             [],
             |row| row.get(0),
         )
@@ -374,7 +374,7 @@ fn a_database_at_the_tenth_schema_gains_title_logo_with_its_rows_intact() {
     assert_eq!(version, latest_version(MIGRATIONS));
     let kept: (String, Option<String>) = connection
         .query_row(
-            "SELECT video_id, title_logo FROM watch_progress",
+            "SELECT video_id, title_logo FROM profile_watch",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -387,11 +387,11 @@ fn a_database_at_the_tenth_schema_gains_title_logo_with_its_rows_intact() {
 
     connection
         .execute(
-            "INSERT INTO watch_progress
-                 (video_id, video_type, title_addon, title_id, title_type, title_name,
+            "INSERT INTO profile_watch
+                 (profile, video_id, video_type, title_addon, title_id, title_type, title_name,
                   title_poster, title_background, title_logo, position, duration, watched,
                   updated_at, stream_addon, binge_group)
-             VALUES ('tt0133093', 'movie', 'com.linvo.cinemeta', 'tt0133093', 'movie',
+             VALUES ('local', 'tt0133093', 'movie', 'com.linvo.cinemeta', 'tt0133093', 'movie',
                      'The Matrix', NULL, NULL, 'https://images.example.org/matrix-logo.png',
                      600.0, 8160.0, 0, 2000, NULL, NULL)",
             [],
@@ -399,7 +399,7 @@ fn a_database_at_the_tenth_schema_gains_title_logo_with_its_rows_intact() {
         .expect("migration 11 accepts a non-null title_logo");
     let logo: Option<String> = connection
         .query_row(
-            "SELECT title_logo FROM watch_progress WHERE video_id = 'tt0133093'",
+            "SELECT title_logo FROM profile_watch WHERE video_id = 'tt0133093'",
             [],
             |row| row.get(0),
         )
@@ -429,7 +429,7 @@ fn a_database_at_the_eleventh_schema_upgrades_existing_addons_as_enabled() {
 
     assert_eq!(version, latest_version(MIGRATIONS));
     let (id, enabled): (String, i64) = connection
-        .query_row("SELECT id, enabled FROM addons", [], |row| {
+        .query_row("SELECT id, enabled FROM profile_addons", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })
         .expect("the Addon written before the upgrade is still there");

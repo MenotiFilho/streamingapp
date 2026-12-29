@@ -1,6 +1,6 @@
 //! The account's Addon list as it was before this Host's first write to it, in
 //! the data directory and readable by the owner alone (ADR-0060 §4). One per
-//! account, named by its `_id`.
+//! Account profile, named by the `_id` Stremio gives its key.
 
 use std::io;
 use std::path::PathBuf;

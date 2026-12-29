@@ -3,12 +3,16 @@
 Ticket work lands through a pull request, and `verify` runs **on the owner's
 machine**, not on GitHub's runners. `scripts/ci.sh` runs the same suites
 `AGENTS.md` asks for, inside the same `docker/dev.Dockerfile` image the
-development container uses:
+development container uses. On every pull request, first,
+`.github/scripts/adr-index.sh` checks `docs/adr/README.md`: every ADR listed
+once, in one of three states, and named by the ADR it changed. It runs on the
+host, from the checkout `scripts/ci.sh` is run in, not from the pull request.
+With code:
 
 1. `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`,
    `pnpm build:remote`, `pnpm test`
    and, before them, `.github/scripts/release-lib.test.sh`, what a release
-   decides
+   decides, and `adr-index.test.sh`, what the index check refuses
 2. the committed Remote artifact is current, and stays out of `dist/`
 3. `cargo fmt --check`
 4. `cargo clippy --all-targets -- -D warnings`
@@ -25,7 +29,8 @@ for each, into `android/app/src/main/jniLibs/<abi>/libstreamingapp_torrent.so`,
 with cgo through the NDK (ADR-0058 §5); Go's caches are the `streamingapp-go`
 volume the development image uses. `.github/scripts/android-scope.sh` decides,
 by naming what Android does *not* use (documents, the desktop shell and its
-Player, the Remote's sources, the other systems' packaging), so a new crate is
+Player, the Remote's sources, the ADR index check, the other systems'
+packaging), so a new crate is
 built for Android until someone lists it; `android-scope.test.sh` holds the rule.
 The window's sources are the app's too: its built client is packed into the APK.
 
@@ -75,8 +80,9 @@ script again; never pass `--admin`.
 ## Docs-only pull requests
 
 When every changed path ends in `.md` or lives under `docs/` (a rename counts as
-a deletion plus an addition), the script skips the image and the suites and
-posts `verify` green. Any other change runs the full list.
+a deletion plus an addition), the script skips the image and the suites, checks
+the ADR index, and posts `verify` green if it passes. Any other change runs the
+full list.
 
 ## The landing sequence
 

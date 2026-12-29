@@ -39,6 +39,9 @@ const EMPTY_PLAYBACK: PlaybackSnapshot = {
 function snapshot(entries: ResumeEntry[]): Snapshot {
   return {
     revision: 1,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: EMPTY_PLAYBACK,
     preferences: {
       subtitleLanguages: [],

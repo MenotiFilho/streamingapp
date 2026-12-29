@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import dev.streamingapp.tv.HostBridge
 import dev.streamingapp.tv.HostCallbacks
@@ -50,6 +51,9 @@ object HostProcess {
         private set
 
     private var started = false
+
+    /** A screen is shown, whether or not the Host was up to be told. */
+    private var shown = false
     private val watchers = mutableSetOf<Watcher>()
     private var last: Signal? = null
     private val main = Handler(Looper.getMainLooper())
@@ -70,6 +74,10 @@ object HostProcess {
         override fun revised(answer: String) {
             main.post { tell { it.revised(answer) } }
         }
+
+        // Not `uptimeMillis`, which stands still in sleep, nor the wall clock,
+        // which the network sets.
+        override fun sinceBoot(): Long = SystemClock.elapsedRealtime()
     }
 
     fun start(context: Context) {
@@ -117,7 +125,11 @@ object HostProcess {
 
     /** The app is left: playback is held. The Host stays up. */
     fun left() {
+        shown = false
         if (!up) return
+        // Here, not on a thread: written before the system can end the process,
+        // and before a return that follows at once.
+        HostBridge.left()
         val signal = last
         // A thread of its own: the workers may all be busy, and the system may kill what was left.
         Thread({
@@ -142,8 +154,16 @@ object HostProcess {
         )
     }
 
-    fun cameBack() {
-        if (up) worker.execute { HostBridge.cameBack() }
+    /**
+     * The screen is back. True where nothing drawn before may be shown again: a
+     * TV left too long asks who is watching (ADR-0063). Here, not on a thread,
+     * so that it is known before a frame is drawn.
+     */
+    fun cameBack(): Boolean {
+        shown = true
+        if (!up || !HostBridge.cameBack()) return false
+        last = null
+        return true
     }
 
     private fun bringUp(app: Context, memory: Long) {
@@ -162,6 +182,8 @@ object HostProcess {
                     memoryBytes = memory,
                     // Extracted at install: Android runs a program only from there.
                     torrentEngine = "${app.applicationInfo.nativeLibraryDir}/libstreamingapp_torrent.so",
+                    bootCount = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
+                        .takeIf { it >= 0 },
                 ),
                 callbacks,
             )
@@ -171,6 +193,8 @@ object HostProcess {
         main.post {
             up = why.isEmpty()
             failure = why.ifEmpty { null }
+            // A screen shown while the Host was coming up.
+            if (up && shown) HostBridge.cameBack()
             tell { it.hostChanged() }
         }
     }

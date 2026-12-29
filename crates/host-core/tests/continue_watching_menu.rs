@@ -173,9 +173,12 @@ fn removing_a_series_takes_the_title_off_the_row_and_keeps_its_watch_progress() 
     assert!(progress
         .iter()
         .any(|entry| entry.video.id == format!("{SHOW}:1:1") && entry.watched));
+    let open = f.store.read_profiles().unwrap().open.expect("one in use");
     assert!(f
         .store
-        .persisted_watch()
+        .for_profile(&open)
+        .read_watch_progress()
+        .unwrap()
         .iter()
         .any(|entry| entry.dismissed));
 }

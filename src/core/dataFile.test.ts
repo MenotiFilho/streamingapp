@@ -6,9 +6,12 @@ import {
   windowSettingsCategories,
   asDataFileError,
   explainDataFile,
+  exportedNotice,
   importPlan,
   importedNotice,
   localDate,
+  pinNote,
+  pinTitle,
   type DataFileError,
   type DataSummary,
 } from "./dataFile";
@@ -23,6 +26,8 @@ const SUMMARY: DataSummary = {
   stremioSignIn: false,
 };
 
+const TAKEN = { previous: "/p", hidden: 0, apart: false };
+
 const REFUSALS: DataFileError[] = [
   { kind: "too_large", limit: 64 * 1024 * 1024 },
   { kind: "not_ours" },
@@ -34,6 +39,7 @@ const REFUSALS: DataFileError[] = [
   { kind: "copy", detail: "no storage space" },
   { kind: "secret", credential: "TMDB key" },
   { kind: "store", detail: "disk I/O error" },
+  { kind: "no_profile_open" },
 ];
 
 describe("the refusals of a Data file", () => {
@@ -67,6 +73,7 @@ describe("the refusals of a Data file", () => {
     expect(error.kind).toBe("unknown");
     expect(explainDataFile(error)).not.toContain("Nothing was changed");
     expect(asDataFileError({ kind: "playing" })).toEqual({ kind: "playing" });
+    expect(asDataFileError({ kind: "no_profile_open" })).toEqual({ kind: "no_profile_open" });
   });
 });
 
@@ -92,16 +99,65 @@ describe("what an import is said to do", () => {
   });
 
   test("says where the copy of the previous state is", () => {
-    expect(importedNotice("/data/previous-data.json", SUMMARY, "settings")).toContain(
-      "/data/previous-data.json",
-    );
+    const taken = { ...TAKEN, previous: "/data/previous-data.json" };
+    expect(importedNotice(taken, SUMMARY, "settings")).toContain("/data/previous-data.json");
   });
 
   test("on the key gate, a file with no key says the rest was imported", () => {
-    expect(importedNotice("/p", SUMMARY, "gate")).toContain("The rest was imported");
-    expect(importedNotice("/p", { ...SUMMARY, tmdbKey: true }, "gate")).not.toContain(
+    expect(importedNotice(TAKEN, SUMMARY, "gate")).toContain("The rest was imported");
+    expect(importedNotice(TAKEN, { ...SUMMARY, tmdbKey: true }, "gate")).not.toContain(
       "The rest",
     );
+  });
+
+  test("says what of the file stays out of reach", () => {
+    const words = (more: object) => importedNotice({ ...TAKEN, ...more }, SUMMARY, "settings");
+    expect(words({})).not.toMatch(/hidden|apart/);
+    expect(words({ hidden: 2 })).toContain("2 profiles of the file stay hidden");
+    expect(words({ hidden: 1 })).toContain("1 profile of the file stays hidden");
+    expect(words({ apart: true })).toContain("joins no account");
+  });
+
+  test("names the profiles a file holds and leaves the others", () => {
+    const plan = importPlan({ ...SUMMARY, profiles: ["", "Marina"] });
+    expect(plan.holds).toContain("Main profile and Marina");
+    expect(plan.replaced).toContain("for each of those profiles, its preferences and Addons");
+    expect(plan.replaced).not.toContain("Watch progress");
+    expect(plan.merged).toContain("Profiles not in the file are left as they are.");
+  });
+
+  test("the copy of before replaces the Watch progress too", () => {
+    const plan = importPlan({ ...SUMMARY, profiles: ["Marina"], copy: true });
+    expect(plan.replaced).toContain("Watch progress");
+    expect(plan.merged).not.toContain("newest");
+  });
+});
+
+describe("what an export is said to hold", () => {
+  const whole = { leftOut: [], signInLeftOut: false, elsewhere: 0 };
+
+  test("nothing left out says only that it was written", () => {
+    expect(exportedNotice(whole)).not.toMatch(/Not in|Nor /);
+  });
+
+  test("names every profile left out, the sign-in and what the account no longer lists", () => {
+    const words = exportedNotice({
+      leftOut: ["", "Marina"],
+      signInLeftOut: true,
+      elsewhere: 1,
+    });
+    expect(words).toContain("Main profile and Marina");
+    expect(words).toContain("The Stremio sign-in is not in it.");
+    expect(words).toContain("1 profile kept here");
+  });
+
+  test("a PIN is asked for by name, and main's says it takes the sign-in with it", () => {
+    const main = { id: "m", name: "", main: true };
+    const other = { id: "a", name: "Marina", main: false };
+    expect(pinTitle(main)).toBe("PIN for Main profile");
+    expect(pinTitle(other)).toBe("PIN for Marina");
+    expect(pinNote(main)).toContain("Stremio sign-in");
+    expect(pinNote(other)).not.toContain("Stremio sign-in");
   });
 });
 

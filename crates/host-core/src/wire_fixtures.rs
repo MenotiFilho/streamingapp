@@ -216,6 +216,18 @@ fn every_refusal() {
         E::Secret { .. } => E::Secret { detail: text() },
         E::InvalidStremioLogin(_) => E::InvalidStremioLogin(InvalidStremioLogin { detail: "text" }),
         E::SyncUnavailable => E::SyncUnavailable,
+        E::SignOutWhilePlaying => E::SignOutWhilePlaying,
+        E::AddonsNotAllowed => E::AddonsNotAllowed,
+        E::NoProfileOpen => E::NoProfileOpen,
+        E::UnknownProfile => E::UnknownProfile,
+        E::PinNeeded => E::PinNeeded,
+        E::PinNotAccepted => E::PinNotAccepted,
+        E::ProfileNotEntered => E::ProfileNotEntered,
+        E::ProfileNeedsInternet => E::ProfileNeedsInternet,
+        E::SignInAgainToSwitch => E::SignInAgainToSwitch,
+        E::SwitchWhilePlaying => E::SwitchWhilePlaying,
+        E::ProfileCheckRunning => E::ProfileCheckRunning,
+        E::ProfileChanged => E::ProfileChanged,
         E::Sync { .. } => E::Sync { detail: text() },
         E::Library { .. } => E::Library { detail: text() },
         E::UnsaveableTitle { .. } => E::UnsaveableTitle { title: TitleRef { r#type: text(), id: text() } },
@@ -400,11 +412,55 @@ fn every_nested_variant() {
     check("variants", &names);
 }
 
+/// A Host with none open holds no profile's data, and this is the second lock:
+/// a Snapshot full of it says none of it.
+#[test]
+fn a_redacted_snapshot_keeps_nothing_of_a_profile() {
+    let full = full_snapshot();
+    let mut said = full.clone();
+
+    said.redact();
+
+    let defaults = minimal_snapshot();
+    assert_eq!(said.playback.picture, full.playback.picture);
+    assert_eq!(said.playback.lacks, full.playback.lacks);
+    said.playback.picture = defaults.playback.picture;
+    said.playback.lacks.clear();
+    assert_eq!(said.playback, defaults.playback);
+    let preferences = &said.preferences;
+    assert!(preferences.subtitle_languages.is_empty());
+    assert!(preferences.audio_languages.is_empty());
+    assert_eq!(preferences.subtitle_color, SubtitleColor::default());
+    assert_eq!(preferences.subtitle_scale, SubtitleScale::default());
+    assert_eq!(preferences.up_next_playback, UpNextPlayback::default());
+    assert!(preferences.autoplay && preferences.show_cast);
+    assert!(preferences.show_more_like_this && !preferences.show_addon_text);
+    assert_eq!(preferences.stream_buffer, full.preferences.stream_buffer);
+    assert_eq!(preferences.ceilings, full.preferences.ceilings);
+    assert!(said.addons.is_empty());
+    assert_eq!(said.featured_catalog, None);
+    assert_eq!(said.metadata_source, defaults.metadata_source);
+    assert_eq!(said.addon_sync, AddonSyncSnapshot::default());
+    assert!(said.continue_watching.is_empty());
+    assert!(said.watch_progress.is_empty());
+    assert_eq!(said.profiles, full.profiles);
+    assert_eq!(said.devices, full.devices);
+}
+
 fn full_snapshot() -> Snapshot {
     Snapshot {
         revision: 42,
         library_revision: 2,
         account_revision: 1_700_000_000_000,
+        profiles: vec![ProfileSnapshot {
+            id: ProfileId::parse("0123456789abcdef01234567").expect("an id"),
+            name: "Ada".into(),
+            has_pin: true,
+            can_manage_addons: false,
+            picture: Some("https://example.com/avatar.png".into()),
+        }],
+        open_profile: ProfileId::parse("0123456789abcdef01234567"),
+        sign_in_again_to_switch: true,
         playback: PlaybackSnapshot {
             state: PlaybackState::Playing,
             picture: Picture::InWindow,
@@ -585,6 +641,9 @@ fn minimal_snapshot() -> Snapshot {
         revision: 0,
         library_revision: 0,
         account_revision: 0,
+        profiles: Vec::new(),
+        open_profile: None,
+        sign_in_again_to_switch: false,
         playback: PlaybackSnapshot {
             state: PlaybackState::Idle,
             picture: Picture::Nowhere,

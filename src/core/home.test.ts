@@ -40,6 +40,9 @@ function entry(overrides: Partial<ContinueEntry> = {}): ContinueEntry {
 
 const EMPTY: Snapshot = {
   revision: 0,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: {
     state: "idle",
     autoplay: null,

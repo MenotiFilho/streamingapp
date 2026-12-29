@@ -1,5 +1,10 @@
 # Each TV is a Host of its own, drawn in one of two modes
 
+> **Amended 2026-12-28.** Preferences and Addons are a TV's for each Account
+> profile, not one set per TV (Consequences). With no profile open, the Receiver's
+> idle screen says to choose one from a Remote (§3)
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
 
 The owner wants the app on Android TV and on Fire OS sticks, many of which have

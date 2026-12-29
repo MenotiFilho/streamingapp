@@ -1,5 +1,9 @@
 # The Torrent engine is a bundled Go program the Host starts
 
+> **Amended 2026-12-24.** The Android engine is built with cgo, and the Torrent
+> cache's default and ceiling follow the device (§1, §3;
+> [ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md) §3, §5).
+
 Spec #311. Most Streams an owner's Addons return are torrents, and the Host has
 listed an `infoHash` Stream as "Not playable yet" since ADR-0012 left the place of
 the bridge open. This record decides how a torrent becomes bytes: which engine,

@@ -1,5 +1,22 @@
 # Watch progress, the library, and resume: written while it plays, and a card the client hands back
 
+> **Amended 2026-12-28.** Watch progress is one record per Account profile, so
+> "there is one of those" holds for the Open profile only
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
+> **Amended 2026-12-24.** The Library that the terminology note below calls not
+> built is built: read since
+> [ADR-0029](0029-the-library-is-the-stremio-account-collection.md), written
+> since [ADR-0061](0061-the-library-is-written-to-the-account.md).
+
+> **Amended 2026-11-07.** A series whose card is a finished Video with nothing
+> after it leaves Continue watching
+> ([ADR-0039](0039-specials-come-last-and-stand-apart.md) §2).
+
+> **Amended 2026-12-23.** The owner can remove a Title from the row, or mark its
+> Video watched
+> ([ADR-0051](0051-removing-from-continue-watching-is-a-mark-on-watch-progress.md)).
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** Watch
 > progress and Continue watching are keyed under `tmdb:<id>` (with `addon: None`)
 > for every Title linked to TMDB, regardless of which Catalog opened it.
@@ -15,6 +32,9 @@
 > only an ordinary error comes back when none plays it. The section "The library
 > is a mark, not a hiding" below is history; its other half, that the entry is
 > neither deleted nor filtered, is unchanged.
+
+> **Amended 2026-11-27.** `resume` asks only enabled Addons for a Stream
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
 
 
 > **Terminology note (#55).** This ADR predates the Library / Continue watching

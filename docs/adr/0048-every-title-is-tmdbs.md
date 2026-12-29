@@ -1,5 +1,13 @@
 # Every Title is TMDB's
 
+> **Amended 2026-12-24.** Account sync writes the item the account already
+> holds, `tmdb:` ids included (§4;
+> [ADR-0061](0061-the-library-is-written-to-the-account.md) §2).
+
+> **Amended 2026-12-24.** Where an Addon is the Metadata source, its `meta` for
+> `tmdb:<id>` is read before TMDB (§2;
+> [ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md)).
+
 Decision date: 2026-12-20 (map [#409](https://github.com/MenotiFilho/streamingapp/issues/409), ticket [#415](https://github.com/MenotiFilho/streamingapp/issues/415)).
 
 Every Title page is the same wherever the item came from. A Catalog only

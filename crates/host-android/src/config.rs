@@ -17,6 +17,8 @@ pub struct Config {
     pub torrent_engine: Option<PathBuf>,
     /// The modes the app has (ADR-0056 §2).
     pub modes: Vec<Mode>,
+    /// How many times the device has started, where Android says.
+    pub boot_count: Option<i64>,
 }
 
 impl Config {
@@ -43,6 +45,7 @@ impl Config {
                 .map(PathBuf::from)
                 .filter(|engine| engine.is_file()),
             modes: said.modes,
+            boot_count: said.boot_count.filter(|count| *count >= 0),
         })
     }
 }
@@ -59,6 +62,7 @@ struct Said {
     torrent_engine: Option<String>,
     #[serde(default)]
     modes: Vec<Mode>,
+    boot_count: Option<i64>,
 }
 
 #[cfg(test)]
@@ -72,7 +76,7 @@ mod tests {
         let config = Config::parse(
             r#"{"dataDir":"/data/a","localDataDir":"/data/b","version":"0.1.7",
                 "deviceName":"Living room","memoryBytes":1000000000,
-                "modes":["receiver"]}"#,
+                "modes":["receiver"],"bootCount":7}"#,
         )
         .unwrap();
 
@@ -86,6 +90,7 @@ mod tests {
                 limits: DeviceLimits::for_memory(1_000_000_000),
                 torrent_engine: None,
                 modes: vec![Mode::Receiver],
+                boot_count: Some(7),
             }
         );
     }

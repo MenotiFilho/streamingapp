@@ -1,9 +1,11 @@
 import { motion } from "motion/react";
 
 import { DESTINATIONS, type Destination } from "../core/destinations";
+import { Avatar } from "./Avatar";
 import { BrandMark } from "./BrandMark";
 import { useCalmMotion } from "./controlsFocus";
 import { cx } from "./cx";
+import { ignoreHeldPress } from "./heldPress";
 import type { IconName } from "./icons";
 import { NavItem } from "./NavItem";
 import { railTransition } from "./railMotion";
@@ -17,6 +19,14 @@ const DESTINATION_ICONS: Record<Destination, IconName> = {
   settings: "settings",
 };
 
+/** The way to another profile: the one in use, by its initials and, open, its name. */
+export type ProfileEntry = {
+  name: string;
+  initials: string;
+  picture?: string | null;
+  onPress: () => void;
+};
+
 export type NavRailProps = {
   /** Labels over a near-opaque panel, with the screen behind dimmed. */
   expanded: boolean;
@@ -26,6 +36,7 @@ export type NavRailProps = {
   onSelect?: (destination: Destination) => void;
   /** Draw one destination's focus treatment whatever the input modality says. */
   focused?: Destination;
+  profile?: ProfileEntry;
   className?: string;
 };
 
@@ -40,6 +51,7 @@ export function NavRail({
   clock,
   onSelect,
   focused,
+  profile,
   className,
 }: NavRailProps) {
   const calm = useCalmMotion();
@@ -73,6 +85,23 @@ export function NavRail({
           </li>
         ))}
       </ul>
+      {profile ? (
+        <div className="mq-nav-rail-profile" onKeyDown={ignoreHeldPress}>
+          <NavItem
+            mark={
+              <Avatar
+                className="mq-avatar-fill"
+                src={profile.picture ?? null}
+                initials={profile.initials}
+              />
+            }
+            label={profile.name}
+            name={`${profile.name}, switch profile`}
+            expanded={expanded}
+            onClick={profile.onPress}
+          />
+        </div>
+      ) : null}
       <span className="mq-nav-rail-clock">{clock}</span>
     </motion.nav>
   );

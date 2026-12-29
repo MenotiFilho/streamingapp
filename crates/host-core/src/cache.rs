@@ -80,6 +80,11 @@ impl CatalogCache {
             .cloned()
     }
 
+    /// Forget every page: another profile's Addons are in front.
+    pub(crate) fn clear(&mut self) {
+        self.pages.clear();
+    }
+
     /// Keep this page, and what the Addon said about how long it lasts.
     pub(crate) fn keep(
         &mut self,

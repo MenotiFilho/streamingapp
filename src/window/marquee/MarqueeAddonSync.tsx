@@ -13,6 +13,7 @@ import {
   offeredAfterSignIn,
 } from "../../core/addonSync";
 import { useAddonSync } from "../../core/react/useAddonSync";
+import { mayManageAddons } from "../../core/profileGate";
 import { Button } from "../../kit/Button";
 import { GroupLabel } from "../../kit/GroupLabel";
 import { ListRow } from "../../kit/ListRow";
@@ -34,9 +35,15 @@ const ARRIVES_ON: Partial<Record<string, string>> = {
 
 /**
  * Keeping the Addons in step with the Stremio account (ADR-0060): the
- * permission, the first-sync choice and where the sync stands.
+ * permission, the first-sync choice and where the sync stands. A profile that
+ * may not manage its Addons is offered none of it (ADR-0063 §4).
  */
 export function MarqueeAddonSync({ visit = false }: { visit?: boolean }) {
+  const { snapshot } = useShell();
+  return mayManageAddons(snapshot) ? <AddonSyncSection visit={visit} /> : null;
+}
+
+function AddonSyncSection({ visit }: { visit: boolean }) {
   const { snapshot, ask } = useShell();
   const sync = useAddonSync({ ask, snapshot, visit });
   const { view } = sync;

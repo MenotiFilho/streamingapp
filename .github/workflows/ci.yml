@@ -5,9 +5,9 @@ name: CI
 # only supported toolchain: the Host links libmpv and the window needs WebKitGTK,
 # so a bare `ubuntu-latest` job would not be the environment the code is built in.
 #
-# A docs-only pull request still runs `verify`, but the job short-circuits
-# before building the image. Everything else, including this workflow, runs the
-# full list.
+# A docs-only pull request still runs `verify`, but the job checks the ADR index
+# and short-circuits before building the image. Everything else, including this
+# workflow, runs the full list.
 #
 # It runs only by hand. `verify` runs on the owner's machine through
 # `scripts/ci.sh`, which posts the result to the pull request; GitHub's runners
@@ -82,6 +82,10 @@ jobs:
             echo "Docs only: the suites are skipped."
           fi
 
+      # On every change, documents alone included.
+      - name: Check the ADR index
+        run: .github/scripts/adr-index.sh
+
       - name: Set up Buildx
         if: steps.scope.outputs.code == 'true'
         uses: docker/setup-buildx-action@v4
@@ -147,6 +151,10 @@ jobs:
       - name: Check the release rules
         if: steps.scope.outputs.code == 'true'
         run: .github/scripts/dev-run.sh .github/scripts/release-lib.test.sh
+
+      - name: Check the ADR index rules
+        if: steps.scope.outputs.code == 'true'
+        run: .github/scripts/dev-run.sh .github/scripts/adr-index.test.sh
 
       - name: Install the window's dependencies
         if: steps.scope.outputs.code == 'true'
@@ -255,4 +263,4 @@ jobs:
 
       - name: Nothing to build
         if: steps.scope.outputs.code != 'true'
-        run: echo "Docs-only change; no build or test step is needed."
+        run: echo "Docs-only change; only the ADR index is checked."

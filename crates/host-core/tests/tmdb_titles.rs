@@ -170,7 +170,15 @@ impl StremioApi for RecordingStremio {
     }
 
     fn user(&self, _: &str) -> Result<host_core::AccountUser, SyncError> {
-        unimplemented!("not used here")
+        Ok(host_core::AccountUser {
+            id: "user-1".to_owned(),
+            can_manage_addons: true,
+            email: None,
+            avatar: None,
+            profile_name: None,
+            additional_profile: false,
+            main_id: None,
+        })
     }
 
     fn addon_collection(&self, _auth_key: &str) -> Result<Vec<serde_json::Value>, SyncError> {

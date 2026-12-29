@@ -2,7 +2,7 @@
 //! and the permissions that are their entire reason for being.
 
 mod file_permissions {
-    use host_core::{CredentialKind, SecretStore};
+    use host_core::{CredentialKind, ProfileId, SecretStore};
     use host_secret::{classify, Reach};
 
     /// The fallback file, in a directory a test owns. Everything the file
@@ -188,6 +188,40 @@ mod file_permissions {
             .expect_err("not a record");
 
         assert!(!format!("{refused} {refused:?}").contains("half a secr"));
+    }
+
+    #[test]
+    fn the_stremio_key_an_install_already_holds_is_still_found() {
+        let dir = tempfile::tempdir().expect("a directory the test owns");
+        let path = dir.path().join("secrets.json");
+        std::fs::write(&path, r#"{"stremio-auth-key":"held before"}"#).expect("an old file");
+
+        let store = host_secret::FileSecretStore::open(&path).expect("the store opens");
+
+        assert_eq!(
+            store.read(CredentialKind::StremioAuthKey),
+            Ok(Some("held before".to_owned()))
+        );
+    }
+
+    #[test]
+    fn profile_keys_are_written_read_and_removed_each_alone() {
+        let (store, _dir) = open_store();
+        let profile = |id| CredentialKind::ProfileAuthKey(ProfileId::parse(id).expect("an id"));
+        let main = CredentialKind::StremioAuthKey;
+        for (kind, value) in [
+            (main, "one"),
+            (profile("b0"), "two"),
+            (profile("c0"), "three"),
+        ] {
+            store.write(kind, value).expect("kept");
+        }
+
+        store.remove(profile("b0")).expect("removed");
+
+        assert_eq!(store.read(main), Ok(Some("one".to_owned())));
+        assert_eq!(store.read(profile("b0")), Ok(None));
+        assert_eq!(store.read(profile("c0")), Ok(Some("three".to_owned())));
     }
 
     #[test]

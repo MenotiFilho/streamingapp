@@ -8,7 +8,7 @@ import {
 } from "../../core/homeHero";
 import { inputModality, lastInputWasKeyboard } from "../../core/inputModality";
 import { useInputModality } from "../../core/react/useInputModality";
-import { NavRail } from "../../kit/NavRail";
+import { NavRail, type ProfileEntry } from "../../kit/NavRail";
 import type { Destination } from "../navigation";
 
 /** Refresh the rail's foot clock without acting as a high-frequency timer. */
@@ -24,6 +24,7 @@ function useNow(): Date {
 export type MarqueeNavProps = {
   active: Destination;
   onChoose: (destination: Destination) => void;
+  switchProfile?: ProfileEntry;
 };
 
 /**
@@ -31,7 +32,7 @@ export type MarqueeNavProps = {
  * tracks hover and ADR-0037 navigation-focus expansion, and passes the current
  * clock into the `NavRail` kit primitive.
  */
-export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
+export function MarqueeNav({ active, onChoose, switchProfile }: MarqueeNavProps) {
   const now = useNow();
   const modality = useInputModality();
   const region = useRef<HTMLDivElement | null>(null);
@@ -120,13 +121,16 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
     }
   }, [modality]);
 
-  const choose = (destination: Destination) => {
-    onChoose(destination);
+  const shutAfterPress = () => {
     setShut(true);
     if (inputModality() === "pointer" && !lastInputWasKeyboard()) {
       dismissed.current = true;
       setHovered(false);
     }
+  };
+  const choose = (destination: Destination) => {
+    onChoose(destination);
+    shutAfterPress();
   };
 
   const expanded = railShouldExpand({
@@ -169,6 +173,15 @@ export function MarqueeNav({ active, onChoose }: MarqueeNavProps) {
         active={active}
         clock={formatNavClock(now)}
         onSelect={choose}
+        profile={
+          switchProfile && {
+            ...switchProfile,
+            onPress: () => {
+              shutAfterPress();
+              switchProfile.onPress();
+            },
+          }
+        }
       />
     </div>
   );

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use super::profiles::{read_owner, Owned};
 use super::Host;
 use crate::action::ActionError;
 use crate::response::{Answer, Response, StremioCode};
@@ -57,13 +58,34 @@ pub(crate) struct CodePoll {
 
 pub(crate) struct CodePolled {
     ticket: u64,
-    read: Result<CodeRead, SyncError>,
+    read: Polled,
+}
+
+/// What one read found. No `Debug`: it holds the key.
+enum Polled {
+    /// Not approved, or Stremio was out of reach: ask again.
+    Waiting,
+    Approved(String, Box<Owned>),
+    /// Approved, and Stremio will not say for whom: nothing is kept.
+    Refused,
 }
 
 impl CodePoll {
     pub(crate) fn read(self) -> CodePolled {
+        let read = match self.stremio.read_code(&self.code) {
+            Ok(CodeRead::Approved(key)) => match read_owner(self.stremio.as_ref(), &key) {
+                Ok(owned) => Polled::Approved(key, Box::new(owned)),
+                Err(SyncError::Unreachable { .. }) => Polled::Waiting,
+                Err(_) => Polled::Refused,
+            },
+            Ok(CodeRead::NotYet) => Polled::Waiting,
+            Err(_) => {
+                tracing::debug!("the sign-in code could not be read");
+                Polled::Waiting
+            }
+        };
         CodePolled {
-            read: self.stremio.read_code(&self.code),
+            read,
             ticket: self.ticket,
         }
     }
@@ -134,25 +156,24 @@ impl Host {
             return None;
         }
         let wait = self.code_wait.as_mut()?;
-        let key = match polled.read {
-            Ok(CodeRead::Approved(key)) => key,
+        let (key, owned) = match polled.read {
+            Polled::Approved(key, owned) => (key, *owned),
             // A network that hiccups does not end the wait.
-            unapproved => {
+            Polled::Waiting => {
                 wait.reading = false;
                 wait.next_read = self.clock.now_millis() + READ_EVERY_MS;
-                if unapproved.is_err() {
-                    tracing::debug!("the sign-in code could not be read");
-                }
+                return None;
+            }
+            Polled::Refused => {
+                self.end_code_wait();
+                tracing::warn!("the approved sign-in was not kept: its owner is not known");
                 return None;
             }
         };
         self.end_code_wait();
         // Nobody is waiting for an Action here, so a refusal is only logged: the
         // client learns of it as it does of a code nobody approved.
-        let signed_in = self
-            .keep_stremio_key(&key)
-            .and_then(|change| self.commit(change, None));
-        match signed_in {
+        match self.sign_in(&key, owned) {
             Ok(mut response) => response.snapshots.pop(),
             Err(error) => {
                 tracing::warn!(kind = error.kind(), "the approved sign-in was not kept");

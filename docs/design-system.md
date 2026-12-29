@@ -300,7 +300,7 @@ corners-out; monitor (picture), closed-captioning, waveform, queue (streams), st
 (episodes), gauge (speed), list-numbers (chapters), pulse (details); arrow-left,
 caret-down, caret-right, x, check, plus, minus, info, arrow-up, arrow-down, trash,
 dots-six-vertical (drag handle), minus-circle; warning, users, hard-drive,
-globe-simple, download-simple, key, device-mobile, film-slate, sliders-horizontal,
+globe-simple, download-simple, key, lock, device-mobile, film-slate, sliders-horizontal,
 arrow-clockwise; cell-signal, wifi and battery for the phone's status bar only.
 
 ## 8. Component anatomy
@@ -371,6 +371,29 @@ measurements below are its own.
   header's height). It is a **pointer shortcut**: a click and `Tab` reach it, the
   arrows and the D-pad never move to it, and in navigation modality it is hidden
   unless it holds focus.
+
+### Who's watching?
+
+*(#598, ADR-0063.)* A full canvas screen, ahead of the destinations, after the
+TMDB key gate, where the account has two or more profiles and none is open.
+
+- **Profiles**: one tile each, a 176 circle with the profile's Stremio picture,
+  its initials until that loads and where it does not, over the
+  name, up to six on a line, more wrapping. A lock mark says a PIN will be asked.
+  A profile with no name is *Main profile*. Focus is white with ink, a white ring
+  round the picture, and grows 8%;
+  the profile in use carries a lavender ring. It opens on that one, else the
+  first. Its line under the tiles holds its place: *Checking…*, or the refusal.
+- **PIN**: *PIN for name*, a dot for each digit and never the digit, and a keypad
+  of 120×80 keys with *Erase*, *0* and *Unlock*. A keyboard or a remote's number
+  keys type too. A refusal clears the dots and puts focus on *1*.
+- While a choice is checked a second press and Back do nothing.
+- **Switch profile**: the picture (or initials) of the profile in use, in the rail under
+  the destinations, clear of the docked transport; with the rail open, its name
+  beside them, cut where too long. It opens the same screen over the page, with Back. While
+  something plays or is paused it only says to stop first.
+- No blur. The only motion is the tile's scale and the ring of the tile being
+  checked, and under reduced motion both are still.
 
 ### Hero
 
@@ -850,6 +873,13 @@ The same palette, family, icons, marks and focus rules, at hand scale, on a
   and the TMDB logo and attribution notice. Back, Escape, and gamepad B do
   nothing; window chrome (fullscreen, close) stays live on the desktop. All
   colours, radii, glass, and type come from existing `--mq-*` tokens.
+- **Who's watching?** *(#600.)* In place of every destination, with no tab bar or
+  strip, where the window would ask (§8): 104 circles of picture or initials in two columns,
+  a lock on one with a PIN. The PIN has a screen of its own with a dot for each
+  digit and keys of the page's own, 68px tall: no field, so the browser has
+  nothing to show, keep or fill. A held key is one press, and Back waits while a
+  choice is checked. **Switch profile** is the first row of Settings, naming the
+  profile in use; while something plays or is paused it only says to stop first.
 - **Remote devices** is a Settings leaf, not a seventh destination.
 - **A device row**, in both clients, says the name and, under it, *Paired 12 Nov
   2026 · Last connected today* (*yesterday*, or a date). A device that has not

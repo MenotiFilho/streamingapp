@@ -51,9 +51,13 @@ fn main() {
         // window has no permission of the plugin's.
         .plugin(tauri_plugin_dialog::init())
         .manage(data_file::Chosen::default())
+        .manage(<data_file::Exporting>::default())
         .invoke_handler(tauri::generate_handler![
             ipc::dispatch,
             ipc::snapshot,
+            data_file::begin_export,
+            data_file::check_export_pin,
+            data_file::forget_export,
             data_file::export_data,
             data_file::choose_data_file,
             data_file::import_data,
@@ -131,6 +135,7 @@ fn main() {
                 // A computer keeps every default and every bound.
                 limits: None,
                 modes: Vec::new(),
+                clock: std::sync::Arc::new(host_core::SystemClock),
             };
             let host = HostHandle::open(parts, ipc::Desktop::new(handle.clone()))?;
 

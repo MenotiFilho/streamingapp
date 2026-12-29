@@ -10,6 +10,9 @@ import type { Action, DeviceSummary, Response, Snapshot, StreamsSoFar } from "./
 function nothing(revision: number, address: string | null = null): Snapshot {
   return {
     revision,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       autoplay: null,
@@ -536,5 +539,131 @@ describe("what is told of a Streams question still out (#437)", () => {
     const late: StreamsSoFar[] = [];
     session.onStreams((soFar) => late.push(soFar));
     expect(late).toEqual([]);
+  });
+});
+
+describe("when the open profile changes", () => {
+  const profiles = [
+    { id: "a", name: "Ana", hasPin: false, canManageAddons: true },
+    { id: "b", name: "Beto", hasPin: true, canManageAddons: true },
+  ];
+  const as = (revision: number, openProfile: string | null): Snapshot => ({
+    ...nothing(revision),
+    protection: { backend: "file", tmdbHeld: true, stremioHeld: true },
+    profiles,
+    openProfile,
+  });
+
+  test("nothing the last person was looking at is kept", async () => {
+    const host = fakeHost({ held: as(1, "a") });
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    const { home, library, feeds, heroSynopses, moreLikeThis, searchView, searchCatalogs } = session;
+    const { searchShown, searchBest, searchTyping, discoverGenre, discoverFilters, addonDiscover } =
+      session;
+    searchView.set({ draft: "something", query: "something" });
+    session.report({ kind: "pin_not_accepted" });
+    const person = session.getState().person;
+
+    host.publish(as(2, "b"));
+
+    expect(session.getState().person).not.toBe(person);
+    expect(session.getState().error).toBeNull();
+    for (const [before, after] of [
+      [home, session.home],
+      [library, session.library],
+      [feeds, session.feeds],
+      [heroSynopses, session.heroSynopses],
+      [moreLikeThis, session.moreLikeThis],
+      [searchView, session.searchView],
+      [searchCatalogs, session.searchCatalogs],
+      [searchShown, session.searchShown],
+      [searchBest, session.searchBest],
+      [searchTyping, session.searchTyping],
+      [discoverGenre, session.discoverGenre],
+      [discoverFilters, session.discoverFilters],
+      [addonDiscover, session.addonDiscover],
+    ]) {
+      expect(after).not.toBe(before);
+    }
+    expect(session.searchView.get()).toEqual({ draft: "", query: null });
+  });
+
+  test("the same profile keeps it all", async () => {
+    const host = fakeHost({ held: as(1, "a") });
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    const { home, library } = session;
+
+    host.publish(as(2, "a"));
+
+    expect(session.home).toBe(home);
+    expect(session.library).toBe(library);
+  });
+
+  test("a store kept from the last person asks nothing", async () => {
+    const host = fakeHost({ held: as(1, "a") });
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    const { library } = session;
+    host.publish(as(2, "b"));
+    const sent = host.actions.length;
+
+    await library.read();
+
+    expect(host.actions).toHaveLength(sent);
+  });
+
+  test("nothing of the last person's is left waiting or told", async () => {
+    const video = { type: "movie", id: "tt1" };
+    const host = fakeHost({ held: as(1, "a"), answer: () => deferred<Response>().promise });
+    let tell!: (soFar: StreamsSoFar) => void;
+    host.link.onStreams = (handler) => {
+      tell = handler;
+      return () => {};
+    };
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    void session.ask({ type: "find_streams", video });
+    tell({ video, groups: [{ addon: "one", streams: [], failure: null }], waiting: [] });
+
+    host.publish(as(2, "b"));
+
+    expect(session.getState().pending.size).toBe(0);
+    const heard: StreamsSoFar[] = [];
+    session.onStreams((soFar) => heard.push(soFar));
+    expect(heard).toEqual([]);
+  });
+
+  test("a question asked for the last person is neither joined nor alerted", async () => {
+    const asked: Array<Deferred<Response>> = [];
+    const host = fakeHost({
+      held: as(1, "a"),
+      answer: () => {
+        const answer = deferred<Response>();
+        asked.push(answer);
+        return answer.promise;
+      },
+    });
+    const session = new Session(host.link);
+    session.start();
+    await flush();
+    const oldHome = session.take({ type: "library" });
+
+    host.publish(as(2, "b"));
+    const again = session.ask({ type: "library" });
+    expect(asked).toHaveLength(2);
+    asked[0]!.reject({ kind: "profile_changed" });
+    await oldHome;
+
+    expect(session.getState().error).toBeNull();
+    expect(session.getState().pending.has(actionKey({ type: "library" }))).toBe(true);
+    asked[1]!.resolve({ snapshots: [], answer: null });
+    await again;
+    expect(session.getState().pending.size).toBe(0);
   });
 });

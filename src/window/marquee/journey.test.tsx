@@ -100,6 +100,9 @@ const IDLE: PlaybackSnapshot = {
 
 const SNAPSHOT: Snapshot = {
   revision: 1,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: IDLE,
   preferences: {
     subtitleLanguages: [],

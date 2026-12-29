@@ -49,6 +49,7 @@ import {
   PREVIEW_ADDON,
   previewStream,
   rehearsalChapterAt,
+  rehearsalPlayback,
   sampleLibrary,
   sampleResumeEntries,
   type CinemetaMeta,
@@ -71,6 +72,7 @@ import {
 } from "./previewState";
 import { previewAccount } from "./previewAccount";
 import { previewCode } from "./previewCode";
+import { previewProfiles, previewRefusal } from "./previewProfiles";
 import { previewDataFile } from "./previewDataFile";
 import {
   PREVIEW_SOURCE,
@@ -652,7 +654,24 @@ async function buildSnapshot(): Promise<Snapshot> {
   const source = previewSourceManifest();
   const snapshot: Snapshot = {
     revision: 1,
-    playback: idlePlayback(),
+    profiles: previewProfiles(rehearsalQuery("profiles")),
+    openProfile: rehearsalQuery("open"),
+    signInAgainToSwitch: rehearsalQuery("again") !== null,
+    playback:
+      rehearsalQuery("playing") === null || !watchProgress[0]
+        ? idlePlayback()
+        : {
+            ...rehearsalPlayback(watchProgress[0]!, {
+              video: { type: "movie", id: watchProgress[0]!.video.id },
+              addon: ADDON,
+              name: "Rehearsal",
+              description: null,
+              filename: null,
+              bingeGroup: null,
+            }),
+            state: "paused",
+            picture: "own_window",
+          },
     preferences: {
       subtitleLanguages: [],
       audioLanguages: [],
@@ -1072,6 +1091,15 @@ async function dispatch(action: Action): Promise<Response> {
     return sync;
   }
   switch (action.type) {
+    case "profiles_opened":
+      return { snapshots: [], answer: null };
+    case "choose_profile": {
+      await new Promise((done) =>
+        setTimeout(done, rehearsalQuery("check") === "slow" ? 600_000 : 400),
+      );
+      const refused = previewRefusal(current!.profiles, action.profile, action.pin);
+      return refused ? refuse(refused) : change(() => ({ openProfile: action.profile }));
+    }
     case "add_addon":
       return addAddon(action);
     case "reorder_addon":
@@ -1290,9 +1318,12 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
     }
     return (await dispatch(envelope.action)) as T;
   }
+  const query = new URLSearchParams(window.location.search);
   const data = previewDataFile(
     command,
-    new URLSearchParams(window.location.search).get("data"),
+    query.get("data"),
+    previewProfiles(query.get("profiles")),
+    args as Record<string, unknown> | undefined,
   );
   if (data) {
     if ("refusal" in data) {

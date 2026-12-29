@@ -3,6 +3,7 @@
  * (ADR-0060). Names only: no Addon address reaches a client, and none is drawn.
  */
 
+import { mayManageAddons } from "./profileGate";
 import type { AddonNoticeReason, AddonSyncPreview, Snapshot } from "./wire";
 
 /**
@@ -233,7 +234,10 @@ export function choiceAnswers(preview: AddonSyncPreview): { join: string; useAcc
 /** Whether a sign-in offers it where it happened: a Host with nothing of its own. */
 export function offeredAfterSignIn(snapshot: Snapshot | null): boolean {
   return Boolean(
-    snapshot?.protection.stremioHeld && !snapshot.addonSync.on && snapshot.addons.length === 0,
+    snapshot?.protection.stremioHeld &&
+      !snapshot.addonSync.on &&
+      snapshot.addons.length === 0 &&
+      mayManageAddons(snapshot),
   );
 }
 

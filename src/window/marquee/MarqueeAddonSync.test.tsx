@@ -167,3 +167,9 @@ describe("the Addon list under a sync", () => {
     expect(document.activeElement).toBe(button("c"));
   });
 });
+
+test("is not offered to a profile that may not manage its Addons", () => {
+  const kid = { id: "p2", name: "Kid", hasPin: false, canManageAddons: false };
+  mount({ ...host(1), openProfile: "p2", profiles: [kid] });
+  expect(screen.queryByTestId("addon-sync")).toBeNull();
+});

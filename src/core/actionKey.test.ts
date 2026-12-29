@@ -74,3 +74,9 @@ describe("repeats", () => {
     }
   });
 });
+
+test("a PIN is no part of a choice's key, so it is not kept while the choice runs", () => {
+  const key = actionKey({ type: "choose_profile", profile: "a", pin: "0000" });
+  expect(key).toBe(actionKey({ type: "choose_profile", profile: "a" }));
+  expect(key).not.toContain("0000");
+});

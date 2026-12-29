@@ -11,11 +11,14 @@ import { explain } from "../../core/errors";
 import type { Intent } from "../../core/input";
 import type { HostLink } from "../../core/link";
 import { closingAfter, pictureBehind, requestsStop } from "../../core/playback";
+import { playingNow, profileGate, profileLabel, switchable } from "../../core/profileGate";
+import { accountInitials } from "../../core/stremioAccount";
 import { useNavigation } from "../../core/react/useNavigation";
-import { useSession } from "../../core/react/useSession";
+import { useSession, type SessionReads } from "../../core/react/useSession";
 import { tmdbGate } from "../../core/tmdbGate";
 import type { Action, PlaybackState, Response, Title } from "../../core/wire";
 import { ShellContext } from "../context";
+import { ImportNoticeContext, type ImportSaid } from "../importNotice";
 import { OnScreenKeyboard } from "../keyboard/OnScreenKeyboard";
 import { PLAYER_LEVEL, type Destination, type ShellLevel, type WindowPayload } from "../navigation";
 import { TauriLink } from "../tauriLink";
@@ -23,7 +26,10 @@ import { MarqueeDock, dockedTransport } from "./MarqueeDock";
 import { MarqueeFrame } from "./MarqueeFrame";
 import { MarqueeKeyGate } from "./MarqueeKeyGate";
 import { MarqueePlayer } from "./MarqueePlayer";
+import { MarqueeProfileGate, MarqueeProfiles } from "./MarqueeProfiles";
 import { MarqueeDestinationScreen, marqueeTitleLevelOf } from "./MarqueeScreens";
+
+const PROFILES_LEVEL = "profiles";
 
 /**
  * The Marquee window shell: connects the Session over `TauriLink` (or a test /
@@ -32,7 +38,17 @@ import { MarqueeDestinationScreen, marqueeTitleLevelOf } from "./MarqueeScreens"
  */
 export function MarqueeShell({ client }: { client?: HostLink }) {
   const link = useMemo(() => client ?? new TauriLink(), [client]);
-  const { session, state } = useSession(link);
+  const reads = useSession(link);
+  const notice = useState<ImportSaid>(null);
+  // Another profile's window is a new one: no Level, focus or choice carries over.
+  return (
+    <ImportNoticeContext value={notice}>
+      <ShellWindow key={reads.state.person} {...reads} />
+    </ImportNoticeContext>
+  );
+}
+
+function ShellWindow({ session, state }: SessionReads) {
   const { snapshot, error, pending } = state;
   const { ask, take: takeAction, home, hint } = session;
   const nav = useNavigation<WindowPayload>();
@@ -292,11 +308,30 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
 
   const gate = tmdbGate(snapshot);
 
+  const openProfile = switchable(snapshot)
+    ? snapshot?.profiles.find((profile) => profile.id === snapshot.openProfile)
+    : undefined;
+  const switchProfile = () => {
+    session.report(null);
+    if (playingNow(snapshot?.playback)) {
+      session.report({ kind: "switch_while_playing" });
+      return;
+    }
+    push({
+      id: PROFILES_LEVEL,
+      name: "Who's watching?",
+      kind: "overlay",
+      payload: { render: () => <MarqueeProfiles onClose={() => remove(PROFILES_LEVEL)} /> },
+    });
+  };
+
   return (
     <ShellContext.Provider value={value}>
       <OnScreenKeyboard>
         {gate === "gate" ? (
           <MarqueeKeyGate />
+        ) : profileGate(snapshot) ? (
+          <MarqueeProfileGate />
         ) : (
           <MarqueeFrame
             destination={nav.destination}
@@ -306,6 +341,14 @@ export function MarqueeShell({ client }: { client?: HostLink }) {
             onBaseIntent={(intent) => baseIntent.current?.(intent) ?? false}
             screen={<MarqueeDestinationScreen destination={nav.destination} />}
             dock={docked ? <MarqueeDock /> : null}
+            switchProfile={
+              openProfile && {
+                name: profileLabel(openProfile),
+                initials: accountInitials(profileLabel(openProfile)),
+                picture: openProfile.picture,
+                onPress: switchProfile,
+              }
+            }
           />
         )}
       </OnScreenKeyboard>

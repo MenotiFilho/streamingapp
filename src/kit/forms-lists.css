@@ -1180,6 +1180,24 @@ html[data-input="navigation"] .mq-c7-category:focus,
   object-fit: cover;
 }
 
+/* A profile's picture, filling the circle that draws its initials. */
+.mq-avatar-fill {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.mq-avatar-fill img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .mq-c7-account-copy {
   display: flex;
   flex-direction: column;

@@ -118,6 +118,12 @@ class VideoView(
 
     private fun Display.Mode.read() = DisplayMode(modeId, physicalWidth, physicalHeight, refreshRate)
 
+    /** Lets go of the last picture and its subtitles. */
+    fun forget() {
+        cues(emptyList())
+        picture(Picture())
+    }
+
     override fun cues(cues: List<Cue>) {
         said = cues
         subtitles.setCues(cues.map { placed(it, lift, shown.look.scale) })

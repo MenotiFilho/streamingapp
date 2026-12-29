@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { addOutcomeAfter, addRequest, addStatusText } from "../core/addons";
 import { ADDON_OFF_HERE, keptInStep } from "../core/addonSync";
 import { explain, type ActionError } from "../core/errors";
+import { ADDONS_RESTRICTED, mayManageAddons } from "../core/profileGate";
 import {
   addonDetailsFacts,
   addonReorderTarget,
@@ -39,12 +40,14 @@ export function Addons({ session, state, push }: AddonsProps) {
   const snapshot = state.snapshot;
   const addons = snapshot?.addons ?? [];
   const synced = keptInStep(snapshot);
+  const manageable = mayManageAddons(snapshot);
 
   const [url, setUrl] = useState("");
   const [addError, setAddError] = useState<ActionError | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [wantsEdit, setEditing] = useState(false);
+  const editing = manageable && wantsEdit;
   const [busyAddon, setBusyAddon] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ addon: string; error: ActionError } | null>(
     null,
@@ -125,7 +128,7 @@ export function Addons({ session, state, push }: AddonsProps) {
             <p className="mq-remote-large-subtitle">{countSubtitle}</p>
           ) : null}
         </div>
-        {snapshot !== null && addons.length > 0 ? (
+        {snapshot !== null && manageable && addons.length > 0 ? (
           <button
             type="button"
             className="mq-remote-head-action"
@@ -143,26 +146,30 @@ export function Addons({ session, state, push }: AddonsProps) {
         </p>
       ) : (
         <div className="mq-remote-body">
-          <form className="mq-remote-addons-form" onSubmit={onFormSubmit} noValidate>
-            <TextField
-              className="mq-remote-addons-field"
-              label={ADDON_FIELD_LABEL}
-              placeholder="Paste a manifest URL"
-              type="url"
-              value={url}
-              onChange={setUrl}
-              error={addError ? explain(addError) : null}
-              disabled={adding}
-            />
-            <PhoneIconButton
-              kind="primary"
-              icon="plus"
-              label={ADDON_SUBMIT}
-              className="mq-remote-addons-submit"
-              disabled={adding}
-              onClick={() => void submitAdd()}
-            />
-          </form>
+          {manageable ? (
+            <form className="mq-remote-addons-form" onSubmit={onFormSubmit} noValidate>
+              <TextField
+                className="mq-remote-addons-field"
+                label={ADDON_FIELD_LABEL}
+                placeholder="Paste a manifest URL"
+                type="url"
+                value={url}
+                onChange={setUrl}
+                error={addError ? explain(addError) : null}
+                disabled={adding}
+              />
+              <PhoneIconButton
+                kind="primary"
+                icon="plus"
+                label={ADDON_SUBMIT}
+                className="mq-remote-addons-submit"
+                disabled={adding}
+                onClick={() => void submitAdd()}
+              />
+            </form>
+          ) : (
+            <p className="mq-remote-inline-status">{ADDONS_RESTRICTED}</p>
+          )}
 
           {status ? (
             <p role="status" className="mq-remote-inline-status">
@@ -170,14 +177,14 @@ export function Addons({ session, state, push }: AddonsProps) {
             </p>
           ) : null}
 
-          <AddonSync session={session} state={state} visit />
+          {manageable ? <AddonSync session={session} state={state} visit /> : null}
 
           {addons.length === 0 ? (
             <div data-testid="addons-empty">
               <EmptyState
                 icon="puzzle"
                 title={ADDONS_EMPTY.title}
-                body={ADDONS_EMPTY.body}
+                body={manageable ? ADDONS_EMPTY.body : "This profile has none."}
               />
             </div>
           ) : (
@@ -340,25 +347,29 @@ export function AddonDetails({
           ))}
         </div>
 
-        <GroupLabel>Order</GroupLabel>
-        <div className="mq-remote-addon-order">
-          <PhoneButton
-            kind="secondary"
-            icon="arrow-up"
-            disabled={busy || upTarget === null}
-            onClick={() => void move(upTarget)}
-          >
-            Move up
-          </PhoneButton>
-          <PhoneButton
-            kind="secondary"
-            icon="arrow-down"
-            disabled={busy || downTarget === null}
-            onClick={() => void move(downTarget)}
-          >
-            Move down
-          </PhoneButton>
-        </div>
+        {mayManageAddons(state.snapshot) ? (
+          <>
+            <GroupLabel>Order</GroupLabel>
+            <div className="mq-remote-addon-order">
+              <PhoneButton
+                kind="secondary"
+                icon="arrow-up"
+                disabled={busy || upTarget === null}
+                onClick={() => void move(upTarget)}
+              >
+                Move up
+              </PhoneButton>
+              <PhoneButton
+                kind="secondary"
+                icon="arrow-down"
+                disabled={busy || downTarget === null}
+                onClick={() => void move(downTarget)}
+              >
+                Move down
+              </PhoneButton>
+            </div>
+          </>
+        ) : null}
 
         {error ? (
           <p role="alert" className="mq-remote-inline-error">
@@ -366,14 +377,16 @@ export function AddonDetails({
           </p>
         ) : null}
 
-        <PhoneButton
-          kind="danger"
-          icon="trash"
-          disabled={busy}
-          onClick={() => push(removeLevel(addon, synced))}
-        >
-          Remove
-        </PhoneButton>
+        {mayManageAddons(state.snapshot) ? (
+          <PhoneButton
+            kind="danger"
+            icon="trash"
+            disabled={busy}
+            onClick={() => push(removeLevel(addon, synced))}
+          >
+            Remove
+          </PhoneButton>
+        ) : null}
       </div>
     </section>
   );

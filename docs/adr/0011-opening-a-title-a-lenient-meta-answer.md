@@ -1,5 +1,9 @@
 # Opening a Title: a lenient meta answer, Videos as the unit, and no page cache
 
+> **Amended 2026-11-07.** A meta answer is now kept, in the Title cache
+> ([ADR-0038](0038-the-title-cache-is-kept-on-disk-and-refreshed-behind-the-client.md)
+> §6).
+
 > **Amended 2026-12-20 ([ADR-0048](0048-every-title-is-tmdbs.md), #415).** A
 > Title's identity is no longer the client's Addon-scoped id: every Title linked
 > to TMDB opens directly from TMDB as `id: "tmdb:<id>"`, `addon: None`, without
@@ -32,6 +36,14 @@
 > logo is preferred, at `w500`; an SVG, which TMDB does not resize, is asked at
 > `original`. A copy already in the Title cache with no logo gains one when it is
 > refreshed as stale; nothing is migrated.
+
+> **Amended 2026-12-24.** From a Metadata source, a `meta` with no `name` counts
+> as no `meta` ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md)
+> §6).
+
+> **Amended 2026-11-27.** `Video` carries the episode's description, and a
+> disabled Addon's `meta` is not asked for
+> ([ADR-0044](0044-marquee-host-behaviors.md) §6, §2).
 
 Ticket #24 ("Open a Title and see its Videos") is the second ticket that reads
 from an Addon, and the first whose answer is about **one item** rather than a page

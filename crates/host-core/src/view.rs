@@ -69,6 +69,14 @@ use crate::tmdb;
 pub(crate) struct HostViewShared {
     pub(crate) shared: Shared,
     pub(crate) stremio: Option<Arc<dyn StremioApi>>,
+    /// Where the Open profile's key is held; `None` with no profile open.
+    pub(crate) stremio_key: Option<CredentialKind>,
+    /// Whether nobody was chosen when this view was frozen.
+    pub(crate) closed: bool,
+    /// The Library cache's generation when this view was frozen.
+    pub(crate) library_generation: u64,
+    /// The Watch progress of the profiles not in use.
+    pub(crate) others_watch: Arc<Vec<WatchProgress>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     pub(crate) arm_enabled: bool,
     /// Whether the Player has a Seek preview at all.
@@ -109,6 +117,10 @@ pub struct HostView {
     /// `authKey` is a Host that does not read the room; the key itself is read
     /// from the secret store at the moment of the ask (ADR-0029).
     stremio: Option<Arc<dyn StremioApi>>,
+    stremio_key: Option<CredentialKind>,
+    closed: bool,
+    library_generation: u64,
+    others_watch: Arc<Vec<WatchProgress>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
     arm_enabled: bool,
     /// The chosen Metadata source, frozen with this view.
@@ -125,6 +137,8 @@ pub struct HostView {
     /// question resolves, because the question is the only thing that knows
     /// what its cache write did (#274, #277).
     moved: AtomicBool,
+    /// [`Shared::moves`] as this view was frozen.
+    seen: u64,
 }
 
 /// One record read from TMDB: its details, and the seasons the one details
@@ -203,8 +217,13 @@ impl HostView {
             previewer,
             preview_gate,
             seek_preview: given.seek_preview,
+            seen: given.shared.moves(),
             shared: given.shared,
             stremio: given.stremio,
+            stremio_key: given.stremio_key,
+            closed: given.closed,
+            library_generation: given.library_generation,
+            others_watch: given.others_watch,
             arm_enabled: given.arm_enabled,
             metadata_source: given.metadata_source,
             clock: given.clock,
@@ -250,6 +269,26 @@ impl HostView {
         validated: ValidatedAction,
         revisions: Option<&Arc<dyn RevisionSink>>,
     ) -> Result<Answered, ActionError> {
+        let answered = self.resolve(validated, revisions);
+        // Another profile is in front now: this is nobody's answer.
+        match self.left_behind() {
+            true => Err(ActionError::ProfileChanged),
+            false => answered,
+        }
+    }
+
+    fn left_behind(&self) -> bool {
+        self.shared.moves() != self.seen
+    }
+
+    fn resolve(
+        &self,
+        validated: ValidatedAction,
+        revisions: Option<&Arc<dyn RevisionSink>>,
+    ) -> Result<Answered, ActionError> {
+        if self.closed && validated.needs_profile() {
+            return Err(ActionError::NoProfileOpen);
+        }
         let answer = match &validated {
             ValidatedAction::BrowseCatalog {
                 addon,
@@ -403,7 +442,8 @@ impl HostView {
                         .collect::<Vec<_>>(),
                 );
                 let tell = |groups: Vec<AddonStreams>, waiting: &[AddonId]| {
-                    if let Some(sink) = revisions.filter(|_| !waiting.is_empty()) {
+                    let owed = !waiting.is_empty() && !self.left_behind();
+                    if let Some(sink) = revisions.filter(|_| owed) {
                         sink.revise(Answer::StreamsSoFar(StreamsSoFar {
                             video: video.clone(),
                             groups,
@@ -503,9 +543,11 @@ impl HostView {
             | ValidatedAction::SetTmdbKey(_)
             | ValidatedAction::SignInStremio(_)
             | ValidatedAction::SignOutStremio
+            | ValidatedAction::ChooseProfile { .. }
+            | ValidatedAction::ProfilesOpened
             | ValidatedAction::StartStremioCode
             | ValidatedAction::CancelStremioCode
-            | ValidatedAction::SetAddonSync(_)
+            | ValidatedAction::SetAddonSync(..)
             | ValidatedAction::ChooseAddonSync { .. }
             | ValidatedAction::SyncAddons
             | ValidatedAction::AddonsOpened
@@ -1561,7 +1603,7 @@ impl HostView {
             .answered
             .as_ref()
             .is_none_or(|answered| read.title != *answered);
-        if news {
+        if news && !self.left_behind() {
             let answer = Answer::Revision(Box::new(read.title));
             for asker in &job.askers {
                 asker.revise(answer.clone());
@@ -1836,6 +1878,7 @@ impl HostView {
         let probes = self
             .watch
             .iter()
+            .chain(self.others_watch.iter())
             .flat_map(|progress| {
                 let mut out = vec![TitleProbe::from_stub(&progress.title)];
                 // Any link, a season's too: progress can stay under an anime id.
@@ -2078,15 +2121,17 @@ impl HostView {
         Some(tmdb::Credential::parse(&key))
     }
 
+    /// The Open profile's key, read at the moment of the ask.
+    fn stremio_key(&self) -> Result<String, ActionError> {
+        self.stremio_key
+            .and_then(|kind| self.secrets.read(kind).ok().flatten())
+            .ok_or(ActionError::SyncUnavailable)
+    }
+
     /// Who the account is, read anew each time it is asked (#555).
     fn stremio_account(&self) -> Result<StremioAccount, ActionError> {
         let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-        let key = self
-            .secrets
-            .read(CredentialKind::StremioAuthKey)
-            .ok()
-            .flatten()
-            .ok_or(ActionError::SyncUnavailable)?;
+        let key = self.stremio_key()?;
         match stremio.user(&key) {
             Ok(user) => Ok(StremioAccount::of(user)),
             Err(error) => Err(account::refusal(&error)),
@@ -2103,12 +2148,7 @@ impl HostView {
     /// has, so the room can say "could not refresh" without saying "empty".
     fn library(&self) -> Result<Library, ActionError> {
         let stremio = self.stremio.as_ref().ok_or(ActionError::SyncUnavailable)?;
-        let key = self
-            .secrets
-            .read(CredentialKind::StremioAuthKey)
-            .ok()
-            .flatten()
-            .ok_or(ActionError::SyncUnavailable)?;
+        let key = self.stremio_key()?;
 
         let since = self.shared.library().mark();
         let mut meta = match stremio.library_meta(&key) {
@@ -2135,6 +2175,14 @@ impl HostView {
         match fetched {
             Ok(mut items) => {
                 let mut cache = self.shared.library();
+                // The account changed while it was asked: none of it is kept.
+                if cache.generation() != self.library_generation {
+                    drop(cache);
+                    return Ok(Library {
+                        entries: self.library_cards(),
+                        failure: None,
+                    });
+                }
                 cache.drop_overtaken(since, &mut items, &mut meta);
                 if plan.all || !plan.ids.is_empty() {
                     cache.keep(items, &meta);

@@ -10,4 +10,7 @@ interface HostCallbacks {
 
     /** A revised Answer to an earlier question of this client's. */
     fun revised(answer: String)
+
+    /** Milliseconds since the device started, sleep included. */
+    fun sinceBoot(): Long
 }

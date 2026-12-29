@@ -27,6 +27,7 @@ import { Button } from "../../kit/Button";
 import { TextField } from "../../kit/TextField";
 import { useShell } from "../context";
 import { useDataFiles } from "../dataFiles";
+import { useImportNotice } from "../importNotice";
 import { useDevice } from "../device";
 import { focusAndReveal } from "../reveal";
 import { toggleFullscreen, useFullscreen } from "../useFullscreen";
@@ -73,7 +74,7 @@ export function MarqueeKeyGate() {
   const { leave } = useDevice();
   const questionRef = useRef<HTMLDivElement | null>(null);
   const [asked, setAsked] = useState<DataSummary | null>(null);
-  const [importSaid, setImportSaid] = useState<{ ok: boolean; words: string } | null>(null);
+  const [importSaid, setImportSaid] = useImportNotice();
   const choosing = useRef(false);
 
   useSpatialFocus({
@@ -219,8 +220,8 @@ export function MarqueeKeyGate() {
         <div ref={questionRef}>
           <ImportQuestion
             summary={asked}
-            onImported={(previous) =>
-              setImportSaid({ ok: true, words: importedNotice(previous, asked, "gate") })
+            onImported={(taken) =>
+              setImportSaid({ ok: true, words: importedNotice(taken, asked, "gate") })
             }
             onRefused={(words) => setImportSaid({ ok: false, words })}
             onClose={() => setAsked(null)}

@@ -236,7 +236,11 @@ fn signing_out_ends_the_wait_and_calls_no_logout() {
     assert_eq!(f.kept(), None);
     // The seam has no logout, and nothing but these reached the account: the
     // key may be the approving browser's own session (ADR-0059 §3).
-    assert_eq!(f.account.calls(), ["login", "create_code"]);
+    // `user` and `profiles` are the sign-in asking whose the key is.
+    assert_eq!(
+        f.account.calls(),
+        ["login", "user", "profiles", "create_code"]
+    );
 }
 
 #[test]

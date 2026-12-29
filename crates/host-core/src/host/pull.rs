@@ -90,14 +90,14 @@ impl Host {
         None
     }
 
-    fn commit_title_pull(
+    pub(super) fn commit_title_pull(
         &mut self,
         epoch: u64,
         start: &super::account::Start,
         parsed: &[RemoteItem],
         orders: &HashMap<String, Vec<String>>,
     ) -> bool {
-        if self.account_epoch != epoch {
+        if self.account_epoch != epoch || self.profiles.open != Some(start.profile) {
             return false;
         }
         let mut moved = self.merge_pulled(start, parsed, orders);

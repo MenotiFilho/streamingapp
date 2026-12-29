@@ -643,8 +643,9 @@ fn a_data_file_brings_the_source_and_leaves_the_copies_of_the_other_stale() {
     let stale = ("The Matrix".to_owned(), vec!["Source Film".to_owned()]);
     let file = chosen(switching())
         .host
-        .export_data(false)
-        .expect("a file is written");
+        .export_data(None)
+        .expect("a file is written")
+        .0;
     let mut bench = bench(InMemoryStore::new(), switching());
     open(&mut bench.host, "movie", "tmdb:603");
     bench.clock.tick(1);
@@ -661,7 +662,7 @@ fn a_data_file_of_the_same_source_forgets_no_earlier_switch() {
     open(&mut bench.host, "movie", "tmdb:603");
     bench.clock.tick(1);
     choose(&mut bench.host, Some(SOURCE));
-    let file = bench.host.export_data(false).expect("a file is written");
+    let file = bench.host.export_data(None).expect("a file is written").0;
 
     import(&mut bench, &file);
 

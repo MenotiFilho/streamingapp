@@ -3,6 +3,7 @@
     <string name="starting">Starting…</string>
     <string name="pairing_code">PAIRING CODE</string>
     <string name="ready">Ready to play</string>
+    <string name="choose_on_phone">Choose who is watching on your phone</string>
     <string name="scan_or_open">On your phone, scan the code or open</string>
     <string name="not_serving">This TV is not on the network.</string>
     <string name="qr_code">QR code for %1$s</string>

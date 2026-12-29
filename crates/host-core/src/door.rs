@@ -30,11 +30,15 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
+use crate::host::data::{begin_export, check_export_pin, ExportReport, ExportSession, Imported};
+use crate::host::profiles::relist;
 use crate::host::{account, addon_sync, carry_out, drain_queue, migrate_watch, Drained, Host};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
+use crate::profile::ProfileId;
 use crate::response::Response;
+use crate::secret::Pin;
 use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 
@@ -119,6 +123,8 @@ impl HostDoor {
                 return Err(error);
             }
         };
+        // A TV away too long closes before anything is answered.
+        self.host.lock().expect(POISONED).judge_away();
         if validated.is_question() {
             // The Addon id is safe to name; the rest of the question is not.
             // Cloned because resolution consumes the Action and the line is
@@ -179,13 +185,56 @@ impl HostDoor {
         }
     }
 
-    /// Write the Data file (ADR-0055). Not an Action: only the app shell, on
-    /// the Host's own machine, can ask.
-    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
-        self.host
-            .lock()
-            .expect(POISONED)
-            .export_data(with_credentials)
+    /// The TV app's screen is gone.
+    pub fn left_screen(&self) {
+        self.host.lock().expect(POISONED).left_screen();
+    }
+
+    /// The TV app's screen is back: whether whose data is in front changed
+    /// while it was gone.
+    pub fn return_to_screen(&self) -> bool {
+        self.host.lock().expect(POISONED).return_to_screen()
+    }
+
+    /// [`HostDoor::dispatch_asking`] for a paired client, whose asking is what
+    /// keeps a TV's profile open while its app is away.
+    pub fn dispatch_remote(
+        &self,
+        action: Action,
+        revisions: Option<Arc<dyn RevisionSink>>,
+    ) -> Result<Response, ActionError> {
+        self.host.lock().expect(POISONED).client_acted();
+        self.dispatch_asking(action, revisions)
+    }
+
+    /// Begin an export with the sign-in (ADR-0063 §5): answer the PINs to ask.
+    /// No half of a Data file is an Action: only the app shell, on the Host's
+    /// own machine, can ask.
+    pub fn begin_export(&self) -> Result<ExportSession, DataFileError> {
+        self.judge_away();
+        begin_export(&*self.host)
+    }
+
+    /// Ask Stremio about one PIN, with the lock released.
+    pub fn check_export_pin(
+        &self,
+        session: &mut ExportSession,
+        profile: ProfileId,
+        pin: Pin,
+    ) -> Result<(), DataFileError> {
+        self.judge_away();
+        check_export_pin(&*self.host, session, profile, pin)
+    }
+
+    /// Write the Data file (ADR-0055). With no session it holds the profile in
+    /// use and no key.
+    pub fn export_data(
+        &self,
+        session: Option<&ExportSession>,
+    ) -> Result<(Exported, ExportReport), DataFileError> {
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.export_data(session)
     }
 
     /// Take a Data file, serialized with every change.
@@ -193,11 +242,16 @@ impl HostDoor {
         &self,
         file: &[u8],
         keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
-    ) -> Result<Snapshot, DataFileError> {
-        self.host
-            .lock()
-            .expect(POISONED)
-            .import_data(file, keep_previous)
+    ) -> Result<Imported, DataFileError> {
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.import_data(file, keep_previous)
+    }
+
+    /// Close a TV's profile left too long before anything of it is read or
+    /// replaced.
+    fn judge_away(&self) {
+        self.host.lock().expect(POISONED).judge_away();
     }
 
     /// Run the background queue, a bounded fan-out at a time, and answer what a
@@ -226,7 +280,9 @@ impl HostDoor {
     /// Under the change lock, deliberately: a Snapshot is built from the whole
     /// state, and a half-applied change is not a state any client may see.
     pub fn snapshot(&self) -> Snapshot {
-        self.host.lock().expect(POISONED).snapshot()
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.snapshot()
     }
 
     /// Read the Player and fold what it reports into state. Serialized with
@@ -311,6 +367,10 @@ impl HostDoor {
             push.map(|job| account::run(&*self.host, job))
         };
         let moved = ran_push.or_else(|| {
+            let owed = self.host.lock().expect(POISONED).take_relist();
+            owed.then(|| relist(&*self.host))
+        });
+        let moved = moved.or_else(|| {
             let job = self.host.lock().expect(POISONED).take_pull();
             job.map(|job| account::run(&*self.host, job))
         });
@@ -388,12 +448,16 @@ impl HostDoor {
     /// A connection was accepted as this Device: the Snapshot to publish, if
     /// the date was kept (#459).
     pub fn connected(&self, device: &DeviceId) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).connected(device)
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.connected(device)
     }
 
     /// Show another Pairing code (#460).
     pub fn new_pairing_code(&self) -> Option<Snapshot> {
-        self.host.lock().expect(POISONED).new_pairing_code()
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.new_pairing_code()
     }
 
     /// The device a presented token belongs to, or nothing (#31).

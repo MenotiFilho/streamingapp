@@ -7,14 +7,14 @@
 mod migrations;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use host_core::{
     Addon, AddonId, ArmMiss, CachedTitle, Device, DeviceId, DeviceName, FeaturedCatalog,
     InvalidUpNextPlayback, LanguageList, Manifest, ManifestUrl, Mode, NextEpisode, Preferences,
-    Replacement, SeriesStatus, Store, StoreError, StreamBuffer, SubtitleColor, SubtitleScale,
-    SyncedList, Title, TitleCard, TitleKey, TitleLink, TitleSource, TitleStub, TokenDigest,
-    TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
+    ProfileId, ProfileRecord, Replacement, SeriesStatus, Store, StoreError, StreamBuffer,
+    SubtitleColor, SubtitleScale, SyncedList, Title, TitleCard, TitleKey, TitleLink, TitleSource,
+    TitleStub, TokenDigest, TorrentCache, UpNextPlayback, VideoRef, WatchProgress,
 };
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
@@ -68,20 +68,76 @@ const METADATA_SOURCE: &str = "metadata_source";
 /// under.
 const METADATA_SOURCE_CHANGED_AT: &str = "metadata_source_changed_at";
 
+/// The preferences that are an Account profile's; every other is the device's
+/// (ADR-0063).
+const PROFILE_PREFERENCES: &[&str] = &[
+    SUBTITLE_LANGUAGES,
+    AUDIO_LANGUAGES,
+    SUBTITLE_COLOR,
+    SUBTITLE_SCALE,
+    UP_NEXT_PLAYBACK,
+    AUTOPLAY,
+    SHOW_ADDON_TEXT,
+    SHOW_CAST,
+    SHOW_MORE_LIKE_THIS,
+    FEATURED_CATALOG,
+    ADDON_SYNC,
+];
+
+/// The tables a profile's data is in.
+const PROFILE_TABLES: [&str; 4] = [
+    "profile_preferences",
+    "profile_addons",
+    "profile_watch",
+    "profile_addon_sync",
+];
+
+/// Which halves of the preferences a write takes, and whose the profile's is.
+#[derive(Clone, Copy)]
+struct Take {
+    device: bool,
+    profile: Option<ProfileId>,
+}
+
 /// Write one preference row, or drop it when the value is `None`: setting and
 /// clearing are one decision, so the two preferences cannot drift apart.
 fn put_preference(
     transaction: &Transaction<'_>,
+    take: Take,
     key: &str,
     value: Option<&str>,
 ) -> Result<(), StoreError> {
-    let written = match value {
-        Some(value) => transaction.execute(
-            "INSERT INTO preferences (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        ),
-        None => transaction.execute("DELETE FROM preferences WHERE key = ?1", params![key]),
+    let written = if PROFILE_PREFERENCES.contains(&key) {
+        let Some(profile) = &take.profile else {
+            return Ok(());
+        };
+        let profile = profile.as_str();
+        match value {
+            Some(value) => transaction.execute(
+                "INSERT INTO profile_preferences (profile, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(profile, key) DO UPDATE SET value = excluded.value",
+                params![profile, key, value],
+            ),
+            None => transaction.execute(
+                "DELETE FROM profile_preferences WHERE profile = ?1 AND key = ?2",
+                params![profile, key],
+            ),
+        }
+    } else {
+        if !take.device {
+            return Ok(());
+        }
+        match value {
+            Some(value) => transaction.execute(
+                "INSERT INTO device_preferences (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            ),
+            None => transaction.execute(
+                "DELETE FROM device_preferences WHERE key = ?1",
+                params![key],
+            ),
+        }
     };
 
     written.map(|_| ()).map_err(StoreError::write)
@@ -90,16 +146,17 @@ fn put_preference(
 /// Upsert one Watch progress row inside an open transaction.
 fn upsert_watch_progress(
     transaction: &Transaction<'_>,
+    profile: &ProfileId,
     progress: &WatchProgress,
 ) -> Result<(), StoreError> {
     transaction
         .execute(
-            "INSERT INTO watch_progress
+            "INSERT INTO profile_watch
                  (video_id, video_type, title_addon, title_id, title_type, title_name,
                   title_poster, title_background, title_logo, position, duration, watched,
-                  updated_at, stream_addon, binge_group, dismissed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-             ON CONFLICT(video_id) DO UPDATE SET
+                  updated_at, stream_addon, binge_group, dismissed, profile)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ON CONFLICT(profile, video_id) DO UPDATE SET
                  video_type       = excluded.video_type,
                  title_addon      = excluded.title_addon,
                  title_id         = excluded.title_id,
@@ -132,6 +189,7 @@ fn upsert_watch_progress(
                 progress.stream_addon.as_ref().map(AddonId::as_str),
                 progress.binge_group,
                 progress.dismissed,
+                profile.as_str(),
             ],
         )
         .map(|_| ())
@@ -141,15 +199,18 @@ fn upsert_watch_progress(
 /// Write every preference row, inside a transaction of the caller's.
 fn put_preferences(
     transaction: &Transaction<'_>,
+    take: Take,
     preferences: &Preferences,
 ) -> Result<(), StoreError> {
     put_preference(
         transaction,
+        take,
         SUBTITLE_LANGUAGES,
         language_list_row(preferences.subtitle_languages())?.as_deref(),
     )?;
     put_preference(
         transaction,
+        take,
         AUDIO_LANGUAGES,
         language_list_row(preferences.audio_languages())?.as_deref(),
     )?;
@@ -158,24 +219,26 @@ fn put_preferences(
     // write, in the same transaction (#126, ADR-0024).
     put_preference(
         transaction,
+        take,
         SUBTITLE_COLOR,
         Some(preferences.subtitle_color().as_str()),
     )?;
     let scale = preferences.subtitle_scale().value().to_string();
-    put_preference(transaction, SUBTITLE_SCALE, Some(&scale))?;
+    put_preference(transaction, take, SUBTITLE_SCALE, Some(&scale))?;
     // The buffer's two numbers are one preference and one row, for the same
     // reason the Featured catalog is one document: a pair written apart can
     // disagree, and a half-read pair is a buffer nobody chose (ADR-0026).
     let buffer = serde_json::to_string(&preferences.stream_buffer()).map_err(StoreError::write)?;
-    put_preference(transaction, STREAM_BUFFER, Some(&buffer))?;
+    put_preference(transaction, take, STREAM_BUFFER, Some(&buffer))?;
     // The Torrent cache is one whole number of megabytes, written with every
     // preference write like the buffer beside it (ADR-0042 §3).
     let cache = preferences.torrent_cache().megabytes().to_string();
-    put_preference(transaction, TORRENT_CACHE, Some(&cache))?;
+    put_preference(transaction, take, TORRENT_CACHE, Some(&cache))?;
     // One word from a closed set, written with every preference write like
     // the appearance and the buffer (#276).
     put_preference(
         transaction,
+        take,
         UP_NEXT_PLAYBACK,
         Some(preferences.up_next_playback().as_str()),
     )?;
@@ -184,31 +247,42 @@ fn put_preferences(
     } else {
         "false"
     };
-    put_preference(transaction, AUTOPLAY, Some(autoplay))?;
+    put_preference(transaction, take, AUTOPLAY, Some(autoplay))?;
     let arm_enabled = if preferences.arm_enabled() {
         "true"
     } else {
         "false"
     };
-    put_preference(transaction, ARM_ENABLED, Some(arm_enabled))?;
+    put_preference(transaction, take, ARM_ENABLED, Some(arm_enabled))?;
     let show_addon_text = preferences.show_addon_text().to_string();
-    put_preference(transaction, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
+    put_preference(transaction, take, SHOW_ADDON_TEXT, Some(&show_addon_text))?;
     let show_cast = preferences.show_cast().to_string();
-    put_preference(transaction, SHOW_CAST, Some(&show_cast))?;
+    put_preference(transaction, take, SHOW_CAST, Some(&show_cast))?;
     let show_more_like_this = preferences.show_more_like_this().to_string();
-    put_preference(transaction, SHOW_MORE_LIKE_THIS, Some(&show_more_like_this))?;
+    put_preference(
+        transaction,
+        take,
+        SHOW_MORE_LIKE_THIS,
+        Some(&show_more_like_this),
+    )?;
     let addon_sync = preferences.addon_sync().to_string();
-    put_preference(transaction, ADDON_SYNC, Some(&addon_sync))?;
-    put_preference(transaction, MODE, preferences.mode().map(Mode::as_str))?;
+    put_preference(transaction, take, ADDON_SYNC, Some(&addon_sync))?;
+    put_preference(
+        transaction,
+        take,
+        MODE,
+        preferences.mode().map(Mode::as_str),
+    )?;
     // The whole pair as one document: an id is only half of what an Addon's
     // Catalog is, and two rows could disagree.
     let featured = match preferences.featured_catalog() {
         Some(featured) => Some(serde_json::to_string(featured).map_err(StoreError::write)?),
         None => None,
     };
-    put_preference(transaction, FEATURED_CATALOG, featured.as_deref())?;
+    put_preference(transaction, take, FEATURED_CATALOG, featured.as_deref())?;
     put_preference(
         transaction,
+        take,
         METADATA_SOURCE,
         preferences.metadata_source().map(AddonId::as_str),
     )?;
@@ -217,6 +291,7 @@ fn put_preferences(
         .map(|at| at.to_string());
     put_preference(
         transaction,
+        take,
         METADATA_SOURCE_CHANGED_AT,
         changed_at.as_deref(),
     )?;
@@ -225,22 +300,30 @@ fn put_preferences(
 }
 
 /// Replace the Addon rows, inside a transaction of the caller's.
-fn put_addons(transaction: &Transaction<'_>, addons: &[Addon]) -> Result<(), StoreError> {
+fn put_addons(
+    transaction: &Transaction<'_>,
+    profile: &ProfileId,
+    addons: &[Addon],
+) -> Result<(), StoreError> {
     transaction
-        .execute("DELETE FROM addons", [])
+        .execute(
+            "DELETE FROM profile_addons WHERE profile = ?1",
+            params![profile.as_str()],
+        )
         .map_err(StoreError::write)?;
     for (position, addon) in addons.iter().enumerate() {
         let manifest = serde_json::to_string(addon.manifest()).map_err(StoreError::write)?;
         transaction
             .execute(
-                "INSERT INTO addons (id, position, url, manifest, enabled)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO profile_addons (id, position, url, manifest, enabled, profile)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     addon.id().as_str(),
                     i64::try_from(position).map_err(StoreError::write)?,
                     addon.manifest_url().as_str(),
                     manifest,
                     i64::from(addon.is_enabled()),
+                    profile.as_str(),
                 ],
             )
             .map_err(StoreError::write)?;
@@ -274,7 +357,9 @@ fn read_language_list(value: &str, what: &str) -> Result<LanguageList, StoreErro
 
 /// The Host's database.
 pub struct SqliteStore {
-    connection: Mutex<Connection>,
+    connection: Arc<Mutex<Connection>>,
+    /// Whose data this handle reads and writes.
+    profile: ProfileId,
 }
 
 impl SqliteStore {
@@ -308,7 +393,8 @@ impl SqliteStore {
             .map_err(StoreError::prepare)?;
         migrations::migrate(&mut connection, MIGRATIONS)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
+            profile: ProfileId::local(),
         })
     }
 
@@ -319,14 +405,284 @@ impl SqliteStore {
     }
 }
 
+/// The record's row, written inside whatever the caller holds open.
+fn put_record(connection: &Connection, record: &ProfileRecord) -> Result<(), StoreError> {
+    let record = serde_json::to_string(record).map_err(StoreError::write)?;
+    connection
+        .execute(
+            "INSERT INTO profile_record (id, record) VALUES (0, ?1)
+             ON CONFLICT(id) DO UPDATE SET record = excluded.record",
+            params![record],
+        )
+        .map(|_| ())
+        .map_err(StoreError::write)
+}
+
+/// A profile id read back from a row.
+fn stored_profile(id: &str) -> Result<ProfileId, StoreError> {
+    ProfileId::parse(id).ok_or_else(|| StoreError::Read {
+        detail: "a stored row names no profile".to_owned(),
+    })
+}
+
+/// Before the local data moves into `into`: its preferences go if local holds
+/// any, and its Addons line up behind the local ones, those local names gone.
+fn make_way(transaction: &Transaction<'_>, into: &ProfileId) -> Result<(), StoreError> {
+    let local = ProfileId::local();
+    let ids = params![into.as_str(), local.as_str()];
+    transaction
+        .execute(
+            "DELETE FROM profile_preferences WHERE profile = ?1
+             AND EXISTS (SELECT 1 FROM profile_preferences WHERE profile = ?2)",
+            ids,
+        )
+        .map_err(StoreError::write)?;
+    transaction
+        .execute(
+            "DELETE FROM profile_addons WHERE profile = ?1
+             AND id IN (SELECT id FROM profile_addons WHERE profile = ?2)",
+            ids,
+        )
+        .map_err(StoreError::write)?;
+
+    let mut statement = transaction
+        .prepare(
+            "SELECT id FROM profile_addons WHERE profile IN (?1, ?2)
+             ORDER BY profile = ?1, position, rowid",
+        )
+        .map_err(StoreError::write)?;
+    let order = statement
+        .query_map(ids, |row| row.get::<_, String>(0))
+        .map_err(StoreError::write)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(StoreError::write)?;
+    // No id is held twice by now, so each names one row of the two.
+    for (position, id) in order.iter().enumerate() {
+        transaction
+            .execute(
+                "UPDATE profile_addons SET position = ?1
+                 WHERE id = ?2 AND profile IN (?3, ?4)",
+                params![
+                    i64::try_from(position).map_err(StoreError::write)?,
+                    id,
+                    into.as_str(),
+                    local.as_str()
+                ],
+            )
+            .map_err(StoreError::write)?;
+    }
+    Ok(())
+}
+
+/// One profile's Watch progress, or everyone's, most recently written first.
+fn read_watch(
+    connection: &Connection,
+    profile: Option<&ProfileId>,
+) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT video_type, video_id, title_addon, title_id, title_type, title_name,
+                        title_poster, title_background, title_logo, position, duration, watched,
+                        updated_at, stream_addon, binge_group, dismissed, profile
+                 FROM profile_watch WHERE ?1 IS NULL OR profile = ?1
+                 ORDER BY updated_at DESC,
+                          CASE WHEN ?1 IS NULL THEN profile END,
+                          CASE WHEN ?1 IS NULL THEN video_id END,
+                          rowid",
+        )
+        .map_err(StoreError::read)?;
+    let rows = statement
+        .query_map(params![profile.map(ProfileId::as_str)], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, Option<f64>>(9)?,
+                row.get::<_, Option<f64>>(10)?,
+                row.get::<_, i64>(11)?,
+                row.get::<_, i64>(12)?,
+                row.get::<_, Option<String>>(13)?,
+                row.get::<_, Option<String>>(14)?,
+                row.get::<_, bool>(15)?,
+                row.get::<_, String>(16)?,
+            ))
+        })
+        .map_err(StoreError::read)?;
+
+    let mut watch = Vec::new();
+    for row in rows {
+        // Nothing here is named in the message: a Title's addon and id are
+        // the owner's Watch progress, and a read failure ends up in a log or
+        // in an error a client sees.
+        let (
+            video_type,
+            video_id,
+            title_addon,
+            title_id,
+            title_type,
+            title_name,
+            title_poster,
+            title_background,
+            title_logo,
+            position,
+            duration,
+            watched,
+            updated_at,
+            stream_addon,
+            binge_group,
+            dismissed,
+            owner,
+        ) = row.map_err(StoreError::read)?;
+
+        let video = VideoRef::parse(&video_type, &video_id).map_err(|_| StoreError::Read {
+            detail: "a stored Watch progress entry names no Video".to_owned(),
+        })?;
+        // No Addon is a Discovered Title rather than a broken row: a Title
+        // TMDB named before any Addon did has none (ADR-0020). What is one is
+        // an Addon id that cannot be read at all.
+        let addon = title_addon
+            .as_deref()
+            .map(|addon| {
+                AddonId::parse(addon).map_err(|_| StoreError::Read {
+                    detail: "a stored Watch progress entry names no Addon".to_owned(),
+                })
+            })
+            .transpose()?;
+        // The Title is read back through the same judgement it was written
+        // with, so a row that somehow drifted cannot reach a Snapshot.
+        let title = TitleStub::parse(&TitleCard {
+            addon,
+            id: title_id,
+            r#type: title_type,
+            name: title_name,
+            poster: title_poster,
+            background: title_background,
+            logo: title_logo,
+        })
+        .map_err(|_| StoreError::Read {
+            detail: "a stored Watch progress entry names no Title".to_owned(),
+        })?;
+
+        // The Stream's Addon is judged as an Addon id, and a row written
+        // before this field existed simply has none — the continuity of an
+        // Up next is then unknown, and Playing it refuses for the picker.
+        let stream_addon = stream_addon
+            .as_deref()
+            .map(|addon| {
+                AddonId::parse(addon).map_err(|_| StoreError::Read {
+                    detail: "a stored Watch progress entry names no Stream Addon".to_owned(),
+                })
+            })
+            .transpose()?;
+
+        let owner = stored_profile(&owner)?;
+
+        watch.push((
+            owner,
+            WatchProgress {
+                video,
+                title,
+                position,
+                duration,
+                watched: watched != 0,
+                stream_addon,
+                binge_group,
+                dismissed,
+                updated_at,
+            },
+        ));
+    }
+
+    Ok(watch)
+}
+
 impl Store for SqliteStore {
+    fn for_profile(&self, profile: &ProfileId) -> Arc<dyn Store> {
+        Arc::new(Self {
+            connection: Arc::clone(&self.connection),
+            profile: *profile,
+        })
+    }
+
+    fn read_profiles(&self) -> Result<ProfileRecord, StoreError> {
+        let connection = self.locked()?;
+        let row = connection
+            .query_row("SELECT record FROM profile_record", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()
+            .map_err(StoreError::read)?;
+        // What serde says of a bad row is dropped: it quotes names.
+        row.map_or_else(
+            || Ok(ProfileRecord::default()),
+            |record| {
+                serde_json::from_str(&record).map_err(|_| StoreError::Read {
+                    detail: "the stored profile record is unusable".to_owned(),
+                })
+            },
+        )
+    }
+
+    fn write_profiles(&self, record: &ProfileRecord) -> Result<(), StoreError> {
+        put_record(&*self.locked()?, record)
+    }
+
+    fn adopt_local(&self, into: &ProfileId, record: &ProfileRecord) -> Result<(), StoreError> {
+        let mut connection = self.locked()?;
+        let transaction = connection.transaction().map_err(StoreError::write)?;
+        if *into != ProfileId::local() {
+            make_way(&transaction, into)?;
+        }
+        for table in PROFILE_TABLES {
+            transaction
+                .execute(
+                    &format!("UPDATE OR REPLACE {table} SET profile = ?1 WHERE profile = ?2"),
+                    params![into.as_str(), ProfileId::local().as_str()],
+                )
+                .map_err(StoreError::write)?;
+        }
+        put_record(&transaction, record)?;
+        transaction.commit().map_err(StoreError::write)
+    }
+
+    fn read_profile_ids(&self) -> Result<Vec<ProfileId>, StoreError> {
+        let connection = self.locked()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT profile FROM profile_watch
+                 UNION SELECT profile FROM profile_addons
+                 UNION SELECT profile FROM profile_preferences
+                 ORDER BY profile",
+            )
+            .map_err(StoreError::read)?;
+        let ids = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(StoreError::read)?;
+        ids.map(|id| stored_profile(&id.map_err(StoreError::read)?))
+            .collect()
+    }
+
+    fn read_all_watch_progress(&self) -> Result<Vec<(ProfileId, WatchProgress)>, StoreError> {
+        read_watch(&*self.locked()?, None)
+    }
+
     fn read_preferences(&self) -> Result<Preferences, StoreError> {
         let connection = self.locked()?;
         let mut statement = connection
-            .prepare("SELECT key, value FROM preferences")
+            .prepare(
+                "SELECT key, value FROM device_preferences
+                 UNION ALL
+                 SELECT key, value FROM profile_preferences WHERE profile = ?1",
+            )
             .map_err(StoreError::read)?;
         let rows = statement
-            .query_map([], |row| {
+            .query_map(params![self.profile.as_str()], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(StoreError::read)?;
@@ -503,17 +859,24 @@ impl Store for SqliteStore {
     fn write_preferences(&self, preferences: &Preferences) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-        put_preferences(&transaction, preferences)?;
+        let take = Take {
+            device: true,
+            profile: Some(self.profile),
+        };
+        put_preferences(&transaction, take, preferences)?;
         transaction.commit().map_err(StoreError::write)
     }
 
     fn read_addons(&self) -> Result<Vec<Addon>, StoreError> {
         let connection = self.locked()?;
         let mut statement = connection
-            .prepare("SELECT url, manifest, enabled FROM addons ORDER BY position")
+            .prepare(
+                "SELECT url, manifest, enabled FROM profile_addons
+                 WHERE profile = ?1 ORDER BY position, rowid",
+            )
             .map_err(StoreError::read)?;
         let rows = statement
-            .query_map([], |row| {
+            .query_map(params![self.profile.as_str()], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -546,17 +909,46 @@ impl Store for SqliteStore {
     fn write_addons(&self, addons: &[Addon]) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-        put_addons(&transaction, addons)?;
+        put_addons(&transaction, &self.profile, addons)?;
         transaction.commit().map_err(StoreError::write)
     }
 
     fn replace_owner_data(&self, replacement: &Replacement) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-        put_preferences(&transaction, &replacement.preferences)?;
-        put_addons(&transaction, &replacement.addons)?;
-        for progress in &replacement.watch {
-            upsert_watch_progress(&transaction, progress)?;
+        if let Some(preferences) = &replacement.device {
+            let device = Take {
+                device: true,
+                profile: None,
+            };
+            put_preferences(&transaction, device, preferences)?;
+        }
+        for profile in &replacement.cleared {
+            for table in PROFILE_TABLES {
+                transaction
+                    .execute(
+                        &format!("DELETE FROM {table} WHERE profile = ?1"),
+                        params![profile.as_str()],
+                    )
+                    .map_err(StoreError::write)?;
+            }
+        }
+        for data in &replacement.profiles {
+            let take = Take {
+                device: false,
+                profile: Some(data.profile),
+            };
+            put_preferences(&transaction, take, &data.preferences)?;
+            put_addons(&transaction, &data.profile, &data.addons)?;
+            transaction
+                .execute(
+                    "DELETE FROM profile_addon_sync WHERE profile = ?1",
+                    params![data.profile.as_str()],
+                )
+                .map_err(StoreError::write)?;
+            for progress in &data.watch {
+                upsert_watch_progress(&transaction, &data.profile, progress)?;
+            }
         }
         for link in &replacement.title_links {
             transaction
@@ -568,127 +960,21 @@ impl Store for SqliteStore {
                 )
                 .map_err(StoreError::write)?;
         }
+        if let Some(record) = &replacement.record {
+            put_record(&transaction, record)?;
+        }
         transaction.commit().map_err(StoreError::write)
     }
 
     fn read_watch_progress(&self) -> Result<Vec<WatchProgress>, StoreError> {
-        let connection = self.locked()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT video_type, video_id, title_addon, title_id, title_type, title_name,
-                        title_poster, title_background, title_logo, position, duration, watched,
-                        updated_at, stream_addon, binge_group, dismissed
-                 FROM watch_progress ORDER BY updated_at DESC",
-            )
-            .map_err(StoreError::read)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, Option<String>>(6)?,
-                    row.get::<_, Option<String>>(7)?,
-                    row.get::<_, Option<String>>(8)?,
-                    row.get::<_, Option<f64>>(9)?,
-                    row.get::<_, Option<f64>>(10)?,
-                    row.get::<_, i64>(11)?,
-                    row.get::<_, i64>(12)?,
-                    row.get::<_, Option<String>>(13)?,
-                    row.get::<_, Option<String>>(14)?,
-                    row.get::<_, bool>(15)?,
-                ))
-            })
-            .map_err(StoreError::read)?;
-
-        let mut watch = Vec::new();
-        for row in rows {
-            // Nothing here is named in the message: a Title's addon and id are
-            // the owner's Watch progress, and a read failure ends up in a log or
-            // in an error a client sees.
-            let (
-                video_type,
-                video_id,
-                title_addon,
-                title_id,
-                title_type,
-                title_name,
-                title_poster,
-                title_background,
-                title_logo,
-                position,
-                duration,
-                watched,
-                updated_at,
-                stream_addon,
-                binge_group,
-                dismissed,
-            ) = row.map_err(StoreError::read)?;
-
-            let video = VideoRef::parse(&video_type, &video_id).map_err(|_| StoreError::Read {
-                detail: "a stored Watch progress entry names no Video".to_owned(),
-            })?;
-            // No Addon is a Discovered Title rather than a broken row: a Title
-            // TMDB named before any Addon did has none (ADR-0020). What is one is
-            // an Addon id that cannot be read at all.
-            let addon = title_addon
-                .as_deref()
-                .map(|addon| {
-                    AddonId::parse(addon).map_err(|_| StoreError::Read {
-                        detail: "a stored Watch progress entry names no Addon".to_owned(),
-                    })
-                })
-                .transpose()?;
-            // The Title is read back through the same judgement it was written
-            // with, so a row that somehow drifted cannot reach a Snapshot.
-            let title = TitleStub::parse(&TitleCard {
-                addon,
-                id: title_id,
-                r#type: title_type,
-                name: title_name,
-                poster: title_poster,
-                background: title_background,
-                logo: title_logo,
-            })
-            .map_err(|_| StoreError::Read {
-                detail: "a stored Watch progress entry names no Title".to_owned(),
-            })?;
-
-            // The Stream's Addon is judged as an Addon id, and a row written
-            // before this field existed simply has none — the continuity of an
-            // Up next is then unknown, and Playing it refuses for the picker.
-            let stream_addon = stream_addon
-                .as_deref()
-                .map(|addon| {
-                    AddonId::parse(addon).map_err(|_| StoreError::Read {
-                        detail: "a stored Watch progress entry names no Stream Addon".to_owned(),
-                    })
-                })
-                .transpose()?;
-
-            watch.push(WatchProgress {
-                video,
-                title,
-                position,
-                duration,
-                watched: watched != 0,
-                stream_addon,
-                binge_group,
-                dismissed,
-                updated_at,
-            });
-        }
-
-        Ok(watch)
+        let read = read_watch(&*self.locked()?, Some(&self.profile))?;
+        Ok(read.into_iter().map(|(_, entry)| entry).collect())
     }
 
     fn write_watch_progress(&self, progress: &WatchProgress) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-        upsert_watch_progress(&transaction, progress)?;
+        upsert_watch_progress(&transaction, &self.profile, progress)?;
         transaction.commit().map_err(StoreError::write)
     }
 
@@ -705,13 +991,14 @@ impl Store for SqliteStore {
         for video in remove {
             transaction
                 .execute(
-                    "DELETE FROM watch_progress WHERE video_id = ?1 AND video_type = ?2",
-                    params![video.id, video.r#type],
+                    "DELETE FROM profile_watch
+                     WHERE video_id = ?1 AND video_type = ?2 AND profile = ?3",
+                    params![video.id, video.r#type, self.profile.as_str()],
                 )
                 .map_err(StoreError::write)?;
         }
         for progress in write {
-            upsert_watch_progress(&transaction, progress)?;
+            upsert_watch_progress(&transaction, &self.profile, progress)?;
         }
         transaction.commit().map_err(StoreError::write)
     }
@@ -1024,9 +1311,11 @@ impl Store for SqliteStore {
     fn read_synced_addons(&self) -> Result<Option<SyncedList>, StoreError> {
         let connection = self.locked()?;
         let row = connection
-            .query_row("SELECT account, list FROM addon_sync", [], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
+            .query_row(
+                "SELECT account, list FROM profile_addon_sync WHERE profile = ?1",
+                params![self.profile.as_str()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
             .optional()
             .map_err(StoreError::read)?;
         // What serde says of a bad row is dropped: it quotes the address.
@@ -1045,12 +1334,16 @@ impl Store for SqliteStore {
             Some(synced) => {
                 let list = serde_json::to_string(&synced.list).map_err(StoreError::write)?;
                 connection.execute(
-                    "INSERT INTO addon_sync (id, account, list) VALUES (0, ?1, ?2)
-                     ON CONFLICT(id) DO UPDATE SET account = excluded.account, list = excluded.list",
-                    params![synced.account, list],
+                    "INSERT INTO profile_addon_sync (account, list, profile) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(profile)
+                     DO UPDATE SET account = excluded.account, list = excluded.list",
+                    params![synced.account, list, self.profile.as_str()],
                 )
             }
-            None => connection.execute("DELETE FROM addon_sync", []),
+            None => connection.execute(
+                "DELETE FROM profile_addon_sync WHERE profile = ?1",
+                params![self.profile.as_str()],
+            ),
         };
         written.map(|_| ()).map_err(StoreError::write)
     }

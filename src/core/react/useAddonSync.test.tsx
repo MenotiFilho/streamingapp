@@ -56,7 +56,7 @@ describe("the permission", () => {
   test("is turned off at once", async () => {
     const { result, sent } = mount(host(1, { on: true }));
     await act(async () => result.current.toggle());
-    expect(sent()).toEqual([{ type: "set_addon_sync", enabled: false }]);
+    expect(sent()).toEqual([{ type: "set_addon_sync", enabled: false, profile: null }]);
   });
 });
 
@@ -74,6 +74,7 @@ describe("the choice", () => {
       type: "choose_addon_sync",
       choice: "use_account",
       shown: ["b"],
+      profile: null,
     });
   });
 
@@ -93,7 +94,7 @@ describe("the choice", () => {
     await act(async () => rerender(failed));
     rerender(host(5, { on: true, choiceOwed: true }));
 
-    expect(sent()[2]).toEqual({ type: "set_addon_sync", enabled: true });
+    expect(sent()[2]).toEqual({ type: "set_addon_sync", enabled: true, profile: null });
     expect(result.current.view).toMatchObject({ kind: "choosing", again: true, failure: "No." });
   });
 
@@ -116,5 +117,30 @@ describe("opening the Addons page", () => {
     const off = mount(host(1), [], true);
     await act(async () => off.rerender(host(2, { on: true })));
     expect(off.sent()).toEqual([]);
+  });
+});
+
+describe("the profile a dialog was drawn for", () => {
+  const of = (openProfile: string, snapshot: Snapshot) => ({ ...snapshot, openProfile });
+
+  test("is named by the confirmation, though another came in front", async () => {
+    const { result, rerender, sent } = mount(of("p1", host(1)));
+    act(() => result.current.toggle());
+    rerender(of("p2", host(2)));
+    await act(() => result.current.turnOn());
+    expect(sent()).toEqual([{ type: "set_addon_sync", enabled: true, profile: "p1" }]);
+  });
+
+  test("is named by the choice, and its lists are dropped under another", async () => {
+    const owed = of("p1", host(2, { on: true, choiceOwed: true }));
+    const { result, sent } = mount(owed, [answered(owed, PREVIEW)]);
+    await act(() => result.current.look());
+    await act(() => result.current.choose("join"));
+    expect(sent()[1]).toMatchObject({ type: "choose_addon_sync", profile: "p1" });
+
+    const other = mount(owed, [answered(owed, PREVIEW)]);
+    await act(() => other.result.current.look());
+    await act(async () => other.rerender(of("p2", host(3, { on: true, choiceOwed: true }))));
+    expect(other.result.current.view.kind).toBe("owed");
   });
 });

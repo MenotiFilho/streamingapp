@@ -10,14 +10,25 @@ import type { Session } from "../core/session";
 
 type Left = { top: number; season: number | null; rows: Record<string, number> };
 
-const kept = new WeakMap<Session, Map<string, Left>>();
+const kept = new WeakMap<Session, { person: number; levels: Map<string, Left> }>();
+
+/** Level ids start over with the next profile, so what was left is one person's. */
+function levelsOf(session: Session): Map<string, Left> {
+  const { person } = session.getState();
+  let held = kept.get(session);
+  if (held?.person !== person) {
+    held = { person, levels: new Map() };
+    kept.set(session, held);
+  }
+  return held.levels;
+}
 
 const rowsOf = (page: HTMLElement) =>
   [...page.querySelectorAll<HTMLElement>("[data-kept-scroll]")];
 
 export function useTitleReturn(session: Session, levelId: string) {
   const page = useRef<HTMLElement>(null);
-  const left = kept.get(session)?.get(levelId) ?? null;
+  const left = levelsOf(session).get(levelId) ?? null;
   const returned = useRef(left);
 
   useLayoutEffect(() => {
@@ -31,19 +42,17 @@ export function useTitleReturn(session: Session, levelId: string) {
       row.scrollLeft = was.rows[row.dataset.keptScroll ?? ""] ?? 0;
     }
     window.scrollTo(0, was.top);
-    kept.get(session)?.delete(levelId);
+    levelsOf(session).delete(levelId);
   }, [session, levelId]);
 
   const leave = (season: number | null) => {
-    const levels = kept.get(session) ?? new Map<string, Left>();
     const rows = Object.fromEntries(
       (page.current ? rowsOf(page.current) : []).map((row) => [
         row.dataset.keptScroll ?? "",
         row.scrollLeft,
       ]),
     );
-    levels.set(levelId, { top: window.scrollY, season, rows });
-    kept.set(session, levels);
+    levelsOf(session).set(levelId, { top: window.scrollY, season, rows });
   };
 
   return { page, season: returned.current?.season ?? null, leave };

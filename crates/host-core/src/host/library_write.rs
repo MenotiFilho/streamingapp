@@ -7,8 +7,9 @@
 use serde_json::Value;
 
 use super::account::{account_ids, account_spelling, is_of_title, order_for, Reach, Start};
-use super::Host;
+use super::{profiles, Host};
 use crate::action::ActionError;
+use crate::background::Owner;
 use crate::progress::{TitleStub, WatchProgress};
 use crate::request::TitleRef;
 use crate::response::Response;
@@ -37,20 +38,33 @@ impl Wish {
 pub(crate) struct LibraryJob {
     wish: Wish,
     epoch: u64,
-    start: Start,
+    /// Whose it is and what it is made with, where the Host knew the owner when
+    /// it was asked.
+    planned: Option<(Owner, Start)>,
 }
 
 impl Host {
     pub(crate) fn plan_library(&mut self, wish: Wish) -> Result<LibraryJob, ActionError> {
+        if self.account().is_none() {
+            return Err(ActionError::SyncUnavailable);
+        }
         let epoch = self.account_epoch;
-        let start = self.begin_sync(epoch).ok_or(ActionError::SyncUnavailable)?;
-        Ok(LibraryJob { wish, epoch, start })
+        let planned = self.owner().zip(self.begin_sync(epoch));
+        Ok(LibraryJob {
+            wish,
+            epoch,
+            planned,
+        })
     }
 }
 
 /// Make the write. A sign-out or another sign-in meanwhile drops the result,
 /// whatever it was.
-pub(crate) fn run(mut host: impl Reach, job: LibraryJob) -> Result<Response, ActionError> {
+pub(crate) fn run(mut host: impl Reach, mut job: LibraryJob) -> Result<Response, ActionError> {
+    if job.planned.is_none() {
+        profiles::identify(&mut host, false);
+        job.planned = host.reach(|host| host.owner().zip(host.begin_sync(job.epoch)));
+    }
     let written = write(&mut host, &job);
     host.reach(|host| {
         if host.account_epoch != job.epoch {
@@ -66,7 +80,12 @@ pub(crate) fn run(mut host: impl Reach, job: LibraryJob) -> Result<Response, Act
 
 /// Read, decide and write, answering the documents written.
 fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionError> {
-    let start = &job.start;
+    // No owner known: nothing is written.
+    let Some((owner, start)) = &job.planned else {
+        return Err(ActionError::Library {
+            detail: "Stremio could not be reached; nothing was written".to_owned(),
+        });
+    };
     let wanted = job.wish.title();
     let (r#type, title) = (wanted.r#type.as_str(), wanted.id.as_str());
     let mut ids = account_ids(start, r#type, title);
@@ -90,10 +109,12 @@ fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionEr
         .collect();
     // Read with the time, so that a pause after this is newer than the write.
     let read = host.reach(|host| {
-        (host.account_epoch == job.epoch).then(|| {
-            let watch: Vec<WatchProgress> = host
-                .state
-                .watch()
+        let held = host
+            .stands(owner)
+            .then(|| host.watch_of(start.profile))
+            .flatten()?;
+        Some({
+            let watch: Vec<WatchProgress> = held
                 .iter()
                 .filter(|entry| {
                     let id = entry.title.id();
@@ -105,8 +126,11 @@ fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionEr
             (watch, host.clock.now_millis())
         })
     });
+    // Where the account changed, [`run`] drops this; anywhere else it is told.
     let Some((watch, now)) = read else {
-        return Ok(Vec::new());
+        return Err(ActionError::Library {
+            detail: "nothing was written; try again".to_owned(),
+        });
     };
     // Oldest first, the IMDb one last of a tie.
     held.sort_by_key(|item| (item.mtime(), tmdb::is_imdb_id(item.id())));

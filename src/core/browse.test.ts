@@ -28,6 +28,9 @@ function addon(overrides: Partial<AddonManifest> = {}): AddonManifest {
 function snapshotWith(addons: AddonManifest[]): Snapshot {
   return {
     revision: 1,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       picture: "in_window",

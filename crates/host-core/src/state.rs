@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::addon::{metadata_source_in_effect, Addon, AddonId};
 use crate::device::{Device, DeviceId, DeviceToken};
 use crate::handpick::HandPick;
@@ -644,22 +642,7 @@ impl State {
     /// a reconfiguration that took the Catalog away, and not from a store
     /// written before the Addon was.
     fn clear_dead_featured(&mut self) -> bool {
-        let Some(featured) = self.preferences.featured_catalog() else {
-            return false;
-        };
-        let stands = self.addons.iter().any(|held| {
-            held.id() == &featured.addon
-                && held
-                    .manifest()
-                    .catalog(&featured.catalog.r#type, &featured.catalog.id)
-                    .is_some()
-        });
-        if stands {
-            return false;
-        }
-
-        self.preferences.set_featured_catalog(None);
-        true
+        drop_dead_featured(&mut self.preferences, &self.addons)
     }
 
     /// Take in an entry that was merged from the account (#30): it replaces the
@@ -678,36 +661,39 @@ impl State {
         crate::watch_migrate::apply_migration(&mut self.watch, plan);
     }
 
-    /// Take an imported Data file's state (ADR-0055): the preferences and
-    /// Addons replaced, the winning Watch progress merged in. A Stream left
-    /// ended or failed is let go, so that nothing writes its position over
-    /// what was imported.
-    pub(crate) fn import(
+    /// Another profile's data is in front: its preferences, Addons and Watch
+    /// progress. Nothing may be playing.
+    pub(crate) fn enter(
         &mut self,
         preferences: Preferences,
         addons: Vec<Addon>,
-        winners: &[WatchProgress],
+        watch: Vec<WatchProgress>,
     ) {
-        let addon_sync = self.preferences.addon_sync();
-        let mode = self.preferences.mode();
         self.preferences = preferences;
-        self.preferences.set_addon_sync(addon_sync);
-        self.preferences.set_mode(mode);
         if let Some(limits) = self.limits {
             limits.fit(&mut self.preferences);
         }
         self.addons = addons;
-        let replaced: HashSet<(&str, &str)> = winners
-            .iter()
-            .map(|entry| (entry.video.r#type.as_str(), entry.video.id.as_str()))
-            .collect();
-        self.watch.retain(|held| {
-            !replaced.contains(&(held.video.r#type.as_str(), held.video.id.as_str()))
-        });
-        self.watch.extend_from_slice(winners);
-        self.watch
-            .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+        self.watch = watch;
         self.clear_dead_featured();
+        self.hand_pick.stopped();
+    }
+
+    /// Nobody is chosen: no Addon and no Watch progress. The
+    /// preferences are held only so that writing the device's half keeps the
+    /// rest as it was; no Snapshot says them.
+    pub(crate) fn close(&mut self, preferences: Preferences) {
+        self.preferences = preferences;
+        if let Some(limits) = self.limits {
+            limits.fit(&mut self.preferences);
+        }
+        self.addons.clear();
+        self.watch.clear();
+    }
+
+    /// What was on is let go, so that nothing writes its position over what an
+    /// import brought (ADR-0055).
+    pub(crate) fn let_go(&mut self) {
         self.hand_pick.stopped();
         self.playback.stop();
     }
@@ -716,7 +702,13 @@ impl State {
     pub(crate) fn hold(&mut self, kind: CredentialKind) {
         match kind {
             CredentialKind::TmdbKey => self.protection.tmdb_held = true,
-            CredentialKind::StremioAuthKey => self.protection.stremio_held = true,
+            CredentialKind::StremioAuthKey | CredentialKind::ProfileAuthKey(_) => {
+                self.protection.stremio_held = true;
+            }
+            // A backup is not a credential held.
+            CredentialKind::TmdbKeyBeforeImport
+            | CredentialKind::StremioAuthKeyBeforeImport
+            | CredentialKind::ProfileAuthKeyBeforeImport(_) => {}
         }
     }
 
@@ -900,6 +892,25 @@ pub(crate) enum Persist {
     /// Nothing the store holds was left behind: the change was made somewhere
     /// else, or touched nothing the store keeps.
     Nothing,
+}
+
+/// Clear a Featured catalog none of `addons` offers, and answer whether one was.
+pub(crate) fn drop_dead_featured(preferences: &mut Preferences, addons: &[Addon]) -> bool {
+    let Some(featured) = preferences.featured_catalog() else {
+        return false;
+    };
+    let stands = addons.iter().any(|held| {
+        held.id() == &featured.addon
+            && held
+                .manifest()
+                .catalog(&featured.catalog.r#type, &featured.catalog.id)
+                .is_some()
+    });
+    if stands {
+        return false;
+    }
+    preferences.set_featured_catalog(None);
+    true
 }
 
 #[cfg(test)]

@@ -1,5 +1,30 @@
 # The full control set: one telling, what travels, and whose crop it is
 
+> **Amended 2026-11-07.** Episode steps take specials last and never cross into
+> or out of them ([ADR-0039](0039-specials-come-last-and-stand-apart.md) §1-2).
+
+> **Amended 2026-11-17.** Addon subtitles are also asked for when a listed
+> language has no embedded Track
+> ([ADR-0041](0041-the-host-chooses-the-track.md)).
+
+> **Amended 2026-12-20.** For a TMDB-linked Title the episode list is TMDB's,
+> read from the kept copy first ([ADR-0048](0048-every-title-is-tmdbs.md) §4).
+
+> **Amended 2026-12-24.** Where an Addon is the Metadata source, the episode
+> list is read from it, with TMDB behind it
+> ([ADR-0054](0054-a-metadata-addon-can-be-the-metadata-source.md) §3).
+
+> **Amended 2026-12-20.** Where the playing Addon is removed or disabled, an
+> episode step takes the first enabled Addon's Stream
+> ([ADR-0044](0044-marquee-host-behaviors.md), #410).
+
+> **Amended 2026-12-24.** A Player offers only the controls it has; Android's
+> has no Autocrop ([ADR-0057](0057-on-android-the-player-is-media3.md) §1-2).
+
+> **Amended 2026-12-28.** Addon subtitles and Autoplay's episode list are asked
+> with no lock held
+> ([ADR-0052](0052-a-stream-is-found-outside-the-change-lock.md) §5-6, #582).
+
 Ticket #28 ("The full control set") is the first ticket where a client does more
 than start and stop a Stream. Nine decisions are worth writing down; the rest is
 mechanical once they are made. ADR-0013 predicted this shape — "a control added

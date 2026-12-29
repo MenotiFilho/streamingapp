@@ -42,7 +42,7 @@ this.request = function(method, params) {
 Three facts fall out of it, and they hold for every `api.strem.io` method in §2:
 
 1. **Everything is `POST https://api.strem.io/api/<method>`**, one JSON object, `authKey` merged in at the top level.
-2. **Refusals arrive with HTTP 200.** The body is `{"error": {...}}` and the status is 200 (observed, §6), so a client that trusts the status code reads a refusal as success. This client checks the status first (`apiClient.js:22-24`) and the body after (`:29-31`).
+2. **Refusals arrive with HTTP 200.** The body is `{"error": {...}}` and the status is 200 (observed, §6), so a client that trusts the status code reads a refusal as success. Not every refusal: `premiumPrefs/authenticateProfile` has answered HTTP 403 (§10). This client checks the status first (`apiClient.js:22-24`) and the body after (`:29-31`).
 3. **Auth is one opaque `authKey` string**, returned by `login`, sent on every later call. There is no refresh token and no expiry field.
 
 What the store on top adds is session and Addons only (`apiStore.js:60-186`): the four sign-in paths, `logout`, pull and push of the Add-on collection, and pull and push of the user document. **It names no library call and no progress call** — `request()` is the only escape hatch, and every caller of `datastore*` lives in `stremio-core`. That is where the rest of this note reads the surface from.
@@ -274,3 +274,55 @@ live account**).
 **Skip gaps.** Out. `getSkipGaps` refuses an anonymous call, and the official
 client asks only with an active paid plan (`player.rs`, `skip_gaps_update`); its
 request type says it "requires premium account". Never tried with an account.
+
+## 10. Profiles on a real account (2026-12-28)
+
+One run of [`stremio-profiles-shape.py`](stremio-profiles-shape.py) by the owner,
+signed in on the main profile, on one account with two extra profiles: one with a
+PIN, one without (main has none). Read from `stremio-core` at `d105b904`
+(2026-12-28). *Seen*, *code* and *open* mark which is which.
+
+**The list.**
+
+- *Code:* `user.premiumPrefs.userProfiles` is a map by user id
+  (`premium_prefs.rs:58`). An entry has `name`, `hasPin`, `canManageAddons`,
+  `locked`, `avatar` (a number) and `gravatar` (text), all optional (`:13-25`).
+- *Seen:* three entries under 24-hex ids, main among them under its own `_id`,
+  and no `parent_id` on main's `getUser`. `hasPin` is a boolean on every entry;
+  `canManageAddons` is true on two; `avatar` is a number on two and absent on one;
+  `gravatar` and `locked` are absent on all.
+- *Seen:* `maxProfiles` and `premiumMaxProfiles`, which the anonymous answer has
+  (§6), are absent signed in. `features.profiles` is 3.
+- *Code:* main is the entry keyed by `parent_id`, or by `_id` where there is none
+  (`profiles_manager.rs:659-669`). `locked` is only copied into the view (`:679`);
+  no client logic was found that acts on it.
+
+**Switching.**
+
+- *Code:* `premiumPrefs/authenticateProfile` takes `{authKey, profileId, pin}`
+  (`request.rs:168-171`, `:333`), `pin` being `""` where there is none
+  (`update_profile.rs:386`), and answers `{authKey, user}`
+  (`response.rs:201-204`). The client keeps main's key and sends it for every
+  switch (`update_profile.rs:364-401`, `:945-975`).
+- *Seen:* with main's key, the PIN profile with the right PIN, the other extra
+  with `""` and with `null`, and main itself were all accepted. `user` is the
+  profile asked for, and an extra carries `parent_id`.
+- *Seen:* each call gives a **new** key, and the signed-in key kept working.
+- *Seen:* with an extra's key, `getUser` works, its `parent_id` is main's `_id`,
+  and it lists all three profiles.
+- *Seen:* with an extra's key, `authenticateProfile` answered **HTTP 403**, to
+  main and to the other extra, in all four tries. **Switching needs main's key.**
+
+**What is a profile's own.**
+
+- *Seen:* the Libraries are separate, with no overlap at all.
+- *Seen:* the Addon lists are identical. **Inconclusive:** this does not tell
+  independent lists from lists copied when a profile was made.
+
+**Open.**
+
+- How a wrong or empty PIN is refused, and whether tries lock a profile: not
+  tried, the owner declined.
+- What a sign-in code approved from an extra profile gives: that run was not
+  done. *The owner's observation:* the code's link opens the account page of
+  Stremio's website, which offers no choice of profile, unlike the app.

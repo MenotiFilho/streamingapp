@@ -51,7 +51,8 @@ with `main` and has no open conversation, admins included — so never push to
 1. Work in a worktree on a branch, never in the main checkout.
 2. Push the branch and open a pull request against `main`.
 3. Put the review trail on the PR as a comment: what the reviews found, what
-   changed, what was deliberately kept.
+   changed, what was deliberately kept, and whether the change made a line of
+   the ADR index false (`docs/agents/domain.md`).
 4. Bring the branch current: `git fetch origin && git merge origin/main`, then
    push. The script refuses a branch that is behind its base.
 5. Add the label: `gh pr edit <pr> --add-label automerge`.
@@ -77,7 +78,8 @@ and the NSIS installer (`streamingapp_<version>_x64-setup.exe` with
 `libmpv-2.dll` bundled; by Windows itself from WSL, cross-compiled on Linux), and
 publish the GitHub Release (`v0.1.<N>`). A
 docs-only PR (every path `*.md` or under `docs/`) skips the suites and the
-release build. The image layers, the cargo/`node_modules`/pnpm-store volumes,
+release build. Every PR, docs-only included, has its ADR index checked
+(`.github/scripts/adr-index.sh`). The image layers, the cargo/`node_modules`/pnpm-store volumes,
 and the Windows `%LOCALAPPDATA%\streamingapp-cd-cache` directory are kept
 between runs, so only the first run downloads everything. A failure posts
 `verify` red: fix it on the branch, push, and run it again. Details:
@@ -127,7 +129,7 @@ Five canonical triage roles, using the default label strings. See `docs/agents/t
 
 ### Domain docs
 
-Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root; read `docs/adr/README.md`, the index, first. See `docs/agents/domain.md`.
 
 ### Testing
 
@@ -143,7 +145,8 @@ in-process and embedded with `wid`, so **mpv owns the video swapchain** — that
 what keeps HDR passthrough possible, and it is why the app is GPL-3.0.
 
 Read before writing code: `CONTEXT.md` (the glossary — use its vocabulary
-exactly), `docs/adr/` (decisions and their reasons), `docs/research/` (the
+exactly), `docs/adr/README.md` (the index of decisions: read it, then only the
+ADRs of your subject), `docs/research/` (the
 evidence behind them), and `docs/design-system.md` (the client's visual
 reference: palette, type, focus, motion, component anatomy; ADR-0043 and
 ADR-0031). Where an ADR contradicts what you are about to do, say so
@@ -218,4 +221,5 @@ Issue **#1** is the earlier map, and the design record it produced still stands.
   verified by hand (see "Verifying the window" above).
 - `docs/agents/` — how the skills read this repo's domain documentation.
 - `docs/research/` — fact-finding notes with citations, including the negatives.
-- `docs/adr/` — one decision per file, with the alternatives that were rejected.
+- `docs/adr/` — one decision per file, with the alternatives that were
+  rejected; start at its `README.md`, the index.

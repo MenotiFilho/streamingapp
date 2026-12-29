@@ -1,5 +1,11 @@
 # Signing in to Stremio by code, and what is shown of the account
 
+> **Amended 2026-12-28.** Profiles are switched in the Host, the Snapshot names
+> them, and each has its own Watch progress: §4's refusal and the rejected
+> "Profiles with their own Watch progress" no longer hold. Signing out removes
+> every key (§3)
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
 Decision date: 2026-12-24 (map [#544](https://github.com/MenotiFilho/streamingapp/issues/544)).
 Amends [ADR-0016](0016-optional-stremio-account-sync.md) §2 and §8. The facts are in
 [stremio-account-api.md](../research/stremio-account-api.md) §9.

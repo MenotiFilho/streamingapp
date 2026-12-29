@@ -1632,6 +1632,7 @@ dependencies = [
  "host-logging",
  "host-secret",
  "host-shell",
+ "host-sqlite",
  "host-wire",
  "jni",
  "serde",

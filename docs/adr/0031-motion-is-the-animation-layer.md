@@ -1,5 +1,17 @@
 # Motion is the repertory animation layer
 
+> **Amended 2026-10-31.** The Remote imports `motion` in its own build; the
+> vendored bundle is gone (§1;
+> [ADR-0035](0035-the-remote-is-a-second-entry-of-the-windows-client.md) §4).
+
+> **Amended 2026-11-06.** The hero keeps rotating under reduced motion (§5;
+> [ADR-0036](0036-both-kinds-at-once-a-steerable-feature-and-fitted-screens.md)
+> §2).
+
+> **Amended 2026-11-27.** Under Marquee a focused card scales; what moves is
+> `docs/design-system.md` §6 (§4;
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md)).
+
 Ticket #150 (wayfinder map #143), amending the design record's §6, ADR-0030 §3,
 ADR-0017 §2 and ADR-0018 §1. The record locked a CSS-only motion list; this
 decides the engine that carries it, so rails, modals and screen transitions move

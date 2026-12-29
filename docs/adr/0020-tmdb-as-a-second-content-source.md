@@ -1,5 +1,13 @@
 # TMDB as a second content source: Discover, the Discovered Title, and an id bridge per Addon
 
+> **Amended 2026-11-27.** The clients ask the Addons' searchable Catalogs and
+> TMDB together when searching
+> ([ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §4).
+
+> **Amended 2026-12-24.** A Discovered Title can be saved to the Library where
+> TMDB gives it an IMDb id or the account already holds it
+> ([ADR-0061](0061-the-library-is-written-to-the-account.md) §1-2).
+
 > **Amended 2026-12-28.** "An Addon that declares neither is simply not asked"
 > no longer covers one that declares **no id prefixes at all** for the resource
 > (none on the resource or the manifest, or an empty list, which on the
@@ -40,6 +48,10 @@
 > twice" is withdrawn: neither the local mark on a Discover card (`discoverPlayable`)
 > nor the mark on open is drawn any more. Every card is pressable, and a Title
 > nothing answers for shows the ordinary empty Streams answer.
+
+> **Amended 2026-12-20.** An Addon that declares only anime id prefixes is asked
+> with the anime id linked to the Title
+> ([ADR-0049](0049-link-anime-ids-through-arm.md) §4).
 
 
 > **A second consumer since this was written.** Ticket #64 made **Search**

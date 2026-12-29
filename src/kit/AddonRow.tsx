@@ -42,6 +42,8 @@ export type AddonRowProps = {
   /** Draw it focused, with its controls, for a caller that holds the focus itself. */
   focused?: boolean;
   className?: string;
+  /** False offers no move and no removal. */
+  manageable?: boolean;
 };
 
 /** The version as the row prints it: `v0.0.15`, never `vv0.0.15`. */
@@ -77,6 +79,7 @@ export function AddonRow({
   onPlace,
   onPress,
   focused,
+  manageable = true,
   className,
 }: AddonRowProps) {
   const id = useId();
@@ -194,19 +197,23 @@ export function AddonRow({
           {offering ? (
             <span className="mq-c7-row-actions">
               <FormsIconButton label="Details" icon="info" onClick={onDetails} />
-              <FormsIconButton
-                label="Move up"
-                icon="arrow-up"
-                disabled={!canMoveUp}
-                onClick={onMoveUp}
-              />
-              <FormsIconButton
-                label="Move down"
-                icon="arrow-down"
-                disabled={!canMoveDown}
-                onClick={onMoveDown}
-              />
-              <FormsIconButton label="Remove" icon="trash" onClick={onRemove} />
+              {manageable ? (
+                <>
+                  <FormsIconButton
+                    label="Move up"
+                    icon="arrow-up"
+                    disabled={!canMoveUp}
+                    onClick={onMoveUp}
+                  />
+                  <FormsIconButton
+                    label="Move down"
+                    icon="arrow-down"
+                    disabled={!canMoveDown}
+                    onClick={onMoveDown}
+                  />
+                  <FormsIconButton label="Remove" icon="trash" onClick={onRemove} />
+                </>
+              ) : null}
             </span>
           ) : null}
           <Switch checked={enabled} onChange={onToggle} label={`Enable ${name}`} />

@@ -24,6 +24,7 @@ import { DiscoverSheet, type RemoteDiscoverMenu } from "./DiscoverSheet";
 import { PlayerCard } from "./Player";
 import { RowGridScreen } from "./RowGridScreen";
 import { PlayerSheets } from "./PlayerSheets";
+import { ProfileChooser, ProfilePin, ProfileSignIn } from "./Profiles";
 import { PreferenceSubLevel, SettingsLeaf } from "./Settings";
 import { StreamsScreen } from "./StreamsScreen";
 import { StremioSignInLevel } from "./StremioSignInLevel";
@@ -69,6 +70,10 @@ export type RemotePayload =
     }
   /** The sign-in, offered over the page that needs the account. */
   | { kind: "stremio-sign-in" }
+  /** Who is watching, opened to switch; its PIN keys and its sign-in. */
+  | { kind: "profiles" }
+  | { kind: "profile-pin"; profile: string }
+  | { kind: "profile-sign-in" }
   | RemoteDiscoverMenu
   | RemotePlayer
   | RemoteSheet;
@@ -272,6 +277,20 @@ export function RemoteLevel({
     }
     case "stremio-sign-in":
       return <StremioSignInLevel session={session} state={state} pop={pop} />;
+    case "profiles":
+      return <ProfileChooser session={session} state={state} push={push} onClose={pop} />;
+    case "profile-pin":
+      return (
+        <ProfilePin
+          profileId={payload.profile}
+          session={session}
+          state={state}
+          push={push}
+          pop={pop}
+        />
+      );
+    case "profile-sign-in":
+      return <ProfileSignIn session={session} state={state} pop={pop} />;
     case "discover-menu":
       return (
         <DiscoverSheet

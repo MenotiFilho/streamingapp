@@ -1,5 +1,20 @@
 # Optional Stremio account sync: bidirectional merge, pure decision surface, and credential storage
 
+> **Amended 2026-12-28.** There is a key for the main profile and one for each
+> profile used (§2), so `stremio_held` means any is held. Sync also waits for a
+> known owner and an open profile (§8), the pull at launch (§7) happens at each
+> opening, and a push keeps its profile across a switch
+> ([ADR-0063](0063-account-profiles-are-chosen-in-the-host.md)).
+
+> **Amended 2026-12-24.** The Library membership sync that the terminology note
+> below calls not built is built: the account's collection is read
+> ([ADR-0029](0029-the-library-is-the-stremio-account-collection.md)) and
+> written ([ADR-0061](0061-the-library-is-written-to-the-account.md)).
+
+> **Amended 2026-12-24.** A Data file may carry the Stremio `authKey`, when the
+> owner asks for it
+> ([ADR-0055](0055-the-owners-data-goes-out-to-a-file-of-their-own.md) §2).
+
 > **Amended 2026-12-24.** Signing in is also by code
 > ([ADR-0059](0059-signing-in-to-stremio-by-code.md)); Addons are kept in step by a preference of
 > their own ([ADR-0060](0060-addons-are-kept-in-step-with-the-account.md)); progress is pulled more often and

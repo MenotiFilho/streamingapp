@@ -10,6 +10,9 @@
 //! fact about how long two statements took.
 
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Mutex;
+
+use crate::away::{Moment, SinceBoot};
 
 /// Where the Host reads the time: milliseconds since the Unix epoch.
 ///
@@ -18,6 +21,12 @@ use std::sync::atomic::{AtomicI64, Ordering};
 pub trait Clock: Send + Sync + 'static {
     /// Now, in milliseconds since the Unix epoch.
     fn now_millis(&self) -> i64;
+
+    /// The moment since the device started, where the device is one that asks
+    /// who is watching again after being left (ADR-0063 §2).
+    fn since_boot(&self) -> SinceBoot {
+        SinceBoot::Unused
+    }
 }
 
 /// The clock a real Host is built with: the machine's own wall clock.
@@ -38,7 +47,7 @@ impl Clock for SystemClock {
 /// A clock a test drives by hand, so that the order two writes happened in is
 /// the order the test says rather than the order two statements ran in.
 #[derive(Debug)]
-pub struct FixtureClock(AtomicI64);
+pub struct FixtureClock(AtomicI64, Mutex<SinceBoot>);
 
 impl Default for FixtureClock {
     fn default() -> Self {
@@ -54,13 +63,27 @@ impl FixtureClock {
     pub const TODAY: i64 = 1_794_873_600_000;
 
     pub fn new() -> Self {
-        Self(AtomicI64::new(Self::TODAY))
+        Self(AtomicI64::new(Self::TODAY), Mutex::new(SinceBoot::Unused))
     }
 
     /// The same clock, set to this moment before it is handed over.
     pub fn at(self, millis: i64) -> Self {
         self.set(millis);
         self
+    }
+
+    /// The same clock on a TV started once, which moves with [`Self::tick`].
+    pub fn on_tv(self) -> Self {
+        self.set_since_boot(SinceBoot::At(Moment {
+            boot: 1,
+            millis: 100_000,
+        }));
+        self
+    }
+
+    /// Say what the clock since the device started reads next.
+    pub fn set_since_boot(&self, reading: SinceBoot) {
+        *self.1.lock().expect("a clock is not poisoned") = reading;
     }
 
     /// Set the moment the Host reads next.
@@ -71,6 +94,9 @@ impl FixtureClock {
     /// Move the clock on by this many milliseconds, and answer with the moment
     /// it now reads — one video's write, then the next's.
     pub fn tick(&self, by: i64) -> i64 {
+        if let SinceBoot::At(moment) = &mut *self.1.lock().expect("a clock is not poisoned") {
+            moment.millis += by;
+        }
         self.0.fetch_add(by, Ordering::SeqCst) + by
     }
 }
@@ -78,6 +104,10 @@ impl FixtureClock {
 impl Clock for FixtureClock {
     fn now_millis(&self) -> i64 {
         self.0.load(Ordering::SeqCst)
+    }
+
+    fn since_boot(&self) -> SinceBoot {
+        *self.1.lock().expect("a clock is not poisoned")
     }
 }
 

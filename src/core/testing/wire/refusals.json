@@ -252,6 +252,42 @@
     "kind": "sync_unavailable"
   },
   {
+    "kind": "sign_out_while_playing"
+  },
+  {
+    "kind": "addons_not_allowed"
+  },
+  {
+    "kind": "no_profile_open"
+  },
+  {
+    "kind": "unknown_profile"
+  },
+  {
+    "kind": "pin_needed"
+  },
+  {
+    "kind": "pin_not_accepted"
+  },
+  {
+    "kind": "profile_not_entered"
+  },
+  {
+    "kind": "profile_needs_internet"
+  },
+  {
+    "kind": "sign_in_again_to_switch"
+  },
+  {
+    "kind": "switch_while_playing"
+  },
+  {
+    "kind": "profile_check_running"
+  },
+  {
+    "kind": "profile_changed"
+  },
+  {
     "kind": "sync",
     "detail": "text"
   },

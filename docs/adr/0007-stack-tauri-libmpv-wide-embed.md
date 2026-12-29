@@ -3,6 +3,10 @@
 > **Amended 2026-12-24.** Android has a shell of its own
 > ([ADR-0058](0058-the-android-app-is-a-shell-over-the-same-host.md)) and Media3 as its Player ([ADR-0057](0057-on-android-the-player-is-media3.md)).
 
+> **Amended 2026-12-19.** On Wayland mpv's window is a layer beneath the Host's,
+> with the same player UI as on Windows
+> ([ADR-0046](0046-on-wayland-the-picture-is-a-layer-beneath-the-host.md)).
+
 The Host is a Tauri 2 process: Rust owns state, addon transport and playback, and
 links libmpv in-process through `libmpv2`, embedding it into a child window with
 `wid` so that mpv keeps its own VO, swapchain, present and vsync (the only way to

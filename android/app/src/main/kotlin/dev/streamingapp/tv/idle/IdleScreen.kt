@@ -45,6 +45,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
     private val title = look.text(name, 56f, Marquee.WHITE, bold = true)
     private val address = look.text("", 44f, Marquee.WHITE, bold = true)
     private val code = look.text("", 112f, Marquee.WHITE, bold = true).apply { letterSpacing = 0.18f }
+    private val state = look.text("", 28f, Marquee.MUTED)
     private val qr = QrView(context)
     private val change = look.text(context.getString(R.string.change_mode), 22f, Marquee.FAINT).apply {
         setPadding(0, look.px(56f), 0, 0)
@@ -185,6 +186,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
                 ready.visibility = View.VISIBLE
                 address.text = next.address
                 code.text = next.code
+                state.setText(if (next.choosing) R.string.choose_on_phone else R.string.ready)
                 change.visibility = if (next.changes) View.VISIBLE else View.GONE
                 qr.show(next.link)
                 qr.contentDescription = context.getString(R.string.qr_code, next.address)
@@ -206,7 +208,7 @@ class IdleScreen(context: Context) : FrameLayout(context), HostProcess.Watcher {
         val told = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(title)
-            addView(line(R.string.ready, 28f, Marquee.MUTED))
+            addView(state)
             addView(line(R.string.scan_or_open, 28f, Marquee.MUTED, gap = 72f))
             addView(address)
             addView(line(R.string.pairing_code, 22f, Marquee.FAINT, gap = 56f, bold = true))

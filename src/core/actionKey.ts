@@ -5,10 +5,12 @@ import type { Action } from "./wire";
  *
  * Two controls that ask for the same thing produce the same key whatever order
  * they built the object in. Arrays keep their order: two lists in different orders
- * are two different facts (#137).
+ * are two different facts (#137). A PIN is left out: a key is held while the
+ * choice runs, and a second PIN would not be a second choice.
  */
 export function actionKey(action: Action): string {
-  return JSON.stringify(ordered(action));
+  const kept = action.type === "choose_profile" ? { ...action, pin: undefined } : action;
+  return JSON.stringify(ordered(kept));
 }
 
 function ordered(value: unknown): unknown {

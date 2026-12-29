@@ -1,5 +1,13 @@
 # Both kinds at once, a feature a person steers, and screens that fit
 
+> **Amended 2026-11-27.** Discover shows one kind at a time, and the hero and
+> the phone's player changed (§1, §2, §4;
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md)).
+
+> **Amended 2026-12-20.** A row's **More** card adds cards in place; **See all**
+> opens the grid (§1, §5;
+> [ADR-0043](0043-the-marquee-design-system-supersedes-repertory.md) §5, #412).
+
 A round of use on the Windows build and the served Remote turned up four things
 the repertory surface decided one way and the owner now wants the other. Each
 contradicts something already written down, so this records what changes and

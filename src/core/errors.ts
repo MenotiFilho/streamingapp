@@ -61,6 +61,18 @@ export const HOST_ERROR_KINDS = [
   "secret",
   "invalid_stremio_login",
   "sync_unavailable",
+  "sign_out_while_playing",
+  "addons_not_allowed",
+  "no_profile_open",
+  "unknown_profile",
+  "pin_needed",
+  "pin_not_accepted",
+  "profile_not_entered",
+  "profile_needs_internet",
+  "sign_in_again_to_switch",
+  "switch_while_playing",
+  "profile_check_running",
+  "profile_changed",
   "sync",
   "library",
   "unsaveable_title",
@@ -327,6 +339,30 @@ export function explain(error: ActionError): string {
       return `The Host will not send that Stremio sign-in${error.detail ? `: ${error.detail}` : ""}.`;
     case "sync_unavailable":
       return "This Host was built without Stremio account sync, so it cannot sign in.";
+    case "addons_not_allowed":
+      return "This profile cannot change its Addons.";
+    case "sign_out_while_playing":
+      return "Stop what is playing before signing out.";
+    case "no_profile_open":
+      return "Choose who is watching first.";
+    case "unknown_profile":
+      return "That profile is no longer on this account.";
+    case "pin_needed":
+      return "Enter the profile's PIN.";
+    case "pin_not_accepted":
+      return "PIN not accepted.";
+    case "profile_not_entered":
+      return "Could not enter that profile.";
+    case "profile_needs_internet":
+      return "Stremio could not be reached, and this profile needs it to open.";
+    case "sign_in_again_to_switch":
+      return "Sign in to Stremio again to switch profile.";
+    case "switch_while_playing":
+      return "Stop what is playing before changing profile.";
+    case "profile_check_running":
+      return "That profile is already being checked.";
+    case "profile_changed":
+      return "The profile changed while this was being read.";
     case "sync":
       return `The Host could not sign in to Stremio${error.detail ? `: ${error.detail}` : ""}.`;
     case "library":

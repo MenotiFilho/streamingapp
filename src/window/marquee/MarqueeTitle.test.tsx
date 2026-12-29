@@ -39,6 +39,9 @@ const CINEMETA: AddonManifest = {
 
 const SNAPSHOT: Snapshot = {
   revision: 1,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: {
     state: "idle",
     autoplay: null,

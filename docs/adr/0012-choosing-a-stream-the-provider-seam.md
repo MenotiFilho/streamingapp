@@ -1,5 +1,13 @@
 # Choosing a Stream: the Provider seam, the Addon's own words, and one location
 
+> **Amended 2026-10-16.** The `stream` request is built per Addon, in the id
+> spelling that Addon declares
+> ([ADR-0020](0020-tmdb-as-a-second-content-source.md)).
+
+> **Amended 2026-12-23.** Each group is also told as its Addon answers; a client
+> shows them in arrival order
+> ([ADR-0050](0050-streams-are-told-as-each-addon-answers.md) §1-2).
+
 > **Amended 2026-12-20 (#410).** Nothing is marked, hidden or warned about any
 > more. The owner's rule is that a Stream turns out invalid only when it is
 > tried: the list shows every candidate the Addon answered, the Host refuses a
@@ -18,6 +26,14 @@
 > the text below rejected listing `externalUrl` objects. A candidate with no
 > location, or with several, is still dropped, because there is nothing to name.
 
+> **Amended 2026-11-27.** A disabled Addon is not asked for Streams
+> ([ADR-0044](0044-marquee-host-behaviors.md) §2).
+
+
+> **Amended 2026-11-18.** An `infoHash` is resolved before playback, so a
+> torrent is a playable candidate
+> ([ADR-0042](0042-the-torrent-engine-is-a-bundled-go-program-the-host-starts.md)
+> §2).
 
 Ticket #26 ("Choose a Stream") is the third question the Action surface answers,
 after browsing (#23) and opening a Title (#24), and the first whose answer is

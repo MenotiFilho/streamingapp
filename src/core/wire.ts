@@ -34,8 +34,30 @@ export const REVISION_EVENT = "host://revision";
 /** The Host's state as it travels outward. Mirrors `Snapshot` in `host-core`. */
 export type Mode = "full" | "receiver";
 
+export type Profile = {
+  id: string;
+  name: string;
+  hasPin: boolean;
+  canManageAddons: boolean;
+  /** Where each client loads the picture from; absent, initials are drawn. */
+  picture?: string | null;
+};
+
 export type Snapshot = {
   revision: number;
+  /**
+   * The Stremio account's profiles, by name, where there is a choice to draw
+   * (ADR-0063).
+   */
+  profiles: Profile[];
+  /**
+   * The profile whose data this is; `null` on the local place, and while
+   * nobody is chosen. With two or more `profiles` and no `openProfile`, the
+   * rest of the Snapshot is empty and personal Actions are refused.
+   */
+  openProfile: string | null;
+  /** The Host holds no key that lets it change profile. */
+  signInAgainToSwitch: boolean;
   playback: PlaybackSnapshot;
   /**
    * The Host's preferences: the Subtitle languages and Audio languages it
@@ -992,6 +1014,11 @@ export type Action =
   // credential travels back in a Snapshot.
   | { type: "sign_in_stremio"; email: string; password: string }
   | { type: "sign_out_stremio" }
+  // Who is watching, for every client at once (ADR-0063). `pin` is asked at
+  // each choice of a profile with `hasPin`; `profiles_opened` is sent as the
+  // chooser is about to be shown.
+  | { type: "choose_profile"; profile: string; pin?: string }
+  | { type: "profiles_opened" }
   // Sign in by code (ADR-0059): the answer carries the code, and `stremioHeld`
   // in a later Snapshot says it was approved. Nothing says it was not.
   | { type: "start_stremio_code" }
@@ -999,8 +1026,14 @@ export type Action =
   // Keeping the Addons in step (ADR-0060). Turning it on is answered with
   // `addon_sync_preview` while there is a choice to make; sent again, it answers
   // that again. `shown` is the preview's `onlyHere` ids.
-  | { type: "set_addon_sync"; enabled: boolean }
-  | { type: "choose_addon_sync"; choice: "join" | "use_account"; shown: string[] }
+  // `profile` is the `openProfile` the dialog was drawn for.
+  | { type: "set_addon_sync"; enabled: boolean; profile: string | null }
+  | {
+      type: "choose_addon_sync";
+      choice: "join" | "use_account";
+      shown: string[];
+      profile: string | null;
+    }
   | { type: "sync_addons" }
   | { type: "addons_opened" }
   | {
