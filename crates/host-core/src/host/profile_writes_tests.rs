@@ -399,3 +399,37 @@ fn an_addon_sync_for_a_profile_no_longer_in_use_is_dropped() {
 
     assert!(!f.stremio.calls().contains(&"addon_collection".to_owned()));
 }
+
+/// A save planned for the extra, its owner and key captured.
+fn planned_save(f: &mut Fixture) -> library_write::LibraryJob {
+    f.host
+        .plan_library(Wish::Save(watched(0.0, 0).title))
+        .unwrap_or_else(|_| panic!("planned"))
+}
+
+fn not_saved(f: &mut Fixture, job: library_write::LibraryJob) {
+    let _ = library_write::run(&mut f.host, job);
+    assert!(f.stremio.stored_of(id(EXTRA)).is_empty());
+}
+
+/// As an import of another sign-in leaves it: the extra's key does not move.
+#[test]
+fn a_save_under_way_is_not_made_once_the_owner_is_unknown() {
+    let mut f = fixture();
+    let job = planned_save(&mut f);
+    f.host.profiles.owner_known = false;
+
+    not_saved(&mut f, job);
+}
+
+#[test]
+fn a_save_asked_before_a_sign_out_is_not_made_after_signing_in_again() {
+    let mut f = fixture();
+    let job = planned_save(&mut f);
+    f.sign_out();
+    f.act(json!({ "type": "sign_in_stremio",
+        "email": "ada@example.org", "password": "secret" }))
+        .expect("signing in");
+
+    not_saved(&mut f, job);
+}

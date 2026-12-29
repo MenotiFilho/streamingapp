@@ -142,6 +142,22 @@ impl Host {
                 detail: error.to_string(),
             });
         }
+        // The file signs in again: a sign-out left unfinished would take its
+        // key at the next start.
+        let signs_in = data
+            .credentials
+            .iter()
+            .any(|(kind, _)| *kind == CredentialKind::StremioAuthKey);
+        if signs_in && self.profiles.signing_out {
+            let kept = ProfileRecord {
+                signing_out: false,
+                ..self.profiles.clone()
+            };
+            match self.store.write_profiles(&kept) {
+                Ok(()) => self.profiles = kept,
+                Err(_) => tracing::warn!("the next start ends the sign-out, not the import"),
+            }
+        }
 
         // A Stream left ended or failed goes, as a stop would take it.
         if self.state.playback().has_stream() {

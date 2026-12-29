@@ -422,14 +422,23 @@ impl Host {
         // the Host opens knowing no key is held, and finds out when one is
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
-        let profiles = store.read_profiles()?;
+        let mut profiles = store.read_profiles()?;
+        // A sign-out that was cut short is finished before anything is asked.
+        if profiles.signing_out {
+            let removed = profiles
+                .key_slots()
+                .into_iter()
+                .filter(|slot| secrets.remove(*slot).is_err())
+                .count();
+            if removed == 0 {
+                profiles.signing_out = false;
+                store.write_profiles(&profiles)?;
+            }
+        }
         let data_profile = profiles.open.unwrap_or_else(ProfileId::local);
         let store = store.for_profile(&data_profile);
-        let any_key = held(CredentialKind::StremioAuthKey)
-            || profiles
-                .key_holders()
-                .into_iter()
-                .any(|id| held(CredentialKind::ProfileAuthKey(id)));
+        // One that could not be finished is signed out all the same.
+        let any_key = !profiles.signing_out && profiles.key_slots().into_iter().any(held);
         let others_watch = store
             .read_all_watch_progress()?
             .into_iter()

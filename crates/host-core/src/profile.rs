@@ -99,6 +99,9 @@ pub struct ProfileRecord {
     pub addons_read: BTreeSet<ProfileId>,
     /// When the app was left, in milliseconds since the Unix epoch.
     pub left_at: Option<i64>,
+    /// A sign-out that has begun: finished at the next start where it was cut
+    /// short.
+    pub signing_out: bool,
 }
 
 impl Default for ProfileRecord {
@@ -112,6 +115,7 @@ impl Default for ProfileRecord {
             used_here: BTreeSet::new(),
             addons_read: BTreeSet::new(),
             left_at: None,
+            signing_out: false,
         }
     }
 }
@@ -135,6 +139,14 @@ impl ProfileRecord {
         ids.extend(self.open);
         ids.remove(&ProfileId::local());
         ids
+    }
+
+    /// Every slot a key of the account may be in: the signed-in one first.
+    pub(crate) fn key_slots(&self) -> Vec<CredentialKind> {
+        let profiles = self.key_holders().into_iter();
+        std::iter::once(CredentialKind::StremioAuthKey)
+            .chain(profiles.map(CredentialKind::ProfileAuthKey))
+            .collect()
     }
 }
 

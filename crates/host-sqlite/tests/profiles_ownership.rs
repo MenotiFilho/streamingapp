@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 use host_core::{
     AccountUser, Action, ActionError, Addon, CachedTitle, CodeRead, CredentialKind, Device,
     DeviceId, FixtureClock, FixtureFetcher, FixturePlayer, FixtureProfile, FixtureProvider,
-    FixtureStremio, Host, InMemorySecretStore, InMemoryStore, LibraryMeta, Observation,
-    Preferences, ProfileAuthError, ProfileId, ProfileList, ProfileRecord, ProfileSession,
-    Replacement, SecretBackend, SecretError, SecretStore, SignInCode, Store, StoreError,
-    StremioApi, SyncError, SyncedList, TitleKey, TitleLink, VideoRef, WatchProgress,
+    FixtureStremio, Host, HostDoor, InMemoryAccountCopies, InMemorySecretStore, InMemoryStore,
+    LibraryMeta, Observation, Preferences, ProfileAuthError, ProfileId, ProfileList, ProfileRecord,
+    ProfileSession, Replacement, SecretBackend, SecretError, SecretStore, SignInCode, Store,
+    StoreError, StremioApi, SyncError, SyncedList, TitleKey, TitleLink, VideoRef, WatchProgress,
     ACTION_VERSION,
 };
 use host_sqlite::SqliteStore;
@@ -57,6 +57,10 @@ struct Accounts {
     no_user: AtomicBool,
     /// Keys each write carried.
     written: Mutex<Vec<String>>,
+    /// The key an approved code answers with, where not the account's.
+    code_key: Mutex<Option<String>>,
+    /// What happens while Stremio is next asked whose a key is.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Accounts {
@@ -82,6 +86,8 @@ impl Accounts {
             no_list: AtomicBool::new(false),
             no_user: AtomicBool::new(false),
             written: Mutex::default(),
+            code_key: Mutex::default(),
+            meanwhile: Mutex::default(),
         }
     }
 
@@ -132,7 +138,10 @@ impl StremioApi for Accounts {
     }
     fn read_code(&self, code: &str) -> Result<CodeRead, SyncError> {
         self.of("")?;
-        self.code().read_code(code)
+        match self.code_key.lock().unwrap().clone() {
+            Some(key) => Ok(CodeRead::Approved(key)),
+            None => self.code().read_code(code),
+        }
     }
     fn user(&self, key: &str) -> Result<AccountUser, SyncError> {
         if self.no_user.load(Ordering::SeqCst) {
@@ -140,7 +149,12 @@ impl StremioApi for Accounts {
                 detail: "Session does not exist".to_owned(),
             });
         }
-        self.of(key)?.user(key)
+        let user = self.of(key)?.user(key);
+        let meanwhile = self.meanwhile.lock().unwrap().take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
+        user
     }
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
         self.of(key)?.addon_collection(key)
@@ -169,6 +183,19 @@ impl StremioApi for Accounts {
 
 // --- Stores that can die ---
 
+/// What refuses while the Host goes on living.
+#[derive(Default)]
+struct Faults {
+    /// No credential can be written.
+    read_only_secrets: AtomicBool,
+    /// This one cannot be taken out.
+    stuck: Mutex<Option<CredentialKind>>,
+    /// The profile record cannot be written; everything else can.
+    no_record: AtomicBool,
+    /// The local place cannot be given away.
+    no_adoption: AtomicBool,
+}
+
 /// Writes left before the process dies; negative is dead.
 #[derive(Clone)]
 struct Life(Arc<AtomicI64>);
@@ -186,6 +213,7 @@ impl Life {
 struct Mortal {
     rest: Arc<dyn Store>,
     life: Life,
+    faults: Arc<Faults>,
 }
 
 impl Mortal {
@@ -203,15 +231,22 @@ impl Store for Mortal {
         Arc::new(Self {
             rest: self.rest.for_profile(profile),
             life: self.life.clone(),
+            faults: self.faults.clone(),
         })
     }
     fn read_profiles(&self) -> Result<ProfileRecord, StoreError> {
         self.rest.read_profiles()
     }
     fn write_profiles(&self, record: &ProfileRecord) -> Result<(), StoreError> {
+        if self.faults.no_record.load(Ordering::SeqCst) {
+            return Err(StoreError::write("the record is refused"));
+        }
         self.write(|| self.rest.write_profiles(record))
     }
     fn adopt_local(&self, into: &ProfileId, record: &ProfileRecord) -> Result<(), StoreError> {
+        if self.faults.no_adoption.load(Ordering::SeqCst) {
+            return Err(StoreError::write("the adoption is refused"));
+        }
         self.write(|| self.rest.adopt_local(into, record))
     }
     fn read_profile_ids(&self) -> Result<Vec<ProfileId>, StoreError> {
@@ -292,6 +327,7 @@ impl Store for Mortal {
 struct Keys {
     rest: Arc<InMemorySecretStore>,
     life: Life,
+    faults: Arc<Faults>,
 }
 
 impl SecretStore for Keys {
@@ -299,7 +335,7 @@ impl SecretStore for Keys {
         self.rest.backend()
     }
     fn write(&self, credential: CredentialKind, value: &str) -> Result<(), SecretError> {
-        if !self.life.spend() {
+        if !self.life.spend() || self.faults.read_only_secrets.load(Ordering::SeqCst) {
             return Err(SecretError::Write {
                 detail: "the process died".to_owned(),
             });
@@ -310,7 +346,7 @@ impl SecretStore for Keys {
         self.rest.read(credential)
     }
     fn remove(&self, credential: CredentialKind) -> Result<(), SecretError> {
-        if !self.life.spend() {
+        if !self.life.spend() || *self.faults.stuck.lock().unwrap() == Some(credential) {
             return Err(SecretError::Remove {
                 detail: "the process died".to_owned(),
             });
@@ -334,6 +370,7 @@ struct World {
     player: Arc<FixturePlayer>,
     clock: Arc<FixtureClock>,
     life: Life,
+    faults: Arc<Faults>,
 }
 
 impl World {
@@ -349,6 +386,7 @@ impl World {
             player: Arc::new(FixturePlayer::new()),
             clock: Arc::new(FixtureClock::new().at(AT)),
             life: Life::long(),
+            faults: Arc::default(),
         }
     }
 
@@ -358,15 +396,25 @@ impl World {
             Arc::new(Mortal {
                 rest: self.store.clone(),
                 life: self.life.clone(),
+                faults: self.faults.clone(),
             }),
-            Arc::new(FixtureFetcher::new().serving(
-                ADDON,
-                r#"{"id":"org.example.series","name":"Series","version":"1.0.0",
+            Arc::new(
+                FixtureFetcher::new()
+                    .serving(
+                        "https://more.example.org/manifest.json",
+                        r#"{"id":"org.example.more","name":"More","version":"1.0.0",
+                    "resources":["meta"],"types":["movie"],"catalogs":[]}"#,
+                    )
+                    .serving(
+                        ADDON,
+                        r#"{"id":"org.example.series","name":"Series","version":"1.0.0",
                             "resources":["meta","stream"],"types":["movie"],"catalogs":[]}"#,
-            )),
+                    ),
+            ),
             Arc::new(Keys {
                 rest: self.secrets.clone(),
                 life: self.life.clone(),
+                faults: self.faults.clone(),
             }),
             Arc::new(FixtureProvider::new()),
             self.player.clone(),
@@ -374,6 +422,7 @@ impl World {
         )
         .expect("a Host starts")
         .with_stremio(self.stremio.clone())
+        .with_account_copies(Arc::new(InMemoryAccountCopies::new()))
     }
 
     fn open(&self) -> ProfileId {
@@ -553,6 +602,19 @@ both!(
     a_code_whose_owner_stremio_will_not_name_keeps_nothing,
     signing_out_again_while_signed_out_hides_nothing_more,
     another_accounts_data_file_never_uses_the_open_extras_key,
+    a_secret_store_that_takes_no_writes_still_learns_the_owner,
+    a_key_imported_after_an_unfinished_sign_out_is_kept,
+    a_sign_out_that_could_not_be_finished_stays_signed_out_until_a_sign_in,
+    with_the_owner_unknown_nothing_of_the_account_is_merged,
+    with_the_owner_unknown_no_addon_list_is_written,
+    an_extra_alone_on_record_is_still_hidden_by_signing_out,
+    a_second_profile_used_here_is_still_hidden_by_signing_out,
+    a_sign_in_that_cannot_be_recorded_keeps_no_key,
+    a_sign_out_that_cannot_remove_a_key_keeps_them_all,
+    a_code_approved_from_an_extra_keeps_mains_key,
+    a_code_approved_from_an_extra_of_another_account_drops_mains_key,
+    an_owner_answered_late_does_not_undo_an_import,
+    another_accounts_unread_list_is_not_the_first_ones,
 );
 
 /// Row 1.
@@ -980,7 +1042,7 @@ fn crashing(
     kind: Kind,
     setup: impl Fn(&World),
     step: impl Fn(&mut Host),
-    check: impl Fn(&World, &mut Host),
+    check: impl Fn(&World, &mut Host, bool),
 ) {
     for writes in 0.. {
         let world = World::new(kind, &[A, X]);
@@ -995,10 +1057,10 @@ fn crashing(
         world.stremio.offline(true);
         let mut host = world.start();
         host.pull_remote();
-        check(&world, &mut host);
+        check(&world, &mut host, false);
         world.stremio.offline(false);
         host.pull_remote();
-        check(&world, &mut host);
+        check(&world, &mut host, true);
         if survived {
             break;
         }
@@ -1031,7 +1093,7 @@ fn a_crash_during_the_first_read_loses_nothing(kind: Kind) {
             |host| {
                 host.pull_remote();
             },
-            |world, host| {
+            |world, host, online| {
                 kept(world, OF_A);
                 assert!(host.shown().contains(OF_A), "the data went out of sight");
                 assert!(
@@ -1039,6 +1101,7 @@ fn a_crash_during_the_first_read_loses_nothing(kind: Kind) {
                     "the sign-in was lost"
                 );
                 let owner = world.store.read_profiles().unwrap();
+                assert!(owner.owner_known || !online, "the owner was never learned");
                 if owner.owner_known {
                     let held = if extra {
                         world.profile_key(X)
@@ -1065,7 +1128,7 @@ fn a_crash_during_a_sign_in_to_another_account_mixes_nothing(kind: Kind) {
             let _ = host.act(json!({ "type": "sign_in_stremio",
                 "email": "bob@example.org", "password": "secret" }));
         },
-        |world, host| {
+        |world, host, _| {
             world.b_holds_only_bs();
             world.a_holds_only_as();
             assert_eq!(world.watched_in(id(A)), [OF_A]);
@@ -1090,14 +1153,22 @@ fn a_crash_during_a_sign_out_hides_or_keeps(kind: Kind) {
             let mut host = world.start();
             host.sign_in("ada");
             host.watch(world, OF_A);
+            world
+                .secrets
+                .write(CredentialKind::ProfileAuthKey(id(X)), "an-extra-key")
+                .unwrap();
         },
         |host| {
             let _ = host.act(json!({ "type": "sign_out_stremio" }));
         },
-        |world, host| {
+        |world, host, _| {
             kept(world, OF_A);
-            // Either the sign-out did not happen, or everything is hidden.
-            if !host.snapshot().protection.stremio_held {
+            // Either the sign-out did not happen, or it is finished.
+            if host.snapshot().protection.stremio_held {
+                assert_eq!(world.main_key().as_deref(), Some(A_KEY), "half signed out");
+                assert_eq!(world.open(), id(A));
+            } else {
+                assert_eq!((world.main_key(), world.profile_key(X)), (None, None));
                 assert!(!host.shown().contains(OF_A), "shown signed out");
             }
         },
@@ -1115,7 +1186,7 @@ fn a_crash_during_the_first_sign_in_loses_nothing(kind: Kind) {
             let _ = host.act(json!({ "type": "sign_in_stremio",
                 "email": "ada@example.org", "password": "secret" }));
         },
-        |world, host| {
+        |world, host, _| {
             kept(world, OF_A);
             assert!(host.shown().contains(OF_A), "the data went out of sight");
             if world.store.read_profiles().unwrap().owner_known {
@@ -1218,4 +1289,242 @@ fn another_accounts_data_file_never_uses_the_open_extras_key(kind: Kind) {
     assert_eq!(world.main_key().as_deref(), Some(B_KEY));
     world.b_holds_only_bs();
     assert_eq!(world.watched_in(id(X)), [OF_A]);
+}
+
+/// The extra profile of a Host signed in to it, with `list` readable or not.
+fn on_the_extra(kind: Kind, listed: bool) -> (World, Host) {
+    let world = World::new(kind, &[A, X]);
+    let extra = world.extra_key();
+    world.upgraded(&extra);
+    world.stremio.no_list.store(!listed, Ordering::SeqCst);
+    let mut host = world.start();
+    host.pull_remote();
+    (world, host)
+}
+
+/// A position the account holds, newer than the Host's.
+fn newer_on_the_account() -> Value {
+    json!({"_id": OF_A, "name": OF_A, "type": "movie", "removed": false, "temp": false,
+           "_mtime": "2030-01-01T00:00:00.000Z",
+           "state": {"video_id": OF_A, "timeOffset": 1_800_000, "duration": 3_600_000}})
+}
+
+fn a_secret_store_that_takes_no_writes_still_learns_the_owner(kind: Kind) {
+    let world = World::new(kind, &[A]);
+    world.upgraded(A_KEY);
+    world.faults.read_only_secrets.store(true, Ordering::SeqCst);
+    let mut host = world.start();
+
+    host.watch(&world, OF_A);
+
+    assert_eq!(world.open(), id(A));
+    assert!(world.stremio.a.stored().iter().any(|it| it["_id"] == OF_A));
+}
+
+fn a_sign_out_that_could_not_be_finished_stays_signed_out_until_a_sign_in(kind: Kind) {
+    let world = World::new(kind, &[A, X]);
+    let mut host = world.start();
+    host.sign_in("ada");
+    drop(host);
+    let mut record = world.store.read_profiles().unwrap();
+    record.signing_out = true;
+    world.store.write_profiles(&record).unwrap();
+    *world.faults.stuck.lock().unwrap() = Some(CredentialKind::StremioAuthKey);
+
+    host = world.start();
+
+    assert!(!host.snapshot().protection.stremio_held);
+
+    host.sign_in("ada");
+    drop(host);
+    let host = world.start();
+
+    assert!(host.snapshot().protection.stremio_held);
+    assert_eq!(world.main_key().as_deref(), Some(A_KEY));
+}
+
+fn with_the_owner_unknown_nothing_of_the_account_is_merged(kind: Kind) {
+    let world = World::new(kind, &[A]);
+    world.upgraded(A_KEY);
+    let before = world.store.for_profile(&local()).read_watch_progress();
+    world
+        .stremio
+        .a
+        .replace_library(vec![newer_on_the_account()]);
+    world.stremio.no_user.store(true, Ordering::SeqCst);
+    let mut host = world.start();
+
+    host.pull_remote();
+
+    assert_eq!(
+        world.store.for_profile(&local()).read_watch_progress(),
+        before
+    );
+}
+
+fn with_the_owner_unknown_no_addon_list_is_written(kind: Kind) {
+    let world = World::new(kind, &[A]);
+    let listed = json!({
+        "manifest": {"id": ADDON_ID, "name": "Series", "version": "1.0.0",
+                     "resources": ["meta"], "types": ["movie"], "catalogs": []},
+        "transportUrl": ADDON, "transportName": "",
+        "flags": {"official": false, "protected": false}});
+    world.stremio.a.replace_addons(vec![listed]);
+    let mut host = world.start();
+    host.take(json!({ "type": "add_addon", "url": ADDON }));
+    host.sign_in("ada");
+    host.take(json!({ "type": "set_addon_sync", "enabled": true }));
+    host.take(json!({ "type": "choose_addon_sync", "choice": "join", "shown": [] }));
+    assert!(
+        host.snapshot().addon_sync.last_synced.is_some(),
+        "not in step"
+    );
+    drop(host);
+    // As a crash leaves it, and a record that cannot be written again.
+    let mut record = world.store.read_profiles().unwrap();
+    record.owner_known = false;
+    world.store.write_profiles(&record).unwrap();
+    world.faults.no_record.store(true, Ordering::SeqCst);
+    world.stremio.written.lock().unwrap().clear();
+    let mut host = world.start();
+
+    host.take(json!({ "type": "add_addon", "url": "https://more.example.org/manifest.json" }));
+
+    assert!(world.stremio.written.lock().unwrap().is_empty());
+}
+
+fn an_extra_alone_on_record_is_still_hidden_by_signing_out(kind: Kind) {
+    let (world, mut host) = on_the_extra(kind, false);
+
+    host.sign_out();
+
+    assert_eq!(world.open(), local());
+    assert!(!host.shown().contains(OF_A));
+}
+
+fn a_second_profile_used_here_is_still_hidden_by_signing_out(kind: Kind) {
+    let (world, mut host) = on_the_extra(kind, true);
+    world.stremio.a.set_profiles(vec![FixtureProfile::new(A)]);
+    host.sign_in("ada");
+
+    host.sign_out();
+
+    assert_eq!(world.open(), local());
+}
+
+fn a_sign_in_that_cannot_be_recorded_keeps_no_key(kind: Kind) {
+    let world = World::new(kind, &[A]);
+    let mut host = world.start();
+    host.watch(&world, OF_A);
+    world.faults.no_adoption.store(true, Ordering::SeqCst);
+
+    let refused = host.act(json!({ "type": "sign_in_stremio",
+        "email": "ada@example.org", "password": "secret" }));
+
+    assert!(matches!(refused, Err(ActionError::Store { .. })));
+    assert_eq!(world.main_key(), None);
+    assert_eq!(world.watched_in(local()), [OF_A]);
+}
+
+fn a_sign_out_that_cannot_remove_a_key_keeps_them_all(kind: Kind) {
+    let world = World::new(kind, &[A, X]);
+    let mut host = world.start();
+    host.sign_in("ada");
+    host.watch(&world, OF_A);
+    let slot = CredentialKind::ProfileAuthKey(id(X));
+    world.secrets.write(slot, "an-extra-key").unwrap();
+    *world.faults.stuck.lock().unwrap() = Some(slot);
+
+    let refused = host.act(json!({ "type": "sign_out_stremio" }));
+
+    assert!(matches!(refused, Err(ActionError::Secret { .. })));
+    assert_eq!(world.main_key().as_deref(), Some(A_KEY));
+    assert!(host.shown().contains(OF_A));
+    drop(host);
+    assert!(world.start().snapshot().protection.stremio_held);
+}
+
+fn approve_as(world: &World, host: &mut Host, key: String) {
+    *world.stremio.code_key.lock().unwrap() = Some(key);
+    host.take(json!({ "type": "start_stremio_code" }));
+    world.clock.set(world.clock_now() + 5_000);
+    host.sample();
+}
+
+fn a_code_approved_from_an_extra_keeps_mains_key(kind: Kind) {
+    let world = World::new(kind, &[A, X]);
+    let mut host = world.start();
+    host.sign_in("ada");
+
+    let extra = world.extra_key();
+    approve_as(&world, &mut host, extra.clone());
+
+    assert_eq!(world.open(), id(X));
+    assert_eq!(world.main_key().as_deref(), Some(A_KEY));
+    assert_eq!(world.profile_key(X), Some(extra));
+}
+
+fn a_code_approved_from_an_extra_of_another_account_drops_mains_key(kind: Kind) {
+    let world = World::new(kind, &[A, X]);
+    let mut host = world.start();
+    host.sign_in("bob");
+
+    let extra = world.extra_key();
+    approve_as(&world, &mut host, extra);
+
+    assert_eq!(world.open(), id(X));
+    assert_eq!(world.main_key(), None);
+}
+
+fn an_owner_answered_late_does_not_undo_an_import(kind: Kind) {
+    let other = World::new(kind, &[A]);
+    let mut theirs = other.start();
+    theirs.sign_in("bob");
+    let file = theirs.export_data(true).expect("a Data file");
+    let world = World::new(kind, &[A]);
+    world.upgraded(A_KEY);
+    let door = Arc::new(HostDoor::new(world.start()));
+    let importing = Arc::clone(&door);
+    *world.stremio.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        importing
+            .import_data(file.as_bytes(), |_| Ok(()))
+            .expect("imported");
+    }));
+
+    door.pull_remote();
+
+    assert_eq!(world.main_key().as_deref(), Some(B_KEY));
+    assert_eq!(world.open(), id(B));
+}
+
+fn another_accounts_unread_list_is_not_the_first_ones(kind: Kind) {
+    let world = World::new(kind, &[A, X]);
+    let mut host = world.start();
+    host.sign_in("ada");
+    world.stremio.no_list.store(true, Ordering::SeqCst);
+
+    host.sign_in("bob");
+
+    assert!(world.store.read_profiles().unwrap().list.is_empty());
+}
+
+fn a_key_imported_after_an_unfinished_sign_out_is_kept(kind: Kind) {
+    let world = World::new(kind, &[A]);
+    let mut host = world.start();
+    host.sign_in("ada");
+    let file = host.export_data(true).expect("a Data file");
+    drop(host);
+    let mut record = world.store.read_profiles().unwrap();
+    record.signing_out = true;
+    record.owner_known = false;
+    world.store.write_profiles(&record).unwrap();
+    *world.faults.stuck.lock().unwrap() = Some(CredentialKind::StremioAuthKey);
+    let door = HostDoor::new(world.start());
+
+    door.import_data(file.as_bytes(), |_| Ok(()))
+        .expect("imported");
+    drop(door);
+    *world.faults.stuck.lock().unwrap() = None;
+
+    assert!(world.start().snapshot().protection.stremio_held);
 }

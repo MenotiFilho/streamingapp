@@ -110,6 +110,7 @@ fn record(open: ProfileId) -> ProfileRecord {
         used_here: BTreeSet::from([profile("first")]),
         addons_read: BTreeSet::from([profile("second")]),
         left_at: Some(1_700_000_000_000),
+        signing_out: true,
     }
 }
 

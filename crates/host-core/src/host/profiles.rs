@@ -146,14 +146,10 @@ impl Host {
         let stremio = self.stremio.clone()?;
         // The signed-in slot, else the key of a profile: a move of an extra's
         // key that a crash cut short leaves it only there.
-        let key = std::iter::once(CredentialKind::StremioAuthKey)
-            .chain(
-                self.profiles
-                    .open
-                    .into_iter()
-                    .chain(self.profiles.key_holders())
-                    .map(CredentialKind::ProfileAuthKey),
-            )
+        let key = self
+            .profiles
+            .key_slots()
+            .into_iter()
             .find_map(|slot| self.secrets.read(slot).ok().flatten())?;
         Some(Identify {
             stremio,
@@ -251,16 +247,14 @@ impl Host {
         pending.owner_known = false;
         pending.used_here.insert(profile);
         let holders = pending.key_holders();
-        let slots: Vec<CredentialKind> = std::iter::once(CredentialKind::StremioAuthKey)
-            .chain(holders.iter().copied().map(CredentialKind::ProfileAuthKey))
-            .collect();
-        let held = self.read_slots(&slots)?;
+        let held = self.read_slots(&pending.key_slots())?;
 
         let mut next = pending.clone();
         next.account = Some(main.as_str().to_owned());
         next.owner_known = true;
         next.local_adopted = true;
         next.open = Some(profile);
+        next.signing_out = false;
         match list {
             Some(list) => next.list = list,
             None if another => next.list.clear(),
@@ -333,7 +327,10 @@ impl Host {
             true => signed_in,
             false => CredentialKind::ProfileAuthKey(profile),
         };
-        self.secrets.write(own, key).map_err(secret)?;
+        // A store that takes no writes still says what it holds.
+        if self.secrets.read(own).map_err(secret)?.as_deref() != Some(key) {
+            self.secrets.write(own, key).map_err(secret)?;
+        }
         if another {
             for id in holders.iter().filter(|id| **id != profile) {
                 let slot = CredentialKind::ProfileAuthKey(*id);
@@ -362,6 +359,9 @@ impl Host {
 
     fn restore_slots(&self, held: &[(CredentialKind, Option<String>)]) {
         for (slot, value) in held {
+            if self.secrets.read(*slot).is_ok_and(|now| now == *value) {
+                continue;
+            }
             let restored = match value {
                 Some(value) => self.secrets.write(*slot, value),
                 None => self.secrets.remove(*slot),
@@ -437,17 +437,11 @@ impl Host {
             .then(|| Place::read(self.store.for_profile(&local)))
             .transpose()
             .map_err(kept)?;
-        let slots: Vec<CredentialKind> = std::iter::once(CredentialKind::StremioAuthKey)
-            .chain(
-                before
-                    .key_holders()
-                    .into_iter()
-                    .map(CredentialKind::ProfileAuthKey),
-            )
-            .collect();
+        let slots = before.key_slots();
         let held = self.read_slots(&slots)?;
-        // First, so that a Host that stops here has not shown what it was to
-        // hide: with a key left it is still signed in.
+        // Marked first: a Host that stops among the removals finishes them at
+        // its next start, so no key that is left signs it in.
+        next.signing_out = true;
         self.store.write_profiles(&next).map_err(kept)?;
         for slot in &slots {
             if let Err(error) = self.secrets.remove(*slot) {
@@ -455,6 +449,10 @@ impl Host {
                 let _ = self.store.write_profiles(&before);
                 return Err(secret(error));
             }
+        }
+        next.signing_out = false;
+        if self.store.write_profiles(&next).is_err() {
+            tracing::warn!("the sign-out is marked unfinished; the next start ends it");
         }
 
         // Committed while the profile signed out of is still in front.
