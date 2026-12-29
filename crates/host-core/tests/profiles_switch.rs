@@ -1072,17 +1072,52 @@ fn a_revoked_key_of_a_profile_without_a_pin_is_renewed() {
     assert_eq!(world.stremio.count("authenticate_profile"), 2);
 }
 
+/// An expired session locks nobody without a PIN out of what is on the device.
 #[test]
-fn choosing_main_with_a_dead_key_says_to_sign_in_again() {
+fn with_the_main_key_dead_main_without_a_pin_used_here_still_opens() {
     let world = World::new(record());
     let mut host = world.start();
     world.stremio.inner.killing_main_key();
 
-    assert_eq!(
-        refused(&mut host, choose(MAIN)),
-        ActionError::SignInAgainToSwitch
-    );
-    assert!(host.snapshot().sign_in_again_to_switch);
+    let response = take(&mut host, choose(MAIN));
+
+    assert!(response.snapshots[0].sign_in_again_to_switch);
+    assert_eq!(videos(&response.snapshots[0]), ["tt9000001"]);
+    assert_eq!(world.open(), Some(id(MAIN)));
+}
+
+#[test]
+fn with_the_main_key_dead_a_refused_key_still_opens_its_data_and_borrows_no_other() {
+    let world = World::new(record());
+    let mut host = world.start();
+    take(&mut host, choose(OPEN));
+    let own = world.key(OPEN).expect("its key");
+    take(&mut host, choose(MAIN));
+    world.stremio.inner.revoking_keys_of(id(OPEN));
+    world.stremio.inner.killing_main_key();
+
+    let response = host.dispatch(action(choose(OPEN))).unwrap();
+
+    assert!(response.snapshots[0].sign_in_again_to_switch);
+    assert_eq!(videos(&response.snapshots[0]), ["tt9000002"]);
+    // Entering asked with main's key; what follows is the profile's own.
+    let seen = world.stremio.inner.keys_seen().len();
+    host.sync();
+    let sent = world.stremio.inner.keys_seen().split_off(seen);
+    assert!(sent.iter().all(|key| *key == own), "{sent:?}");
+}
+
+#[test]
+fn with_the_main_key_dead_a_pin_or_a_profile_never_used_here_does_not_open() {
+    let mut seeded = record();
+    seeded.used_here.insert(id(LOCKED));
+    let world = World::new(seeded);
+    let mut host = world.start();
+    world.stremio.inner.killing_main_key();
+
+    for body in [choose_with(LOCKED, PIN), choose(OPEN)] {
+        assert_eq!(refused(&mut host, body), ActionError::SignInAgainToSwitch);
+    }
     assert_eq!(world.open(), None);
 }
 

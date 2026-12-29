@@ -109,6 +109,13 @@ impl ChooseJob {
             _ => (self.had_pin, false),
         };
         let mut main_key_dead = false;
+        // With no new key to be had, one known to ask no PIN and used here
+        // opens on what the device holds; its own key is all it sends.
+        let on_the_device = !has_pin && self.used_here;
+        let no_new_key = || match on_the_device {
+            true => Ok(None),
+            false => Err(ActionError::SignInAgainToSwitch),
+        };
         let entered = if gone {
             Err(ActionError::UnknownProfile)
         } else if !has_pin && has_key {
@@ -132,15 +139,15 @@ impl ChooseJob {
                 _ => {
                     main_key_dead =
                         matches!(stremio.profiles(main_key), Err(SyncError::Refused { .. }));
-                    Err(match (main_key_dead, pin) {
-                        (true, _) => ActionError::SignInAgainToSwitch,
-                        (false, Some(_)) => ActionError::PinNotAccepted,
-                        (false, None) => ActionError::ProfileNotEntered,
-                    })
+                    match (main_key_dead, pin) {
+                        (true, _) => no_new_key(),
+                        (false, Some(_)) => Err(ActionError::PinNotAccepted),
+                        (false, None) => Err(ActionError::ProfileNotEntered),
+                    }
                 }
             }
         } else {
-            Err(ActionError::SignInAgainToSwitch)
+            no_new_key()
         };
         Choice {
             profile: self.profile,
