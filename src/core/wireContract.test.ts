@@ -496,6 +496,7 @@ const REFUSALS: ActionError[] = [
   { kind: "invalid_stremio_login", detail: text },
   { kind: "sync_unavailable" },
   { kind: "sign_out_while_playing" },
+  { kind: "addons_not_allowed" },
   { kind: "no_profile_open" },
   { kind: "unknown_profile" },
   { kind: "pin_needed" },

@@ -284,7 +284,7 @@ pub struct Host {
     choosing: profiles::Choosing,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
-    /// The last of them to be kept, and the account epoch it left.
+    /// The last of them to be kept, and the sign-ins it left.
     password_kept: Option<(u64, u64)>,
     /// The account epoch the sign-in by code asked for last is good under.
     code_epoch: u64,
@@ -439,6 +439,7 @@ impl Host {
             if removed == 0 {
                 profiles.signing_out = false;
                 store.write_profiles(&profiles)?;
+                profiles::forget_permissions(store.as_ref());
             }
         }
         // With two or more, nobody is in use until chosen (ADR-0063 §2). A
@@ -1395,6 +1396,7 @@ impl Host {
             self.shared.library().clear();
         }
         if signing_out {
+            self.addon_sync.forget();
             self.sign_outs += 1;
             // The signed-out account's Library is not this Host's to protect:
             // its Titles compete for the bound like any other.
@@ -2033,6 +2035,7 @@ impl Host {
                         position,
                         count,
                     })?;
+                self.may_manage_addons()?;
                 Resolved::Change(Change::ReorderAddon { id, position })
             }
             ValidatedAction::SetFeaturedCatalog { addon, catalog } => {
@@ -2079,6 +2082,7 @@ impl Host {
                         id: id.as_str().to_owned(),
                     });
                 }
+                self.may_manage_addons()?;
                 Resolved::Change(Change::RemoveAddon(id))
             }
             ValidatedAction::SetAddonEnabled { addon, enabled } => {
@@ -2106,8 +2110,15 @@ impl Host {
                 self.end_code_wait();
                 Resolved::Silent
             }
-            ValidatedAction::SetAddonSync(false) => Resolved::Change(Change::SetAddonSync(false)),
-            ValidatedAction::ChooseAddonSync { choice, shown } => {
+            ValidatedAction::SetAddonSync(false, _) => {
+                Resolved::Change(Change::SetAddonSync(false))
+            }
+            ValidatedAction::ChooseAddonSync {
+                choice,
+                shown,
+                profile,
+            } => {
+                self.drawn_for(profile)?;
                 if self.choose_addon_sync(choice, shown) {
                     Resolved::Change(Change::SyncAddonsRequested)
                 } else {
@@ -2130,7 +2141,7 @@ impl Host {
                 }
             }
             // Planned, so the account is read with the lock released.
-            ValidatedAction::SetAddonSync(true) => {
+            ValidatedAction::SetAddonSync(true, _) => {
                 return Err(ActionError::Malformed {
                     detail: "turning Addon sync on is planned, not applied".to_owned(),
                 })

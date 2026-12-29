@@ -356,7 +356,7 @@ impl Host {
                 return Ok(Planned::Code(Box::new(self.plan_code()?)))
             }
             ValidatedAction::AddAddon(url) => {
-                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url))))
+                return Ok(Planned::AddAddon(Box::new(self.plan_add_addon(url)?)))
             }
             ValidatedAction::ProfilesOpened => return Ok(self.plan_profiles_opened()),
             ValidatedAction::ChooseProfile { profile, pin } => {
@@ -375,8 +375,10 @@ impl Host {
                 let job = self.plan_library(Wish::Remove(title))?;
                 return Ok(Planned::Library(Box::new(job)));
             }
-            ValidatedAction::SetAddonSync(true) => {
-                return Ok(Planned::AddonPreview(Box::new(self.plan_addon_sync_on()?)))
+            ValidatedAction::SetAddonSync(true, profile) => {
+                return Ok(Planned::AddonPreview(Box::new(
+                    self.plan_addon_sync_on(profile)?,
+                )))
             }
             ValidatedAction::NextEpisode => self.plan_step(EpisodeStep::Next)?,
             ValidatedAction::PreviousEpisode => self.plan_step(EpisodeStep::Previous)?,

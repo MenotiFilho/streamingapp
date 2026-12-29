@@ -14,7 +14,7 @@ use crate::stremio::{StremioApi, SyncError};
 /// A sign-in planned under the lock. No `Debug`: it holds the password.
 pub(crate) struct PasswordJob {
     ticket: u64,
-    account_epoch: u64,
+    sign_ins: u64,
     code_ticket: u64,
     stremio: Arc<dyn StremioApi>,
     login: StremioLogin,
@@ -23,7 +23,7 @@ pub(crate) struct PasswordJob {
 /// What Stremio answered. No `Debug`: it holds the key.
 pub(crate) struct PasswordAnswered {
     ticket: u64,
-    account_epoch: u64,
+    sign_ins: u64,
     code_ticket: u64,
     signed_in: Result<(String, Owned), SyncError>,
 }
@@ -41,7 +41,7 @@ impl PasswordJob {
         PasswordAnswered {
             signed_in,
             ticket: self.ticket,
-            account_epoch: self.account_epoch,
+            sign_ins: self.sign_ins,
             code_ticket: self.code_ticket,
         }
     }
@@ -56,7 +56,7 @@ impl Host {
         self.sign_in_ticket += 1;
         Ok(PasswordJob {
             ticket: self.sign_in_ticket,
-            account_epoch: self.account_epoch,
+            sign_ins: self.sign_ins,
             code_ticket: self.code_ticket,
             stremio,
             login,
@@ -74,10 +74,11 @@ impl Host {
         let epoch = self.account_epoch;
         // Nothing moved the account since it was asked for, or only a sign-in
         // by password asked for before it.
-        let stands = answered.account_epoch == epoch
+        // A switch of profile moves no sign-in, and drops none.
+        let stands = answered.sign_ins == self.sign_ins
             || self
                 .password_kept
-                .is_some_and(|(ticket, after)| after == epoch && ticket < answered.ticket);
+                .is_some_and(|(ticket, after)| after == self.sign_ins && ticket < answered.ticket);
         if !stands {
             // No error is read as signed in, so a Host left signed out says so.
             return if self.state.protection().stremio_held {
@@ -94,7 +95,7 @@ impl Host {
         let code_started_since =
             self.code_ticket != answered.code_ticket && self.code_epoch == epoch;
         let response = self.sign_in(&key, owned)?;
-        self.password_kept = Some((answered.ticket, self.account_epoch));
+        self.password_kept = Some((answered.ticket, self.sign_ins));
         if code_started_since {
             self.code_epoch = self.account_epoch;
         }

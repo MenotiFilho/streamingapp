@@ -238,6 +238,7 @@ impl Host {
 
     pub(crate) fn queue_pull(&mut self) {
         self.queue_addon_sync();
+        self.queue_addon_read();
         self.shared.background().enqueue_pull(self.account_epoch);
     }
 

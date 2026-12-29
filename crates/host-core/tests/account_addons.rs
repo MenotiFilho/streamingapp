@@ -689,7 +689,8 @@ fn another_account_starts_with_no_addons_and_sends_none() {
     f.sync();
 
     assert!(!f.status().on, "the permission was the other account's");
-    assert_eq!(f.here(), Vec::<String>::new());
+    // Nothing of the other account's, and this one's read once (#597).
+    assert_eq!(f.here(), ["c"]);
     assert_eq!(f.there(), ["c"]);
     assert_eq!(f.writes(), writes);
 }

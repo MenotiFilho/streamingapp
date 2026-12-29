@@ -255,6 +255,9 @@
     "kind": "sign_out_while_playing"
   },
   {
+    "kind": "addons_not_allowed"
+  },
+  {
     "kind": "no_profile_open"
   },
   {

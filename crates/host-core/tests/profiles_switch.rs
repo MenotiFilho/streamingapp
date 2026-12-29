@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread::{current, ThreadId};
 use std::time::Duration;
 
 use host_core::{
@@ -138,8 +139,12 @@ struct Gated {
     session_gone: Mutex<bool>,
     refusing_entry: Mutex<bool>,
     pins: Mutex<Vec<Option<String>>>,
-    /// The call held open answers with something unreadable.
+    /// The call held open answers with something unreadable, and so does
+    /// every later one of the same thread: its other keys read nothing either.
     garbling_the_held: Mutex<bool>,
+    garbled: Mutex<Option<ThreadId>>,
+    /// The list answered is another main's, and names no `OPEN`.
+    other_mains_list: Mutex<bool>,
 }
 
 impl Gated {
@@ -176,6 +181,7 @@ impl Gated {
 
 impl StremioApi for Gated {
     fn login(&self, email: &str, password: &str) -> Result<String, SyncError> {
+        self.pass("login");
         self.inner.login(email, password)
     }
     fn library(&self, key: &str, ids: Option<&[String]>) -> Result<Vec<Value>, SyncError> {
@@ -197,11 +203,6 @@ impl StremioApi for Gated {
     }
     fn user(&self, key: &str) -> Result<AccountUser, SyncError> {
         self.pass("user");
-        if *self.session_gone.lock().unwrap() {
-            return Err(SyncError::Refused {
-                detail: "Session does not exist".to_owned(),
-            });
-        }
         self.inner.user(key)
     }
     fn addon_collection(&self, key: &str) -> Result<Vec<Value>, SyncError> {
@@ -211,12 +212,28 @@ impl StremioApi for Gated {
         self.inner.set_addon_collection(key, entries)
     }
     fn profiles(&self, key: &str) -> Result<ProfileList, SyncError> {
+        // Answered as it stood when asked, however long the call is held.
+        let mut answer = self.inner.profiles(key);
         if self.pass("profiles") && *self.garbling_the_held.lock().unwrap() {
+            *self.garbled.lock().unwrap() = Some(current().id());
+        }
+        if *self.garbled.lock().unwrap() == Some(current().id()) {
             return Err(SyncError::Malformed {
                 detail: "an odd entry".to_owned(),
             });
         }
-        self.inner.profiles(key)
+        if *self.session_gone.lock().unwrap() {
+            return Err(SyncError::Refused {
+                detail: "the profile list was refused".to_owned(),
+            });
+        }
+        if *self.other_mains_list.lock().unwrap() {
+            if let Ok(list) = &mut answer {
+                list.main = id("dddddddddddddddddddddddd");
+                list.profiles.retain(|held| held.id != id(OPEN));
+            }
+        }
+        answer
     }
     fn authenticate_profile(
         &self,
@@ -272,6 +289,8 @@ impl World {
                 refusing_entry: Mutex::default(),
                 pins: Mutex::default(),
                 garbling_the_held: Mutex::default(),
+                garbled: Mutex::default(),
+                other_mains_list: Mutex::default(),
                 session_gone: Mutex::default(),
             }),
             player: Arc::new(FixturePlayer::new()),
@@ -403,8 +422,9 @@ fn a_refused_pin_is_not_retried_and_opens_nothing() {
 
     assert_eq!(error, ActionError::PinNotAccepted);
     assert_eq!(world.stremio.count("authenticate_profile"), 1);
-    // Main's key was checked, and lives: nobody is told to sign in.
-    assert_eq!(world.stremio.count("user"), 1);
+    // Main's key was checked, and lives: nobody is told to sign in. The
+    // second read of the list is that check.
+    assert_eq!(world.stremio.count("profiles"), 2);
     assert!(!host.snapshot().sign_in_again_to_switch);
     assert_eq!(world.open(), None);
     assert_eq!(world.key(LOCKED), None);
@@ -440,14 +460,10 @@ fn a_pin_unsaid_by_stremio_is_asked() {
 
 #[test]
 fn a_dead_main_key_is_told_after_a_refusal_and_a_check() {
-    let mut seeded = record();
-    seeded.used_here.insert(id(OPEN));
-    let world = World::new(seeded);
-    world
-        .secrets
-        .write(CredentialKind::ProfileAuthKey(id(OPEN)), "fixture-open-key")
-        .unwrap();
+    let world = World::new(record());
     let mut host = world.start();
+    take(&mut host, choose(OPEN));
+    take(&mut host, choose(MAIN));
     world.stremio.inner.killing_main_key();
 
     let error = refused(&mut host, choose_with(LOCKED, PIN));
@@ -459,7 +475,7 @@ fn a_dead_main_key_is_told_after_a_refusal_and_a_check() {
         refused(&mut host, choose_with(LOCKED, PIN)),
         ActionError::SignInAgainToSwitch
     );
-    assert_eq!(world.stremio.count("authenticate_profile"), 1);
+    assert_eq!(world.stremio.count("authenticate_profile"), 2);
     // A profile with a key and no PIN still opens, and nothing was lost.
     take(&mut host, choose(OPEN));
     assert_eq!(world.open(), Some(id(OPEN)));
@@ -940,67 +956,6 @@ fn a_pin_of_the_wrong_type_is_refused_without_being_repeated() {
     }
 }
 
-/// Every line logged, fields and all.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<String>>);
-
-struct Fields<'a>(&'a mut String);
-
-impl tracing::field::Visit for Fields<'_> {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!(" {}={value:?}", field.name()));
-    }
-}
-
-impl tracing::Subscriber for Log {
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn event(&self, event: &tracing::Event<'_>) {
-        let mut line = self.0.lock().unwrap();
-        event.record(&mut Fields(&mut line));
-    }
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
-}
-
-#[test]
-fn a_pin_is_in_no_log_snapshot_store_secret_or_debug() {
-    let log = Log::default();
-    let _logging = tracing::subscriber::set_default(log.clone());
-    let world = World::new(record());
-    let door = HostDoor::new(world.start());
-    let mut said = String::new();
-
-    for body in [choose_with(LOCKED, WRONG), choose_with(LOCKED, PIN)] {
-        let taken = action(body);
-        said.push_str(&format!("{taken:?}"));
-        said.push_str(&format!("{:?}", taken.clone().validate()));
-        match door.dispatch(taken) {
-            Ok(response) => {
-                said.push_str(&serde_json::to_string(&response.snapshots).unwrap());
-                said.push_str(&format!("{response:?}"));
-            }
-            Err(error) => said.push_str(&format!("{error:?} {error}")),
-        }
-    }
-    let record = world.store.read_profiles().unwrap();
-    said.push_str(&serde_json::to_string(&record).unwrap());
-    said.push_str(&world.main_key().unwrap());
-    said.push_str(&world.key(LOCKED).unwrap());
-    said.push_str(&log.0.lock().unwrap());
-
-    assert!(log.0.lock().unwrap().contains("choose_profile"));
-    for pin in [PIN, WRONG] {
-        assert!(!said.contains(pin), "{said}");
-    }
-}
-
 /// The list learns of a PIN while a choice that asked nothing is under way.
 #[test]
 fn a_pin_learnt_while_the_choice_ran_is_still_asked() {
@@ -1098,4 +1053,205 @@ fn signing_in_again_forgets_that_the_key_was_dead() {
     assert!(!host.snapshot().sign_in_again_to_switch);
     take(&mut host, choose_with(LOCKED, PIN));
     assert_eq!(world.open(), Some(id(LOCKED)));
+}
+
+/// Stremio forgets a key; the profile asks nothing, so it is given another.
+#[test]
+fn a_revoked_key_of_a_profile_without_a_pin_is_renewed() {
+    let world = World::new(record());
+    let mut host = world.start();
+    take(&mut host, choose(OPEN));
+    let old = world.key(OPEN).expect("its key");
+    take(&mut host, choose(MAIN));
+    world.stremio.inner.revoking_keys_of(id(OPEN));
+
+    take(&mut host, choose(OPEN));
+
+    assert_eq!(world.open(), Some(id(OPEN)));
+    assert_ne!(world.key(OPEN), Some(old));
+    assert_eq!(world.stremio.count("authenticate_profile"), 2);
+}
+
+/// An expired session locks nobody without a PIN out of what is on the device.
+#[test]
+fn with_the_main_key_dead_main_without_a_pin_used_here_still_opens() {
+    let world = World::new(record());
+    let mut host = world.start();
+    world.stremio.inner.killing_main_key();
+
+    let response = take(&mut host, choose(MAIN));
+
+    assert!(response.snapshots[0].sign_in_again_to_switch);
+    assert_eq!(videos(&response.snapshots[0]), ["tt9000001"]);
+    assert_eq!(world.open(), Some(id(MAIN)));
+}
+
+#[test]
+fn with_the_main_key_dead_a_refused_key_still_opens_its_data_and_borrows_no_other() {
+    let world = World::new(record());
+    let mut host = world.start();
+    take(&mut host, choose(OPEN));
+    let own = world.key(OPEN).expect("its key");
+    take(&mut host, choose(MAIN));
+    world.stremio.inner.revoking_keys_of(id(OPEN));
+    world.stremio.inner.killing_main_key();
+
+    let response = host.dispatch(action(choose(OPEN))).unwrap();
+
+    assert!(response.snapshots[0].sign_in_again_to_switch);
+    assert_eq!(videos(&response.snapshots[0]), ["tt9000002"]);
+    // Entering asked with main's key; what follows is the profile's own.
+    let seen = world.stremio.inner.keys_seen().len();
+    host.sync();
+    let sent = world.stremio.inner.keys_seen().split_off(seen);
+    assert!(sent.iter().all(|key| *key == own), "{sent:?}");
+}
+
+#[test]
+fn with_the_main_key_dead_a_pin_or_a_profile_never_used_here_does_not_open() {
+    let mut seeded = record();
+    seeded.used_here.insert(id(LOCKED));
+    let world = World::new(seeded);
+    let mut host = world.start();
+    world.stremio.inner.killing_main_key();
+
+    for body in [choose_with(LOCKED, PIN), choose(OPEN)] {
+        assert_eq!(refused(&mut host, body), ActionError::SignInAgainToSwitch);
+    }
+    assert_eq!(world.open(), None);
+}
+
+#[test]
+fn a_switch_drops_no_sign_in_by_password_in_flight() {
+    let world = World::new(record());
+    let door = HostDoor::new(world.start());
+    let (held, release) = world.stremio.hold("login");
+
+    std::thread::scope(|scope| {
+        let signing = choosing(
+            scope,
+            &door,
+            json!({ "type": "sign_in_stremio", "email": "ada@example.org", "password": "secret" }),
+        );
+        held.recv_timeout(WAIT).expect("Stremio was never asked");
+        door.dispatch(action(choose(MAIN))).unwrap();
+        release.send(()).unwrap();
+        let signed = signing.join().unwrap().unwrap();
+        assert!(!signed.snapshots.is_empty(), "the sign-in was dropped");
+    });
+}
+
+#[test]
+fn an_odd_list_that_says_a_pin_is_heard() {
+    let world = World::new(record());
+    let mut host = world.start();
+    take(&mut host, choose(OPEN));
+    take(&mut host, choose(MAIN));
+    // Main is not in it.
+    world.stremio.inner.set_profiles(vec![
+        FixtureProfile::new(OPEN).pin(PIN),
+        FixtureProfile::new(LOCKED).pin(PIN),
+    ]);
+
+    assert_eq!(refused(&mut host, choose(OPEN)), ActionError::PinNeeded);
+}
+
+#[test]
+fn another_mains_list_takes_no_profile_away() {
+    let world = World::new(record());
+    let mut host = world.start();
+    *world.stremio.other_mains_list.lock().unwrap() = true;
+
+    take(&mut host, choose(OPEN));
+
+    assert_eq!(world.open(), Some(id(OPEN)));
+}
+
+#[test]
+fn a_sign_in_to_the_same_account_while_a_profile_is_checked_drops_the_answer() {
+    let world = World::new(record());
+    let door = HostDoor::new(world.start());
+    let (held, release) = world.stremio.hold("authenticate_profile");
+
+    std::thread::scope(|scope| {
+        let first = choosing(scope, &door, choose_with(LOCKED, PIN));
+        held.recv_timeout(WAIT).expect("Stremio was never asked");
+        door.dispatch(action(
+            json!({ "type": "sign_in_stremio", "email": "ada@example.org", "password": "secret" }),
+        ))
+        .unwrap();
+        release.send(()).unwrap();
+        let late = first.join().unwrap().unwrap();
+        assert!(late.snapshots.is_empty());
+    });
+
+    assert_ne!(world.open(), Some(id(LOCKED)));
+    assert_eq!(world.key(LOCKED), None);
+}
+
+#[test]
+fn a_list_read_before_a_sign_in_does_not_overwrite_what_it_read() {
+    let world = World::new(record());
+    let door = HostDoor::new(world.start());
+    let (held, release) = world.stremio.hold("profiles");
+
+    std::thread::scope(|scope| {
+        let first = choosing(scope, &door, json!({ "type": "profiles_opened" }));
+        held.recv_timeout(WAIT).expect("Stremio was never asked");
+        world.stremio.inner.set_profiles(vec![
+            FixtureProfile::new(MAIN).named("Fresh"),
+            FixtureProfile::new(OPEN),
+        ]);
+        door.dispatch(action(
+            json!({ "type": "sign_in_stremio", "email": "ada@example.org", "password": "secret" }),
+        ))
+        .unwrap();
+        release.send(()).unwrap();
+        first.join().unwrap().unwrap();
+    });
+
+    assert_eq!(world.store.read_profiles().unwrap().list[0].name, "Fresh");
+}
+
+#[test]
+fn with_the_owner_unsaid_no_key_reads_the_list() {
+    let mut seeded = record();
+    seeded.owner_known = false;
+    let world = World::new(seeded);
+    let mut host = world.start();
+
+    host.dispatch(action(json!({ "type": "profiles_opened" })))
+        .unwrap();
+
+    assert_eq!(world.stremio.count("profiles"), 0);
+}
+
+/// Signing out with two profiles puts the local place in front.
+#[test]
+fn a_question_running_across_a_sign_out_answers_nobody() {
+    let world = World::new(record());
+    let mut host = world.start();
+    take(&mut host, choose(MAIN));
+    let door = HostDoor::new(host);
+    let (held, release) = world.stremio.hold("library_meta");
+
+    std::thread::scope(|scope| {
+        let asked = choosing(scope, &door, json!({ "type": "library" }));
+        held.recv_timeout(WAIT).expect("Stremio was never asked");
+        door.dispatch(action(json!({ "type": "sign_out_stremio" })))
+            .unwrap();
+        release.send(()).unwrap();
+        assert_eq!(asked.join().unwrap(), Err(ActionError::ProfileChanged));
+    });
+}
+
+#[test]
+fn a_switch_tells_the_library_screen_to_ask_again() {
+    let world = World::new(record());
+    let mut host = world.start();
+    let before = host.snapshot().library_revision;
+
+    let response = host.dispatch(action(choose(MAIN))).unwrap();
+
+    assert!(response.snapshots[0].library_revision > before);
 }

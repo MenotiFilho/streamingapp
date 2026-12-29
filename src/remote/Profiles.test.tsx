@@ -2,10 +2,12 @@ import { act, fireEvent, render, renderHook, screen, within } from "@testing-lib
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { ADDON_SYNC_LABELS, ADDON_SYNC_TITLE, choiceAnswers } from "../core/addonSync";
 import { explain, type ActionError } from "../core/errors";
 import { Session } from "../core/session";
 import { NOTHING } from "../core/testing/snapshot";
 import type { Action, Profile, Snapshot } from "../core/wire";
+import { ADDON_SUBMIT } from "./addonsScreen";
 import { FakeHost, type Respond } from "./fakeHost.testing";
 import { RemoteApp } from "./RemoteApp";
 import { useTitleReturn } from "./titleReturn";
@@ -548,5 +550,69 @@ describe("what else a choice says", () => {
     await publish(host, open("a", 4, paused));
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("what the phone says about the Addons of a profile", () => {
+  const preview = { comingIn: [], goingOut: [], onlyHere: [] };
+  const addonsPage = async (held: Snapshot, respond?: Respond) => {
+    const started = await start(held, respond);
+    await press(screen.getByRole("button", { name: "Addons" }));
+    return started;
+  };
+  const turnOn = async () => {
+    await press(screen.getByRole("switch", { name: ADDON_SYNC_TITLE }));
+    await press(screen.getByRole("button", { name: ADDON_SYNC_LABELS.confirm }));
+  };
+
+  test("the permission and the choice carry the profile they were drawn for", async () => {
+    const owed = open("a", 3, { addonSync: { ...NOTHING.addonSync, on: true, choiceOwed: true } });
+    const { host } = await addonsPage(open("a"), (action) =>
+      action.type === "set_addon_sync"
+        ? { snapshots: [owed], answer: { addon_sync_preview: preview } }
+        : { snapshots: [], answer: null },
+    );
+    await turnOn();
+    await publish(host, owed);
+    await press(screen.getByRole("button", { name: choiceAnswers(preview).join }));
+
+    expect(host.asked("set_addon_sync")).toEqual([
+      { type: "set_addon_sync", enabled: true, profile: "a" },
+    ]);
+    expect(host.asked("choose_addon_sync")).toEqual([
+      { type: "choose_addon_sync", choice: "join", shown: [], profile: "a" },
+    ]);
+  });
+
+  test("a permission for a profile no longer open is dropped quietly", async () => {
+    await addonsPage(open("a"), (action) =>
+      action.type === "set_addon_sync" ? { kind: "profile_changed" } : { snapshots: [], answer: null },
+    );
+    await turnOn();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("an Addon the profile may not add is said in words", async () => {
+    await addonsPage(open("a"), (action) =>
+      action.type === "add_addon" ? { kind: "addons_not_allowed" } : { snapshots: [], answer: null },
+    );
+    fireEvent.change(screen.getByLabelText(/manifest|addon/i, { selector: "input" }), {
+      target: { value: "https://example.invalid/manifest.json" },
+    });
+    await press(screen.getByRole("button", { name: ADDON_SUBMIT }));
+
+    expect(screen.getByText("This profile cannot change its Addons.")).toBeInTheDocument();
+  });
+
+  test("an offer made leaves when the list says the profile may not manage", async () => {
+    const { host } = await start(open("a"));
+    await press(screen.getByRole("button", { name: "Settings" }));
+    await press(within(screen.getByTestId("settings-category-credentials")).getByRole("button"));
+    expect(screen.getByTestId("remote-addon-sync")).toBeInTheDocument();
+
+    await publish(host, open("a", 3, { profiles: [{ ...ana, canManageAddons: false }, beto] }));
+
+    expect(screen.queryByTestId("remote-addon-sync")).toBeNull();
   });
 });

@@ -201,13 +201,34 @@ fn an_addon_fetched_before_is_not_added() {
     else {
         panic!("not an add");
     };
-    let fetched = host.plan_add_addon(url).fetch();
+    let fetched = host.plan_add_addon(url).expect("planned").fetch();
 
     host.close().unwrap();
 
     assert!(host.finish_add_addon(fetched).is_err());
     assert!(host.state.addons().is_empty());
     assert!(host.store.read_addons().unwrap().is_empty());
+}
+
+#[test]
+fn an_addon_is_not_added_where_the_right_went_as_it_was_fetched() {
+    let (mut host, _) = host(EXTRA);
+    let ValidatedAction::AddAddon(url) =
+        action(&format!(r#"{{"type":"add_addon","url":"{ADDON}"}}"#))
+    else {
+        panic!("not an add");
+    };
+    let fetched = host.plan_add_addon(url).expect("planned").fetch();
+
+    for profile in &mut host.profiles.list {
+        profile.can_manage_addons = profile.main;
+    }
+
+    assert_eq!(
+        host.finish_add_addon(fetched).unwrap_err(),
+        ActionError::AddonsNotAllowed
+    );
+    assert!(host.state.addons().is_empty());
 }
 
 #[test]
@@ -318,7 +339,10 @@ fn a_sign_in_by_code_asked_for_is_still_waited_for_after_closing() {
 #[test]
 fn what_the_profile_left_synced_is_not_the_next_ones_to_show() {
     let (mut host, _) = host(EXTRA);
-    act(&mut host, r#"{"type":"set_addon_sync","enabled":true}"#);
+    act(
+        &mut host,
+        &format!(r#"{{"type":"set_addon_sync","enabled":true,"profile":"{EXTRA}"}}"#),
+    );
     host.sync();
     let before = host.snapshot().addon_sync;
     assert!(before.failure.is_some() || before.last_synced.is_some() || before.choice_owed);

@@ -62,6 +62,7 @@ export const HOST_ERROR_KINDS = [
   "invalid_stremio_login",
   "sync_unavailable",
   "sign_out_while_playing",
+  "addons_not_allowed",
   "no_profile_open",
   "unknown_profile",
   "pin_needed",
@@ -338,6 +339,8 @@ export function explain(error: ActionError): string {
       return `The Host will not send that Stremio sign-in${error.detail ? `: ${error.detail}` : ""}.`;
     case "sync_unavailable":
       return "This Host was built without Stremio account sync, so it cannot sign in.";
+    case "addons_not_allowed":
+      return "This profile cannot change its Addons.";
     case "sign_out_while_playing":
       return "Stop what is playing before signing out.";
     case "no_profile_open":

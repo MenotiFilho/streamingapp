@@ -217,6 +217,7 @@ fn every_refusal() {
         E::InvalidStremioLogin(_) => E::InvalidStremioLogin(InvalidStremioLogin { detail: "text" }),
         E::SyncUnavailable => E::SyncUnavailable,
         E::SignOutWhilePlaying => E::SignOutWhilePlaying,
+        E::AddonsNotAllowed => E::AddonsNotAllowed,
         E::NoProfileOpen => E::NoProfileOpen,
         E::UnknownProfile => E::UnknownProfile,
         E::PinNeeded => E::PinNeeded,
