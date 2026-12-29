@@ -808,7 +808,7 @@ fn an_import_forgets_the_list_and_keeps_the_permission() {
     let f = Fixture::in_step(&["a"]);
     let writes = f.writes();
     let exporter = Fixture::new(&["b"], &[]);
-    let file = exporter.door.export_data(false).expect("a file");
+    let (file, _) = exporter.door.export_data(None).expect("a file");
     let written: Value = serde_json::from_slice(file.as_bytes()).unwrap();
     assert!(written["preferences"].get("addonSync").is_none());
 

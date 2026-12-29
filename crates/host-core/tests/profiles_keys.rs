@@ -634,7 +634,7 @@ fn a_title_kept_later_evicts_none_of_another_profiles_watch_progress() {
 fn a_data_file_is_taken_into_the_profile_in_use() {
     let mut f = Seed::new().build();
     f.take(json!({ "type": "add_addon", "url": ADDON }));
-    let file = f.host.export_data(false).unwrap();
+    let file = f.host.export_data(None).unwrap().0;
     f.take(json!({ "type": "remove_addon", "id": ADDON_ID }));
 
     f.host.import_data(file.as_bytes(), |_| Ok(())).unwrap();

@@ -9,7 +9,9 @@ import {
   DATA_GATE_IMPORT,
   DATA_IMPORT,
   DATA_IMPORT_QUESTION,
+  DATA_PIN_SKIP,
   explainDataFile,
+  exportedNotice,
   importedNotice,
   type DataSummary,
 } from "../../core/dataFile";
@@ -30,7 +32,10 @@ const SUMMARY: DataSummary = {
   stremioSignIn: false,
 };
 
-/** The shell's four commands, answered as the test says and written down. */
+const WRITTEN = { leftOut: [], signInLeftOut: false, elsewhere: 0 };
+const TAKEN = (previous: string) => ({ previous, hidden: 0, apart: false });
+
+/** The shell's commands, answered as the test says and written down. */
 function fakeShell(answers: Record<string, unknown> = {}) {
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
   const transport: Transport = {
@@ -128,7 +133,7 @@ async function yourData(shell: ReturnType<typeof fakeShell>) {
 
 describe("Export in Settings", () => {
   test("asks without credentials unless the switch is on", async () => {
-    const shell = fakeShell({ export_data: true });
+    const shell = fakeShell({ export_data: WRITTEN, begin_export: [] });
     await yourData(shell);
 
     fireEvent.click(button(DATA_EXPORT));
@@ -136,13 +141,17 @@ describe("Export in Settings", () => {
     fireEvent.click(screen.getByRole("switch", { name: DATA_CREDENTIALS_SWITCH }));
     fireEvent.click(button(DATA_EXPORT));
 
-    await waitFor(() => expect(shell.calls).toHaveLength(2));
-    expect(shell.calls.map(([, args]) => args?.withCredentials)).toEqual([false, true]);
+    await waitFor(() => expect(shell.calls).toHaveLength(3));
+    expect(shell.named()).toEqual(["export_data", "begin_export", "export_data"]);
+    expect([shell.calls[0], shell.calls[2]].map((call) => call![1]?.withCredentials)).toEqual([
+      false,
+      true,
+    ]);
     expect(shell.calls[0]![1]?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   test("a closed system dialog says nothing", async () => {
-    const shell = fakeShell({ export_data: false });
+    const shell = fakeShell({ export_data: null });
     await yourData(shell);
 
     fireEvent.click(button(DATA_EXPORT));
@@ -189,6 +198,103 @@ describe("Export in Settings", () => {
   });
 });
 
+describe("Export with the Stremio sign-in", () => {
+  const QUESTIONS = [
+    { id: "m", name: "", main: true },
+    { id: "a", name: "Marina", main: false },
+  ];
+  const report = { leftOut: ["Marina"], signInLeftOut: false, elsewhere: 0 };
+
+  const asked = (name: string) => screen.queryByRole("heading", { name: `PIN for ${name}` });
+
+  async function exporting(shell: ReturnType<typeof fakeShell>) {
+    await yourData(shell);
+    fireEvent.click(screen.getByRole("switch", { name: DATA_CREDENTIALS_SWITCH }));
+    fireEvent.click(button(DATA_EXPORT));
+    await waitFor(() => expect(asked("Main profile")).toBeInTheDocument());
+  }
+
+  const give = async (pin: string) => {
+    for (const digit of pin) {
+      fireEvent.click(button(digit));
+    }
+    await act(async () => fireEvent.click(button("Unlock")));
+  };
+
+  const sent = (shell: ReturnType<typeof fakeShell>) =>
+    shell.calls.filter(([command]) => command === "check_export_pin").map(([, args]) => args);
+
+  test("asks each PIN once, then saves and names what was left out", async () => {
+    const shell = fakeShell({ begin_export: QUESTIONS, export_data: report });
+    await exporting(shell);
+    expect(shell.named()).toEqual(["begin_export"]);
+
+    await give("1111");
+    expect(asked("Marina")).toBeInTheDocument();
+    await act(async () => fireEvent.click(button(DATA_PIN_SKIP)));
+
+    expect(await screen.findByText(exportedNotice(report))).toBeInTheDocument();
+    expect(sent(shell)).toEqual([{ profile: "m", pin: "1111" }]);
+    expect(shell.named()).toEqual(["begin_export", "check_export_pin", "export_data"]);
+  });
+
+  test("a PIN refused is said and asked again, one try a press", async () => {
+    const shell = fakeShell({
+      begin_export: QUESTIONS,
+      check_export_pin: () => Promise.reject({ kind: "pin_not_accepted" }),
+    });
+    await exporting(shell);
+
+    await give("9999");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      explainDataFile({ kind: "pin_not_accepted" }, "export"),
+    );
+    expect(asked("Main profile")).toBeInTheDocument();
+    expect(sent(shell)).toHaveLength(1);
+    expect(shell.named()).not.toContain("export_data");
+  });
+
+  test("Back leaves the export, which the shell lets go and nothing is saved", async () => {
+    const shell = fakeShell({ begin_export: QUESTIONS });
+    await exporting(shell);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => expect(asked("Main profile")).not.toBeInTheDocument());
+    await waitFor(() => expect(shell.named()).toContain("forget_export"));
+    expect(shell.named()).not.toContain("export_data");
+  });
+
+  test("a sign-in Stremio no longer takes ends the export and says so", async () => {
+    const shell = fakeShell({
+      begin_export: QUESTIONS,
+      check_export_pin: () => Promise.reject({ kind: "sign_in_again" }),
+    });
+    await exporting(shell);
+
+    await give("1111");
+
+    await waitFor(() => expect(asked("Main profile")).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      explainDataFile({ kind: "sign_in_again" }, "export"),
+    );
+    expect(shell.named()).not.toContain("export_data");
+  });
+
+  test("with no network it is said before anything is asked", async () => {
+    const error = { kind: "needs_internet" } as const;
+    const shell = fakeShell({ begin_export: () => Promise.reject(error) });
+    await yourData(shell);
+
+    fireEvent.click(screen.getByRole("switch", { name: DATA_CREDENTIALS_SWITCH }));
+    fireEvent.click(button(DATA_EXPORT));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(explainDataFile(error, "export"));
+    expect(shell.named()).toEqual(["begin_export"]);
+  });
+});
+
 describe("Import in Settings", () => {
   test("asks first, with focus on Cancel, and Cancel imports nothing", async () => {
     const shell = fakeShell({ choose_data_file: SUMMARY });
@@ -217,7 +323,7 @@ describe("Import in Settings", () => {
   });
 
   test("confirmed, imports and says where the copy is", async () => {
-    const shell = fakeShell({ choose_data_file: SUMMARY, import_data: "/data/previous-data.json" });
+    const shell = fakeShell({ choose_data_file: SUMMARY, import_data: TAKEN("/data/previous-data.json") });
     await yourData(shell);
 
     fireEvent.click(button(DATA_IMPORT));
@@ -225,7 +331,7 @@ describe("Import in Settings", () => {
     fireEvent.click(screen.getAllByRole("button", { name: DATA_IMPORT }).at(-1)!);
 
     expect(
-      await screen.findByText(importedNotice("/data/previous-data.json", SUMMARY, "settings")),
+      await screen.findByText(importedNotice(TAKEN("/data/previous-data.json"), SUMMARY, "settings")),
     ).toBeInTheDocument();
     expect(question()).not.toBeInTheDocument();
     expect(shell.named()).toEqual(["choose_data_file", "import_data"]);
@@ -299,14 +405,14 @@ describe("Import on the key gate", () => {
   });
 
   test("a file with no key stays on the gate and says the rest was imported", async () => {
-    const shell = fakeShell({ choose_data_file: SUMMARY, import_data: "/p" });
+    const shell = fakeShell({ choose_data_file: SUMMARY, import_data: TAKEN("/p") });
     await gate(shell);
 
     fireEvent.click(button(DATA_GATE_IMPORT));
     await waitFor(() => expect(question()).toBeInTheDocument());
     fireEvent.click(button(DATA_IMPORT));
 
-    expect(await screen.findByText(importedNotice("/p", SUMMARY, "gate"))).toBeInTheDocument();
+    expect(await screen.findByText(importedNotice(TAKEN("/p"), SUMMARY, "gate"))).toBeInTheDocument();
     expect(screen.getByTestId("tmdb-key-gate")).toBeInTheDocument();
   });
 
@@ -316,7 +422,7 @@ describe("Import on the key gate", () => {
       choose_data_file: { ...SUMMARY, tmdbKey: true },
       import_data: () => {
         host!.publish({ ...HELD, revision: 2 });
-        return "/p";
+        return TAKEN("/p");
       },
     });
     host = await gate(shell);

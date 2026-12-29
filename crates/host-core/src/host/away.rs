@@ -4,7 +4,7 @@
 use super::Host;
 use crate::away::{gone, Moment, SinceBoot};
 use crate::playback::PlaybackState;
-use crate::profile::{ProfileId, ProfileRecord};
+use crate::profile::ProfileRecord;
 
 /// The moment kept is rewritten this far behind, at most: it is flash memory.
 const KEEP_EVERY_MS: i64 = 60_000;
@@ -141,11 +141,7 @@ impl Host {
 
     /// Whether there is a profile open that another could be asked for.
     fn may_ask_again(&self) -> bool {
-        self.profiles.list.len() >= 2
-            && self
-                .profiles
-                .open
-                .is_some_and(|open| open != ProfileId::local())
+        self.profiles.list.len() >= 2 && self.profiles.open.is_some_and(|open| !open.is_unowned())
     }
 
     fn keep_left(&mut self, left_at: Option<Moment>) {

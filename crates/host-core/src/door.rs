@@ -30,12 +30,15 @@ use crate::action::{Action, ActionError, ValidatedAction};
 use crate::addon::AddonId;
 use crate::background::RevisionSink;
 use crate::device::{DeviceId, DeviceSummary, DeviceToken};
+use crate::host::data::{begin_export, check_export_pin, ExportReport, ExportSession, Imported};
 use crate::host::profiles::relist;
 use crate::host::{account, addon_sync, carry_out, drain_queue, migrate_watch, Drained, Host};
 use crate::log::millis;
 use crate::owner_data::{DataFileError, Exported};
 use crate::paired_devices::PairedDevices;
+use crate::profile::ProfileId;
 use crate::response::Response;
+use crate::secret::Pin;
 use crate::shared::Shared;
 use crate::snapshot::{Serving, Snapshot};
 
@@ -204,13 +207,34 @@ impl HostDoor {
         self.dispatch_asking(action, revisions)
     }
 
-    /// Write the Data file (ADR-0055). Not an Action: only the app shell, on
-    /// the Host's own machine, can ask.
-    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
-        self.host
-            .lock()
-            .expect(POISONED)
-            .export_data(with_credentials)
+    /// Begin an export with the sign-in (ADR-0063 §5): answer the PINs to ask.
+    /// No half of a Data file is an Action: only the app shell, on the Host's
+    /// own machine, can ask.
+    pub fn begin_export(&self) -> Result<ExportSession, DataFileError> {
+        self.judge_away();
+        begin_export(&*self.host)
+    }
+
+    /// Ask Stremio about one PIN, with the lock released.
+    pub fn check_export_pin(
+        &self,
+        session: &mut ExportSession,
+        profile: ProfileId,
+        pin: Pin,
+    ) -> Result<(), DataFileError> {
+        self.judge_away();
+        check_export_pin(&*self.host, session, profile, pin)
+    }
+
+    /// Write the Data file (ADR-0055). With no session it holds the profile in
+    /// use and no key.
+    pub fn export_data(
+        &self,
+        session: Option<&ExportSession>,
+    ) -> Result<(Exported, ExportReport), DataFileError> {
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.export_data(session)
     }
 
     /// Take a Data file, serialized with every change.
@@ -218,11 +242,16 @@ impl HostDoor {
         &self,
         file: &[u8],
         keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
-    ) -> Result<Snapshot, DataFileError> {
-        self.host
-            .lock()
-            .expect(POISONED)
-            .import_data(file, keep_previous)
+    ) -> Result<Imported, DataFileError> {
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.import_data(file, keep_previous)
+    }
+
+    /// Close a TV's profile left too long before anything of it is read or
+    /// replaced.
+    fn judge_away(&self) {
+        self.host.lock().expect(POISONED).judge_away();
     }
 
     /// Run the background queue, a bounded fan-out at a time, and answer what a

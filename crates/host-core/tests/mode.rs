@@ -112,14 +112,15 @@ fn a_stored_mode_this_build_does_not_offer_is_not_published() {
 #[test]
 fn a_data_file_carries_no_mode_and_an_import_keeps_the_devices() {
     let (computer, _) = host(&[]);
-    let file = computer.export_data(false).expect("a Data file");
+    let file = computer.export_data(None).expect("a Data file").0;
     assert!(!String::from_utf8_lossy(file.as_bytes()).contains("\"mode\""));
     let (mut tv, _) = host(&BOTH);
     choose(&mut tv, "receiver").unwrap();
 
     let after = tv
         .import_data(file.as_bytes(), |_| Ok(()))
-        .expect("the file is taken");
+        .expect("the file is taken")
+        .snapshot;
 
     assert_eq!(after.mode, published(&BOTH, Some(Mode::Receiver)));
 }

@@ -28,6 +28,16 @@ impl ProfileId {
         Self::held("local")
     }
 
+    /// Where an imported file waits until Stremio says whose key it brought.
+    pub fn pending() -> Self {
+        Self::held("pending")
+    }
+
+    /// Whether no Account profile is behind this place.
+    pub fn is_unowned(self) -> bool {
+        self == Self::local() || self == Self::pending()
+    }
+
     /// Up to 64 printable ASCII characters, none of them a space.
     pub fn parse(id: &str) -> Option<Self> {
         let plain = id.bytes().all(|byte| byte.is_ascii_graphic());
@@ -103,6 +113,27 @@ pub struct ProfileRecord {
     /// A sign-out that has begun: finished at the next start where it was cut
     /// short.
     pub signing_out: bool,
+    /// An imported file brought a key nobody has identified. Where the local
+    /// place was already given away, its data sits in the pending place until
+    /// then, to join the profile the key turns out to be for.
+    pub joining: bool,
+    /// Profiles holding data imported before any account was signed in here.
+    pub imported: BTreeSet<ProfileId>,
+    /// An import that has begun to move keys: undone at the next start where it
+    /// was cut short before its data was kept.
+    pub importing: Option<ImportJournal>,
+}
+
+/// What an import was about to move in the secret store. It names slots and
+/// never a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportJournal {
+    /// Each slot written, and whether it held a key before.
+    pub slots: Vec<(CredentialKind, bool)>,
+    /// What the record said before.
+    pub owner_known: bool,
+    /// Whether the data was kept: only the backups are left to remove.
+    pub committed: bool,
 }
 
 impl Default for ProfileRecord {
@@ -117,6 +148,9 @@ impl Default for ProfileRecord {
             addons_read: BTreeSet::new(),
             left_at: None,
             signing_out: false,
+            joining: false,
+            imported: BTreeSet::new(),
+            importing: None,
         }
     }
 }
@@ -125,7 +159,7 @@ impl ProfileRecord {
     /// Where the key of this profile's account calls is held: main's and the
     /// local place's is the signed-in one.
     pub(crate) fn key_of(&self, profile: ProfileId) -> CredentialKind {
-        if profile == ProfileId::local() || self.account.as_deref() == Some(profile.as_str()) {
+        if profile.is_unowned() || self.account.as_deref() == Some(profile.as_str()) {
             CredentialKind::StremioAuthKey
         } else {
             CredentialKind::ProfileAuthKey(profile)
@@ -138,7 +172,7 @@ impl ProfileRecord {
         let mut ids: BTreeSet<ProfileId> = self.list.iter().map(|profile| profile.id).collect();
         ids.extend(self.used_here.iter().copied());
         ids.extend(self.open);
-        ids.remove(&ProfileId::local());
+        ids.retain(|id| !id.is_unowned());
         ids
     }
 

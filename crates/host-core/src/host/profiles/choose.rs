@@ -177,6 +177,39 @@ pub(crate) fn relist(mut host: impl Reach) -> bool {
     identified || listed
 }
 
+/// Why the account's list could not be read now.
+pub(in crate::host) enum Unread {
+    Offline,
+    /// The signed-in key is refused.
+    Refused,
+    Changed,
+}
+
+/// Read the list as Stremio has it now, with main's key, for what may not go
+/// by the last one.
+pub(in crate::host) fn fresh_list(host: &mut impl Reach) -> Result<(), Unread> {
+    let job = host
+        .reach(|host| host.list_job(Some(CredentialKind::StremioAuthKey)))
+        .ok_or(Unread::Offline)?;
+    let (read, main_refused) = job.ask();
+    if main_refused {
+        return Err(Unread::Refused);
+    }
+    if !matches!(read, Read::Listed(_)) {
+        return Err(Unread::Offline);
+    }
+    let sign_ins = job.sign_ins;
+    host.reach(|host| {
+        if sign_ins != host.sign_ins {
+            return Err(Unread::Changed);
+        }
+        if host.take_list(ListRead { sign_ins, read }) {
+            host.owe_snapshot();
+        }
+        Ok(())
+    })
+}
+
 impl Host {
     fn open_list_job(&self) -> Option<ListJob> {
         let open = self.profiles.open.map(|open| self.profiles.key_of(open));

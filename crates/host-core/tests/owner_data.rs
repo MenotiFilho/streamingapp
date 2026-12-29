@@ -143,13 +143,22 @@ fn source() -> Fixture {
     fixture_with(full_store(), secrets_holding(TMDB, AUTH))
 }
 
+fn unnamed(host: &Host) -> Vec<u8> {
+    let (file, _) = host.export_data(None).expect("exporting works");
+    file.as_bytes().to_vec()
+}
+
+/// Today's unnamed file; with the keys, one of the first format as an older
+/// version wrote it.
 fn exported(with_credentials: bool) -> Vec<u8> {
-    source()
-        .host
-        .export_data(with_credentials)
-        .expect("exporting works")
-        .as_bytes()
-        .to_vec()
+    let file = unnamed(&source().host);
+    if !with_credentials {
+        return file;
+    }
+    let mut file: Value = serde_json::from_slice(&file).unwrap();
+    file["format"] = json!(1);
+    file["credentials"] = json!({ "tmdbKey": TMDB, "stremioAuthKey": AUTH });
+    serde_json::to_vec(&file).unwrap()
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -165,6 +174,7 @@ fn tampered(change: impl FnOnce(&mut Value)) -> Vec<u8> {
 
 fn import(host: &mut Host, file: &[u8]) -> Result<host_core::Snapshot, DataFileError> {
     host.import_data(file, |_| Ok(()))
+        .map(|imported| imported.snapshot)
 }
 
 #[test]
@@ -277,7 +287,7 @@ fn without_the_option_no_credential_is_read_or_written() {
     let host = fixture_with(full_store(), secrets.clone()).host;
     let at_startup = secrets.reads.load(Ordering::SeqCst);
 
-    let file = text(host.export_data(false).unwrap().as_bytes());
+    let file = text(host.export_data(None).unwrap().0.as_bytes());
 
     assert!(!file.contains(TMDB) && !file.contains(AUTH));
     assert!(!file.contains("credentials"));
@@ -328,8 +338,9 @@ fn watch_progress_is_merged_and_the_newest_of_each_video_wins() {
 
     let mut file = source()
         .host
-        .export_data(false)
+        .export_data(None)
         .unwrap()
+        .0
         .as_bytes()
         .to_vec();
     let mut value: Value = serde_json::from_slice(&file).unwrap();
@@ -384,10 +395,10 @@ fn a_file_that_is_not_ours_is_newer_or_is_too_large_changes_nothing() {
         DataFileError::NotOurs,
     );
     refused(
-        &tampered(|file| file["format"] = json!(2)),
+        &tampered(|file| file["format"] = json!(3)),
         DataFileError::NewerFormat {
-            format: 2,
-            supported: 1,
+            format: 3,
+            supported: 2,
         },
     );
     refused(
@@ -619,7 +630,7 @@ fn no_address_or_credential_reaches_a_snapshot_a_log_line_or_debug() {
     assert!(!serde_json::to_string(&published).unwrap().contains(MARKER));
     let parsed = DataFile::parse(&file).unwrap();
     assert!(!format!("{parsed:?}").contains(MARKER));
-    let copy: Exported = fixture.host.export_data(true).unwrap();
+    let copy: Exported = fixture.host.export_data(None).unwrap().0;
     assert!(!format!("{copy:?}").contains(MARKER));
 
     let lines = lines.0.lock().unwrap();
@@ -640,7 +651,7 @@ fn the_list_at_the_last_addon_sync_is_not_in_the_file() {
         }))
         .unwrap();
 
-    let file = text(fixture(store).host.export_data(true).unwrap().as_bytes());
+    let file = text(fixture(store).host.export_data(None).unwrap().0.as_bytes());
 
     assert!(!file.contains("synced.example.org"));
 }

@@ -111,6 +111,16 @@ fn record(open: ProfileId) -> ProfileRecord {
         addons_read: BTreeSet::from([profile("second")]),
         left_at: Some(host_core::Moment { boot: 1, millis: 2 }),
         signing_out: true,
+        joining: true,
+        imported: BTreeSet::from([profile("second")]),
+        importing: Some(host_core::ImportJournal {
+            slots: vec![(
+                host_core::CredentialKind::ProfileAuthKey(profile("second")),
+                true,
+            )],
+            owner_known: true,
+            committed: false,
+        }),
     }
 }
 
@@ -227,7 +237,9 @@ fn replaces_several_profiles_at_once(store: Arc<dyn Store>) {
     };
     store
         .replace_owner_data(&Replacement {
-            device: preferences("de", 5000),
+            cleared: Vec::new(),
+            record: None,
+            device: Some(preferences("de", 5000)),
             profiles: vec![
                 data("first", "en", "tt0000001"),
                 data("second", "fr", "tt0000002"),
@@ -405,7 +417,9 @@ fn a_replacement_refused_at_the_second_profile_changes_neither() {
     let twice = vec![addon("org.example.a", "a"), addon("org.example.a", "b")];
 
     let refused = store.replace_owner_data(&Replacement {
-        device: preferences("en", 5000),
+        cleared: Vec::new(),
+        record: None,
+        device: Some(preferences("en", 5000)),
         profiles: vec![data("first", Vec::new()), data("second", twice)],
         title_links: Vec::new(),
     });

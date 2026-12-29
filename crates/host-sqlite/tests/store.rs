@@ -980,7 +980,9 @@ fn local_replacement(
     title_links: Vec<TitleLink>,
 ) -> Replacement {
     Replacement {
-        device: preferences.clone(),
+        device: Some(preferences.clone()),
+        cleared: Vec::new(),
+        record: None,
         profiles: vec![ProfileData {
             profile: ProfileId::local(),
             preferences,

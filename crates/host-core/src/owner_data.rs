@@ -15,14 +15,16 @@ use crate::preferences::{
     FeaturedCatalog, LanguageList, Preferences, StreamBuffer, SubtitleColor, SubtitleScale,
     TorrentCache, UpNextPlayback,
 };
+use crate::profile::{AccountProfile, ProfileId};
 use crate::progress::{TitleCard, TitleStub, WatchProgress};
 use crate::request::{CatalogRef, TitleRef, UnjudgedPair, VideoRef};
 use crate::secret::{CredentialKind, TmdbKey};
+use crate::store::ProfileData;
 use crate::title_link::TitleLink;
 use crate::tmdb::TmdbId;
 
 /// The format this Host writes, and the newest it reads.
-pub const DATA_FILE_FORMAT: u32 = 1;
+pub const DATA_FILE_FORMAT: u32 = 2;
 
 /// The largest Data file the Host writes or reads.
 pub const MAX_DATA_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -32,6 +34,9 @@ const KIND: &str = "streamingapp/data";
 
 /// The most Watch progress entries, and Title links, one file may carry.
 const MAX_ENTRIES: usize = 100_000;
+
+/// The most Account profiles one file may name, or carry the data of.
+const MAX_PROFILES: usize = 100;
 
 /// The end of the year 9999: a later stamp would win every merge for ever.
 const MAX_STAMP: i64 = 253_402_300_799_999;
@@ -53,6 +58,16 @@ pub enum DataFileError {
     Playing,
     #[error("choose who is watching first")]
     NoProfileOpen,
+    #[error("Stremio did not accept the PIN")]
+    PinNotAccepted,
+    #[error("Stremio could not be reached")]
+    NeedsInternet,
+    #[error("sign in again before exporting the Stremio sign-in")]
+    SignInAgain,
+    #[error("the account changed since the export began")]
+    AccountChanged,
+    #[error("that PIN is already being checked")]
+    CheckRunning,
     #[error("the file could not be read: {detail}")]
     Unreadable { detail: String },
     #[error("the file could not be written: {detail}")]
@@ -97,10 +112,16 @@ pub struct DataSummary {
     pub videos: usize,
     pub tmdb_key: bool,
     pub stremio_sign_in: bool,
+    /// The names of the profiles whose data it holds, an unnamed main's empty;
+    /// `None` for a file that names none and goes into the Open profile.
+    pub profiles: Option<Vec<String>>,
+    /// The copy kept before an import: it puts Watch progress back as it was.
+    pub copy: bool,
 }
 
 /// A Data file that was judged and found usable.
 pub struct DataFile {
+    format: u32,
     app_version: String,
     exported_at: i64,
     pub(crate) preferences: Preferences,
@@ -108,6 +129,18 @@ pub struct DataFile {
     pub(crate) watch: Vec<WatchProgress>,
     pub(crate) title_links: Vec<TitleLink>,
     pub(crate) credentials: Vec<(CredentialKind, String)>,
+    pub(crate) named: Option<Named>,
+    pub(crate) copy: bool,
+}
+
+/// A file that says whose data it holds. Its `preferences`, above, are the
+/// device's, and its `addons` and `watch` are empty.
+pub(crate) struct Named {
+    /// The account's main id; `None` on a Host that never had one.
+    pub(crate) account: Option<ProfileId>,
+    /// The account's list, so that an import can ask who is watching offline.
+    pub(crate) listed: Vec<AccountProfile>,
+    pub(crate) profiles: Vec<ProfileData>,
 }
 
 impl std::fmt::Debug for DataFile {
@@ -242,6 +275,33 @@ struct FiledLink {
     tmdb_season: Option<u32>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FiledListed {
+    id: String,
+    name: String,
+    has_pin: bool,
+    can_manage_addons: bool,
+    main: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FiledProfile<'a> {
+    id: &'a str,
+    preferences: FiledPreferences,
+    addons: Vec<FiledAddon>,
+    watch_progress: &'a [WatchProgress],
+}
+
+/// An extra profile's own key, marked as whose: only a Host that holds no
+/// main key writes one.
+#[derive(Serialize, Deserialize)]
+struct FiledProfileKey {
+    profile: String,
+    key: String,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FiledCredentials {
@@ -249,6 +309,8 @@ struct FiledCredentials {
     tmdb_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     stremio_auth_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile_auth_key: Option<FiledProfileKey>,
 }
 
 #[derive(Serialize)]
@@ -260,8 +322,18 @@ struct Written<'a> {
     exported_at: i64,
     preferences: FiledPreferences,
     /// In the owner's order.
-    addons: Vec<FiledAddon>,
-    watch_progress: &'a [WatchProgress],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    addons: Option<Vec<FiledAddon>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    watch_progress: Option<&'a [WatchProgress]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_profiles: Option<Vec<FiledListed>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profiles: Option<Vec<FiledProfile<'a>>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    copy: bool,
     title_links: Vec<FiledLink>,
     // The list at the last Addon sync is left out on purpose: it describes this
     // Host's last sync, and on another one would read as removals (ADR-0060).
@@ -269,25 +341,41 @@ struct Written<'a> {
     credentials: Option<FiledCredentials>,
 }
 
+/// Whose data a file holds.
+pub(crate) enum Content<'a> {
+    /// One set, naming nobody: it goes into whichever profile is open.
+    Open {
+        addons: &'a [Addon],
+        watch: &'a [WatchProgress],
+    },
+    Named {
+        account: Option<&'a str>,
+        listed: &'a [AccountProfile],
+        profiles: &'a [ProfileData],
+    },
+}
+
 /// What a Data file is written from.
 pub(crate) struct Holding<'a> {
     pub(crate) app_version: &'a str,
     pub(crate) exported_at: i64,
+    /// The device's, and with [`Content::Open`] the profile's too.
     pub(crate) preferences: &'a Preferences,
-    pub(crate) addons: &'a [Addon],
-    pub(crate) watch: &'a [WatchProgress],
+    pub(crate) content: Content<'a>,
+    pub(crate) copy: bool,
     pub(crate) title_links: &'a [TitleLink],
     /// Empty unless the owner asked for them.
     pub(crate) credentials: &'a [(CredentialKind, String)],
 }
 
-/// Write the Data file. One the Host would refuse for its size is not written.
-pub(crate) fn write(holding: Holding<'_>) -> Result<Exported, DataFileError> {
-    let unwritable = |detail: &str| DataFileError::Unwritable {
+fn unwritable(detail: &str) -> DataFileError {
+    DataFileError::Unwritable {
         detail: detail.to_owned(),
-    };
-    let addons = holding
-        .addons
+    }
+}
+
+fn filed_addons(addons: &[Addon]) -> Result<Vec<FiledAddon>, DataFileError> {
+    addons
         .iter()
         .map(|addon| {
             Ok(FiledAddon {
@@ -297,15 +385,68 @@ pub(crate) fn write(holding: Holding<'_>) -> Result<Exported, DataFileError> {
                 enabled: addon.is_enabled(),
             })
         })
-        .collect::<Result<_, DataFileError>>()?;
+        .collect()
+}
+
+/// Write the Data file. One the Host would refuse for its size is not written.
+pub(crate) fn write(holding: Holding<'_>) -> Result<Exported, DataFileError> {
     let mut credentials = FiledCredentials::default();
     for (kind, value) in holding.credentials {
         let held = Some(value.clone());
         match kind {
             CredentialKind::TmdbKey => credentials.tmdb_key = held,
             CredentialKind::StremioAuthKey => credentials.stremio_auth_key = held,
-            // A Data file never carries a profile's key (ADR-0063 §5).
-            CredentialKind::ProfileAuthKey(_) => {}
+            CredentialKind::ProfileAuthKey(profile) => {
+                credentials.profile_auth_key = Some(FiledProfileKey {
+                    profile: profile.as_str().to_owned(),
+                    key: value.clone(),
+                });
+            }
+            CredentialKind::TmdbKeyBeforeImport
+            | CredentialKind::StremioAuthKeyBeforeImport
+            | CredentialKind::ProfileAuthKeyBeforeImport(_) => {}
+        }
+    }
+
+    let (mut addons, mut watch, mut account, mut listed, mut profiles) =
+        (None, None, None, None, None);
+    match holding.content {
+        Content::Open {
+            addons: held,
+            watch: seen,
+        } => {
+            addons = Some(filed_addons(held)?);
+            watch = Some(seen);
+        }
+        Content::Named {
+            account: of,
+            listed: list,
+            profiles: held,
+        } => {
+            account = of;
+            listed = Some(
+                list.iter()
+                    .map(|profile| FiledListed {
+                        id: profile.id.as_str().to_owned(),
+                        name: profile.name.clone(),
+                        has_pin: profile.has_pin,
+                        can_manage_addons: profile.can_manage_addons,
+                        main: profile.main,
+                    })
+                    .collect(),
+            );
+            profiles = Some(
+                held.iter()
+                    .map(|data| {
+                        Ok(FiledProfile {
+                            id: data.profile.as_str(),
+                            preferences: FiledPreferences::of(&data.preferences),
+                            addons: filed_addons(&data.addons)?,
+                            watch_progress: &data.watch,
+                        })
+                    })
+                    .collect::<Result<_, DataFileError>>()?,
+            );
         }
     }
 
@@ -316,7 +457,11 @@ pub(crate) fn write(holding: Holding<'_>) -> Result<Exported, DataFileError> {
         exported_at: holding.exported_at,
         preferences: FiledPreferences::of(holding.preferences),
         addons,
-        watch_progress: holding.watch,
+        watch_progress: watch,
+        account,
+        account_profiles: listed,
+        profiles,
+        copy: holding.copy,
         title_links: holding
             .title_links
             .iter()
@@ -367,12 +512,13 @@ fn refused_pair<T: TryFrom<UnjudgedPair>>(value: &Value) -> bool {
 /// A list of the document, no longer than `limit`, each item with its name.
 fn listed(
     value: Option<Value>,
-    field: &'static str,
+    field: &str,
     limit: usize,
 ) -> Result<impl Iterator<Item = (String, Value)>, DataFileError> {
-    let items: Vec<Value> = shaped(value, field)?;
+    let field = field.to_owned();
+    let items: Vec<Value> = shaped(value, &field)?;
     if items.len() > limit {
-        return Err(invalid(field));
+        return Err(invalid(field.clone()));
     }
     Ok(items
         .into_iter()
@@ -440,28 +586,170 @@ fn title_link(field: &str, item: Value) -> Result<TitleLink, DataFileError> {
     })
 }
 
+fn secret_shaped(value: &str, field: &str) -> Result<(), DataFileError> {
+    // Every secret travels in the shape the TMDB key does.
+    TmdbKey::parse(value)
+        .map(drop)
+        .map_err(|_| invalid(format!("credentials.{field}")))
+}
+
 fn credentials(value: Option<Value>) -> Result<Vec<(CredentialKind, String)>, DataFileError> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
     let filed: FiledCredentials = shaped(Some(value), "credentials")?;
+    let mut held = Vec::new();
+    if let Some(value) = filed.tmdb_key {
+        secret_shaped(&value, "tmdbKey")?;
+        held.push((CredentialKind::TmdbKey, value));
+    }
+    if let Some(value) = filed.stremio_auth_key {
+        secret_shaped(&value, "stremioAuthKey")?;
+        held.push((CredentialKind::StremioAuthKey, value));
+    }
+    if let Some(extra) = filed.profile_auth_key {
+        secret_shaped(&extra.key, "profileAuthKey")?;
+        let profile = account_id(&extra.profile, "credentials.profileAuthKey")?;
+        held.push((CredentialKind::ProfileAuthKey(profile), extra.key));
+    }
+    Ok(held)
+}
 
-    [
-        (CredentialKind::TmdbKey, filed.tmdb_key, "tmdbKey"),
-        (
-            CredentialKind::StremioAuthKey,
-            filed.stremio_auth_key,
-            "stremioAuthKey",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(kind, value, name)| value.map(|value| (kind, value, name)))
-    .map(|(kind, value, name)| {
-        // Both travel in the shape a secret travels in.
-        TmdbKey::parse(&value).map_err(|_| invalid(format!("credentials.{name}")))?;
-        Ok((kind, value))
+/// An id an Account profile can have.
+fn account_id(raw: &str, field: &str) -> Result<ProfileId, DataFileError> {
+    ProfileId::parse(raw)
+        .filter(|id| !id.is_unowned())
+        .ok_or_else(|| invalid(field))
+}
+
+fn preferences_of(filed: Option<Value>, field: &str) -> Result<Preferences, DataFileError> {
+    // As for a Watch progress entry: a refused Catalog is still named.
+    let refused_catalog = filed
+        .as_ref()
+        .and_then(|filed| filed.pointer("/featuredCatalog/catalog"))
+        .is_some_and(refused_pair::<CatalogRef>);
+    if refused_catalog {
+        return Err(invalid(format!("{field}.featuredCatalog")));
+    }
+    shaped::<FiledPreferences>(filed, field)?.judged()
+}
+
+fn addons_of(value: Option<Value>, field: &str) -> Result<Vec<Addon>, DataFileError> {
+    let mut ids: HashSet<AddonId> = HashSet::new();
+    listed(value, field, MAX_ITEMS)?
+        .map(|(field, item)| {
+            let addon = addon(&field, item)?;
+            if !ids.insert(addon.id().clone()) {
+                return Err(invalid(field));
+            }
+            Ok(addon)
+        })
+        .collect()
+}
+
+fn watch_of(value: Option<Value>, field: &str) -> Result<Vec<WatchProgress>, DataFileError> {
+    listed(value, field, MAX_ENTRIES)?
+        .map(|(field, item)| entry(&field, item))
+        .collect()
+}
+
+fn named(document: &mut serde_json::Map<String, Value>) -> Result<Option<Named>, DataFileError> {
+    let Some(filed) = document.remove("profiles") else {
+        return Ok(None);
+    };
+    let account = match document.remove("account") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(account_id(
+            &shaped::<String>(Some(value), "account")?,
+            "account",
+        )?),
+    };
+
+    let mut ids: HashSet<ProfileId> = HashSet::new();
+    let listed_profiles = listed(
+        document.remove("accountProfiles"),
+        "accountProfiles",
+        MAX_PROFILES,
+    )?
+    .map(|(field, item)| {
+        let filed: FiledListed = shaped(Some(item), &field)?;
+        let id = account_id(&filed.id, &field)?;
+        if !ids.insert(id) || filed.name.len() > MAX_STRING_LEN {
+            return Err(invalid(field));
+        }
+        Ok(AccountProfile {
+            id,
+            name: filed.name,
+            has_pin: filed.has_pin,
+            can_manage_addons: filed.can_manage_addons,
+            main: filed.main,
+        })
     })
-    .collect()
+    .collect::<Result<Vec<_>, _>>()?;
+    // Main is the account, or nothing below can be trusted to say who is.
+    let mains: Vec<ProfileId> = listed_profiles
+        .iter()
+        .filter(|profile| profile.main)
+        .map(|profile| profile.id)
+        .collect();
+    if !listed_profiles.is_empty() && account.map(|account| vec![account]) != Some(mains) {
+        return Err(invalid("accountProfiles"));
+    }
+
+    let mut ids: HashSet<ProfileId> = HashSet::new();
+    let profiles = listed(Some(filed), "profiles", MAX_PROFILES)?
+        .map(|(field, mut item)| {
+            let mut part = |name: &str| item.as_object_mut().and_then(|held| held.remove(name));
+            let id: String = shaped(part("id"), &format!("{field}.id"))?;
+            let profile = ProfileId::parse(&id).ok_or_else(|| invalid(format!("{field}.id")))?;
+            if !ids.insert(profile) {
+                return Err(invalid(field.clone()));
+            }
+            Ok(ProfileData {
+                profile,
+                preferences: preferences_of(part("preferences"), &format!("{field}.preferences"))?,
+                addons: addons_of(part("addons"), &format!("{field}.addons"))?,
+                watch: watch_of(part("watchProgress"), &format!("{field}.watchProgress"))?,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+
+    Ok(Some(Named {
+        account,
+        listed: listed_profiles,
+        profiles,
+    }))
+}
+
+/// A key has to say whose it is wherever the file names profiles.
+fn keys_fit(
+    named: Option<&Named>,
+    credentials: &[(CredentialKind, String)],
+) -> Result<(), DataFileError> {
+    let mut main = false;
+    let mut extra = None;
+    for (kind, _) in credentials {
+        match kind {
+            CredentialKind::StremioAuthKey => main = true,
+            CredentialKind::ProfileAuthKey(profile) => extra = Some(*profile),
+            _ => {}
+        }
+    }
+    let fits = match (named, extra) {
+        (Some(named), None) => !main || (named.account.is_some() && !named.listed.is_empty()),
+        (Some(named), Some(extra)) => {
+            !main
+                && named
+                    .listed
+                    .iter()
+                    .any(|profile| profile.id == extra && !profile.main)
+        }
+        (None, extra) => extra.is_none(),
+    };
+    match fits {
+        true => Ok(()),
+        false => Err(invalid("credentials")),
+    }
 }
 
 impl DataFile {
@@ -495,59 +783,79 @@ impl DataFile {
             return Err(invalid("appVersion"));
         }
         let exported_at: i64 = shaped(document.remove("exportedAt"), "exportedAt")?;
-        let filed = document.remove("preferences");
-        // As for a Watch progress entry: a refused Catalog is still named.
-        let refused_catalog = filed
-            .as_ref()
-            .and_then(|filed| filed.pointer("/featuredCatalog/catalog"))
-            .is_some_and(refused_pair::<CatalogRef>);
-        if refused_catalog {
-            return Err(invalid("preferences.featuredCatalog"));
-        }
-        let preferences = shaped::<FiledPreferences>(filed, "preferences")?.judged()?;
+        let preferences = preferences_of(document.remove("preferences"), "preferences")?;
 
-        let mut ids: HashSet<AddonId> = HashSet::new();
-        let addons = listed(document.remove("addons"), "addons", MAX_ITEMS)?
-            .map(|(field, item)| {
-                let addon = addon(&field, item)?;
-                if !ids.insert(addon.id().clone()) {
-                    return Err(invalid(field));
-                }
-                Ok(addon)
-            })
-            .collect::<Result<_, _>>()?;
-        let watch = listed(
-            document.remove("watchProgress"),
-            "watchProgress",
-            MAX_ENTRIES,
-        )?
-        .map(|(field, item)| entry(&field, item))
-        .collect::<Result<_, _>>()?;
+        // A file of the first format is read as it always was.
+        let format = format as u32;
+        let named = match format {
+            1 => None,
+            _ => named(&mut document)?,
+        };
+        let copy = format > 1 && document.get("copy").and_then(Value::as_bool) == Some(true);
+        let (addons, watch) = match &named {
+            Some(_) => (Vec::new(), Vec::new()),
+            None => (
+                addons_of(document.remove("addons"), "addons")?,
+                watch_of(document.remove("watchProgress"), "watchProgress")?,
+            ),
+        };
         let title_links = listed(document.remove("titleLinks"), "titleLinks", MAX_ENTRIES)?
             .map(|(field, item)| title_link(&field, item))
             .collect::<Result<_, _>>()?;
+        let credentials = credentials(document.remove("credentials"))?;
+        keys_fit(named.as_ref(), &credentials)?;
 
         Ok(Self {
+            format,
             app_version,
             exported_at,
             preferences,
             addons,
             watch,
             title_links,
-            credentials: credentials(document.remove("credentials"))?,
+            credentials,
+            named,
+            copy,
+        })
+    }
+
+    /// Whether it brings a Stremio key, main's or an extra's.
+    pub(crate) fn signs_in(&self) -> bool {
+        self.credentials.iter().any(|(kind, _)| {
+            matches!(
+                kind,
+                CredentialKind::StremioAuthKey | CredentialKind::ProfileAuthKey(_)
+            )
         })
     }
 
     pub fn summary(&self) -> DataSummary {
-        let carries = |wanted| self.credentials.iter().any(|(kind, _)| *kind == wanted);
+        let entries = self.named.as_ref().map(|named| named.profiles.as_slice());
+        let counted = |own: usize, of: fn(&ProfileData) -> usize| {
+            entries.map_or(own, |held| held.iter().map(of).sum())
+        };
         DataSummary {
-            format: DATA_FILE_FORMAT,
+            format: self.format,
             app_version: self.app_version.clone(),
             exported_at: self.exported_at,
-            addons: self.addons.len(),
-            videos: self.watch.len(),
-            tmdb_key: carries(CredentialKind::TmdbKey),
-            stremio_sign_in: carries(CredentialKind::StremioAuthKey),
+            addons: counted(self.addons.len(), |data| data.addons.len()),
+            videos: counted(self.watch.len(), |data| data.watch.len()),
+            tmdb_key: self
+                .credentials
+                .iter()
+                .any(|(kind, _)| *kind == CredentialKind::TmdbKey),
+            stremio_sign_in: self.signs_in(),
+            profiles: self.named.as_ref().map(|named| {
+                named
+                    .profiles
+                    .iter()
+                    .filter_map(|data| {
+                        let listed = named.listed.iter().find(|held| held.id == data.profile);
+                        listed.map(|held| held.name.clone())
+                    })
+                    .collect()
+            }),
+            copy: self.copy,
         }
     }
 }

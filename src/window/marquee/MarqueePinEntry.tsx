@@ -19,13 +19,17 @@ export type MarqueePinEntryProps = {
   /** Try it once. Answers why it was refused, or null where there is nothing to say. */
   check: (pin: string) => Promise<string | null>;
   onCancel: () => void;
+  /** What the PIN is asked for. */
+  note?: string;
+  /** Go on without it, where that is offered. */
+  skip?: { label: string; onSkip: () => void };
 };
 
 /**
  * A PIN keypad for a remote, a pad, a keyboard and a mouse. The digits are only
  * ever drawn as dots. It asks its frame for Back, which is held while a try runs.
  */
-export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps) {
+export function MarqueePinEntry({ title, check, onCancel, note, skip }: MarqueePinEntryProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const first = useRef<HTMLButtonElement | null>(null);
   const unlock = useRef<HTMLButtonElement | null>(null);
@@ -124,6 +128,7 @@ export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps
       onKeyDown={ignoreHeldPress}
     >
       <h1 className="mq-profiles-title">{title}</h1>
+      {note ? <p className="mq-profiles-note">{note}</p> : null}
 
       <div className="mq-pin-dots" role="status" aria-label={`${digits.length} digits entered`}>
         {Array.from({ length: Math.max(4, digits.length) }, (_, index) => (
@@ -178,9 +183,21 @@ export function MarqueePinEntry({ title, check, onCancel }: MarqueePinEntryProps
         </div>
       </div>
 
-      <Button kind="ghost" size="md" icon="arrow-left" onClick={() => trying.current || onCancel()}>
-        Back
-      </Button>
+      <div className="mq-pin-ways" data-region="pin-ways" data-kind="row" data-label="Other ways">
+        <Button
+          kind="ghost"
+          size="md"
+          icon="arrow-left"
+          onClick={() => trying.current || onCancel()}
+        >
+          Back
+        </Button>
+        {skip ? (
+          <Button kind="secondary" size="md" onClick={() => trying.current || skip.onSkip()}>
+            {skip.label}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

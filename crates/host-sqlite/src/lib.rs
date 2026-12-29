@@ -84,6 +84,14 @@ const PROFILE_PREFERENCES: &[&str] = &[
     ADDON_SYNC,
 ];
 
+/// The tables a profile's data is in.
+const PROFILE_TABLES: [&str; 4] = [
+    "profile_preferences",
+    "profile_addons",
+    "profile_watch",
+    "profile_addon_sync",
+];
+
 /// Which halves of the preferences a write takes, and whose the profile's is.
 #[derive(Clone, Copy)]
 struct Take {
@@ -631,12 +639,7 @@ impl Store for SqliteStore {
         if *into != ProfileId::local() {
             make_way(&transaction, into)?;
         }
-        for table in [
-            "profile_preferences",
-            "profile_addons",
-            "profile_watch",
-            "profile_addon_sync",
-        ] {
+        for table in PROFILE_TABLES {
             transaction
                 .execute(
                     &format!("UPDATE OR REPLACE {table} SET profile = ?1 WHERE profile = ?2"),
@@ -913,11 +916,23 @@ impl Store for SqliteStore {
     fn replace_owner_data(&self, replacement: &Replacement) -> Result<(), StoreError> {
         let mut connection = self.locked()?;
         let transaction = connection.transaction().map_err(StoreError::write)?;
-        let device = Take {
-            device: true,
-            profile: None,
-        };
-        put_preferences(&transaction, device, &replacement.device)?;
+        if let Some(preferences) = &replacement.device {
+            let device = Take {
+                device: true,
+                profile: None,
+            };
+            put_preferences(&transaction, device, preferences)?;
+        }
+        for profile in &replacement.cleared {
+            for table in PROFILE_TABLES {
+                transaction
+                    .execute(
+                        &format!("DELETE FROM {table} WHERE profile = ?1"),
+                        params![profile.as_str()],
+                    )
+                    .map_err(StoreError::write)?;
+            }
+        }
         for data in &replacement.profiles {
             let take = Take {
                 device: false,
@@ -925,6 +940,12 @@ impl Store for SqliteStore {
             };
             put_preferences(&transaction, take, &data.preferences)?;
             put_addons(&transaction, &data.profile, &data.addons)?;
+            transaction
+                .execute(
+                    "DELETE FROM profile_addon_sync WHERE profile = ?1",
+                    params![data.profile.as_str()],
+                )
+                .map_err(StoreError::write)?;
             for progress in &data.watch {
                 upsert_watch_progress(&transaction, &data.profile, progress)?;
             }
@@ -938,6 +959,9 @@ impl Store for SqliteStore {
                     params![link.r#type, link.source_id, link.tmdb_id, link.tmdb_season],
                 )
                 .map_err(StoreError::write)?;
+        }
+        if let Some(record) = &replacement.record {
+            put_record(&transaction, record)?;
         }
         transaction.commit().map_err(StoreError::write)
     }
