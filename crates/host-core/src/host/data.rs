@@ -8,9 +8,10 @@ use super::{tell_player, Host};
 use crate::owner_data::{
     new_links, newer_watch, write, DataFile, DataFileError, Exported, Holding,
 };
+use crate::profile::ProfileId;
 use crate::secret::CredentialKind;
 use crate::snapshot::Snapshot;
-use crate::store::Replacement;
+use crate::store::{ProfileData, Replacement};
 use crate::watch_migrate;
 
 /// What was held under each credential before an import wrote over it.
@@ -92,10 +93,15 @@ impl Host {
         {
             next.metadata_source_changed(at);
         }
+        let imported = (next.addons().len(), winners.len());
         let replacement = Replacement {
-            preferences: next.preferences().clone(),
-            addons: next.addons().to_vec(),
-            watch: winners,
+            device: next.preferences().clone(),
+            profiles: vec![ProfileData {
+                profile: ProfileId::local(),
+                preferences: next.preferences().clone(),
+                addons: next.addons().to_vec(),
+                watch: winners,
+            }],
             title_links: links,
         };
 
@@ -130,8 +136,8 @@ impl Host {
                     .any(|(held, old)| held == kind && old.as_ref() == Some(value))
         });
         tracing::info!(
-            addons = replacement.addons.len(),
-            videos = replacement.watch.len(),
+            addons = imported.0,
+            videos = imported.1,
             title_links = replacement.title_links.len(),
             credentials = data.credentials.len(),
             "a Data file was imported"

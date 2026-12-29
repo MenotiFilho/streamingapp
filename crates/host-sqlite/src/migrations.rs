@@ -234,6 +234,91 @@ pub const MIGRATIONS: &[Migration] = &[
                  list TEXT NOT NULL
              );",
     },
+    Migration {
+        // One set of data per Account profile (ADR-0063): what there is goes to
+        // the local profile, and the device keeps its own preferences. Every
+        // table a v17 build reads before it starts gets a new name, so that it
+        // fails there instead of mixing profiles.
+        version: 18,
+        sql: "CREATE TABLE device_preferences (
+                  key   TEXT PRIMARY KEY NOT NULL,
+                  value TEXT NOT NULL
+              );
+              CREATE TABLE profile_preferences (
+                  profile TEXT NOT NULL,
+                  key     TEXT NOT NULL,
+                  value   TEXT NOT NULL,
+                  PRIMARY KEY (profile, key)
+              );
+              INSERT INTO profile_preferences (profile, key, value)
+                  SELECT 'local', key, value FROM preferences
+                  WHERE key IN ('subtitle_languages', 'audio_languages', 'subtitle_color',
+                                'subtitle_scale', 'up_next_playback', 'autoplay',
+                                'show_addon_text', 'show_cast', 'show_more_like_this',
+                                'featured_catalog', 'addon_sync');
+              INSERT INTO device_preferences (key, value)
+                  SELECT key, value FROM preferences
+                  WHERE key NOT IN (SELECT key FROM profile_preferences);
+              DROP TABLE preferences;
+
+              CREATE TABLE profile_addons (
+                  profile  TEXT NOT NULL,
+                  id       TEXT NOT NULL,
+                  position INTEGER NOT NULL,
+                  url      TEXT NOT NULL,
+                  manifest TEXT NOT NULL,
+                  enabled  INTEGER NOT NULL DEFAULT 1,
+                  PRIMARY KEY (profile, id)
+              );
+              INSERT INTO profile_addons (profile, id, position, url, manifest, enabled)
+                  SELECT 'local', id, position, url, manifest, enabled
+                  FROM addons ORDER BY rowid;
+              DROP TABLE addons;
+
+              CREATE TABLE profile_watch (
+                  profile          TEXT NOT NULL,
+                  video_id         TEXT NOT NULL,
+                  video_type       TEXT NOT NULL,
+                  title_addon      TEXT,
+                  title_id         TEXT NOT NULL,
+                  title_type       TEXT NOT NULL,
+                  title_name       TEXT NOT NULL,
+                  title_poster     TEXT,
+                  title_background TEXT,
+                  position         REAL,
+                  duration         REAL,
+                  watched          INTEGER NOT NULL,
+                  updated_at       INTEGER NOT NULL,
+                  title_logo       TEXT,
+                  stream_addon     TEXT,
+                  binge_group      TEXT,
+                  dismissed        INTEGER NOT NULL DEFAULT 0,
+                  PRIMARY KEY (profile, video_id)
+              );
+              INSERT INTO profile_watch
+                  (profile, video_id, video_type, title_addon, title_id, title_type, title_name,
+                   title_poster, title_background, position, duration, watched, updated_at,
+                   title_logo, stream_addon, binge_group, dismissed)
+                  SELECT 'local', video_id, video_type, title_addon, title_id, title_type,
+                         title_name, title_poster, title_background, position, duration, watched,
+                         updated_at, title_logo, stream_addon, binge_group, dismissed
+                  FROM watch_progress ORDER BY rowid;
+              DROP TABLE watch_progress;
+
+              CREATE TABLE profile_addon_sync (
+                  profile TEXT PRIMARY KEY NOT NULL,
+                  account TEXT NOT NULL,
+                  list    TEXT NOT NULL
+              );
+              INSERT INTO profile_addon_sync (profile, account, list)
+                  SELECT 'local', account, list FROM addon_sync;
+              DROP TABLE addon_sync;
+
+              CREATE TABLE profile_record (
+                  id     INTEGER PRIMARY KEY CHECK (id = 0),
+                  record TEXT NOT NULL
+              );",
+    },
 ];
 
 /// The version a database is at once every migration in `migrations` has run.

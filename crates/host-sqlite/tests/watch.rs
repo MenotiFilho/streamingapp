@@ -329,7 +329,7 @@ fn replace_watch_progress_rolls_back_the_delete_when_the_write_fails() {
     let conn = rusqlite::Connection::open(&path).expect("open raw connection");
     conn.execute_batch(
         "CREATE TRIGGER fail_migrated_insert
-         BEFORE INSERT ON watch_progress
+         BEFORE INSERT ON profile_watch
          WHEN NEW.video_id = 'tmdb:1396:1:1'
          BEGIN
              SELECT RAISE(ABORT, 'simulated crash between delete and insert');

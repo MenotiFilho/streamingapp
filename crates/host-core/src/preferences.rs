@@ -244,6 +244,40 @@ impl Preferences {
         self.metadata_source_changed_at = at;
     }
 
+    /// The preferences in force: the device's choices from one, the Open
+    /// profile's from the other (ADR-0063). Every field is named here, so a new
+    /// one cannot be added without saying whose it is.
+    pub(crate) fn merged(device: Self, profile: Self) -> Self {
+        let Self {
+            stream_buffer,
+            torrent_cache,
+            arm_enabled,
+            mode,
+            metadata_source,
+            metadata_source_changed_at,
+            subtitle_languages: _,
+            audio_languages: _,
+            subtitle_color: _,
+            subtitle_scale: _,
+            up_next_playback: _,
+            autoplay: _,
+            show_addon_text: _,
+            show_cast: _,
+            show_more_like_this: _,
+            addon_sync: _,
+            featured_catalog: _,
+        } = device;
+        Self {
+            stream_buffer,
+            torrent_cache,
+            arm_enabled,
+            mode,
+            metadata_source,
+            metadata_source_changed_at,
+            ..profile
+        }
+    }
+
     /// The preferences a store read back, in one step: every value it holds,
     /// with an absent row already resolved to its default.
     #[allow(clippy::too_many_arguments)]

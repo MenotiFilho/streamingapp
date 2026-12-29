@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use host_core::{
     Addon, AddonId, ArmMiss, CatalogRef, FeaturedCatalog, Language, LanguageList, Manifest,
-    ManifestUrl, Preferences, Replacement, Store, StoreError, StreamBuffer, SubtitleColor,
-    SubtitleScale, Synced, SyncedList, TitleLink, TorrentCache, UpNextPlayback,
+    ManifestUrl, Preferences, ProfileData, ProfileId, Replacement, Store, StoreError, StreamBuffer,
+    SubtitleColor, SubtitleScale, Synced, SyncedList, TitleLink, TorrentCache, UpNextPlayback,
 };
 use host_sqlite::SqliteStore;
 use rusqlite::Connection;
@@ -69,7 +69,9 @@ fn stored_rows(path: &Path, key: &str) -> i64 {
     Connection::open(path)
         .expect("the database opens")
         .query_row(
-            "SELECT count(*) FROM preferences WHERE key = ?1",
+            "SELECT count(*) FROM (SELECT key FROM device_preferences
+                                   UNION ALL SELECT key FROM profile_preferences)
+             WHERE key = ?1",
             [key],
             |row| row.get(0),
         )
@@ -162,7 +164,7 @@ fn a_stored_autoplay_that_is_not_a_boolean_is_reported_and_not_a_panic() {
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "UPDATE preferences SET value = 'maybe' WHERE key = 'autoplay'",
+            "UPDATE profile_preferences SET value = 'maybe' WHERE key = 'autoplay'",
             [],
         )
         .expect("the stored autoplay is made unusable");
@@ -213,7 +215,7 @@ fn a_list_is_stored_as_a_json_array_of_tags_under_its_own_key() {
         Connection::open(&path)
             .expect("the database opens")
             .query_row(
-                "SELECT value FROM preferences WHERE key = ?1",
+                "SELECT value FROM profile_preferences WHERE key = ?1",
                 [key],
                 |row| row.get(0),
             )
@@ -320,7 +322,7 @@ fn a_stored_subtitle_colour_that_is_not_a_colour_is_reported_and_not_a_panic() {
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "UPDATE preferences SET value = 'red' WHERE key = 'subtitle_color'",
+            "UPDATE profile_preferences SET value = 'red' WHERE key = 'subtitle_color'",
             [],
         )
         .expect("the stored colour is made unusable");
@@ -344,7 +346,7 @@ fn a_stored_subtitle_size_that_is_not_a_number_is_reported_and_not_a_panic() {
         Connection::open(&path)
             .expect("the database opens")
             .execute(
-                "UPDATE preferences SET value = ?1 WHERE key = 'subtitle_scale'",
+                "UPDATE profile_preferences SET value = ?1 WHERE key = 'subtitle_scale'",
                 [unusable],
             )
             .expect("the stored size is made unusable");
@@ -410,7 +412,10 @@ fn a_store_that_holds_no_torrent_cache_row_reads_the_default_beside_other_rows()
         .expect("the store takes a preference");
     Connection::open(&path)
         .expect("the database opens")
-        .execute("DELETE FROM preferences WHERE key = 'torrent_cache'", [])
+        .execute(
+            "DELETE FROM device_preferences WHERE key = 'torrent_cache'",
+            [],
+        )
         .expect("the row is removed, as in a store written before the preference");
 
     let read = store.read_preferences().expect("the store answers");
@@ -434,7 +439,7 @@ fn a_stored_torrent_cache_that_is_out_of_range_is_reported_and_not_a_panic() {
         Connection::open(&path)
             .expect("the database opens")
             .execute(
-                "UPDATE preferences SET value = ?1 WHERE key = 'torrent_cache'",
+                "UPDATE device_preferences SET value = ?1 WHERE key = 'torrent_cache'",
                 [unusable],
             )
             .expect("the stored cache is made unusable");
@@ -479,7 +484,7 @@ fn a_stored_stream_buffer_that_is_out_of_range_is_reported_and_not_a_panic() {
         Connection::open(&path)
             .expect("the database opens")
             .execute(
-                "UPDATE preferences SET value = ?1 WHERE key = 'stream_buffer'",
+                "UPDATE device_preferences SET value = ?1 WHERE key = 'stream_buffer'",
                 [unusable],
             )
             .expect("the stored buffer is made unusable");
@@ -587,7 +592,7 @@ fn a_stored_featured_catalog_that_is_not_a_document_is_reported_and_not_a_panic(
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "UPDATE preferences SET value = 'not json at all' WHERE key = 'featured_catalog'",
+            "UPDATE profile_preferences SET value = 'not json at all' WHERE key = 'featured_catalog'",
             [],
         )
         .expect("the stored marking is made unusable");
@@ -614,7 +619,7 @@ fn a_stored_featured_catalog_naming_an_unusable_catalog_is_reported_and_not_a_pa
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "UPDATE preferences
+            "UPDATE profile_preferences
              SET value = '{\"addon\":\"org.example.first\",\"catalog\":{\"type\":\"mov ie\",\"id\":\"top\"}}'
              WHERE key = 'featured_catalog'",
             [],
@@ -636,7 +641,7 @@ fn a_preference_a_newer_host_wrote_is_left_where_it_is() {
     Connection::open(&path)
         .expect("the database opens behind the store")
         .execute(
-            "INSERT INTO preferences (key, value) VALUES ('playback_speed', '1.25')",
+            "INSERT INTO device_preferences (key, value) VALUES ('playback_speed', '1.25')",
             [],
         )
         .expect("a preference this Host does not know about lands in the table");
@@ -670,7 +675,7 @@ fn a_stored_language_list_that_is_not_a_list_is_reported_and_not_a_panic() {
         Connection::open(&path)
             .expect("the database opens")
             .execute(
-                "UPDATE preferences SET value = ?1 WHERE key = 'subtitle_languages'",
+                "UPDATE profile_preferences SET value = ?1 WHERE key = 'subtitle_languages'",
                 [unusable],
             )
             .expect("the stored value is made unusable");
@@ -805,7 +810,7 @@ fn a_stored_manifest_that_is_unusable_is_reported_and_not_a_panic() {
         .expect("the store takes an Addon");
     Connection::open(&path)
         .expect("the database opens")
-        .execute("UPDATE addons SET manifest = 'not json at all'", [])
+        .execute("UPDATE profile_addons SET manifest = 'not json at all'", [])
         .expect("the stored manifest is made unusable");
 
     let read = store.read_addons();
@@ -835,7 +840,7 @@ fn a_stored_addon_url_that_is_not_a_url_is_reported_and_not_a_panic() {
         .expect("the store takes an Addon");
     Connection::open(&path)
         .expect("the database opens")
-        .execute("UPDATE addons SET url = 'not a url'", [])
+        .execute("UPDATE profile_addons SET url = 'not a url'", [])
         .expect("the stored URL is made unusable");
 
     let read = store.read_addons();
@@ -861,7 +866,7 @@ fn a_stored_addon_id_that_is_not_an_id_is_reported_and_not_a_panic() {
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "UPDATE addons SET manifest = replace(manifest, 'org.example.first', 'not an id')",
+            "UPDATE profile_addons SET manifest = replace(manifest, 'org.example.first', 'not an id')",
             [],
         )
         .expect("the stored id is made unusable");
@@ -968,6 +973,24 @@ fn arm_misses_round_trip_replace_and_remove() {
     assert!(reopened.read_arm_misses().expect("reads").is_empty());
 }
 
+/// An import naming the local profile alone, as every one does for now.
+fn local_replacement(
+    preferences: Preferences,
+    addons: Vec<Addon>,
+    title_links: Vec<TitleLink>,
+) -> Replacement {
+    Replacement {
+        device: preferences.clone(),
+        profiles: vec![ProfileData {
+            profile: ProfileId::local(),
+            preferences,
+            addons,
+            watch: Vec::new(),
+        }],
+        title_links,
+    }
+}
+
 #[test]
 fn an_imports_replacement_is_taken_whole() {
     let store = store();
@@ -993,12 +1016,11 @@ fn an_imports_replacement_is_taken_whole() {
     );
 
     store
-        .replace_owner_data(&Replacement {
-            preferences: featured_preferences(featured("org.example.new", "movie", "top")),
-            addons: vec![new.clone()],
-            watch: Vec::new(),
-            title_links: vec![link("tt0000001", 9), link("tt0000002", 2)],
-        })
+        .replace_owner_data(&local_replacement(
+            featured_preferences(featured("org.example.new", "movie", "top")),
+            vec![new.clone()],
+            vec![link("tt0000001", 9), link("tt0000002", 2)],
+        ))
         .unwrap();
 
     assert_eq!(store.read_addons().unwrap(), vec![new]);
@@ -1032,12 +1054,11 @@ fn an_imports_replacement_that_fails_midway_changes_nothing() {
     );
 
     // The preferences are written first, then the second Addon row refuses.
-    let refused = store.replace_owner_data(&Replacement {
-        preferences: featured_preferences(featured("org.example.new", "movie", "top")),
-        addons: vec![twice.clone(), twice],
-        watch: Vec::new(),
-        title_links: Vec::new(),
-    });
+    let refused = store.replace_owner_data(&local_replacement(
+        featured_preferences(featured("org.example.new", "movie", "top")),
+        vec![twice.clone(), twice],
+        Vec::new(),
+    ));
 
     assert!(refused.is_err());
     assert_eq!(store.read_addons().unwrap(), vec![old]);
@@ -1105,8 +1126,8 @@ fn an_unreadable_list_is_refused_without_repeating_an_address() {
     Connection::open(&path)
         .expect("the database opens")
         .execute(
-            "INSERT INTO addon_sync (id, account, list)
-             VALUES (0, 'user-1', '[{\"id\":\"a\",\"url\":\"ftp://secret.example.org\"}]')",
+            "INSERT INTO profile_addon_sync (profile, account, list)
+             VALUES ('local', 'user-1', '[{\"id\":\"a\",\"url\":\"ftp://secret.example.org\"}]')",
             [],
         )
         .expect("a row that drifted");

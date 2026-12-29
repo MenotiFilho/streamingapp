@@ -79,6 +79,7 @@ mod pairing;
 mod playback;
 mod preferences;
 mod preview;
+mod profile;
 mod progress;
 mod provider;
 mod random;
@@ -162,6 +163,7 @@ pub use preview::{
     InvalidPreviewAt, NoPreviewer, PreviewCache, PreviewCeiling, Previewer,
     PREVIEW_BITRATE_GRACE_MS, PREVIEW_BUCKET_SECONDS, PREVIEW_CACHE_FRAMES, PREVIEW_CEILING_BPS,
 };
+pub use profile::{AccountProfile, ProfileId, ProfileRecord};
 pub use progress::{
     continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
     CREDITS_WINDOW, FINISHED_FRACTION, FINISHED_MAX_TAIL, FINISHED_MIN_TAIL, PROGRESS_EVERY,
@@ -182,7 +184,7 @@ pub use snapshot::{
     AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
     ProtectionSnapshot, Serving, Snapshot,
 };
-pub use store::{InMemoryStore, Replacement, Store, StoreError};
+pub use store::{InMemoryStore, ProfileData, Replacement, Store, StoreError};
 pub use stream::{AddonStreams, Playback, Stream, StreamError, MAX_STREAM_BYTES};
 pub use stremio::{
     AccountUser, CodeRead, FixtureStremio, LibraryMeta, SignInCode, StremioApi, SyncError,
