@@ -16,6 +16,7 @@ fun hostConfig(
     deviceName: String?,
     memoryBytes: Long,
     torrentEngine: String?,
+    bootCount: Int? = null,
 ): String =
     JSONObject()
         .put("dataDir", dataDir)
@@ -25,4 +26,5 @@ fun hostConfig(
         .put("memoryBytes", memoryBytes)
         .put("torrentEngine", torrentEngine ?: JSONObject.NULL)
         .put("modes", JSONArray(MODES))
+        .put("bootCount", bootCount ?: JSONObject.NULL)
         .toString()

@@ -6,6 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::away::Moment;
 use crate::secret::CredentialKind;
 
 const MAX_PROFILE_ID: usize = 64;
@@ -97,8 +98,8 @@ pub struct ProfileRecord {
     pub used_here: BTreeSet<ProfileId>,
     /// The profiles whose Addons have been read from the account once.
     pub addons_read: BTreeSet<ProfileId>,
-    /// When the app was left, in milliseconds since the Unix epoch.
-    pub left_at: Option<i64>,
+    /// When the TV app was left, or a client last acted since.
+    pub left_at: Option<Moment>,
     /// A sign-out that has begun: finished at the next start where it was cut
     /// short.
     pub signing_out: bool,

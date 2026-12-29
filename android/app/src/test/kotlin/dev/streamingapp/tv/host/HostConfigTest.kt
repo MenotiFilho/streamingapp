@@ -30,6 +30,14 @@ class HostConfigTest {
     }
 
     @Test
+    fun `the Host is told how many times the device has started, where Android says`() {
+        val counted = JSONObject(hostConfig("/d", "/l", "1", null, 1, null, bootCount = 7))
+        assertEquals(7, counted.getInt("bootCount"))
+        val unknown = JSONObject(hostConfig("/d", "/l", "1", null, 1, null))
+        assertTrue(unknown.has("bootCount") && unknown.isNull("bootCount"))
+    }
+
+    @Test
     fun `the Host is told which modes the app has`() {
         val modes = JSONObject(hostConfig("/d", "/l", "1", null, 1, null)).getJSONArray("modes")
         assertEquals("""["full","receiver"]""", modes.toString())

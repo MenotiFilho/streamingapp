@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use host_core::ActionError;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
-use jni::sys::{jlong, jstring};
+use jni::sys::{jboolean, jlong, jstring};
 use jni::{JNIEnv, JavaVM};
 
 use crate::bridge::{guarded, refusal};
@@ -84,6 +84,16 @@ impl Java {
 }
 
 impl Callbacks for Java {
+    fn since_boot(&self) -> Option<i64> {
+        let mut read = None;
+        self.call(|env, callbacks| {
+            read = Some(env.call_method(callbacks, "sinceBoot", "()J", &[])?.j()?);
+            Ok(())
+        })
+        .ok()?;
+        read
+    }
+
     fn command(&self, json: &str) -> Result<(), String> {
         self.call_command(json)
     }
@@ -206,8 +216,17 @@ pub extern "system" fn Java_dev_streamingapp_tv_HostBridge_report<'local>(
 pub extern "system" fn Java_dev_streamingapp_tv_HostBridge_cameBack<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
+) -> jboolean {
+    // Where it cannot be told, nothing drawn before is shown again.
+    guarded(|| true, || BRIDGE.came_back()).into()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_streamingapp_tv_HostBridge_left<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
 ) {
-    guarded(|| (), || BRIDGE.came_back());
+    guarded(|| (), || BRIDGE.left());
 }
 
 #[no_mangle]

@@ -17,7 +17,14 @@ object HostBridge {
     /** What Media3 is doing. Never waits for the Host's lock. */
     @JvmStatic external fun report(observation: String)
 
-    @JvmStatic external fun cameBack()
+    /**
+     * The screen is back: called before anything is drawn. True where whose data
+     * is in front changed while it was away. Blocks, briefly.
+     */
+    @JvmStatic external fun cameBack(): Boolean
+
+    /** The screen is gone: when is written down before this returns. */
+    @JvmStatic external fun left()
 
     @JvmStatic external fun shutdown()
 }

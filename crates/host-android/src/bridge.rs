@@ -4,7 +4,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use host_core::{
-    Action, ActionError, Answer, NoPreviewer, RevisionSink, SecretStore, Snapshot, StoreError,
+    Action, ActionError, Answer, Clock, Moment, NoPreviewer, RevisionSink, SecretStore, SinceBoot,
+    Snapshot, StoreError, SystemClock,
 };
 use host_logging::Logs;
 use host_shell::{HostHandle, Parts, Shell};
@@ -24,6 +25,31 @@ pub trait Callbacks: Send + Sync + 'static {
     fn published(&self, revision: u64);
     /// A revised Answer to an earlier question of this client's.
     fn revised(&self, answer: &str);
+    /// Milliseconds since the device started, sleep included.
+    fn since_boot(&self) -> Option<i64>;
+}
+
+/// Android's clock: the wall's, and the one that counts since the device
+/// started, by which a TV left is judged (ADR-0063 §2).
+struct AndroidClock {
+    app: Arc<dyn Callbacks>,
+    boot: i64,
+}
+
+impl Clock for AndroidClock {
+    fn now_millis(&self) -> i64 {
+        SystemClock.now_millis()
+    }
+
+    fn since_boot(&self) -> SinceBoot {
+        match self.app.since_boot() {
+            Some(millis) => SinceBoot::At(Moment {
+                boot: self.boot,
+                millis,
+            }),
+            None => SinceBoot::Unread,
+        }
+    }
 }
 
 impl Commands for Arc<dyn Callbacks> {
@@ -147,10 +173,21 @@ impl Bridge {
         }
     }
 
-    /// The app is in front again.
-    pub fn came_back(&self) {
+    /// The app is in front again: judged before anything is drawn. Answers
+    /// whether whose data is in front changed while it was away.
+    pub fn came_back(&self) -> bool {
+        let Some(up) = self.up.get() else {
+            return false;
+        };
+        let changed = up.host.on_screen();
+        up.host.came_back();
+        changed
+    }
+
+    /// The app's screen is gone.
+    pub fn left(&self) {
         if let Some(up) = self.up.get() {
-            up.host.came_back();
+            up.host.left_screen();
         }
     }
 
@@ -188,6 +225,13 @@ fn bring_up(config: Config, callbacks: Arc<dyn Callbacks>) -> Result<Up, String>
         torrent_engine: config.torrent_engine,
         limits: Some(config.limits),
         modes: config.modes,
+        clock: Arc::new(AndroidClock {
+            app: callbacks.clone(),
+            // Uncounted, no restart is taken for the same start.
+            boot: config
+                .boot_count
+                .unwrap_or_else(|| SystemClock.now_millis()),
+        }),
     };
     let host = HostHandle::open(parts, App(callbacks.clone()))
         .map_err(|error: StoreError| error.to_string())?;
@@ -237,6 +281,7 @@ mod tests {
     struct App {
         commands: Mutex<Vec<Value>>,
         published: Mutex<Vec<u64>>,
+        since_boot: Mutex<Option<i64>>,
     }
 
     impl Callbacks for App {
@@ -253,6 +298,10 @@ mod tests {
         }
 
         fn revised(&self, _answer: &str) {}
+
+        fn since_boot(&self) -> Option<i64> {
+            *self.since_boot.lock().unwrap()
+        }
     }
 
     fn config(directory: &std::path::Path) -> String {
@@ -281,7 +330,8 @@ mod tests {
 
         assert_eq!(bridge.snapshot(), "");
         bridge.report(r#"{"open":1,"state":"playing"}"#);
-        bridge.came_back();
+        assert!(!bridge.came_back());
+        bridge.left();
         bridge.shutdown();
 
         assert_eq!(answer(&bridge.dispatch("nonsense")), wires("nonsense"));
@@ -344,6 +394,26 @@ mod tests {
         assert!(second.commands.lock().unwrap().is_empty());
 
         bridge.shutdown();
+    }
+
+    #[test]
+    fn androids_clock_counts_since_the_start_it_is_told_and_says_when_it_cannot_read() {
+        let app = Arc::new(App::default());
+        let clock = AndroidClock {
+            app: app.clone(),
+            boot: 4,
+        };
+
+        assert_eq!(clock.since_boot(), SinceBoot::Unread);
+        *app.since_boot.lock().unwrap() = Some(1_500);
+
+        assert_eq!(
+            clock.since_boot(),
+            SinceBoot::At(Moment {
+                boot: 4,
+                millis: 1_500
+            })
+        );
     }
 
     #[test]

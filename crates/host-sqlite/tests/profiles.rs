@@ -109,7 +109,7 @@ fn record(open: ProfileId) -> ProfileRecord {
         open: Some(open),
         used_here: BTreeSet::from([profile("first")]),
         addons_read: BTreeSet::from([profile("second")]),
-        left_at: Some(1_700_000_000_000),
+        left_at: Some(host_core::Moment { boot: 1, millis: 2 }),
         signing_out: true,
     }
 }

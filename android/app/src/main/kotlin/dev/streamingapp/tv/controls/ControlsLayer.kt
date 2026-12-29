@@ -21,7 +21,7 @@ import dev.streamingapp.tv.idle.SnapshotDemand
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
 class ControlsLayer(context: Context) : FrameLayout(context), HostProcess.Watcher {
-    private val controls = Controls(::send)
+    private var controls = Controls(::send)
     private val outbox = Outbox()
     private val demand = SnapshotDemand()
     private val main = Handler(Looper.getMainLooper())
@@ -101,6 +101,15 @@ class ControlsLayer(context: Context) : FrameLayout(context), HostProcess.Watche
             shown = Screen()
             draw(shown)
             cover()
+        }
+    }
+
+    /** Lets go of everything read, and takes it off the screen at once. */
+    fun forget() {
+        controls = Controls(::send)
+        for (view in listOf(bar, panel, card, failure)) {
+            view.animate().cancel()
+            view.visibility = GONE
         }
     }
 

@@ -41,6 +41,12 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        // First of all: what another saw is let go before it is drawn again.
+        if (HostProcess.cameBack()) {
+            video.forget()
+            controls.forget()
+            client.forget()
+        }
         // The mDNS announcement is heard only while this is held.
         multicast = applicationContext.getSystemService(WifiManager::class.java)
             .createMulticastLock("streamingapp").apply { acquire() }
@@ -50,7 +56,6 @@ class MainActivity : Activity() {
         controls.watching(client.stage.controls)
         client.watching(true)
         HostProcess.player.attach(video)
-        HostProcess.cameBack()
         Keeper.start(this)
     }
 

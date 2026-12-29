@@ -65,6 +65,8 @@ pub struct Parts {
     pub limits: Option<DeviceLimits>,
     /// The modes the app has (ADR-0056 §2); none on a computer.
     pub modes: Vec<Mode>,
+    /// The machine's clock, which says whether it is a TV (ADR-0063 §2).
+    pub clock: Arc<dyn host_core::Clock>,
 }
 
 /// What the shell does that no value says.
@@ -125,7 +127,7 @@ impl HostHandle {
             parts.secrets,
             Arc::new(AddonProvider::new(fetcher)),
             parts.player,
-            Arc::new(host_core::SystemClock),
+            parts.clock,
         )?
         .with_previewer(parts.previewer)
         .with_torrent_engine(torrent_engine)
@@ -263,6 +265,26 @@ impl HostHandle {
         self.0.door.dispatch_asking(action, revisions)
     }
 
+    /// The TV app's screen is gone.
+    pub fn left_screen(&self) {
+        self.0.door.left_screen();
+    }
+
+    /// The TV app's screen is back: whether whose data is in front changed
+    /// while it was gone.
+    pub fn on_screen(&self) -> bool {
+        self.0.door.on_screen()
+    }
+
+    /// [`HostHandle::dispatch_asking`] for a paired client.
+    pub(crate) fn dispatch_remote(
+        &self,
+        action: Action,
+        revisions: Option<Arc<dyn RevisionSink>>,
+    ) -> Result<Response, ActionError> {
+        self.0.door.dispatch_remote(action, revisions)
+    }
+
     /// The window is in front again (#554).
     pub fn came_back(&self) {
         self.0.door.came_back();
@@ -376,6 +398,7 @@ mod tests {
             torrent_engine: None,
             limits,
             modes: Vec::new(),
+            clock: Arc::new(host_core::SystemClock),
         };
         HostHandle::open(parts, shell).unwrap()
     }

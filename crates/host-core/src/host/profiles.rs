@@ -311,7 +311,7 @@ impl Host {
     /// Leave nobody chosen: what is playing stops and is kept, and what was
     /// asked under the profile left is dropped. Its writes owed to the account
     /// stay queued, under its own key.
-    fn close(&mut self) -> Result<(), ActionError> {
+    pub(super) fn close(&mut self) -> Result<(), ActionError> {
         if self.closed() {
             return Ok(());
         }

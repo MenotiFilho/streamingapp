@@ -131,6 +131,7 @@ fn main() {
                 // A computer keeps every default and every bound.
                 limits: None,
                 modes: Vec::new(),
+                clock: std::sync::Arc::new(host_core::SystemClock),
             };
             let host = HostHandle::open(parts, ipc::Desktop::new(handle.clone()))?;
 

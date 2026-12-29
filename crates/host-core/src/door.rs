@@ -120,6 +120,8 @@ impl HostDoor {
                 return Err(error);
             }
         };
+        // A TV away too long closes before anything is answered.
+        self.host.lock().expect(POISONED).judge_away();
         if validated.is_question() {
             // The Addon id is safe to name; the rest of the question is not.
             // Cloned because resolution consumes the Action and the line is
@@ -180,6 +182,28 @@ impl HostDoor {
         }
     }
 
+    /// The TV app's screen is gone.
+    pub fn left_screen(&self) {
+        self.host.lock().expect(POISONED).left_screen();
+    }
+
+    /// The TV app's screen is back: whether whose data is in front changed
+    /// while it was gone.
+    pub fn on_screen(&self) -> bool {
+        self.host.lock().expect(POISONED).on_screen()
+    }
+
+    /// [`HostDoor::dispatch_asking`] for a paired client, whose asking is what
+    /// keeps a TV's profile open while its app is away.
+    pub fn dispatch_remote(
+        &self,
+        action: Action,
+        revisions: Option<Arc<dyn RevisionSink>>,
+    ) -> Result<Response, ActionError> {
+        self.host.lock().expect(POISONED).client_acted();
+        self.dispatch_asking(action, revisions)
+    }
+
     /// Write the Data file (ADR-0055). Not an Action: only the app shell, on
     /// the Host's own machine, can ask.
     pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
@@ -227,7 +251,9 @@ impl HostDoor {
     /// Under the change lock, deliberately: a Snapshot is built from the whole
     /// state, and a half-applied change is not a state any client may see.
     pub fn snapshot(&self) -> Snapshot {
-        self.host.lock().expect(POISONED).snapshot()
+        let mut host = self.host.lock().expect(POISONED);
+        host.judge_away();
+        host.snapshot()
     }
 
     /// Read the Player and fold what it reports into state. Serialized with

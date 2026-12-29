@@ -54,6 +54,7 @@ use crate::watch_migrate;
 
 pub(crate) mod account;
 pub(crate) mod addon_sync;
+mod away;
 mod code_sign_in;
 mod countdown;
 mod data;
@@ -320,6 +321,8 @@ pub struct Host {
     /// countdown and the "Still watching?" hold. Never published and never
     /// stored (ADR-0040).
     unattended: u32,
+    /// The TV app off screen (ADR-0063 §2); never a computer's.
+    away: Option<away::Away>,
 }
 
 /// What one look at the background queue did.
@@ -444,9 +447,13 @@ impl Host {
         }
         // With two or more, nobody is in use until chosen (ADR-0063 §2). A
         // sign-out leaves the local place in use, and that stays.
+        // On a TV one left a short while ago stays open, the process ended or
+        // not.
+        let since_boot = clock.since_boot();
+        let short = !crate::away::gone(profiles.left_at, since_boot.moment());
         let local = ProfileId::local();
         if profiles.list.len() >= 2 && profiles.open != Some(local) {
-            if profiles.open.is_some() {
+            if profiles.open.is_some() && !short {
                 profiles.open = None;
                 // Unwritten, it is still closed, and asked again next start.
                 if store.write_profiles(&profiles).is_err() {
@@ -484,6 +491,13 @@ impl Host {
         let mut title_links = TitleLinks::load(store.clone())?;
         crate::title_link::learn_from_cache(titles.cached(), &mut title_links);
         let shared = Shared::new(titles, title_links, ArmMisses::load(store.clone())?);
+        // Off screen until the app says otherwise: the system may have brought
+        // the process back with no screen.
+        let quiet = match short {
+            true => profiles.left_at,
+            false => since_boot.moment(),
+        };
+        let away = away::Away::since(since_boot, quiet, shared.moves());
         let mut state = State::holding(
             store.read_preferences()?,
             match closed {
@@ -582,6 +596,7 @@ impl Host {
             countdown_due: None,
             lookups: 0,
             unattended: 0,
+            away,
         };
         // A list held is read again at start (ADR-0063 §2).
         if !host.profiles.list.is_empty() {
@@ -1553,6 +1568,7 @@ impl Host {
 
     /// One tick, without resolving what it found has to be opened.
     pub(crate) fn sample_step(&mut self) -> (Option<Snapshot>, Option<PlayJob>) {
+        self.judge_away();
         let owed = std::mem::take(&mut self.unpublished);
         let (snapshot, job) = self.tick();
         (snapshot.or_else(|| owed.then(|| self.snapshot())), job)

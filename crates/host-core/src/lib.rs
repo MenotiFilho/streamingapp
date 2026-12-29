@@ -56,6 +56,7 @@ mod addon;
 mod addon_sync;
 mod arm;
 mod autoplay;
+mod away;
 mod background;
 mod cache;
 mod catalog;
@@ -121,6 +122,7 @@ pub use addon_sync::{
 };
 pub use arm::{AnimeId, AnimeSource, ArmAnswer, ArmError, ArmMiss, ARM_MISS_TTL_MILLIS, ARM_ROOT};
 pub use autoplay::{AutoplayPhase, AutoplaySnapshot, UpNextEpisode, AUTOPLAY_COUNTDOWN_MS};
+pub use away::{Moment, SinceBoot};
 pub use background::{FixtureRevisions, RevisionSink};
 pub use catalog::{CacheHints, CatalogError, CatalogRow, MetaPreview, Page, MAX_CATALOG_BYTES};
 pub use clock::{Clock, FixtureClock, SystemClock};

@@ -69,7 +69,7 @@ impl Surface for WireSurface {
         action: Action,
         revisions: Arc<dyn RevisionSink>,
     ) -> Result<Response, ActionError> {
-        let response = self.0.dispatch_asking(action, Some(revisions))?;
+        let response = self.0.dispatch_remote(action, Some(revisions))?;
         self.0.publish(&response.snapshots);
         Ok(response)
     }
@@ -287,6 +287,12 @@ fn label_of(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Parts;
+    use host_core::{
+        AccountProfile, Clock, FixtureClock, FixturePlayer, InMemorySecretStore, NoPreviewer,
+        ProfileId, ProfileRecord, SinceBoot, Store, ACTION_VERSION,
+    };
+    use host_sqlite::SqliteStore;
     use std::net::TcpListener;
     use std::path::PathBuf;
 
@@ -305,6 +311,85 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// A TV with two profiles, main open, left this moment.
+    fn a_tv(directory: &Path) -> (HostHandle, Arc<FixtureClock>) {
+        let profile = |id: char, main| AccountProfile {
+            id: ProfileId::parse(&id.to_string().repeat(24)).expect("an id"),
+            name: String::new(),
+            has_pin: false,
+            can_manage_addons: true,
+            main,
+        };
+        let clock = Arc::new(FixtureClock::new().on_tv());
+        let record = ProfileRecord {
+            account: Some("a".repeat(24)),
+            owner_known: true,
+            local_adopted: true,
+            list: vec![profile('a', true), profile('b', false)],
+            open: Some(profile('a', true).id),
+            left_at: match clock.since_boot() {
+                SinceBoot::At(moment) => Some(moment),
+                _ => None,
+            },
+            ..ProfileRecord::default()
+        };
+        SqliteStore::open(directory.join("host.sqlite3"))
+            .expect("a store")
+            .write_profiles(&record)
+            .expect("written");
+        let parts = Parts {
+            data_dir: directory.to_owned(),
+            local_data_dir: directory.to_owned(),
+            version: "0.0.0".to_owned(),
+            device_name: None,
+            secrets: Arc::new(InMemorySecretStore::default()),
+            player: Arc::new(FixturePlayer::new()),
+            previewer: Arc::new(NoPreviewer),
+            torrent_engine: None,
+            limits: None,
+            modes: Vec::new(),
+            clock: clock.clone(),
+        };
+        (HostHandle::open(parts, Silent).expect("a Host"), clock)
+    }
+
+    struct Silent;
+
+    impl Shell for Silent {
+        fn show(&self, _snapshot: &Snapshot) {}
+    }
+
+    struct Unheard;
+
+    impl RevisionSink for Unheard {
+        fn revise(&self, _answer: host_core::Answer) {}
+    }
+
+    #[test]
+    fn only_what_comes_over_the_wire_keeps_a_tvs_profile_open() {
+        let change = || {
+            Action::parse(&format!(
+                r#"{{"version":{ACTION_VERSION},"action":{{"type":"set_show_cast","show":false}}}}"#
+            ))
+            .expect("an Action")
+        };
+        for over_the_wire in [true, false] {
+            let directory = tempfile::tempdir().expect("a directory");
+            let (host, clock) = a_tv(directory.path());
+            clock.tick(29 * 60_000);
+            if over_the_wire {
+                WireSurface(host.clone())
+                    .dispatch(change(), Arc::new(Unheard))
+                    .expect("taken");
+            } else {
+                host.dispatch_asking(change(), None).expect("taken");
+            }
+            clock.tick(29 * 60_000);
+
+            assert_eq!(host.snapshot().open_profile.is_some(), over_the_wire);
         }
     }
 

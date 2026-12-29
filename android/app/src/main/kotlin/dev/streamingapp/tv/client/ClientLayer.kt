@@ -187,6 +187,9 @@ class ClientLayer(
         media.drop()
     }
 
+    /** The page holds what it drew: it is made again when next shown. */
+    fun forget() = close()
+
     /** The screen is gone for good. */
     fun close() {
         drop()
