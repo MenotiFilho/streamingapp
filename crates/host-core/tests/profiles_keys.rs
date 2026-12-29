@@ -590,6 +590,37 @@ fn eviction_keeps_the_titles_of_every_profiles_watch_progress_after_a_restart() 
 }
 
 #[test]
+fn a_title_kept_later_evicts_none_of_another_profiles_watch_progress() {
+    let mut seed = Seed::new();
+    seed.store = seed
+        .store
+        .holding_titles((1..=MAX_CACHED_TITLES).map(cached).collect());
+    seed.store
+        .for_profile(&id(MAIN))
+        .write_watch_progress(&watched("tt0000001", AT))
+        .unwrap();
+    let mut f = seed.build();
+    f.host.pull_remote();
+    f.take(json!({ "type": "add_addon", "url": ADDON }));
+
+    f.take(json!({ "type": "open_title", "addon": ADDON_ID,
+        "title": { "type": "movie", "id": "tt9000002" } }));
+
+    let kept: Vec<String> = f
+        .store
+        .persisted_titles()
+        .into_iter()
+        .map(|held| held.title.id)
+        .collect();
+    assert!(kept.contains(&"tt9000002".to_owned()));
+    assert!(
+        !kept.contains(&"tt0000002".to_owned()),
+        "nothing was evicted"
+    );
+    assert!(kept.contains(&"tt0000001".to_owned()), "main's was evicted");
+}
+
+#[test]
 fn a_data_file_is_taken_into_the_profile_in_use() {
     let mut f = Seed::new().build();
     f.take(json!({ "type": "add_addon", "url": ADDON }));
@@ -735,9 +766,17 @@ fn an_addon_asked_for_under_the_account_before_is_not_added() {
             .expect("signing in");
     }));
 
-    door.dispatch(action(json!({ "type": "add_addon",
-        "url": "https://added.example.org/manifest.json" })))
-        .expect("answered");
+    let refused = door
+        .dispatch(action(json!({ "type": "add_addon",
+            "url": "https://added.example.org/manifest.json" })))
+        .expect_err("not added");
+
+    assert_eq!(
+        refused,
+        host_core::ActionError::Fetch {
+            detail: "the account changed; it was not added, add it again".to_owned()
+        }
+    );
 
     assert!(door.snapshot().addons.is_empty());
     assert!(store.persisted_addons().is_empty());

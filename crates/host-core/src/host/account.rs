@@ -336,8 +336,10 @@ impl Host {
 
     /// Whether the key a write was asked under is still its profile's. A
     /// profile's own key is not moved by signing in again; the signed-in key is.
+    /// Signed out, no profile's is.
     pub(super) fn stands(&self, owner: &Owner) -> bool {
-        owner.account == self.profiles.account
+        self.state.protection().stremio_held
+            && owner.account == self.profiles.account
             && (self.profiles.key_of(owner.profile) != CredentialKind::StremioAuthKey
                 || owner.sign_ins == self.sign_ins)
     }
@@ -349,12 +351,13 @@ impl Host {
             .flatten()
     }
 
-    fn start_for(&self, profile: ProfileId) -> Option<Start> {
+    pub(super) fn start_for(&self, profile: ProfileId) -> Option<Start> {
         let (stremio, key) = self.account_of(profile)?;
         let view = if profile == self.data_profile() {
             self.view()
         } else {
-            self.view_holding(self.store.for_profile(&profile).read_addons().ok()?)
+            let addons = self.store.for_profile(&profile).read_addons().ok()?;
+            self.view_holding(addons, Some(profile))
         };
         Some(Start {
             stremio,

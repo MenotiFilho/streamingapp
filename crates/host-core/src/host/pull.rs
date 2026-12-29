@@ -90,7 +90,7 @@ impl Host {
         None
     }
 
-    fn commit_title_pull(
+    pub(super) fn commit_title_pull(
         &mut self,
         epoch: u64,
         start: &super::account::Start,

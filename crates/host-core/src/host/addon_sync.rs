@@ -174,7 +174,9 @@ impl Host {
     ) -> Result<Response, ActionError> {
         let addon = fetched.addon?;
         if fetched.account_epoch != self.account_epoch {
-            return Ok(Response::silent());
+            return Err(ActionError::Fetch {
+                detail: "the account changed; it was not added, add it again".to_owned(),
+            });
         }
         self.commit(Change::AddAddon(Box::new(addon)), None)
     }

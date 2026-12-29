@@ -720,11 +720,11 @@ impl Host {
     /// helpers (a resume, an episode step) takes a view of its own and stays
     /// serialized around the change itself.
     pub fn view(&self) -> HostView {
-        self.view_holding(self.state.addons().to_vec())
+        self.view_holding(self.state.addons().to_vec(), self.profiles.open)
     }
 
-    /// [`Host::view`] with another profile's Addons.
-    fn view_holding(&self, addons: Vec<Addon>) -> HostView {
+    /// [`Host::view`] with another profile's Addons, and its key.
+    fn view_holding(&self, addons: Vec<Addon>, profile: Option<ProfileId>) -> HostView {
         HostView::new(
             addons,
             self.fetcher.clone(),
@@ -735,7 +735,9 @@ impl Host {
             HostViewShared {
                 shared: self.shared.clone(),
                 stremio: self.stremio.clone(),
-                stremio_key: self.profiles.open.map(|id| self.profiles.key_of(id)),
+                stremio_key: profile
+                    .filter(|_| self.state.protection().stremio_held)
+                    .map(|id| self.profiles.key_of(id)),
                 library_generation: self.shared.library().generation(),
                 others_watch: self.others_watch.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
@@ -1390,6 +1392,10 @@ impl Host {
 
     /// The same for one profile's own calls, with its key and no other.
     fn account_of(&self, profile: ProfileId) -> Option<(Arc<dyn StremioApi>, String)> {
+        // Signed out, a profile's key left behind is not used.
+        if !self.state.protection().stremio_held {
+            return None;
+        }
         let stremio = self.stremio.clone()?;
         let key = self
             .secrets

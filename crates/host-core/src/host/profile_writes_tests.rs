@@ -7,11 +7,13 @@ use serde_json::{json, Value};
 
 use super::library_write::{self, Wish};
 use super::{addon_sync, Host};
-use crate::action::Action;
+use crate::action::{Action, ActionError};
+use crate::addon::{Addon, Manifest, ManifestUrl};
 use crate::pairing::PairingCode;
 use crate::profile::{ProfileId, ProfileRecord};
 use crate::progress::{TitleCard, TitleStub, WatchProgress};
 use crate::request::VideoRef;
+use crate::response::Response;
 use crate::secret::{CredentialKind, InMemorySecretStore, SecretStore};
 use crate::state::State;
 use crate::store::{InMemoryStore, Store};
@@ -68,9 +70,13 @@ fn fixture() -> Fixture {
         .write_watch_progress(&watched(600.0, 1_000))
         .unwrap();
     let seen = stremio.keys_seen().len();
+    let fetcher = Arc::new(FixtureFetcher::new().serving(
+        "https://series.example.org/meta/series/tt0903747.json",
+        include_str!("../../tests/fixtures/cinemeta-meta-series.json"),
+    ));
     let host = Host::new(
         store.clone(),
-        Arc::new(FixtureFetcher::new()),
+        fetcher,
         secrets.clone(),
         Arc::new(FixtureProvider::new()),
         Arc::new(FixturePlayer::new()),
@@ -133,11 +139,14 @@ impl Fixture {
         assert!(self.sent().iter().all(|key| *key == self.extra_key));
     }
 
-    fn sign_out(&mut self) {
-        let action = json!({ "version": ACTION_VERSION,
-                             "action": { "type": "sign_out_stremio" } });
+    fn act(&mut self, body: Value) -> Result<Response, ActionError> {
+        let action = json!({ "version": ACTION_VERSION, "action": body });
         self.host
             .dispatch(Action::parse(&action.to_string()).unwrap())
+    }
+
+    fn sign_out(&mut self) {
+        self.act(json!({ "type": "sign_out_stremio" }))
             .expect("signing out");
     }
 }
@@ -179,15 +188,128 @@ fn leaving_sends_another_profiles_push_when_the_one_in_use_has_no_key() {
 }
 
 #[test]
-fn a_change_of_the_signed_in_key_keeps_a_push_that_has_its_own() {
+fn signing_in_again_keeps_a_push_that_has_its_own_key() {
     let mut f = fixture();
     f.host.queue_push("movie", FILM);
     f.use_profile(id(MAIN));
 
-    f.sign_out();
+    f.act(json!({ "type": "sign_in_stremio",
+                  "email": "ada@example.org", "password": "secret" }))
+        .expect("signing in again");
     f.host.sync();
 
-    f.pushed_by_the_extra();
+    let theirs = f.stremio.stored_of(id(EXTRA));
+    assert!(theirs.iter().any(|item| item["_id"] == FILM));
+    assert!(f.stremio.stored().is_empty(), "main's Library moved");
+}
+
+#[test]
+fn signed_out_nothing_is_sent_for_any_profile() {
+    let mut f = fixture();
+    f.host.queue_push("movie", FILM);
+    let job = f
+        .host
+        .plan_library(Wish::Save(watched(0.0, 0).title))
+        .unwrap_or_else(|_| panic!("planned"));
+
+    f.sign_out();
+    library_write::run(&mut f.host, job).expect("dropped");
+    f.host.queue_push("movie", FILM);
+    f.host.pull_remote();
+    assert!(f.act(json!({ "type": "library" })).is_err());
+    f.host.shutdown();
+
+    assert!(f.stremio.stored_of(id(EXTRA)).is_empty());
+    assert!(!f.stremio.calls().contains(&"put_library".to_owned()));
+}
+
+#[test]
+fn a_save_that_no_longer_stands_is_not_answered_as_made() {
+    let mut f = fixture();
+    let job = f
+        .host
+        .plan_library(Wish::Save(watched(0.0, 0).title))
+        .unwrap_or_else(|_| panic!("planned"));
+    f.host.profiles.account = Some("cccccccccccccccccccccccc".to_owned());
+
+    assert!(library_write::run(&mut f.host, job).is_err());
+
+    assert!(!f.stremio.calls().contains(&"put_library".to_owned()));
+}
+
+#[test]
+fn a_title_pull_for_a_profile_no_longer_in_use_merges_nothing() {
+    let mut f = fixture();
+    let epoch = f.host.account_epoch;
+    let start = f.host.begin_sync(epoch).expect("begun");
+    f.use_profile(id(MAIN));
+    let parsed = [RemoteItem::parse(account_item(60_000)).unwrap()];
+
+    let moved = f
+        .host
+        .commit_title_pull(epoch, &start, &parsed, &Default::default());
+
+    assert!(!moved);
+    assert!(f.host.state.watch().is_empty());
+}
+
+#[test]
+fn a_parked_profiles_view_asks_with_its_own_key() {
+    let mut f = fixture();
+    f.use_profile(id(MAIN));
+    let start = f.host.start_for(id(EXTRA)).expect("begun");
+    let action = json!({ "version": ACTION_VERSION, "action": { "type": "library" } });
+    let question = Action::parse(&action.to_string())
+        .unwrap()
+        .validate()
+        .unwrap();
+
+    assert!(start.view.ask(question, None).is_ok());
+
+    assert!(f.sent().iter().all(|key| *key == f.extra_key));
+    assert!(!f.sent().is_empty());
+}
+
+#[test]
+fn a_parked_push_reads_episodes_with_its_own_profiles_addons() {
+    let mut f = fixture();
+    let manifest = r#"{"id":"org.example.series","name":"Series","version":"1.0.0",
+        "resources":["meta"],"types":["series"],"catalogs":[]}"#;
+    let addon = Addon::new(
+        ManifestUrl::parse("https://series.example.org/manifest.json").unwrap(),
+        Manifest::parse(manifest).unwrap(),
+    );
+    f.store
+        .for_profile(&id(EXTRA))
+        .write_addons(std::slice::from_ref(&addon))
+        .unwrap();
+    let stub = TitleStub::parse(&TitleCard {
+        addon: Some(addon.id().clone()),
+        id: "tt0903747".to_owned(),
+        r#type: "series".to_owned(),
+        name: "A Series".to_owned(),
+        poster: None,
+        background: None,
+        logo: None,
+    })
+    .unwrap();
+    let video = VideoRef::parse("series", "tt0903747:1:2").unwrap();
+    let mut episode = WatchProgress::starting(video, stub, Some(100.0), 1_000);
+    episode.watched = true;
+    f.store
+        .for_profile(&id(EXTRA))
+        .write_watch_progress(&episode)
+        .unwrap();
+    f.use_profile(id(EXTRA));
+    f.host.queue_push("series", "tt0903747");
+    f.use_profile(id(MAIN));
+
+    f.host.sync();
+
+    let theirs = f.stremio.stored_of(id(EXTRA));
+    assert!(theirs[0]["state"]["watched"]
+        .as_str()
+        .is_some_and(|field| !field.is_empty()));
 }
 
 #[test]

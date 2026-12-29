@@ -115,8 +115,11 @@ fn write(host: &mut impl Reach, job: &LibraryJob) -> Result<Vec<Value>, ActionEr
             (watch, host.clock.now_millis())
         })
     });
+    // Where the account changed, [`run`] drops this; anywhere else it is told.
     let Some((watch, now)) = read else {
-        return Ok(Vec::new());
+        return Err(ActionError::Library {
+            detail: "nothing was written; try again".to_owned(),
+        });
     };
     // Oldest first, the IMDb one last of a tie.
     held.sort_by_key(|item| (item.mtime(), tmdb::is_imdb_id(item.id())));
