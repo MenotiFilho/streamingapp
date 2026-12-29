@@ -32,6 +32,7 @@ import {
 import { BackTrapContext, type BackTrap } from "../backTrap";
 import { useDevice } from "../device";
 import { ScreenCovered } from "../context";
+import type { ProfileEntry } from "../../kit/NavRail";
 import { MarqueeNav } from "./MarqueeNav";
 
 export type MarqueeFrameProps = {
@@ -43,6 +44,8 @@ export type MarqueeFrameProps = {
   onBack: () => void;
   onBaseIntent?: (intent: Intent) => boolean;
   dock?: ReactNode;
+  /** The rail's *Switch profile*, where there is another profile. */
+  switchProfile?: ProfileEntry;
 };
 
 function MarqueeScreenLayer({
@@ -209,6 +212,7 @@ export function MarqueeFrame({
   onBack,
   onBaseIntent,
   dock = null,
+  switchProfile,
 }: MarqueeFrameProps) {
   const frame = useRef<HTMLDivElement | null>(null);
   const base = useRef<HTMLDivElement | null>(null);
@@ -424,7 +428,11 @@ export function MarqueeFrame({
           inert={navInteractive ? undefined : true}
           aria-hidden={navInteractive ? undefined : true}
         >
-          <MarqueeNav active={destination} onChoose={chooseFromRail} />
+          <MarqueeNav
+            active={destination}
+            onChoose={chooseFromRail}
+            switchProfile={switchProfile}
+          />
         </div>
 
         <div

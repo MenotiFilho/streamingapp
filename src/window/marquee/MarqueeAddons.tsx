@@ -9,6 +9,7 @@ import {
 } from "../../core/addons";
 import { ADDON_OFF_HERE, ADDON_REMOVED_THERE, keptInStep } from "../../core/addonSync";
 import { explain, type ActionError } from "../../core/errors";
+import { mayManageAddons } from "../../core/profileGate";
 import {
   addonDetailsFacts,
   addonMovingIntent,
@@ -60,6 +61,7 @@ export function MarqueeAddons() {
   const addonsRef = useRef(addons);
   addonsRef.current = addons;
   const synced = keptInStep(snapshot);
+  const manageable = mayManageAddons(snapshot);
   useListFocusKept(
     screenRef,
     addons.map((addon) => addon.id),
@@ -211,35 +213,39 @@ export function MarqueeAddons() {
     >
       <ScreenTitle title="Addons" subtitle={subtitle} />
 
-      <form
-        className="mq-addons-form"
-        data-region="addons-add-form"
-        data-kind="row"
-        data-label="Install an Addon"
-        onSubmit={(event) => void install(event)}
-      >
-        <TextField
-          ref={inputRef}
-          id="addons-manifest-url"
-          label="Install an Addon"
-          type="url"
-          placeholder="Paste a manifest URL"
-          value={url}
-          onChange={setUrl}
-          error={addError ? explain(addError) : null}
-        />
-        <Button
-          type="submit"
-          kind="primary"
-          size="lg"
-          icon="plus"
-          disabled={adding}
-          data-testid="add-addon-submit"
-          className="mq-addons-install-btn"
+      {manageable ? (
+        <form
+          className="mq-addons-form"
+          data-region="addons-add-form"
+          data-kind="row"
+          data-label="Install an Addon"
+          onSubmit={(event) => void install(event)}
         >
-          Install
-        </Button>
-      </form>
+          <TextField
+            ref={inputRef}
+            id="addons-manifest-url"
+            label="Install an Addon"
+            type="url"
+            placeholder="Paste a manifest URL"
+            value={url}
+            onChange={setUrl}
+            error={addError ? explain(addError) : null}
+          />
+          <Button
+            type="submit"
+            kind="primary"
+            size="lg"
+            icon="plus"
+            disabled={adding}
+            data-testid="add-addon-submit"
+            className="mq-addons-install-btn"
+          >
+            Install
+          </Button>
+        </form>
+      ) : (
+        <p className="mq-settings-note">This profile cannot change its Addons.</p>
+      )}
 
       {addStatus ? (
         <p className="mq-inline-status" role="status" data-testid="add-addon-status">
@@ -258,7 +264,11 @@ export function MarqueeAddons() {
           <EmptyState
             icon="puzzle"
             title="No Addons installed"
-            body="Paste an Addon's manifest URL above to install the first one."
+            body={
+              manageable
+                ? "Paste an Addon's manifest URL above to install the first one."
+                : "This profile has none."
+            }
           />
         </div>
       ) : (
@@ -295,6 +305,7 @@ export function MarqueeAddons() {
                   onMoveDown={() => void move(addon, index, 1)}
                   onPlace={() => setMovingId(null)}
                   onRemove={() => remove(addon, index)}
+                  manageable={manageable}
                 />
 
                 {synced && !addon.enabled ? (
