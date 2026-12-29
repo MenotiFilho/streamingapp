@@ -38,6 +38,9 @@ impl Host {
     /// The Data file of what the Host holds. The secret store is read only
     /// when the owner asked for the credentials.
     pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
+        if self.closed() {
+            return Err(DataFileError::NoProfileOpen);
+        }
         let mut credentials = Vec::new();
         if with_credentials {
             for kind in [CredentialKind::TmdbKey, CredentialKind::StremioAuthKey] {
@@ -78,6 +81,7 @@ impl Host {
         if self.busy() {
             return Err(DataFileError::Playing);
         }
+        // With none open this refuses, so nothing is taken either.
         let previous = self.export_data(false)?;
         keep_previous(&previous).map_err(|error| DataFileError::Copy {
             detail: error.kind().to_string(),
@@ -159,6 +163,7 @@ impl Host {
             }
         }
 
+        self.note_main_key();
         // A Stream left ended or failed goes, as a stop would take it.
         if self.state.playback().has_stream() {
             let _ = self.player.stop();

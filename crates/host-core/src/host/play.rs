@@ -285,6 +285,9 @@ impl Host {
     /// Take the Action under the lock: apply it at once, or hand back the
     /// resolving it needs.
     pub(crate) fn plan(&mut self, validated: ValidatedAction) -> Result<Planned, ActionError> {
+        if self.closed() && validated.needs_profile() {
+            return Err(ActionError::NoProfileOpen);
+        }
         // A client doing anything but warming a Title is somebody being there:
         // the unattended count starts again, whatever becomes of the Action.
         if crate::autoplay::attends(&validated) {

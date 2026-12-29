@@ -32,7 +32,7 @@ use crate::request::{ResourceRequest, TitleRef, VideoRef, META};
 use crate::response::{Answer, Response};
 use crate::secret::{CredentialKind, SecretStore};
 use crate::shared::Shared;
-use crate::snapshot::{Serving, Snapshot};
+use crate::snapshot::{ProfileSnapshot, Serving, Snapshot};
 use crate::state::{Change, Persist, Protection, State};
 use crate::store::{Store, StoreError};
 use crate::stream::Stream;
@@ -276,6 +276,9 @@ pub struct Host {
     /// The Watch progress of the profiles not in use, whose Titles are kept
     /// from eviction with the rest (ADR-0038).
     others_watch: Arc<Vec<WatchProgress>>,
+    /// Whether the signed-in key, the main profile's, is held: asked when it
+    /// can move, not at every Snapshot.
+    main_key_held: bool,
     /// Counts the sign-ins by password asked for.
     sign_in_ticket: u64,
     /// The last of them to be kept, and the account epoch it left.
@@ -435,16 +438,36 @@ impl Host {
                 store.write_profiles(&profiles)?;
             }
         }
-        let data_profile = profiles.open.unwrap_or_else(ProfileId::local);
+        // With two or more, nobody is in use until chosen (ADR-0063 §2). A
+        // sign-out leaves the local place in use, and that stays.
+        let local = ProfileId::local();
+        if profiles.list.len() >= 2 && profiles.open != Some(local) {
+            if profiles.open.is_some() {
+                profiles.open = None;
+                // Unwritten, it is still closed, and asked again next start.
+                if store.write_profiles(&profiles).is_err() {
+                    tracing::warn!("that nobody is chosen could not be kept");
+                }
+            }
+        } else if profiles.open.is_none() {
+            let main = profiles.list.iter().find(|profile| profile.main);
+            profiles.open = Some(main.map_or(local, |profile| profile.id));
+        }
+        let data_profile = profiles.open.unwrap_or(local);
         let store = store.for_profile(&data_profile);
         // One that could not be finished is signed out all the same.
         let any_key = !profiles.signing_out && profiles.key_slots().into_iter().any(held);
+        let closed = profiles.open.is_none();
+        // Closed, every profile's Titles are another's, and none is loaded.
         let others_watch = store
             .read_all_watch_progress()?
             .into_iter()
-            .filter_map(|(id, entry)| (id != data_profile).then_some(entry))
+            .filter_map(|(id, entry)| (closed || id != data_profile).then_some(entry))
             .collect();
-        let watch = store.read_watch_progress()?;
+        let watch = match closed {
+            true => Vec::new(),
+            false => store.read_watch_progress()?,
+        };
         let started_at = clock.now_millis() as u64;
         // The Titles the last run kept, loaded before any question can ask: the
         // Titles behind Watch progress are what the row and Up next are drawn
@@ -457,9 +480,12 @@ impl Host {
         let mut title_links = TitleLinks::load(store.clone())?;
         crate::title_link::learn_from_cache(titles.cached(), &mut title_links);
         let shared = Shared::new(titles, title_links, ArmMisses::load(store.clone())?);
-        let state = State::holding(
+        let mut state = State::holding(
             store.read_preferences()?,
-            store.read_addons()?,
+            match closed {
+                true => Vec::new(),
+                false => store.read_addons()?,
+            },
             Protection {
                 backend: secrets.backend(),
                 tmdb_held: held(CredentialKind::TmdbKey),
@@ -471,6 +497,11 @@ impl Host {
             // that was restarted is a Host whose screen nobody was reading.
             PairingCode::generate(),
         );
+        // Holding cleared a Featured catalog whose Addon was not loaded: a
+        // later write of the device's half must not forget it.
+        if closed {
+            state.close(store.read_preferences()?);
+        }
         if let Some(at) = state.preferences().metadata_source_changed_at() {
             shared.titles().source_switched(at);
         }
@@ -480,6 +511,7 @@ impl Host {
         let lacks = player.lacks().to_vec();
         tell_player(player.as_ref(), state.preferences());
         let watch_migration_pending = watch_migrate::has_candidates(state.watch());
+        let main_key_held = held(CredentialKind::StremioAuthKey);
         let mut host = Self {
             store,
             fetcher,
@@ -527,6 +559,7 @@ impl Host {
             adopted: None,
             profiles,
             others_watch: Arc::new(others_watch),
+            main_key_held,
             sign_in_ticket: 0,
             password_kept: None,
             code_epoch: started_at,
@@ -673,12 +706,32 @@ impl Host {
         );
         snapshot.library_revision = self.library_writes;
         snapshot.account_revision = self.account_epoch;
+        let signed_in = self.state.protection().stremio_held;
+        if self.closed() || (signed_in && self.profiles.owner_known) {
+            snapshot.profiles = self
+                .profiles
+                .list
+                .iter()
+                .map(|profile| ProfileSnapshot {
+                    id: profile.id,
+                    name: profile.name.clone(),
+                    has_pin: profile.has_pin,
+                    can_manage_addons: profile.can_manage_addons,
+                })
+                .collect();
+        }
+        snapshot.open_profile = self.profiles.open.filter(|id| *id != ProfileId::local());
+        snapshot.sign_in_again_to_switch =
+            signed_in && snapshot.profiles.len() >= 2 && !self.main_key_held;
         snapshot.playback.lacks = self.lacks.clone();
         // An end whose next episode is still being looked for is not told yet.
         if let Some(before) = self.looking.as_ref().and_then(|looking| looking.before) {
             if self.state.playback().has_ended() {
                 snapshot.playback.state = before;
             }
+        }
+        if self.closed() {
+            snapshot.redact();
         }
         snapshot
     }
@@ -754,6 +807,7 @@ impl Host {
                 stremio_key: profile
                     .filter(|_| self.state.protection().stremio_held)
                     .map(|id| self.profiles.key_of(id)),
+                closed: self.closed(),
                 library_generation: self.shared.library().generation(),
                 others_watch: self.others_watch.clone(),
                 seek_preview: !self.lacks.contains(&PlayerControl::SeekPreview),
@@ -1420,6 +1474,17 @@ impl Host {
             .ok()
             .flatten()?;
         Some((stremio, key))
+    }
+
+    /// Whether nobody is chosen: `state` then holds nobody's data, and
+    /// `store` is the local place, for what is the device's.
+    pub(super) fn closed(&self) -> bool {
+        self.profiles.open.is_none()
+    }
+
+    fn note_main_key(&mut self) {
+        let held = self.secrets.read(CredentialKind::StremioAuthKey);
+        self.main_key_held = matches!(held, Ok(Some(_)));
     }
 
     /// The profile whose data `store` and `state` hold.

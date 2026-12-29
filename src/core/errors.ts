@@ -62,6 +62,7 @@ export const HOST_ERROR_KINDS = [
   "invalid_stremio_login",
   "sync_unavailable",
   "sign_out_while_playing",
+  "no_profile_open",
   "sync",
   "library",
   "unsaveable_title",
@@ -330,6 +331,8 @@ export function explain(error: ActionError): string {
       return "This Host was built without Stremio account sync, so it cannot sign in.";
     case "sign_out_while_playing":
       return "Stop what is playing before signing out.";
+    case "no_profile_open":
+      return "Choose who is watching first.";
     case "sync":
       return `The Host could not sign in to Stremio${error.detail ? `: ${error.detail}` : ""}.`;
     case "library":

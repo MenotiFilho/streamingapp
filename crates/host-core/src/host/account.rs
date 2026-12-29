@@ -173,7 +173,7 @@ fn run_pull(host: &mut impl Reach, epoch: u64) -> bool {
         let start = host.begin_sync(epoch);
         // With no account there is no Library to read: the cache's bound can be
         // settled now, with nothing more to protect than Watch progress.
-        if host.account_epoch == epoch && host.account().is_none() {
+        if host.account_epoch == epoch && !host.closed() && host.account().is_none() {
             let now = host.clock.now_millis();
             host.settle_titles(&[], now);
         }

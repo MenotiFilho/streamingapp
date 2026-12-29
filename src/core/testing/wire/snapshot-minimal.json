@@ -24,6 +24,9 @@
     "statistics": null,
     "autoplay": null
   },
+  "profiles": [],
+  "openProfile": null,
+  "signInAgainToSwitch": false,
   "preferences": {
     "subtitleLanguages": [],
     "audioLanguages": [],

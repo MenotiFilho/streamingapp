@@ -42,6 +42,9 @@ const CINEMETA: AddonManifest = {
 function snapshotWith(stremioHeld: boolean, overrides: Partial<Snapshot> = {}): Snapshot {
   return {
     revision: 1,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       autoplay: null,

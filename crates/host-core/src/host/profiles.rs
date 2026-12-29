@@ -166,8 +166,7 @@ impl Host {
             return false;
         };
         if self.profiles.owner_known {
-            self.keep_list(owned);
-            return false;
+            return self.keep_list(owned);
         }
         let another = self
             .profiles
@@ -175,6 +174,9 @@ impl Host {
             .as_deref()
             .is_some_and(|account| account != owned.main.as_str());
         let before = self.data_profile();
+        // Learning an owner mid-use asks nobody to choose: that waits for the
+        // next start. Another account, or a Host already closed, does.
+        let asks = another || self.closed();
         let taken = self.take_owner(&job.key, owned).and_then(|()| {
             // As a sign-in does, where what was in front was another account's.
             match another {
@@ -189,6 +191,10 @@ impl Host {
                 false => Ok(()),
             }
         });
+        let taken = taken.and_then(|()| match asks {
+            true => self.close_if_many(),
+            false => Ok(()),
+        });
         if let Err(error) = taken {
             tracing::warn!(kind = error.kind(), "the account's owner was not kept");
             return false;
@@ -196,22 +202,132 @@ impl Host {
         another && before != self.data_profile()
     }
 
-    fn keep_list(&mut self, owned: Owned) {
+    /// Keep a list read again, and answer whether the data in front changed.
+    /// The profile in use gone from it closes; a single one left opens, PIN or
+    /// not. A list that only grew waits for the next start.
+    fn keep_list(&mut self, owned: Owned) -> bool {
         let same = self.profiles.account.as_deref() == Some(owned.main.as_str());
-        if let (true, Some(list)) = (same, owned.list) {
-            let next = ProfileRecord {
-                list,
-                ..self.profiles.clone()
-            };
-            if self.store.write_profiles(&next).is_ok() {
-                self.profiles = next;
-            }
+        let (true, Some(list)) = (same, owned.list) else {
+            return false;
+        };
+        let listed = |id: ProfileId| list.iter().any(|profile| profile.id == id);
+        let gone = self
+            .profiles
+            .open
+            .is_some_and(|open| open != ProfileId::local() && !listed(open));
+        let only = match list.as_slice() {
+            [only] if gone || self.closed() => Some(only.id),
+            _ => None,
+        };
+        let next = ProfileRecord {
+            list,
+            ..self.profiles.clone()
+        };
+        if self.store.write_profiles(&next).is_err() {
+            return false;
+        }
+        self.profiles = next;
+        let moved = match only {
+            Some(only) => self.open_in_front(only),
+            None if gone => self.close(),
+            None => return false,
+        };
+        moved.map_or_else(
+            |error| {
+                tracing::warn!(kind = error.kind(), "the profile in use was not left");
+                false
+            },
+            |()| true,
+        )
+    }
+
+    /// Open `profile` with nothing asked of anybody. Choosing one, with its
+    /// PIN, is #596's; until then only the ownership tests call this.
+    #[doc(hidden)]
+    pub fn open_unasked(&mut self, profile: ProfileId) -> Result<(), ActionError> {
+        self.open_in_front(profile)
+    }
+
+    /// Put a profile's data in front.
+    fn open_in_front(&mut self, profile: ProfileId) -> Result<(), ActionError> {
+        self.stop_for_leaving()?;
+        let place = Place::read(self.store.for_profile(&profile)).map_err(kept)?;
+        let mut next = self.profiles.clone();
+        next.open = Some(profile);
+        next.used_here.insert(profile);
+        self.store.write_profiles(&next).map_err(kept)?;
+        self.profiles = next;
+        self.drop_what_was_asked();
+        self.enter(place);
+        self.queue_pull();
+        Ok(())
+    }
+
+    /// Leave nobody chosen: what is playing stops and is kept, and what was
+    /// asked under the profile left is dropped. Its writes owed to the account
+    /// stay queued, under its own key.
+    fn close(&mut self) -> Result<(), ActionError> {
+        if self.closed() {
+            return Ok(());
+        }
+        self.stop_for_leaving()?;
+        let local = self.store.for_profile(&ProfileId::local());
+        let preferences = local.read_preferences().map_err(kept)?;
+        let next = ProfileRecord {
+            open: None,
+            ..self.profiles.clone()
+        };
+        self.store.write_profiles(&next).map_err(kept)?;
+        self.profiles = next;
+        self.store = local;
+        self.state.close(preferences);
+        self.drop_what_was_asked();
+        self.read_others_watch();
+        self.autoplay = None;
+        self.drop_read();
+        self.unattended = 0;
+        self.watch_migration_pending = false;
+        tell_player(self.player.as_ref(), self.state.preferences());
+        Ok(())
+    }
+
+    /// What was asked for the profile before is answered to nobody.
+    fn drop_what_was_asked(&mut self) {
+        self.stream += 1;
+        // A sign-in by code asked for goes on.
+        let waiting = self.code_epoch == self.account_epoch;
+        self.account_epoch += 1;
+        if waiting {
+            self.code_epoch = self.account_epoch;
+        }
+        self.library_writes += 1;
+        self.pulled = Default::default();
+        {
+            let mut queue = self.shared.background();
+            queue.clear_sync(|owner| self.stands(owner));
+            queue.take();
+        }
+        self.shared.library().clear();
+        self.addon_sync.reset();
+    }
+
+    fn close_if_many(&mut self) -> Result<(), ActionError> {
+        match self.profiles.list.len() >= 2 {
+            true => self.close(),
+            false => Ok(()),
         }
     }
 
     /// Keep a key a sign-in answered with, by password or by code.
     pub(super) fn sign_in(&mut self, key: &str, owned: Owned) -> Result<Response, ActionError> {
+        let signed_in = self.state.protection().stremio_held;
+        let closed = self.closed();
+        let before = (self.profiles.account.clone(), self.data_profile());
         self.take_owner(key, owned)?;
+        // Signing in again as whoever is already in use asks nothing.
+        if !signed_in || closed || before != (self.profiles.account.clone(), self.data_profile()) {
+            self.close_if_many()?;
+        }
         self.commit(
             Change::SignInStremio {
                 backend: self.secrets.backend(),
@@ -299,6 +415,7 @@ impl Host {
         // Pushes queued before anyone knew the owner are this profile's.
         self.adopted = adopt.then_some((self.sign_ins, profile));
         self.profiles = next;
+        self.note_main_key();
         if let Some(handle) = same_data {
             self.store = handle;
             self.read_others_watch();
@@ -397,12 +514,13 @@ impl Host {
     }
 
     fn read_others_watch(&mut self) {
-        let mine = self.data_profile();
+        // With none open, every profile's is another's.
+        let mine = self.profiles.open;
         match self.store.read_all_watch_progress() {
             Ok(all) => {
                 self.others_watch = Arc::new(
                     all.into_iter()
-                        .filter_map(|(id, entry)| (id != mine).then_some(entry))
+                        .filter_map(|(id, entry)| (Some(id) != mine).then_some(entry))
                         .collect(),
                 );
             }
@@ -418,8 +536,10 @@ impl Host {
         let record = &self.profiles;
         let extra = open != local && record.account.as_deref() != Some(open.as_str());
         // A Host already signed out has hidden what it was going to.
-        let hides = self.state.protection().stremio_held
-            && (record.list.len() >= 2 || record.used_here.len() >= 2 || extra);
+        // Closed, it is all hidden already and stays so.
+        let hides = self.closed()
+            || (self.state.protection().stremio_held
+                && (record.list.len() >= 2 || record.used_here.len() >= 2 || extra));
         if hides {
             if self.busy() {
                 return Err(ActionError::SignOutWhilePlaying);
@@ -455,6 +575,7 @@ impl Host {
             tracing::warn!("the sign-out is marked unfinished; the next start ends it");
         }
 
+        self.note_main_key();
         // Committed while the profile signed out of is still in front.
         let committed = self.commit(Change::SignOutStremio, None);
         self.profiles = next;
@@ -467,3 +588,6 @@ impl Host {
         Ok(Response::changed(vec![self.snapshot()], None))
     }
 }
+
+#[cfg(test)]
+mod gate_tests;

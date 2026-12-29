@@ -390,8 +390,21 @@ impl World {
         }
     }
 
-    /// Start a Host over what the last one left.
+    /// Start a Host over what the last one left. With two or more it asks who
+    /// is watching; the answer here is whoever was in use.
     fn start(&self) -> Host {
+        let before = self.store.read_profiles().unwrap();
+        let mut host = self.start_asking();
+        let after = self.store.read_profiles().unwrap();
+        if after.open.is_none() {
+            let used = before.used_here.iter().next().copied();
+            let chosen = before.open.or(used).unwrap_or(id(A));
+            host.open_unasked(chosen).expect("chosen");
+        }
+        host
+    }
+
+    fn start_asking(&self) -> Host {
         Host::new(
             Arc::new(Mortal {
                 rest: self.store.clone(),
@@ -480,6 +493,15 @@ impl World {
     }
 }
 
+/// Answer "who is watching", where the Host asks.
+fn choose(host: &mut Host, profile: ProfileId) {
+    let snapshot = host.snapshot();
+    if snapshot.open_profile.is_none() && snapshot.profiles.len() >= 2 {
+        host.open_unasked(profile).expect("chosen");
+        host.sync();
+    }
+}
+
 trait Acts {
     fn act(&mut self, body: Value) -> Result<(), ActionError>;
     fn take(&mut self, body: Value);
@@ -503,6 +525,7 @@ impl Acts for Host {
     fn sign_in(&mut self, who: &str) {
         self.take(json!({ "type": "sign_in_stremio",
             "email": format!("{who}@example.org"), "password": "secret" }));
+        choose(self, id(A));
     }
 
     fn sign_out(&mut self) {
@@ -815,6 +838,7 @@ fn a_sign_in_by_code_reads_the_owner(kind: Kind) {
     host.take(json!({ "type": "start_stremio_code" }));
     world.clock.set(world.clock_now() + 5_000);
     host.sample();
+    choose(&mut host, id(A));
 
     assert_eq!(world.open(), id(A));
     assert_eq!(world.watched_in(id(A)), [OF_A]);
@@ -1449,6 +1473,7 @@ fn approve_as(world: &World, host: &mut Host, key: String) {
     host.take(json!({ "type": "start_stremio_code" }));
     world.clock.set(world.clock_now() + 5_000);
     host.sample();
+    choose(host, id(X));
 }
 
 fn a_code_approved_from_an_extra_keeps_mains_key(kind: Kind) {

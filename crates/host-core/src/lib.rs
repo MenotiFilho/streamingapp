@@ -181,7 +181,7 @@ pub use secret::{
     SecretStore, TmdbKey,
 };
 pub use snapshot::{
-    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot,
+    AddonSnapshot, AddonSyncSnapshot, MetadataSourceSnapshot, PreferencesSnapshot, ProfileSnapshot,
     ProtectionSnapshot, Serving, Snapshot,
 };
 pub use store::{InMemoryStore, ProfileData, Replacement, Store, StoreError};

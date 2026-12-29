@@ -51,6 +51,9 @@ vi.mock("@tauri-apps/api/window", async () => {
 
 const NOTHING_SAID: Snapshot = {
   revision: 0,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: {
     state: "idle",
     autoplay: null,

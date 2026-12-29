@@ -9,6 +9,9 @@ import { useSession, type SessionReads } from "./useSession";
 function nothing(revision: number): Snapshot {
   return {
     revision,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       autoplay: null,

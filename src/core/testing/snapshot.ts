@@ -3,6 +3,9 @@ import type { Snapshot } from "../wire";
 /** A Host with nothing playing: the state a paired client is owed. */
 export const NOTHING: Snapshot = {
   revision: 1,
+  profiles: [],
+  openProfile: null,
+  signInAgainToSwitch: false,
   playback: {
     state: "idle",
     autoplay: null,

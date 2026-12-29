@@ -60,6 +60,9 @@ const CINEMETA: AddonManifest = {
 function snapshotWith(tmdbHeld: boolean): Snapshot {
   return {
     revision: 1,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       autoplay: null,

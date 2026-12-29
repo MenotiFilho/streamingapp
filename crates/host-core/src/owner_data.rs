@@ -51,6 +51,8 @@ pub enum DataFileError {
     Invalid { field: String },
     #[error("nothing is imported while something plays")]
     Playing,
+    #[error("choose who is watching first")]
+    NoProfileOpen,
     #[error("the file could not be read: {detail}")]
     Unreadable { detail: String },
     #[error("the file could not be written: {detail}")]

@@ -34,8 +34,28 @@ export const REVISION_EVENT = "host://revision";
 /** The Host's state as it travels outward. Mirrors `Snapshot` in `host-core`. */
 export type Mode = "full" | "receiver";
 
+export type Profile = {
+  id: string;
+  name: string;
+  hasPin: boolean;
+  canManageAddons: boolean;
+};
+
 export type Snapshot = {
   revision: number;
+  /**
+   * The Stremio account's profiles, by name, where there is a choice to draw
+   * (ADR-0063).
+   */
+  profiles: Profile[];
+  /**
+   * The profile whose data this is; `null` on the local place, and while
+   * nobody is chosen. With two or more `profiles` and no `openProfile`, the
+   * rest of the Snapshot is empty and personal Actions are refused.
+   */
+  openProfile: string | null;
+  /** The Host holds no key that lets it change profile. */
+  signInAgainToSwitch: boolean;
   playback: PlaybackSnapshot;
   /**
    * The Host's preferences: the Subtitle languages and Audio languages it

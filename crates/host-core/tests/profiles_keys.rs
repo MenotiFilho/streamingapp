@@ -60,7 +60,9 @@ fn record(open: &str) -> ProfileRecord {
     ProfileRecord {
         account: Some(MAIN.to_owned()),
         owner_known: true,
-        list: vec![listed(MAIN, true), listed(EXTRA, false)],
+        // One entry: two or more would start with nobody chosen, and choosing
+        // is #596's.
+        list: vec![listed(EXTRA, false)],
         open: Some(id(open)),
         ..ProfileRecord::default()
     }

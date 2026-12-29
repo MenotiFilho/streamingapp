@@ -1294,6 +1294,84 @@ pub enum ValidatedAction {
 }
 
 impl ValidatedAction {
+    /// Whether it reads or changes something that is a profile's, and so is
+    /// refused while none is open (ADR-0063 §2). What is left is what has to
+    /// work before anybody is chosen: the account, pairing and the device's
+    /// own settings. No wildcard: a new Action has to be classed here.
+    pub(crate) fn needs_profile(&self) -> bool {
+        match self {
+            Self::SetStreamBuffer(_)
+            | Self::SetTorrentCache(_)
+            | Self::SetMode(_)
+            | Self::SetTmdbKey(_)
+            | Self::SignInStremio(_)
+            | Self::SignOutStremio
+            | Self::StartStremioCode
+            | Self::CancelStremioCode
+            | Self::PairDevice { .. }
+            | Self::RevokeDevice(_)
+            | Self::CoverPicture { .. } => false,
+            Self::SetSubtitleLanguages(_)
+            | Self::SetAudioLanguages(_)
+            | Self::SetSubtitleColor(_)
+            | Self::SetSubtitleScale(_)
+            | Self::SetUpNextPlayback(_)
+            | Self::SetAutoplay(_)
+            | Self::SetArmEnabled(_)
+            | Self::SetShowAddonText(_)
+            | Self::SetShowCast(_)
+            | Self::SetShowMoreLikeThis(_)
+            | Self::CancelAutoplay
+            | Self::SetFeaturedCatalog { .. }
+            | Self::ClearFeaturedCatalog
+            | Self::SetMetadataSource(_)
+            | Self::AddAddon(_)
+            | Self::ReorderAddon { .. }
+            | Self::RemoveAddon(_)
+            | Self::SetAddonEnabled { .. }
+            | Self::SetAddonSync(_)
+            | Self::ChooseAddonSync { .. }
+            | Self::SyncAddons
+            | Self::AddonsOpened
+            | Self::BrowseCatalog { .. }
+            | Self::SearchCatalogs { .. }
+            | Self::Discover { .. }
+            | Self::Search { .. }
+            | Self::OpenTitle { .. }
+            | Self::OpenDiscoveredTitle { .. }
+            | Self::FindStreams { .. }
+            | Self::Preview { .. }
+            | Self::Library
+            | Self::StremioAccount
+            | Self::PlayStream { .. }
+            | Self::SwitchStream { .. }
+            | Self::Resume { .. }
+            | Self::PlayUpNext { .. }
+            | Self::RemoveFromContinueWatching { .. }
+            | Self::MarkWatched { .. }
+            | Self::SaveToLibrary(_)
+            | Self::RemoveFromLibrary(_)
+            | Self::SetPaused { .. }
+            | Self::Seek { .. }
+            | Self::SetAudioTrack { .. }
+            | Self::SetSubtitleTrack { .. }
+            | Self::SetSubtitleDelay { .. }
+            | Self::SetSpeed { .. }
+            | Self::SetVolume { .. }
+            | Self::SetMuted { .. }
+            | Self::NextChapter
+            | Self::PreviousChapter
+            | Self::SetChapter { .. }
+            | Self::SetCrop { .. }
+            | Self::Autocrop
+            | Self::SetAspect { .. }
+            | Self::NextEpisode
+            | Self::PreviousEpisode
+            | Self::StopPlayback
+            | Self::LookHint { .. } => true,
+        }
+    }
+
     /// Whether this Action asks the Host something rather than changing it.
     ///
     /// The ten questions are the Actions that resolve from a [`crate::HostView`]
@@ -1665,6 +1743,10 @@ pub enum ActionError {
     /// Signing out would hide the data under a Stream (ADR-0063 §4).
     #[error("stop what is playing before signing out")]
     SignOutWhilePlaying,
+    /// Nobody has been chosen, so nothing of anybody's is read or changed
+    /// (ADR-0063 §2).
+    #[error("choose who is watching first")]
+    NoProfileOpen,
     /// Stremio did not take the sign-in: wrong password, or not reachable. In
     /// Stremio's words and never with what was sent.
     #[error("{detail}")]
@@ -1789,6 +1871,7 @@ impl ActionError {
             Self::InvalidStremioLogin(_) => "invalid_stremio_login",
             Self::SyncUnavailable => "sync_unavailable",
             Self::SignOutWhilePlaying => "sign_out_while_playing",
+            Self::NoProfileOpen => "no_profile_open",
             Self::Sync { .. } => "sync",
             Self::Library { .. } => "library",
             Self::UnsaveableTitle { .. } => "unsaveable_title",
@@ -2974,6 +3057,89 @@ mod tests {
         r#"{"type":"cover_picture","bottom":0.2}"#,
     ];
 
+    /// What works before anybody is chosen (ADR-0063 §2). Every other Action
+    /// is refused, so a new one is refused until it is named here.
+    const WITH_NONE_OPEN: &[&str] = &[
+        "set_stream_buffer",
+        "set_torrent_cache",
+        "set_mode",
+        "set_tmdb_key",
+        "sign_in_stremio",
+        "sign_out_stremio",
+        "start_stremio_code",
+        "cancel_stremio_code",
+        "pair_device",
+        "revoke_device",
+        "cover_picture",
+    ];
+
+    /// A Host with two profiles listed and nobody chosen.
+    fn closed_host() -> crate::Host {
+        use std::sync::Arc;
+
+        use crate::{AccountProfile, ProfileId, ProfileRecord, Store};
+
+        let store = crate::InMemoryStore::new();
+        let listed = |raw: &str, main| AccountProfile {
+            id: ProfileId::parse(raw).unwrap(),
+            name: "Invented".to_owned(),
+            has_pin: false,
+            can_manage_addons: true,
+            main,
+        };
+        store
+            .write_profiles(&ProfileRecord {
+                account: Some("aaaa".to_owned()),
+                owner_known: true,
+                list: vec![listed("aaaa", true), listed("bbbb", false)],
+                open: Some(ProfileId::parse("aaaa").unwrap()),
+                ..ProfileRecord::default()
+            })
+            .unwrap();
+        crate::Host::new(
+            Arc::new(store),
+            // What saving a TMDB key asks.
+            Arc::new(crate::FixtureFetcher::new().serving(
+                "https://api.themoviedb.org/3/configuration?api_key=0123456789abcdef",
+                "{}",
+            )),
+            Arc::new(crate::InMemorySecretStore::new()),
+            Arc::new(crate::FixtureProvider::new()),
+            Arc::new(crate::FixturePlayer::new()),
+            Arc::new(crate::FixtureClock::new()),
+        )
+        .expect("a Host starts")
+    }
+
+    /// Every spelling is taken both ways a client reaches the Host, and judged
+    /// by whether it was turned away for want of a profile.
+    #[test]
+    fn with_none_open_only_these_actions_are_taken() {
+        for spelling in Action::SPELLINGS {
+            let action = || {
+                EVERY_ACTION
+                    .iter()
+                    .map(|body| {
+                        let envelope = format!(r#"{{"version":{ACTION_VERSION},"action":{body}}}"#);
+                        Action::parse(&envelope).expect("a listed Action parses")
+                    })
+                    .find(|action| action.spelling() == *spelling)
+                    .expect("every spelling has an example")
+            };
+            let refused = !WITH_NONE_OPEN.contains(spelling);
+            // A Host each: signing out, for one, leaves nothing closed behind it.
+            let direct = closed_host().dispatch(action());
+            let through = crate::HostDoor::new(closed_host()).dispatch(action());
+            for result in [direct, through] {
+                assert_eq!(
+                    matches!(result, Err(ActionError::NoProfileOpen)),
+                    refused,
+                    "{spelling}: {result:?}"
+                );
+            }
+        }
+    }
+
     /// The served Remote reads which Actions are questions when a connection
     /// drops on one (#464), from the list its build wrote down. Held here to
     /// `is_question`, so the two cannot disagree.
@@ -3255,6 +3421,7 @@ mod tests {
             }),
             ActionError::SyncUnavailable,
             ActionError::SignOutWhilePlaying,
+            ActionError::NoProfileOpen,
             ActionError::Sync {
                 detail: "Stremio refused".to_owned(),
             },

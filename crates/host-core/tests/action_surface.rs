@@ -689,6 +689,9 @@ fn the_snapshot_declares_only_fields_it_can_safely_carry() {
             "revision": 1,
             // A count of sign-ins and outs, seeded from the clock (#555).
             "accountRevision": snapshot.account_revision,
+            "profiles": [],
+            "openProfile": serde_json::Value::Null,
+            "signInAgainToSwitch": false,
             "playback": {
                 "state": "idle",
                 "picture": "in_window",

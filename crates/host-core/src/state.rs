@@ -696,6 +696,20 @@ impl State {
         self.hand_pick.stopped();
     }
 
+    /// Nobody is chosen: no Addon, no Watch progress and no Stream. The
+    /// preferences are held only so that writing the device's half keeps the
+    /// rest as it was; no Snapshot says them.
+    pub(crate) fn close(&mut self, preferences: Preferences) {
+        self.preferences = preferences;
+        if let Some(limits) = self.limits {
+            limits.fit(&mut self.preferences);
+        }
+        self.addons.clear();
+        self.watch.clear();
+        self.hand_pick.stopped();
+        self.playback = PlaybackSession::idle();
+    }
+
     /// Take an imported Data file's state (ADR-0055): the preferences and
     /// Addons replaced, the winning Watch progress merged in. A Stream left
     /// ended or failed is let go, so that nothing writes its position over

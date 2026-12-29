@@ -10,6 +10,9 @@ import { usePlaybackView } from "./usePlaybackView";
 function snapshot(overrides: Partial<Snapshot["playback"]> = {}): Snapshot {
   return {
     revision: 3,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "playing",
       autoplay: null,

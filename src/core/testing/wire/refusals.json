@@ -255,6 +255,9 @@
     "kind": "sign_out_while_playing"
   },
   {
+    "kind": "no_profile_open"
+  },
+  {
     "kind": "sync",
     "detail": "text"
   },

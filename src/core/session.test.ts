@@ -10,6 +10,9 @@ import type { Action, DeviceSummary, Response, Snapshot, StreamsSoFar } from "./
 function nothing(revision: number, address: string | null = null): Snapshot {
   return {
     revision,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: {
       state: "idle",
       autoplay: null,

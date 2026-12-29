@@ -652,6 +652,9 @@ async function buildSnapshot(): Promise<Snapshot> {
   const source = previewSourceManifest();
   const snapshot: Snapshot = {
     revision: 1,
+    profiles: [],
+    openProfile: null,
+    signInAgainToSwitch: false,
     playback: idlePlayback(),
     preferences: {
       subtitleLanguages: [],

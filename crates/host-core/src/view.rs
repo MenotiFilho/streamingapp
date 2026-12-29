@@ -71,6 +71,8 @@ pub(crate) struct HostViewShared {
     pub(crate) stremio: Option<Arc<dyn StremioApi>>,
     /// Where the Open profile's key is held; `None` with no profile open.
     pub(crate) stremio_key: Option<CredentialKind>,
+    /// Whether nobody was chosen when this view was frozen.
+    pub(crate) closed: bool,
     /// The Library cache's generation when this view was frozen.
     pub(crate) library_generation: u64,
     /// The Watch progress of the profiles not in use.
@@ -116,6 +118,7 @@ pub struct HostView {
     /// from the secret store at the moment of the ask (ADR-0029).
     stremio: Option<Arc<dyn StremioApi>>,
     stremio_key: Option<CredentialKind>,
+    closed: bool,
     library_generation: u64,
     others_watch: Arc<Vec<WatchProgress>>,
     /// Whether anime ids may be looked up through ARM, frozen with this view.
@@ -215,6 +218,7 @@ impl HostView {
             shared: given.shared,
             stremio: given.stremio,
             stremio_key: given.stremio_key,
+            closed: given.closed,
             library_generation: given.library_generation,
             others_watch: given.others_watch,
             arm_enabled: given.arm_enabled,
@@ -262,6 +266,9 @@ impl HostView {
         validated: ValidatedAction,
         revisions: Option<&Arc<dyn RevisionSink>>,
     ) -> Result<Answered, ActionError> {
+        if self.closed && validated.needs_profile() {
+            return Err(ActionError::NoProfileOpen);
+        }
         let answer = match &validated {
             ValidatedAction::BrowseCatalog {
                 addon,
