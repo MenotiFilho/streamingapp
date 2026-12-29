@@ -440,6 +440,24 @@ html[data-input="navigation"] .mq-nav-item:focus,
   opacity: var(--mq-rail-fade, 0);
 }
 
+/* *Switch profile*, apart from the destinations: under them, high enough that
+   the docked transport does not cover it. */
+.mq-nav-rail-profile {
+  position: absolute;
+  top: calc(var(--mq-u) * 832);
+  left: calc(var(--mq-u) * 32);
+}
+
+.mq-nav-item .mq-nav-item-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(127 127 127 / 0.3);
+  font-size: var(--mq-text-overline);
+  font-weight: var(--mq-weight-bold);
+}
+
 .mq-nav-rail-clock {
   position: absolute;
   bottom: calc(var(--mq-u) * 47);

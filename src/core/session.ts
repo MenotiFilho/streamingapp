@@ -13,6 +13,7 @@ import { InFlight } from "./inFlight";
 import { LibraryStore } from "./libraryStore";
 import type { HostLink, LinkState } from "./link";
 import { MoreLikeThisStore } from "./moreLikeThis";
+import { personChanged } from "./profileGate";
 import {
   INITIAL_DISCOVER_FILTERS,
   type AddonDiscoverChoice,
@@ -37,6 +38,11 @@ export type SessionState = {
   error: ActionError | null;
   /** The keys of the Actions whose answers are still on their way. */
   pending: ReadonlySet<string>;
+  /**
+   * Moves when the open profile changes (ADR-0063). The stores below are then
+   * new ones; a client draws its screens and Levels afresh on it.
+   */
+  person: number;
 };
 
 /**
@@ -79,13 +85,14 @@ export class Session {
     receivedAt: 0,
     error: null,
     pending: new Set(),
+    person: 0,
   };
   private readonly listeners = new Set<() => void>();
   /** The screens following revised Titles the Host sends after a Reply. */
   private readonly revisionHandlers = new Set<(title: Title) => void>();
   private readonly streamsTold = new Map<string, StreamsSoFar>();
   private readonly streamsHandlers = new Set<(soFar: StreamsSoFar) => void>();
-  private readonly inFlight = new InFlight<ActionOutcome>();
+  private inFlight = new InFlight<ActionOutcome>();
   /** How many callers hold the subscriptions, so StrictMode's mount/unmount shares them. */
   private holders = 0;
   private stops: Array<() => void> = [];
@@ -104,57 +111,70 @@ export class Session {
    * destination unmounts Home, and this store keeps the asks already sent
    * running and their answers on hand for the return (#112).
    */
-  readonly home: HomeStore;
+  home!: HomeStore;
 
   /** The hero's asked-for synopses, so no Title is asked twice (#445). */
-  readonly heroSynopses: HeroSynopsisStore;
+  heroSynopses!: HeroSynopsisStore;
 
   /** Each Title's *More like this* cards, so none is asked twice (#534). */
-  readonly moreLikeThis: MoreLikeThisStore;
+  moreLikeThis!: MoreLikeThisStore;
 
   /**
    * Discover's and Search's feeds belong to the Session, like Home's rows: a
    * pushed Title or grid unmounts those screens on the Remote, and the return
    * must paint the same rows at the same page (#264).
    */
-  readonly feeds: FeedStore;
+  feeds!: FeedStore;
   /** Discover's chosen genre chip, by the name the two clients share. */
-  readonly discoverGenre: Selection<string | null>;
+  discoverGenre!: Selection<string | null>;
   /** Marquee Discover's Type, Genre and Sort. */
-  readonly discoverFilters: Selection<DiscoverFilterState>;
+  discoverFilters!: Selection<DiscoverFilterState>;
   /** Its Catalog and filter where an Addon is the Metadata source; Type is above. */
-  readonly addonDiscover: Selection<AddonDiscoverChoice | null>;
+  addonDiscover!: Selection<AddonDiscoverChoice | null>;
   /** Search's field and committed query. */
-  readonly searchView: Selection<SearchView>;
+  searchView!: Selection<SearchView>;
   /** When what is typed there becomes the query. */
-  readonly searchTyping: SearchTyping;
+  searchTyping!: SearchTyping;
   /** The queries whose rows are held, oldest first. */
-  private readonly searched = new Set<string>();
+  private searched!: Set<string>;
   /** The keyless Search arm's one answer per query. */
-  readonly searchCatalogs: CatalogSearchStore;
+  searchCatalogs!: CatalogSearchStore;
   /** How many cards each Search row draws, kept for Back. */
-  readonly searchShown: ShownStore;
+  searchShown!: ShownStore;
   /** Each query's *Best match* cards, kept for Back. */
-  readonly searchBest = new BestMatchStore();
+  searchBest!: BestMatchStore;
 
   /** The account Library, asked once for the whole client. */
-  readonly library: LibraryStore;
+  library!: LibraryStore;
 
   constructor(
     private readonly link: HostLink,
     private readonly now: () => number = () => performance.now(),
   ) {
-    this.home = new HomeStore(this.ask);
-    this.library = new LibraryStore(this.ask);
-    this.heroSynopses = new HeroSynopsisStore(this.ask);
-    this.moreLikeThis = new MoreLikeThisStore(this.ask);
-    this.feeds = new FeedStore(this.ask);
+    this.freshStores();
+  }
+
+  /** Everything this client has read or chosen, all of it one person's. */
+  private freshStores(): void {
+    // A store of the last person's may still have asks queued; they go nowhere.
+    const person = this.current.person;
+    const ask = (action: Action): Promise<ActionOutcome> =>
+      person === this.current.person
+        ? this.ask(action)
+        : Promise.resolve({ response: null, error: null, interrupted: true });
+    this.home = new HomeStore(ask);
+    this.library = new LibraryStore(ask);
+    this.heroSynopses = new HeroSynopsisStore(ask);
+    this.moreLikeThis = new MoreLikeThisStore(ask);
+    this.feeds = new FeedStore(ask);
     this.discoverGenre = new Selection<string | null>(null);
     this.discoverFilters = new Selection<DiscoverFilterState>(INITIAL_DISCOVER_FILTERS);
     this.addonDiscover = new Selection<AddonDiscoverChoice | null>(null);
     this.searchView = new Selection<SearchView>(EMPTY_SEARCH_VIEW);
-    this.searchCatalogs = new CatalogSearchStore(this.ask);
+    this.searched = new Set();
+    this.searchCatalogs = new CatalogSearchStore(ask);
     this.searchShown = new ShownStore();
+    this.searchBest = new BestMatchStore();
     this.searchTyping = new SearchTyping(this.searchView, (query) => this.retrySearch(query));
     this.searchView.subscribe(() => this.keepRecentSearches());
   }
@@ -280,6 +300,7 @@ export class Session {
     }
 
     const key = actionKey(action);
+    const person = this.current.person;
     return this.inFlight.run(key, async () => {
       // The pending key belongs to the run that owns the dispatch: a joined
       // caller must not add it a second time, or free it while the first still
@@ -288,8 +309,11 @@ export class Session {
       try {
         return await this.send(action);
       } finally {
-        this.streamsTold.delete(key);
-        this.setPending(key, false);
+        // Since the profile changed, the key may be a newer run's.
+        if (person === this.current.person) {
+          this.streamsTold.delete(key);
+          this.setPending(key, false);
+        }
       }
     });
   };
@@ -297,8 +321,9 @@ export class Session {
   /** Take an Action a person asked for: a refusal becomes the window's one alert. */
   take = async (action: Action): Promise<Response | null> => {
     this.setError(null);
+    const person = this.current.person;
     const { response, error } = await this.ask(action);
-    if (error) {
+    if (error && person === this.current.person) {
       this.setError(error);
     }
     return response;
@@ -338,7 +363,17 @@ export class Session {
       return;
     }
     this.firstOwed = false;
-    this.publish({ ...this.current, snapshot, receivedAt: this.now() });
+    const next = { ...this.current, snapshot, receivedAt: this.now() };
+    if (held && personChanged(held, snapshot)) {
+      next.person += 1;
+      next.pending = new Set();
+      next.error = null;
+      this.current = next;
+      this.inFlight = new InFlight();
+      this.streamsTold.clear();
+      this.freshStores();
+    }
+    this.publish(next);
     this.library.sync(snapshot);
   }
 

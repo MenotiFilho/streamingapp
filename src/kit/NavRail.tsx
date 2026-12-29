@@ -17,6 +17,9 @@ const DESTINATION_ICONS: Record<Destination, IconName> = {
   settings: "settings",
 };
 
+/** *Switch profile*, drawn as the initials of the profile in use. */
+export type ProfileEntry = { initials: string; onPress: () => void };
+
 export type NavRailProps = {
   /** Labels over a near-opaque panel, with the screen behind dimmed. */
   expanded: boolean;
@@ -26,6 +29,7 @@ export type NavRailProps = {
   onSelect?: (destination: Destination) => void;
   /** Draw one destination's focus treatment whatever the input modality says. */
   focused?: Destination;
+  profile?: ProfileEntry;
   className?: string;
 };
 
@@ -40,6 +44,7 @@ export function NavRail({
   clock,
   onSelect,
   focused,
+  profile,
   className,
 }: NavRailProps) {
   const calm = useCalmMotion();
@@ -73,6 +78,16 @@ export function NavRail({
           </li>
         ))}
       </ul>
+      {profile ? (
+        <div className="mq-nav-rail-profile">
+          <NavItem
+            mark={profile.initials}
+            label="Switch profile"
+            expanded={expanded}
+            onClick={profile.onPress}
+          />
+        </div>
+      ) : null}
       <span className="mq-nav-rail-clock">{clock}</span>
     </motion.nav>
   );

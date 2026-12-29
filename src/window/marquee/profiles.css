@@ -1,0 +1,206 @@
+/* *Who's watching?* and the PIN (#598). Seen from a sofa, and drawn flat: no
+   blur and nothing that runs, for a stick with little memory. */
+.mq-profiles {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: calc(var(--mq-u) * 32);
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  padding: calc(var(--mq-u) * 56) var(--mq-margin-full);
+  background: var(--mq-canvas);
+  color: var(--mq-text);
+  font-family: var(--mq-font);
+  text-align: center;
+}
+
+.mq-profiles-back {
+  position: absolute;
+  top: calc(var(--mq-u) * 40);
+  left: var(--mq-margin-full);
+}
+
+.mq-profiles-title {
+  margin: 0;
+  font-size: var(--mq-text-screen-title);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.mq-profiles-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(var(--mq-u) * 40);
+  max-width: 100%;
+}
+
+.mq-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--mq-u) * 16);
+  width: calc(var(--mq-u) * 220);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mq-text-muted);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.mq-profile-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--mq-u) * 176);
+  height: calc(var(--mq-u) * 176);
+  border-radius: 50%;
+  background: var(--mq-surface-3);
+  color: var(--mq-white);
+  font-size: calc(var(--mq-u) * 56);
+  font-weight: 800;
+  transition: transform 0.14s ease;
+}
+
+.mq-profile[data-current] .mq-profile-face {
+  box-shadow: 0 0 0 calc(var(--mq-u) * 4) var(--mq-accent);
+}
+
+.mq-profile-lock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--mq-u) * 48);
+  height: calc(var(--mq-u) * 48);
+  border-radius: 50%;
+  background: var(--mq-surface);
+  color: var(--mq-white);
+  font-size: calc(var(--mq-u) * 26);
+}
+
+.mq-profile-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--mq-text-row-head);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-input="navigation"] .mq-profile:focus,
+.mq-profile:focus-visible {
+  color: var(--mq-white);
+}
+
+html[data-input="navigation"] .mq-profile:focus .mq-profile-face,
+.mq-profile:focus-visible .mq-profile-face,
+.mq-profile:hover .mq-profile-face {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+  transform: scale(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mq-profile-face {
+    transition: none;
+  }
+
+  html[data-input="navigation"] .mq-profile:focus .mq-profile-face,
+  .mq-profile:focus-visible .mq-profile-face,
+  .mq-profile:hover .mq-profile-face {
+    transform: none;
+  }
+}
+
+/* Its room is kept, so that an answer arriving moves nothing. */
+.mq-profiles-said,
+.mq-pin-said {
+  min-height: calc(var(--mq-u) * 40);
+  font-size: var(--mq-text-body);
+}
+
+.mq-profiles-said p,
+.mq-pin-said p {
+  margin: 0;
+}
+
+.mq-profiles-note {
+  color: var(--mq-text-muted);
+}
+
+.mq-profiles-signin,
+.mq-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--mq-u) * 18);
+}
+
+.mq-profiles-signin .mq-signin-choice {
+  align-items: center;
+}
+
+.mq-pin-dots {
+  display: flex;
+  gap: calc(var(--mq-u) * 20);
+}
+
+.mq-pin-dot {
+  width: calc(var(--mq-u) * 20);
+  height: calc(var(--mq-u) * 20);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 calc(var(--mq-u) * 3) var(--mq-text-faint);
+}
+
+.mq-pin-dot[data-filled="true"] {
+  background: var(--mq-accent);
+  box-shadow: none;
+}
+
+.mq-pin-pad,
+.mq-pin-row {
+  display: flex;
+  gap: calc(var(--mq-u) * 14);
+}
+
+.mq-pin-pad {
+  flex-direction: column;
+}
+
+.mq-pin-key {
+  width: calc(var(--mq-u) * 120);
+  height: calc(var(--mq-u) * 80);
+  border: 0;
+  border-radius: var(--mq-radius-16);
+  background: var(--mq-surface-2);
+  color: var(--mq-white);
+  font: inherit;
+  font-size: var(--mq-text-heading);
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+}
+
+.mq-pin-key-small {
+  font-size: var(--mq-text-control);
+}
+
+.mq-pin-key-primary {
+  background: var(--mq-accent);
+  color: var(--mq-ink);
+}
+
+html[data-input="navigation"] .mq-pin-key:focus,
+.mq-pin-key:focus-visible,
+.mq-pin-key:hover {
+  background: var(--mq-white);
+  color: var(--mq-ink);
+}
