@@ -86,4 +86,11 @@ class IdleContentTest {
             content(read = words.copy(offered = listOf(FULL, RECEIVER), chosen = FULL), changing = true),
         )
     }
+
+    @Test
+    fun `someone still to choose is told on the same ready screen, back to it once chosen`() {
+        val asking = content(read = words.copy(choosing = true))
+        assertEquals((content() as IdleContent.Ready).copy(choosing = true), asking)
+        assertEquals(false, (content() as IdleContent.Ready).choosing)
+    }
 }

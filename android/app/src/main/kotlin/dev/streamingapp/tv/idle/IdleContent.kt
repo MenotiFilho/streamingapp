@@ -19,6 +19,7 @@ sealed interface IdleContent {
         val code: String,
         val link: String,
         val changes: Boolean,
+        val choosing: Boolean = false,
     ) : IdleContent
 }
 
@@ -40,5 +41,5 @@ fun idleContent(
     val address = words.address
     val code = words.pairingCode
     if (address == null || code == null) return IdleContent.NotServing(name, changes)
-    return IdleContent.Ready(name, pageUrl(address), code, pairingLink(address, code), changes)
+    return IdleContent.Ready(name, pageUrl(address), code, pairingLink(address, code), changes, words.choosing)
 }
