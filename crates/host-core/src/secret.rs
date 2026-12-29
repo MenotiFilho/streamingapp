@@ -26,7 +26,7 @@ use crate::profile::ProfileId;
 /// can never ask for a credential the store has no place for under some string
 /// it made up. The name is the kind's, not the value's: the value itself never
 /// appears in a type that outlives the call it was read for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CredentialKind {
     /// The key TMDB wants on its metadata requests.
     TmdbKey,
@@ -35,6 +35,12 @@ pub enum CredentialKind {
     StremioAuthKey,
     /// The `authKey` of one Account profile, held beside the signed-in one.
     ProfileAuthKey(ProfileId),
+    /// What the TMDB key slot held before an import, until the import is kept.
+    TmdbKeyBeforeImport,
+    /// The same for the signed-in key.
+    StremioAuthKeyBeforeImport,
+    /// The same for one profile's key.
+    ProfileAuthKeyBeforeImport(ProfileId),
 }
 
 impl CredentialKind {
@@ -48,6 +54,11 @@ impl CredentialKind {
             Self::ProfileAuthKey(profile) => {
                 format!("stremio-profile-key-{}", profile.as_str()).into()
             }
+            Self::TmdbKeyBeforeImport => "tmdb-key-before-import".into(),
+            Self::StremioAuthKeyBeforeImport => "stremio-auth-key-before-import".into(),
+            Self::ProfileAuthKeyBeforeImport(profile) => {
+                format!("stremio-profile-key-before-import-{}", profile.as_str()).into()
+            }
         }
     }
 
@@ -57,6 +68,19 @@ impl CredentialKind {
             Self::TmdbKey => "TMDB key",
             Self::StremioAuthKey => "Stremio auth key",
             Self::ProfileAuthKey(_) => "Stremio profile key",
+            Self::TmdbKeyBeforeImport => Self::TmdbKey.label(),
+            Self::StremioAuthKeyBeforeImport => Self::StremioAuthKey.label(),
+            Self::ProfileAuthKeyBeforeImport(profile) => Self::ProfileAuthKey(profile).label(),
+        }
+    }
+
+    /// Where an import keeps what this slot held, until it is done.
+    pub(crate) fn before_import(self) -> Self {
+        match self {
+            Self::TmdbKey => Self::TmdbKeyBeforeImport,
+            Self::StremioAuthKey => Self::StremioAuthKeyBeforeImport,
+            Self::ProfileAuthKey(profile) => Self::ProfileAuthKeyBeforeImport(profile),
+            already => already,
         }
     }
 }

@@ -424,14 +424,12 @@ fn no_data_file_is_written_or_taken_with_none_open() {
     let world = World::new(record(two()), &[MAIN, EXTRA]);
     let mut host = world.start();
 
-    for with_credentials in [false, true] {
-        assert_eq!(
-            host.export_data(with_credentials).unwrap_err(),
-            DataFileError::NoProfileOpen
-        );
-    }
+    assert_eq!(
+        host.export_data(None).unwrap_err(),
+        DataFileError::NoProfileOpen
+    );
     let one = World::new(record(vec![listed(MAIN, "Ada", false)]), &[MAIN]);
-    let file = one.start().export_data(false).unwrap();
+    let (file, _) = one.start().export_data(None).unwrap();
     assert_eq!(
         host.import_data(file.as_bytes(), |_| panic!("no copy is made"))
             .unwrap_err(),
@@ -556,13 +554,18 @@ fn a_read_that_names_nobody_or_not_main_keeps_the_list_held() {
 #[test]
 fn a_data_files_sign_in_after_a_sign_out_of_two_asks_and_says_so() {
     let one = World::new(record(vec![listed(MAIN, "Ada", false)]), &[MAIN]);
-    let file = one.start().export_data(true).unwrap();
+    // As an older version wrote it: unnamed, with the key.
+    let (file, _) = one.start().export_data(None).unwrap();
+    let mut file: serde_json::Value = serde_json::from_slice(file.as_bytes()).unwrap();
+    file["format"] = json!(1);
+    file["credentials"] = json!({ "stremioAuthKey": MAIN_KEY });
+    let file = serde_json::to_vec(&file).unwrap();
     let mut seeded = record(two());
     seeded.open = Some(ProfileId::local());
     let world = World::signed_out(seeded, &[MAIN, EXTRA]);
     let mut host = world.start();
 
-    host.import_data(file.as_bytes(), |_| Ok(())).unwrap();
+    host.import_data(&file, |_| Ok(())).unwrap();
     assert!(
         host.snapshot().profiles.is_empty(),
         "whose it is is unknown"

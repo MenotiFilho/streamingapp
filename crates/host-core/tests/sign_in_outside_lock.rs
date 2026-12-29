@@ -358,11 +358,15 @@ fn a_sign_in_that_ends_after_an_approved_code_is_dropped() {
 fn a_sign_in_that_ends_after_an_import_brought_an_account_is_dropped() {
     let other = fixture();
     other.change(sign_in("imported@example.org", "hunter2"));
-    let file = other.door.export_data(true).expect("a Data file");
+    // As an older version wrote it: unnamed, with the key.
+    let (file, _) = other.door.export_data(None).expect("a Data file");
+    let mut file: serde_json::Value = serde_json::from_slice(file.as_bytes()).unwrap();
+    file["format"] = serde_json::json!(1);
+    file["credentials"] = serde_json::json!({ "stremioAuthKey": "KEY-imported@example.org" });
+    let bytes = serde_json::to_vec(&file).unwrap();
     let f = fixture();
     let (held, signing) = f.signing_in("me@example.org");
 
-    let bytes = file.as_bytes().to_vec();
     f.answered(move |door| door.import_data(&bytes, |_| Ok(())))
         .expect("it is imported");
     held.release();

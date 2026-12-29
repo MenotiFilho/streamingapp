@@ -244,7 +244,7 @@ impl Host {
     /// says would be written for the wrong account. A client that names none
     /// is taken at its word only where there is no other to mistake.
     pub(super) fn drawn_for(&self, profile: Option<ProfileId>) -> Result<(), ActionError> {
-        let open = self.profiles.open.filter(|id| *id != ProfileId::local());
+        let open = self.profiles.open.filter(|id| !id.is_unowned());
         let stale = match profile {
             Some(profile) => Some(profile) != open,
             None => open.is_some() && self.profiles.list.len() >= 2,
@@ -258,7 +258,7 @@ impl Host {
     /// Owe the profile in front the read an opening brings, where one is due.
     pub(super) fn queue_addon_read(&mut self) {
         let signed_in = self.stremio.is_some() && self.state.protection().stremio_held;
-        let open = self.profiles.open.filter(|id| *id != ProfileId::local());
+        let open = self.profiles.open.filter(|id| !id.is_unowned());
         let (true, Some(open)) = (signed_in, open) else {
             return;
         };

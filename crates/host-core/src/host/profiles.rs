@@ -13,13 +13,14 @@ use super::account::Reach;
 use super::{tell_player, Host, Resolved};
 use crate::action::{ActionError, ValidatedAction};
 use crate::addon::Addon;
+use crate::owner_data::newer_watch;
 use crate::preferences::Preferences;
 use crate::profile::{AccountProfile, ProfileId, ProfileRecord};
 use crate::progress::WatchProgress;
 use crate::response::Response;
 use crate::secret::CredentialKind;
-use crate::state::Change;
-use crate::store::{Store, StoreError};
+use crate::state::{drop_dead_featured, Change};
+use crate::store::{ProfileData, Replacement, Store, StoreError};
 use crate::stremio::{ListedProfile, StremioApi, SyncError};
 use crate::watch_migrate;
 
@@ -102,7 +103,7 @@ fn with_main(
 }
 
 /// One profile's data, read before the Host moves to it.
-struct Place {
+pub(super) struct Place {
     store: Arc<dyn Store>,
     preferences: Preferences,
     addons: Vec<Addon>,
@@ -173,7 +174,16 @@ pub(super) fn identify(host: &mut impl Reach, listing: bool) -> bool {
 impl Host {
     fn plan_identify(&self, listing: bool) -> Option<Identify> {
         let unlisted = listing && self.profiles.list.is_empty();
-        if !self.state.protection().stremio_held || (self.profiles.owner_known && !unlisted) {
+        // A key half moved by an import is nobody's to ask about.
+        let half_moved = self
+            .profiles
+            .importing
+            .as_ref()
+            .is_some_and(|journal| !journal.committed);
+        if half_moved
+            || !self.state.protection().stremio_held
+            || (self.profiles.owner_known && !unlisted)
+        {
             return None;
         }
         let stremio = self.stremio.clone()?;
@@ -214,8 +224,9 @@ impl Host {
         // next start. Another account does, and so does a Host with its
         // account's data out of sight: already closed, or hidden by a sign-out.
         let in_use = !self.closed();
-        let hidden = before == ProfileId::local() && self.profiles.local_adopted;
-        let asks = another || hidden;
+        let hidden = before.is_unowned() && self.profiles.local_adopted;
+        let joined = self.profiles.joining;
+        let asks = another || hidden || joined;
         let taken = self.take_owner(&job.key, owned).and_then(|()| {
             // As a sign-in does, where what was in front was another account's.
             match another {
@@ -244,7 +255,7 @@ impl Host {
                 self.mark_addons_read(profile);
             }
         }
-        (another && before != self.data_profile()) || (in_use && self.closed())
+        ((another || joined) && before != self.data_profile()) || (in_use && self.closed())
     }
 
     /// Keep a list read again, and answer whether the data in front changed.
@@ -263,7 +274,7 @@ impl Host {
         let gone = self
             .profiles
             .open
-            .is_some_and(|open| open != ProfileId::local() && !listed(open));
+            .is_some_and(|open| !open.is_unowned() && !listed(open));
         let only = match list.as_slice() {
             [only] if gone || self.closed() => Some(only.id),
             _ => None,
@@ -334,7 +345,7 @@ impl Host {
     }
 
     /// What was asked for the profile before is answered to nobody.
-    fn drop_what_was_asked(&mut self) {
+    pub(super) fn drop_what_was_asked(&mut self) {
         // A sign-in by code asked for goes on.
         let waiting = self.code_epoch == self.account_epoch;
         self.account_epoch += 1;
@@ -395,6 +406,8 @@ impl Host {
             .as_deref()
             .is_some_and(|account| account != main.as_str());
         let adopt = !before.local_adopted && !another;
+        // An imported file whose data waits for this owner.
+        let waits = before.joining && before.local_adopted;
         let from = self.data_profile();
         let moves = from != profile && !(adopt && from == local);
         if moves {
@@ -413,6 +426,9 @@ impl Host {
         next.local_adopted = true;
         next.open = Some(profile);
         next.signing_out = false;
+        next.importing = None;
+        next.joining = false;
+        next.imported.clear();
         let holds = !another && !before.list.is_empty();
         match list.and_then(|list| with_main(main, list, holds)) {
             Some(list) => next.list = list,
@@ -425,9 +441,13 @@ impl Host {
 
         // Adopted Addons are the owner's own list: none is read over them, in
         // the same write that hands them over.
-        let local_addons = match adopt {
-            true => self.store.for_profile(&local).read_addons().map_err(kept)?,
-            false => Vec::new(),
+        let local_addons = match (waits, adopt) {
+            (true, _) => {
+                let pending = self.store.for_profile(&ProfileId::pending());
+                pending.read_addons().map_err(kept)?
+            }
+            (false, true) => self.store.for_profile(&local).read_addons().map_err(kept)?,
+            (false, false) => Vec::new(),
         };
         if !local_addons.is_empty() {
             next.addons_read.insert(profile);
@@ -437,7 +457,15 @@ impl Host {
         let written = self.move_keys(key, main, profile, another, &holders);
         let place = written.and_then(|()| {
             let handle = self.store.for_profile(&profile);
-            if adopt {
+            if waits {
+                self.join(ProfileId::pending(), profile, &next, false)?;
+                Ok((Some(Place::read(handle).map_err(kept)?), None))
+            } else if adopt && before.imported.contains(&profile) {
+                // What a file brought for this profile before anybody signed
+                // in here stands; what was done here since joins it.
+                self.join(local, profile, &next, true)?;
+                Ok((Some(Place::read(handle).map_err(kept)?), None))
+            } else if adopt {
                 let had = handle.read_profile_ids().map_err(kept)?.contains(&profile);
                 self.store.adopt_local(&profile, &next).map_err(kept)?;
                 // Where it held nothing, what is in memory is what it holds now.
@@ -465,8 +493,16 @@ impl Host {
             }
         };
 
+        // What an unfinished import set aside is older than this sign-in.
+        if let Some(journal) = &before.importing {
+            for (slot, _) in &journal.slots {
+                if self.secrets.remove(slot.before_import()).is_err() {
+                    tracing::warn!("a key set aside by an import was not removed");
+                }
+            }
+        }
         // Pushes queued before anyone knew the owner are this profile's.
-        self.adopted = adopt.then_some((self.sign_ins, profile));
+        self.adopted = (adopt || waits).then_some((self.sign_ins, profile));
         if from != profile {
             self.addon_sync.leave(before.open);
         }
@@ -486,6 +522,49 @@ impl Host {
             self.queue_addon_sync();
         }
         Ok(())
+    }
+
+    /// Move what `from` holds into `into`, with the record. Watch progress is
+    /// merged, the later write winning. The preferences and Addons are `from`'s,
+    /// or with `keep` `into`'s own with `from`'s other Addons behind them.
+    fn join(
+        &self,
+        from: ProfileId,
+        into: ProfileId,
+        record: &ProfileRecord,
+        keep: bool,
+    ) -> Result<(), ActionError> {
+        let source = Place::read(self.store.for_profile(&from)).map_err(kept)?;
+        let target = Place::read(self.store.for_profile(&into)).map_err(kept)?;
+        let (mut preferences, mut addons) = match keep {
+            true => (target.preferences, target.addons),
+            false => {
+                let mut preferences = source.preferences;
+                preferences.set_addon_sync(target.preferences.addon_sync());
+                (preferences, Vec::new())
+            }
+        };
+        let more: Vec<Addon> = source
+            .addons
+            .into_iter()
+            .filter(|one| addons.iter().all(|held| held.id() != one.id()))
+            .collect();
+        addons.extend(more);
+        drop_dead_featured(&mut preferences, &addons);
+        self.store
+            .replace_owner_data(&Replacement {
+                device: None,
+                cleared: vec![from],
+                profiles: vec![ProfileData {
+                    profile: into,
+                    preferences,
+                    addons,
+                    watch: newer_watch(&target.watch, &source.watch),
+                }],
+                title_links: Vec::new(),
+                record: Some(record.clone()),
+            })
+            .map_err(kept)
     }
 
     fn move_keys(
@@ -558,6 +637,24 @@ impl Host {
         Ok(())
     }
 
+    /// Read what the record says is in use, and put it in front.
+    pub(super) fn load_in_front(&mut self) -> Result<(), StoreError> {
+        match self.profiles.open {
+            Some(profile) => {
+                let place = Place::read(self.store.for_profile(&profile))?;
+                self.enter(place);
+            }
+            None => {
+                let local = self.store.for_profile(&ProfileId::local());
+                let preferences = local.read_preferences()?;
+                self.store = local;
+                self.state.close(preferences);
+                self.read_others_watch();
+            }
+        }
+        Ok(())
+    }
+
     fn enter(&mut self, place: Place) {
         self.shared.moved_on();
         self.store = place.store;
@@ -592,7 +689,7 @@ impl Host {
         let open = self.data_profile();
         let local = ProfileId::local();
         let record = &self.profiles;
-        let extra = open != local && record.account.as_deref() != Some(open.as_str());
+        let extra = !open.is_unowned() && record.account.as_deref() != Some(open.as_str());
         // A Host already signed out has hidden what it was going to.
         // Closed, it is all hidden already and stays so.
         let hides = self.closed()
@@ -615,11 +712,17 @@ impl Host {
             .then(|| Place::read(self.store.for_profile(&local)))
             .transpose()
             .map_err(kept)?;
-        let slots = before.key_slots();
+        let mut slots = before.key_slots();
+        // What an unfinished import set aside is a key too.
+        if before.importing.is_some() {
+            let aside: Vec<_> = slots.iter().map(|slot| slot.before_import()).collect();
+            slots.extend(aside);
+        }
         let held = self.read_slots(&slots)?;
         // Marked first: a Host that stops among the removals finishes them at
         // its next start, so no key that is left signs it in.
         next.signing_out = true;
+        next.importing = None;
         self.store.write_profiles(&next).map_err(kept)?;
         for slot in &slots {
             if let Err(error) = self.secrets.remove(*slot) {
@@ -648,6 +751,7 @@ impl Host {
 }
 
 mod choose;
+pub(super) use choose::{fresh_list, Unread};
 pub(crate) use choose::{relist, ChooseJob, Choosing, ListJob};
 
 #[cfg(test)]

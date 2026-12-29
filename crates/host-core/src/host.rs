@@ -56,7 +56,7 @@ pub(crate) mod account;
 pub(crate) mod addon_sync;
 mod code_sign_in;
 mod countdown;
-mod data;
+pub(crate) mod data;
 pub(crate) mod library_write;
 mod password_sign_in;
 mod play;
@@ -429,6 +429,8 @@ impl Host {
         // asked for.
         let held = |kind| matches!(secrets.read(kind), Ok(Some(_)));
         let mut profiles = store.read_profiles()?;
+        // An import cut short is undone before any key is read.
+        data::recover_import(store.as_ref(), secrets.as_ref(), &mut profiles)?;
         // A sign-out that was cut short is finished before anything is asked.
         if profiles.signing_out {
             let removed = profiles
@@ -445,7 +447,7 @@ impl Host {
         // With two or more, nobody is in use until chosen (ADR-0063 §2). A
         // sign-out leaves the local place in use, and that stays.
         let local = ProfileId::local();
-        if profiles.list.len() >= 2 && profiles.open != Some(local) {
+        if profiles.list.len() >= 2 && !profiles.open.is_some_and(ProfileId::is_unowned) {
             if profiles.open.is_some() {
                 profiles.open = None;
                 // Unwritten, it is still closed, and asked again next start.
@@ -730,7 +732,7 @@ impl Host {
                 })
                 .collect();
         }
-        snapshot.open_profile = self.profiles.open.filter(|id| *id != ProfileId::local());
+        snapshot.open_profile = self.profiles.open.filter(|id| !id.is_unowned());
         snapshot.sign_in_again_to_switch = signed_in
             && snapshot.profiles.len() >= 2
             && (!self.main_key_held || self.main_key_dead);

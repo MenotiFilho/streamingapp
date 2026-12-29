@@ -1301,11 +1301,20 @@ fn signing_out_again_while_signed_out_hides_nothing_more(kind: Kind) {
     assert!(host.snapshot().playback.now_playing.is_some());
 }
 
+/// A Data file with a sign-in, as an older version wrote it.
+fn old_file(host: &Host, key: &str) -> Vec<u8> {
+    let (file, _) = host.export_data(None).expect("a Data file");
+    let mut file: Value = serde_json::from_slice(file.as_bytes()).unwrap();
+    file["format"] = json!(1);
+    file["credentials"] = json!({ "stremioAuthKey": key });
+    serde_json::to_vec(&file).unwrap()
+}
+
 fn another_accounts_data_file_never_uses_the_open_extras_key(kind: Kind) {
     let other = World::new(kind, &[A]);
     let mut theirs = other.start();
     theirs.sign_in("bob");
-    let file = theirs.export_data(true).expect("a Data file");
+    let file = old_file(&theirs, B_KEY);
 
     let world = World::new(kind, &[A, X]);
     let extra = world.extra_key();
@@ -1313,8 +1322,7 @@ fn another_accounts_data_file_never_uses_the_open_extras_key(kind: Kind) {
     let mut host = world.start();
     host.pull_remote();
 
-    host.import_data(file.as_bytes(), |_| Ok(()))
-        .expect("imported");
+    host.import_data(&file, |_| Ok(())).expect("imported");
     assert!(!world.store.read_profiles().unwrap().owner_known);
     host.sync();
     host.pull_remote();
@@ -1516,15 +1524,13 @@ fn an_owner_answered_late_does_not_undo_an_import(kind: Kind) {
     let other = World::new(kind, &[A]);
     let mut theirs = other.start();
     theirs.sign_in("bob");
-    let file = theirs.export_data(true).expect("a Data file");
+    let file = old_file(&theirs, B_KEY);
     let world = World::new(kind, &[A]);
     world.upgraded(A_KEY);
     let door = Arc::new(HostDoor::new(world.start()));
     let importing = Arc::clone(&door);
     *world.stremio.meanwhile.lock().unwrap() = Some(Box::new(move || {
-        importing
-            .import_data(file.as_bytes(), |_| Ok(()))
-            .expect("imported");
+        importing.import_data(&file, |_| Ok(())).expect("imported");
     }));
 
     door.pull_remote();
@@ -1548,7 +1554,7 @@ fn a_key_imported_after_an_unfinished_sign_out_is_kept(kind: Kind) {
     let world = World::new(kind, &[A]);
     let mut host = world.start();
     host.sign_in("ada");
-    let file = host.export_data(true).expect("a Data file");
+    let file = old_file(&host, A_KEY);
     drop(host);
     let mut record = world.store.read_profiles().unwrap();
     record.signing_out = true;
@@ -1557,8 +1563,7 @@ fn a_key_imported_after_an_unfinished_sign_out_is_kept(kind: Kind) {
     *world.faults.stuck.lock().unwrap() = Some(CredentialKind::StremioAuthKey);
     let door = HostDoor::new(world.start());
 
-    door.import_data(file.as_bytes(), |_| Ok(()))
-        .expect("imported");
+    door.import_data(&file, |_| Ok(())).expect("imported");
     drop(door);
     *world.faults.stuck.lock().unwrap() = None;
 

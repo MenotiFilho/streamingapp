@@ -18,8 +18,9 @@ use std::time::Duration;
 use host_addon::{HttpFetcher, HttpStremio};
 use host_core::{
     Action, ActionError, AddonProvider, DataFileError, DeviceId, DeviceLimits, DeviceSummary,
-    DeviceToken, Exported, Host, HostDoor, Mode, Player, Previewer, Response, RevisionSink,
-    SecretStore, Serving, Snapshot, StoreError, TorrentEngine,
+    DeviceToken, ExportReport, ExportSession, Exported, Host, HostDoor, Imported, Mode, Pin,
+    Player, Previewer, ProfileId, Response, RevisionSink, SecretStore, Serving, Snapshot,
+    StoreError, TorrentEngine,
 };
 use host_sqlite::SqliteStore;
 use host_wire::{Broadcast, Server};
@@ -240,8 +241,26 @@ impl HostHandle {
     }
 
     /// Write the Data file (ADR-0055).
-    pub fn export_data(&self, with_credentials: bool) -> Result<Exported, DataFileError> {
-        self.0.door.export_data(with_credentials)
+    pub fn export_data(
+        &self,
+        session: Option<&ExportSession>,
+    ) -> Result<(Exported, ExportReport), DataFileError> {
+        self.0.door.export_data(session)
+    }
+
+    /// Begin an export with the sign-in: the PINs to ask.
+    pub fn begin_export(&self) -> Result<ExportSession, DataFileError> {
+        self.0.door.begin_export()
+    }
+
+    /// Ask Stremio about one PIN.
+    pub fn check_export_pin(
+        &self,
+        session: &mut ExportSession,
+        profile: ProfileId,
+        pin: Pin,
+    ) -> Result<(), DataFileError> {
+        self.0.door.check_export_pin(session, profile, pin)
     }
 
     /// Take a Data file, answering the Snapshot every client is owed.
@@ -249,7 +268,7 @@ impl HostHandle {
         &self,
         file: &[u8],
         keep_previous: impl FnOnce(&Exported) -> std::io::Result<()>,
-    ) -> Result<Snapshot, DataFileError> {
+    ) -> Result<Imported, DataFileError> {
         self.0.door.import_data(file, keep_previous)
     }
 

@@ -131,6 +131,7 @@ pub use device::{
 pub use discover::DiscoverRow;
 pub use door::HostDoor;
 pub use fetcher::{FetchError, Fetcher, FixtureFetcher};
+pub use host::data::{ExportReport, ExportSession, Imported, PinQuestion};
 pub use host::{Drained, Host};
 pub use library::{Library, LibraryEntry};
 pub use limits::DeviceLimits;
@@ -163,7 +164,7 @@ pub use preview::{
     InvalidPreviewAt, NoPreviewer, PreviewCache, PreviewCeiling, Previewer,
     PREVIEW_BITRATE_GRACE_MS, PREVIEW_BUCKET_SECONDS, PREVIEW_CACHE_FRAMES, PREVIEW_CEILING_BPS,
 };
-pub use profile::{AccountProfile, ProfileId, ProfileRecord};
+pub use profile::{AccountProfile, ImportJournal, ProfileId, ProfileRecord};
 pub use progress::{
     continue_watching, ContinueEntry, ResumeEntry, TitleCard, TitleStub, WatchProgress,
     CREDITS_WINDOW, FINISHED_FRACTION, FINISHED_MAX_TAIL, FINISHED_MIN_TAIL, PROGRESS_EVERY,

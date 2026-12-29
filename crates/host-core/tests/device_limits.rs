@@ -174,16 +174,19 @@ fn an_action_above_the_ceiling_is_refused_in_words_and_changes_nothing() {
 #[test]
 fn an_imported_data_file_cannot_go_above_the_ceiling() {
     let computer = host_over(holding(2048, 32000), None);
-    let file = computer.host.export_data(false).expect("a Data file");
+    let file = computer.host.export_data(None).expect("a Data file");
     let mut device = one_gb(InMemoryStore::new());
 
     let published = device
         .host
-        .import_data(file.as_bytes(), |_| Ok(()))
+        .import_data(file.0.as_bytes(), |_| Ok(()))
         .expect("the file is taken");
 
-    assert_eq!(published.preferences.stream_buffer.megabytes(), 64);
-    assert_eq!(published.preferences.torrent_cache.megabytes(), 256);
+    assert_eq!(published.snapshot.preferences.stream_buffer.megabytes(), 64);
+    assert_eq!(
+        published.snapshot.preferences.torrent_cache.megabytes(),
+        256
+    );
     assert_eq!(device.store.persisted().stream_buffer().megabytes(), 64);
     assert_eq!(device.store.persisted().torrent_cache().megabytes(), 256);
     assert_eq!(device.engine.limits().last(), Some(&told(64, 256)));

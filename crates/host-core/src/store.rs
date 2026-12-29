@@ -151,11 +151,16 @@ pub trait Store: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Replacement {
     /// Its device preferences replace the device's; the rest of it is not read.
-    pub device: Preferences,
-    /// The profiles the import names; every other one stays.
+    pub device: Option<Preferences>,
+    /// Profiles whose whole data goes before anything is written.
+    pub cleared: Vec<ProfileId>,
+    /// The profiles written; every other one stays. The merge base of each is
+    /// forgotten: what was synced is not what it holds now.
     pub profiles: Vec<ProfileData>,
     /// Added; a link already kept for an id stays.
     pub title_links: Vec<TitleLink>,
+    /// The profile record to keep with them.
+    pub record: Option<ProfileRecord>,
 }
 
 /// What an import writes for one profile.
@@ -537,11 +542,16 @@ impl Store for InMemoryStore {
         // Each of these refuses only when every write does, and this one
         // refuses first: nothing is half taken.
         self.refuse_if_failing()?;
-        *self
-            .memory
-            .device
-            .lock()
-            .expect("the in-memory store is not poisoned") = replacement.device.clone();
+        if let Some(device) = &replacement.device {
+            *self
+                .memory
+                .device
+                .lock()
+                .expect("the in-memory store is not poisoned") = device.clone();
+        }
+        for profile in &replacement.cleared {
+            self.profiles().remove(profile);
+        }
         for data in &replacement.profiles {
             let handle = Self {
                 memory: Arc::clone(&self.memory),
@@ -550,8 +560,16 @@ impl Store for InMemoryStore {
             handle.with_mine(|mine| {
                 mine.preferences = Some(data.preferences.clone());
                 mine.addons = data.addons.clone();
+                mine.synced_addons = None;
             });
             handle.replace_watch_progress(&[], &data.watch)?;
+        }
+        if let Some(record) = &replacement.record {
+            *self
+                .memory
+                .record
+                .lock()
+                .expect("the in-memory store is not poisoned") = record.clone();
         }
         let mut links = self
             .memory

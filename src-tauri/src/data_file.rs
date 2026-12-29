@@ -8,7 +8,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use host_core::{DataFile, DataFileError, DataSummary, MAX_DATA_FILE_BYTES};
+use host_core::{
+    DataFile, DataFileError, DataSummary, ExportReport, ExportSession, Pin, PinQuestion, ProfileId,
+    MAX_DATA_FILE_BYTES,
+};
 use host_shell::{write_private, HostHandle};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
@@ -45,20 +48,121 @@ impl Chosen {
     }
 }
 
-/// Ask where to save the Data file and write it there. `false` where the dialog
-/// was closed without choosing.
+/// The export with the sign-in being asked about: the Host's account of the
+/// PINs accepted, never the PINs. Out of its place while one is checked, so that
+/// one is checked at a time.
+pub struct Exporting<T = ExportSession>(Arc<Mutex<Held<T>>>);
+
+struct Held<T> {
+    /// Told apart, so that what was let go of is not put back.
+    number: u64,
+    session: Option<T>,
+}
+
+impl<T> Clone for Exporting<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Default for Exporting<T> {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Held {
+            number: 0,
+            session: None,
+        })))
+    }
+}
+
+impl<T> Exporting<T> {
+    fn begin(&self, session: Option<T>) {
+        let mut held = self.slot();
+        held.number += 1;
+        held.session = session;
+    }
+
+    fn take(&self) -> Result<(u64, T), DataFileError> {
+        let mut held = self.slot();
+        let session = held.session.take().ok_or(DataFileError::CheckRunning)?;
+        Ok((held.number, session))
+    }
+
+    fn put_back(&self, number: u64, session: T) {
+        let mut held = self.slot();
+        if held.number == number {
+            held.session = Some(session);
+        }
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Held<T>> {
+        self.0.lock().expect("nothing panics while holding it")
+    }
+}
+
+/// Begin an export with the sign-in, and answer the PINs to ask.
+#[tauri::command]
+pub async fn begin_export(
+    app: AppHandle,
+    exporting: State<'_, Exporting>,
+) -> Result<Vec<PinQuestion>, DataFileError> {
+    let exporting = exporting.inner().clone();
+    blocking(move || {
+        exporting.begin(None);
+        let session = app.state::<HostHandle>().begin_export()?;
+        let questions = session.questions().to_vec();
+        exporting.begin(Some(session));
+        Ok(questions)
+    })
+    .await
+}
+
+/// Ask Stremio about one profile's PIN, once.
+#[tauri::command]
+pub async fn check_export_pin(
+    app: AppHandle,
+    exporting: State<'_, Exporting>,
+    profile: ProfileId,
+    pin: Pin,
+) -> Result<(), DataFileError> {
+    let exporting = exporting.inner().clone();
+    blocking(move || {
+        let (number, mut session) = exporting.take()?;
+        let checked = app
+            .state::<HostHandle>()
+            .check_export_pin(&mut session, profile, pin);
+        exporting.put_back(number, session);
+        checked
+    })
+    .await
+}
+
+/// Let go of the export being asked about.
+#[tauri::command]
+pub fn forget_export(exporting: State<'_, Exporting>) {
+    exporting.begin(None);
+}
+
+/// Ask where to save the Data file and write it there, answering what it left
+/// out. `None` where the dialog was closed without choosing.
 #[tauri::command]
 pub async fn export_data(
     app: AppHandle,
+    exporting: State<'_, Exporting>,
     with_credentials: bool,
     date: String,
-) -> Result<bool, DataFileError> {
+) -> Result<Option<ExportReport>, DataFileError> {
+    let exporting = exporting.inner().clone();
     blocking(move || {
         let dialog = dialog(&app).set_file_name(suggested_name(&date));
-        match chosen_path(dialog.blocking_save_file())? {
-            Some(to) => export(&app, &to, with_credentials).map(|()| true),
-            None => Ok(false),
-        }
+        let Some(to) = chosen_path(dialog.blocking_save_file())? else {
+            return Ok(None);
+        };
+        // Taken for this one file, whatever becomes of it.
+        let session = match with_credentials {
+            true => Some(exporting.take()?.1),
+            false => None,
+        };
+        export(&app, &to, session.as_ref()).map(Some)
     })
     .await
 }
@@ -80,21 +184,32 @@ pub async fn choose_data_file(
     .await
 }
 
-/// Take the file just summarised, and answer where the copy of the state before
-/// it was left. A refusal keeps it, so the owner can ask again.
+/// What became of the file taken.
+#[derive(serde::Serialize)]
+pub struct Taken {
+    /// Where the copy of the state before it was left.
+    previous: String,
+    /// The profiles of the file that nobody can reach until a sign-in.
+    hidden: usize,
+    /// The file's data sits where no account reaches it.
+    apart: bool,
+}
+
+/// Take the file just summarised. A refusal keeps it, so the owner can ask
+/// again.
 #[tauri::command]
 pub async fn import_data(
     app: AppHandle,
     chosen: State<'_, Chosen>,
-) -> Result<String, DataFileError> {
+) -> Result<Taken, DataFileError> {
     let chosen = chosen.inner().clone();
     blocking(move || {
         let file = chosen.held().ok_or_else(|| DataFileError::Unreadable {
             detail: "no file is chosen".to_owned(),
         })?;
-        let previous = import(&app, &file)?;
+        let taken = import(&app, &file)?;
         chosen.forget();
-        Ok(previous.display().to_string())
+        Ok(taken)
     })
     .await
 }
@@ -143,26 +258,35 @@ fn suggested_name(date: &str) -> String {
     }
 }
 
-/// Write the Data file to `to`, with the credentials only when asked.
-fn export(app: &AppHandle, to: &Path, with_credentials: bool) -> Result<(), DataFileError> {
-    let file = app.state::<HostHandle>().export_data(with_credentials)?;
+/// Write the Data file to `to`: with the sign-in where an export of it was
+/// begun.
+fn export(
+    app: &AppHandle,
+    to: &Path,
+    session: Option<&ExportSession>,
+) -> Result<ExportReport, DataFileError> {
+    let (file, report) = app.state::<HostHandle>().export_data(session)?;
     write_private(to, file.as_bytes()).map_err(|error| DataFileError::Unwritable {
         detail: error.kind().to_string(),
-    })
+    })?;
+    Ok(report)
 }
 
-/// Take `file`, tell every client, and answer where the copy of the state before
-/// it was left.
-fn import(app: &AppHandle, file: &[u8]) -> Result<PathBuf, DataFileError> {
+/// Take `file`, tell every client, and answer what became of it.
+fn import(app: &AppHandle, file: &[u8]) -> Result<Taken, DataFileError> {
     let previous = paths::data_dir(app)
         .map_err(|_| DataFileError::Copy {
             detail: "there is no data directory".to_owned(),
         })?
         .join(PREVIOUS_FILE);
     let host = app.state::<HostHandle>();
-    let snapshot = host.import_data(file, |copy| write_private(&previous, copy.as_bytes()))?;
-    host.publish(&[snapshot]);
-    Ok(previous)
+    let imported = host.import_data(file, |copy| write_private(&previous, copy.as_bytes()))?;
+    host.publish(&[imported.snapshot]);
+    Ok(Taken {
+        previous: previous.display().to_string(),
+        hidden: imported.hidden,
+        apart: imported.apart,
+    })
 }
 
 /// The file's bytes, never more than one past the bound: enough for the Host
@@ -248,5 +372,20 @@ mod tests {
             "streamingapp-data-2026-12-24.json"
         );
         assert_eq!(suggested_name("../../x"), "streamingapp-data.json");
+    }
+
+    #[test]
+    fn one_pin_is_checked_at_a_time_and_what_was_let_go_of_stays_gone() {
+        let exporting = Exporting::<&str>::default();
+        exporting.begin(Some("first"));
+
+        let (number, session) = exporting.take().unwrap();
+        assert_eq!(exporting.take(), Err(DataFileError::CheckRunning));
+        exporting.put_back(number, session);
+        let (number, session) = exporting.take().unwrap();
+        exporting.begin(None);
+        exporting.put_back(number, session);
+
+        assert_eq!(exporting.take(), Err(DataFileError::CheckRunning));
     }
 }

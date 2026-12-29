@@ -360,9 +360,9 @@ impl Host {
     fn resolved(&self, owner: &Owner) -> Owner {
         match self.adopted {
             Some((sign_ins, profile))
-                if owner.account.is_none()
-                    && owner.sign_ins == sign_ins
-                    && owner.profile == ProfileId::local() =>
+                if owner.sign_ins == sign_ins
+                    && ((owner.account.is_none() && owner.profile == ProfileId::local())
+                        || owner.profile == ProfileId::pending()) =>
             {
                 Owner {
                     account: self.profiles.account.clone(),
