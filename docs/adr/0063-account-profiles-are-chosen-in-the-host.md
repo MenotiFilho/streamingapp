@@ -26,14 +26,15 @@ Offline, only a profile without a PIN, used here, opens.
 
 A TV app off screen for 30 minutes, with no client acting, closes the profile
 and any paused video, saving it. A shorter absence goes straight back, even if
-the system ended the app. A missing or backwards clock reading means
-closed. The desktop asks only at start.
+the system ended the app. A reboot, or a missing or backwards clock reading,
+means closed. On the desktop, time away never closes it.
 
 ## 3. Keys
 
 The Host keeps main's key, which switching needs, and one per profile used.
 Every account call uses the key of the Open profile, or of the profile that owns
-a queued write; main's otherwise only lists and enters profiles.
+a queued write; main's otherwise only lists and enters profiles. A Host signed
+in on another profile holds no main key, and must sign in again to switch.
 
 ## 4. Whose data it is
 
@@ -46,21 +47,35 @@ Another account starts empty. A profile gone from the list is hidden, not erased
 and a single one left opens, PIN or not: the owner asked for the question only
 with two or more.
 
-Signing out removes every key. With one profile the data stays in use. With two
-or more, and no Stream playing, it is all hidden until that account signs in
-again. What is then done signed out stays in a separate local place, never sent
-or merged.
+Signing out removes every key and takes back every profile's Addon sync
+permission. Where two or more profiles are listed or were used here, or the key
+is an extra's, all is then hidden until that account signs in again, and signing
+out is refused while a Stream plays. Otherwise the data stays in use. What is
+done while it is hidden stays in a separate local place, never sent or merged.
 
-A profile's Addons are first read without permission to write. One that may not
-manage them can only enable or disable them here.
+A profile's Addons are first read without permission to write. Main may always
+manage its Addons; another profile that may not can only enable or disable them
+here.
 
 ## 5. Data file
 
-With the sign-in, a Data file asks each PIN profile's PIN, checked online, leaves
-out one not given, and carries main's key, never a profile's. Without main's PIN
-it leaves the sign-in out too, and says so. A Host holding only another
-profile's key exports that key, marked, and that profile. With the sign-in not
-asked for, it holds the Open profile alone.
+With the sign-in, a Data file carries main's key, never a profile's. It asks the
+PIN of main and of each profile with data here, checked online, and leaves out
+one not given; without main's it leaves the sign-in out too, and says so. A
+single profile without a PIN is asked nothing and needs no connection. So is one
+whose list was never read, where nothing here speaks of another profile;
+otherwise the export is refused. A Host holding only another profile's key
+exports that key, marked, and that profile. With the sign-in not asked for, it
+holds the Open profile alone.
+
+A file that brought a key nobody has identified waits for its owner: the key's,
+where Stremio still takes it. Otherwise a sign-in by password or code to the
+account recorded here, or the first ever, takes it, and another account's never
+does. Such a file's owner cannot be proved. The person chose it on this device,
+a restore after a changed password must end in their own account, and
+`previous-data.json` holds what was there. Taking it removes nothing from the
+account's Addon list: where sync is on, what to do is asked. Its Watch progress
+is merged here and the merge sends none of it.
 
 ## Rejected, with reasons
 

@@ -246,8 +246,8 @@ _Avoid_: parsed row, clean name, quality card
 The one file the owner takes what they set up in the Host to, and brings it back
 from, on this machine or another: the preferences, the Addons with their
 addresses, Watch progress, Title links and, only when asked for, the TMDB key
-and the Stremio sign-in (ADR-0055). With the sign-in it holds every profile's, each
-PIN profile only if its PIN is given, and the sign-in itself only with main's;
+and the Stremio sign-in (ADR-0055). With the sign-in it holds each listed
+profile's that was used here, a PIN profile only if its PIN is given, and the sign-in itself only with main's;
 when the sign-in is not asked for, the Open profile's alone. The window calls the two halves *Export* and
 *Import*. It is not a Snapshot and no Remote can ask for it or send one.
 _Avoid_: backup, profile, settings file, export (as a noun)
